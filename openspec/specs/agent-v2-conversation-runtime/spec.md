@@ -34,6 +34,17 @@ For Agent Apps and Workflow Agent nodes, a question from a configured Dify Agent
 - **WHEN** an authenticated question arrives after submission or Workflow termination
 - **THEN** it remains in the original Call history without waking the Parent or changing published output
 
+### Requirement: Identify directly delegated Agents in Thinking
+
+Preview and published Agent App conversations SHALL identify the configured Dify Agent that actually received each direct delegation. This display SHALL NOT grant access to the Agent catalog, configuration, nested calls or target logs.
+
+#### Scenario: Show the configured target in Thinking
+
+- **WHEN** an Agent App delegates to an available configured Dify Agent
+- **THEN** the running and completed call show its display name and available icon
+- **AND** an unavailable target or image falls back to a generic presentation without exposing inaccessible files
+- **AND** temporary assignments retain their existing labels
+
 ### Requirement: Return available work when a child cannot get an answer
 
 Configured Dify Agents and temporary children SHALL conclude an unanswered request with the work completed, the missing information and any available artifacts. Waiting for a specific Call to respond SHALL NOT by itself cancel the Call.
@@ -44,6 +55,14 @@ Configured Dify Agents and temporary children SHALL conclude an unanswered reque
 - **THEN** the child returns the gap without assuming an answer or executing additional work based on a guess
 - **AND** a timely answer continues the original Call while a late answer cannot change its result
 - **AND** the existing output format checks and file permissions still apply
+
+#### Scenario: Recognize an incomplete answer without interpreting business output
+
+- **WHEN** a native child finishes because the Parent could not answer, the question timed out or delivery could not be confirmed
+- **THEN** Thinking and the authorized call detail identify the reason, completed work, missing input and available artifacts separately from the original output
+- **AND** a business answer with the same shape never acquires that designation
+- **AND** a continuation reports its own outcome without inheriting that designation
+- **AND** the Workflow log retains the original business output
 
 #### Scenario: Continue a child after the user answers
 

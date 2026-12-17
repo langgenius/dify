@@ -27205,6 +27205,17 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | CallFileVariableType | string, <br>**Available values:** "array[file]", "file" |  |  |
 
+#### CallInputGap
+
+Display data for a native child that concluded without the requested input.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| artifacts | [ [JsonValue](#jsonvalue) ] |  | Yes |
+| completed_work | string |  | Yes |
+| missing_input | string |  | Yes |
+| reason | string, <br>**Available values:** "parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed" | *Enum:* `"parent_input_timeout"`, `"parent_input_unavailable"`, `"parent_input_unconfirmed"` | Yes |
+
 #### CallLogAuthorization
 
 Retained provider action with an optional verified help path.
@@ -27374,6 +27385,17 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 | can_edit | boolean |  | Yes |
 | card | [CallTargetCard](#calltargetcard) |  | Yes |
 | target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+
+#### CallTargetIcon
+
+Display-only icon of an admitted target. Uploaded images use a signed URL.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | [IconType](#icontype) |  | Yes |
+| icon_url | string |  | No |
 
 #### CallTargetIdentity
 
@@ -28133,6 +28155,7 @@ The connection requirements changed. Refresh and confirm again.
 | files | [ [ConsoleCallLogFile](#consolecalllogfile) ] |  | No |
 | has_more | boolean |  | No |
 | input | [JsonValue](#jsonvalue) |  | No |
+| input_gap | [CallInputGap](#callinputgap) | Present only when a native child ended without the requested input. Output stays unchanged. | No |
 | internal_trace | [CallLogTraceResponse](#calllogtraceresponse) |  | No |
 | last_sequence | integer |  | No |
 | messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
@@ -28144,8 +28167,10 @@ The connection requirements changed. Refresh and confirm again.
 | status | [CallLogStatus](#calllogstatus) |  | Yes |
 | status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
 | target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| target_icon | [CallTargetIcon](#calltargeticon) |  | No |
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
+| target_name | string | Display name of the configured Dify target. | No |
 | task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
 | third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
 | usage | [AgentCallUsageView](#agentcallusageview) |  | No |

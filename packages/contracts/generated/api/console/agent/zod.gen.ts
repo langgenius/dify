@@ -2322,6 +2322,18 @@ export const zAppSensitiveWordAvoidanceResponse = z.object({
 })
 
 /**
+ * CallInputGap
+ *
+ * Display data for a native child that concluded without the requested input.
+ */
+export const zCallInputGap = z.object({
+  artifacts: z.array(zJsonValue),
+  completed_work: z.string(),
+  missing_input: z.string(),
+  reason: z.enum(['parent_input_timeout', 'parent_input_unavailable', 'parent_input_unconfirmed']),
+})
+
+/**
  * CallLogTraceResponse
  */
 export const zCallLogTraceResponse = z.object({
@@ -2350,6 +2362,18 @@ export const zCallLogStatus = z.enum([
   'stopped',
   'succeeded',
 ])
+
+/**
+ * CallTargetIcon
+ *
+ * Display-only icon of an admitted target. Uploaded images use a signed URL.
+ */
+export const zCallTargetIcon = z.object({
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: zIconType,
+  icon_url: z.string().nullish(),
+})
 
 /**
  * TargetKind
@@ -3546,6 +3570,7 @@ export const zConsoleCallLogDetail = z.object({
   files: z.array(zConsoleCallLogFile).optional(),
   has_more: z.boolean().optional().default(false),
   input: zJsonValue.optional(),
+  input_gap: zCallInputGap.nullish(),
   internal_trace: zCallLogTraceResponse.nullish(),
   last_sequence: z.int().optional().default(0),
   messages: z.array(zCallLogMessage).optional(),
@@ -3557,8 +3582,10 @@ export const zConsoleCallLogDetail = z.object({
   status: zCallLogStatus,
   status_details: zCallLogStatusDetails,
   target_execution: zNativeCallLogResponse.nullish(),
+  target_icon: zCallTargetIcon.nullish(),
   target_id: z.string(),
   target_kind: zTargetKind,
+  target_name: z.string().nullish(),
   task_name: z.string().nullish(),
   third_party_trace: zAgentCallTraceLink.nullish(),
   usage: zAgentCallUsageView.nullish(),

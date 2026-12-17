@@ -1,16 +1,21 @@
 """Safe handoff history shared by live Thinking and authorized Call log readers."""
 
+import json
 import logging
 from datetime import datetime
 from enum import StrEnum
 from time import monotonic
-from typing import Protocol
+from typing import Protocol, get_args
 from uuid import UUID
 
+from dify_agent.protocol import AgentCallInputGapReason
 from pydantic import BaseModel, Field, JsonValue
+
+from enums import IconType
 
 from .contracts import CallStatus, InvalidAgentCallError, ParentScope, TargetKind
 from .files import CallFileVariableType
+from .log_privacy import sanitize_log_payload
 
 logger = logging.getLogger(__name__)
 
@@ -174,9 +179,61 @@ def call_error_message(detail: CallLogSummary) -> str | None:
     return None
 
 
+class CallTargetIcon(BaseModel):
+    """Display-only icon of an admitted target. Uploaded images use a signed URL."""
+
+    icon_type: IconType
+    icon: str | None = None
+    icon_background: str | None = None
+    icon_url: str | None = None
+
+
+class CallInputGap(BaseModel):
+    """Display data for a native child that concluded without the requested input."""
+
+    reason: AgentCallInputGapReason
+    completed_work: str
+    missing_input: str
+    artifacts: list[JsonValue]
+
+
+def call_input_gap(summary: CallLogSummary, output: JsonValue) -> CallInputGap | None:
+    """Project only an authoritative native gap, never a lookalike business reply.
+
+    The terminal reason comes from the child runtime. Decode the original output
+    before bounding individual fields so truncation cannot break a JSON envelope.
+    Malformed or mismatched payloads leave the original log presentation intact.
+    """
+    reason = summary.status_details.reason
+    if (
+        summary.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
+        or summary.status_details.lifecycle_status != CallStatus.SUCCEEDED
+        or reason not in get_args(AgentCallInputGapReason)
+    ):
+        return None
+    try:
+        value = json.loads(output) if isinstance(output, str) else output
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        if not isinstance(value, dict) or value.get("reason") != reason:
+            return None
+        return CallInputGap.model_validate(sanitize_log_payload(value), strict=True)
+    except (ValueError, RecursionError):
+        return None
+
+
 class CallLogExchange(CallLogSummary):
     """Handoff fields shared by runtime Thinking and admitted Console Call logs."""
 
+    target_name: str | None = Field(
+        default=None, exclude_if=lambda value: value is None, description="Display name of the configured Dify target."
+    )
+    target_icon: CallTargetIcon | None = Field(default=None, exclude_if=lambda value: value is None)
+    input_gap: CallInputGap | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Present only when a native child ended without the requested input. Output stays unchanged.",
+    )
     input: JsonValue = None
     output: JsonValue = None
     messages: list[CallLogMessage] = Field(default_factory=list)

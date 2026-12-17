@@ -1428,6 +1428,7 @@ export type ConsoleCallLogDetail = {
   files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue
+  input_gap?: CallInputGap | null
   internal_trace?: CallLogTraceResponse | null
   last_sequence?: number
   messages?: Array<CallLogMessage>
@@ -1439,8 +1440,10 @@ export type ConsoleCallLogDetail = {
   status: CallLogStatus
   status_details: CallLogStatusDetails
   target_execution?: NativeCallLogResponse | null
+  target_icon?: CallTargetIcon | null
   target_id: string
   target_kind: TargetKind
+  target_name?: string | null
   task_name?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
@@ -2173,6 +2176,13 @@ export type ConsoleCallLogFile = {
 
 export type JsonValue = unknown
 
+export type CallInputGap = {
+  artifacts: Array<JsonValue>
+  completed_work: string
+  missing_input: string
+  reason: 'parent_input_timeout' | 'parent_input_unavailable' | 'parent_input_unconfirmed'
+}
+
 export type CallLogTraceResponse = {
   reason?: string | null
   state: string
@@ -2228,6 +2238,13 @@ export type CallLogStatusDetails = {
   terminal_at?: string | null
   wait_ended_at?: string | null
   wait_ended_reason?: string | null
+}
+
+export type CallTargetIcon = {
+  icon?: string | null
+  icon_background?: string | null
+  icon_type: IconType
+  icon_url?: string | null
 }
 
 export type TargetKind = 'dify' | 'external' | 'temporary'

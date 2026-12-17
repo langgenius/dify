@@ -1,18 +1,41 @@
 """Read and project durable Call exchanges without exposing their private execution inputs."""
 
+import json
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
-from dify_agent.protocol import RunFailedEvent, RunFailedEventData, RunFailureType
+from dify_agent.protocol import (
+    AgentCallInputGapReason,
+    RunFailedEvent,
+    RunFailedEventData,
+    RunFailureType,
+    RunSucceededEvent,
+    RunSucceededEventData,
+)
+from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.entities.task_entities import AgentCallStreamResponse
 from core.workflow.file_reference import build_file_reference
+from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
+from models.agent import (
+    Agent,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentIconType,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+)
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
+from models.agent_config_entities import AgentSoulConfig
 from models.external_agent import ExternalAgentInvocation
 from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
@@ -22,6 +45,8 @@ from services.agent_calls.contracts import (
     CallStatus,
     InvalidAgentCallError,
     MessageKind,
+    OutputFormat,
+    ParentCallConfig,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -30,6 +55,7 @@ from services.agent_calls.contracts import (
     QueuedCall,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 from services.agent_calls.log_privacy import partial_log_output, sanitize_log_payload
@@ -43,6 +69,7 @@ from services.agent_calls.logs import (
 )
 from services.agent_calls.native_execution import _terminal
 from services.agent_calls.service import AgentCallService
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 def _id() -> str:
@@ -85,6 +112,139 @@ def logs(sqlite_session_factory: sessionmaker[Session]) -> _Logs:
     )
     writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3)))
     return _Logs(writer, AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)), sqlite_session_factory, scope)
+
+
+@pytest.fixture
+def configured_target(logs: _Logs) -> Target:
+    """Publish a Dify target with private metadata and a public display identity."""
+    target = Target(TargetKind.DIFY, _id())
+    tenant_id = logs.scope.tenant_id
+    with logs.sessions.begin() as session:
+        snapshot = AgentConfigSnapshot(
+            tenant_id=tenant_id, agent_id=target.id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        session.add(snapshot)
+        session.add(
+            Agent(
+                id=target.id,
+                tenant_id=tenant_id,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                name="Delivery",
+                icon_type=AgentIconType.EMOJI,
+                icon="📦",
+                icon_background="#FFEAD5",
+                role="private-role",
+                description="private-description",
+                active_config_snapshot_id=snapshot.id,
+                active_config_has_model=True,
+            )
+        )
+        session.add(
+            AgentConfigRevision(
+                tenant_id=tenant_id,
+                agent_id=target.id,
+                current_snapshot_id=snapshot.id,
+                revision=1,
+                operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+            )
+        )
+    return target
+
+
+# spec: agent-v2-conversation-runtime/show-the-configured-target-in-thinking
+def test_configured_target_identity_follows_the_actual_call(logs: _Logs, configured_target: Target) -> None:
+    """Expose the same display fields for every changed event and replay, without changing the result."""
+    call_id = logs.start(target=configured_target)
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    (queued,) = observer.changes(force=True)
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    (running,) = observer.changes(force=True)
+    logs.writer.finish_call(
+        logs.scope, call_id, permit.dispatch_token, TerminalResult("ok", CallStatus.SUCCEEDED, "OK")
+    )
+    (finished,) = observer.changes(force=True)
+    assert finished.output == "OK"
+    for detail in (queued, running, finished, logs.reader.detail(logs.scope, call_id)):
+        assert detail.target_name == "Delivery"
+        assert detail.target_icon is not None
+        assert detail.target_icon.model_dump(exclude_none=True) == {
+            "icon_type": "emoji",
+            "icon": "📦",
+            "icon_background": "#FFEAD5",
+        }
+        assert "private-" not in detail.model_dump_json()
+    with logs.sessions.begin() as session:
+        session.get_one(Agent, configured_target.id).status = AgentStatus.ARCHIVED
+    assert logs.reader.detail(logs.scope, call_id).target_name is None
+    assert logs.reader.detail(logs.scope, call_id).target_icon is None
+
+
+# spec: agent-v2-conversation-runtime/show-the-configured-target-in-thinking
+def test_visible_target_image_is_signed_only_for_its_own_workspace(logs: _Logs, configured_target: Target) -> None:
+    """An uploaded icon is a scoped preview URL, and a refreshed signature cannot trigger duplicate events."""
+    with logs.sessions.begin() as session:
+        image = make_upload_file(tenant_id=logs.scope.tenant_id, mime_type="image/png", extension="png")
+        session.add(image)
+        agent = session.get_one(Agent, configured_target.id)
+        agent.icon_type, agent.icon = AgentIconType.IMAGE, image.id
+        image_id = image.id
+    call_id = logs.start(target=configured_target)
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    (detail,) = observer.changes(force=True)
+    assert detail.target_icon is not None
+    assert detail.target_icon.icon is None
+    assert detail.target_icon.icon_url
+    url = urlsplit(detail.target_icon.icon_url)
+    assert url.path == f"/files/{image_id}/file-preview"
+    query = parse_qs(url.query)
+    assert file_helpers.verify_file_signature(
+        upload_file_id=image_id,
+        timestamp=query["timestamp"][0],
+        nonce=query["nonce"][0],
+        sign=query["sign"][0],
+    )
+    assert observer.changes(force=True) == ()
+    with logs.sessions.begin() as session:
+        foreign = make_upload_file(tenant_id=_id(), mime_type="image/png", extension="png")
+        session.add(foreign)
+        session.get_one(Agent, configured_target.id).icon = foreign.id
+    invalid = logs.reader.detail(logs.scope, call_id)
+    assert invalid.target_name == "Delivery"
+    assert invalid.target_icon is None
+
+
+# spec: agent-v2-conversation-runtime/show-the-configured-target-in-thinking
+def test_display_follows_published_visible_dependencies_only(logs: _Logs, configured_target: Target) -> None:
+    """Neither a rejected Call nor an untrusted target reference may expose a name or icon."""
+    call_id = logs.start(target=configured_target)
+    with logs.sessions.begin() as session:
+        agent = session.get_one(Agent, configured_target.id)
+        agent.icon_type = AgentIconType.LINK
+        agent.icon = "https://example.org/delivery.png"
+    valid = logs.reader.detail(logs.scope, call_id)
+    assert valid.target_icon
+    assert valid.target_icon.icon == "https://example.org/delivery.png"
+    with logs.sessions.begin() as session:
+        session.get_one(Agent, configured_target.id).icon = "https://example.org/delivery.png?signature=private-key"
+    assert logs.reader.detail(logs.scope, call_id).target_icon is None
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.reject_dispatch(logs.scope, call_id, permit.dispatch_token, "target_access_denied")
+    rejected = logs.reader.detail(logs.scope, call_id)
+    assert rejected.status == CallLogStatus.NOT_EXECUTED
+    assert rejected.target_name is None
+    assert rejected.target_icon is None
+    with logs.sessions.begin() as session:
+        session.delete(session.scalars(select(AgentConfigRevision)).one())
+    hidden = logs.reader.detail(logs.scope, logs.start(target=configured_target))
+    assert hidden.target_name is None
+    assert hidden.target_icon is None
+    external = logs.reader.detail(logs.scope, logs.start(target=Target(TargetKind.EXTERNAL, configured_target.id)))
+    assert external.target_name is None
+    assert external.target_icon is None
 
 
 @pytest.mark.parametrize(
@@ -494,3 +654,100 @@ def test_log_redaction_bounds_partial_json_and_legacy_nested_values() -> None:
         None,
         {"set-cookie": "[redacted]", "kept": 0},
     ]
+
+
+# spec: agent-v2-conversation-runtime/recognize-an-incomplete-answer-without-interpreting-business-output
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+@pytest.mark.parametrize("fmt", [OutputFormat.TEXT, OutputFormat.JSON_OBJECT, OutputFormat.JSON_ARRAY])
+@pytest.mark.parametrize("reason", ["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"])
+def test_input_gap_is_a_trusted_per_call_projection(
+    logs: _Logs, kind: TargetKind, fmt: OutputFormat, reason: AgentCallInputGapReason
+) -> None:
+    """Keep normal replies intact even when identical to the previous call's incomplete result."""
+    if kind == TargetKind.TEMPORARY:
+        scope = replace(logs.scope, parent_run_id=_id(), root_run_id=_id())
+        writer = AgentCallService(SqlAlchemyAgentCallRepository(logs.sessions), _Policy(scope.parent_run_id))
+        source = _id()
+        config = ParentCallConfig(
+            source,
+            frozenset(),
+            True,
+            temporary_configuration=TemporaryCallConfiguration(source, "draft", {"model": "draft"}),
+        )
+        writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3), config))
+        logs = replace(logs, scope=scope, writer=writer)
+    target = Target(kind, _id())
+    gap: dict[str, JsonValue] = {
+        "completed_work": "Checked stock",
+        "missing_input": "Which batch?",
+        "artifacts": [{"result": "pending", "token": "private"}],
+        "reason": reason,
+    }
+    raw = json.dumps([gap] if fmt == OutputFormat.JSON_ARRAY else gap)
+    thinking = AgentCallThinking(logs.reader, logs.scope)
+    previous = None
+    for marker in (reason, None):
+        request = AdmissionRequest(_id(), target, None, previous_call_id=previous, output_format=fmt)
+        call_id = logs.start(request=request)
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        run_id = _id()
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, run_id)
+        event = RunSucceededEvent(
+            id="terminal",
+            run_id=run_id,
+            data=RunSucceededEventData(
+                output=raw, session_snapshot=SessionSnapshot(layers={}), agent_call_input_gap_reason=marker
+            ),
+        )
+        terminal = _terminal(event, expected_output_format=fmt)
+        logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, terminal)
+        logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, terminal)
+        (detail,) = thinking.changes(force=True)
+        assert detail == logs.reader.detail(logs.scope, call_id)
+        assert detail.status == CallLogStatus.SUCCEEDED
+        assert detail.output == sanitize_log_payload(terminal.output_data)
+        wire = AgentCallStreamResponse(task_id="task", data=detail).model_dump(mode="json")["data"]
+        assert "private" not in json.dumps(wire)
+        if marker:
+            assert wire["input_gap"] == {**gap, "artifacts": [{"result": "pending", "token": "[redacted]"}]}
+        else:
+            assert "input_gap" not in wire
+            assert previous is not None
+            assert logs.reader.detail(logs.scope, previous).input_gap is not None
+        previous = call_id
+
+
+# spec: agent-v2-conversation-runtime/recognize-an-incomplete-answer-without-interpreting-business-output
+def test_gap_display_survives_log_truncation_and_rejects_inconsistent_data(logs: _Logs) -> None:
+    """Validate the trusted envelope before truncation, redact artifacts and preserve format errors."""
+    reason = "parent_input_timeout"
+    gap: dict[str, JsonValue] = {
+        "completed_work": "Checked stock",
+        "missing_input": "Which batch?",
+        "artifacts": ["x" * 17000],
+        "reason": reason,
+    }
+    outputs: list[JsonValue] = [
+        json.dumps(gap),
+        "malformed",
+        [gap, gap],
+        {**gap, "reason": "parent_input_unavailable"},
+        {},
+    ]
+    for output in outputs:
+        call_id = logs.start()
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+        terminal = TerminalResult("ok", CallStatus.SUCCEEDED, output, reason=reason)
+        logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, terminal)
+        detail = logs.reader.detail(logs.scope, call_id)
+        if output == json.dumps(gap):
+            assert isinstance(detail.output, str)
+            assert detail.output.endswith("[truncated]")
+            assert detail.input_gap is not None
+            assert detail.input_gap.missing_input == "Which batch?"
+            assert detail.input_gap.artifacts == ["x" * 16384 + "[truncated]"]
+        else:
+            assert detail.input_gap is None

@@ -132,6 +132,15 @@ actual file delivery. A reply to this question resumes the same Call. A
 timeout (30 seconds by default, 60 maximum) or an explicit refusal ends the
 child with the known work, missing input, artifacts and reason. It does not
 run a model to infer an answer. Declared output formats still apply.
+
+When this tool supplies the final result, the native `run_succeeded` event
+also includes `data.agent_call_input_gap_reason`. Its values distinguish a
+confirmed timeout (`parent_input_timeout`), an explicit refusal
+(`parent_input_unavailable`) and an unconfirmed response
+(`parent_input_unconfirmed`). The output retains the work, missing input,
+artifacts and reason. Ordinary replies omit this marker even if they contain
+identical JSON. Continuing a child starts a fresh run without the marker.
+
 When the child has committed to this outcome, the Parent allows up to five
 seconds for the terminal result to arrive before closing the remaining work.
 
