@@ -21,6 +21,15 @@ class _MakeChunk(Protocol):
     def __call__(self, content: str | None = None, usage: LLMUsage | None = None) -> LLMResultChunk: ...
 
 
+class _UnsupportedContent:
+    """Arbitrary non-string object passed as malformed message content."""
+
+
+type _NonStringContent = int | float | list[str] | dict[str, str] | _UnsupportedContent
+type _NonActionListPayload = list[int | list[str] | dict[str, str]]
+type _UnsupportedActionInput = int | float | bool | list[str]
+
+
 def _text_items(result: list[str | AgentScratchpadUnit.Action]) -> list[str]:
     """Return emitted text segments after asserting no Action was yielded.
 
@@ -85,8 +94,10 @@ class TestCotAgentOutputParser:
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
         assert result == []
 
-    @pytest.mark.parametrize("content", [123, 12.5, [], {}, object()])
-    def test_non_string_content(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: object) -> None:
+    @pytest.mark.parametrize("content", [123, 12.5, [], {}, _UnsupportedContent()])
+    def test_non_string_content(
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: _NonStringContent
+    ) -> None:
         # Deliberately corrupt only the message content to exercise the parser's
         # defensive handling of malformed provider output.
         chunk = make_chunk()
@@ -213,7 +224,7 @@ class TestCotAgentOutputParser:
         ],
     )
     def test_code_block_list_without_leading_action_returns_string(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], payload: list[object]
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], payload: _NonActionListPayload
     ) -> None:
         chunks = [make_chunk(f"```json\n{json.dumps(payload)}\n```")]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
@@ -267,7 +278,7 @@ class TestCotAgentOutputParser:
 
     @pytest.mark.parametrize("action_input", [42, 1.5, True, ["x"]])
     def test_unsupported_action_input_type_returns_string(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], action_input: object
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], action_input: _UnsupportedActionInput
     ) -> None:
         payload = {"action": "search", "action_input": action_input}
         chunks = [make_chunk(json.dumps(payload))]
