@@ -2591,14 +2591,15 @@ class TestPluginRuntimeCases:
 
         def test_non_json_error_message(self, plugin_client, mock_config):
             """Test handling of non-JSON error message."""
-            # Arrange
-            mock_response = httpx.Response(200, json={"code": -1, "message": "Plain text error message", "data": None})
+            message = "Plain text error message"
+            mock_response = httpx.Response(200, json={"code": -1, "message": message, "data": None})
 
             with patch("httpx.request", return_value=mock_response, autospec=True):
-                # Act & Assert
                 with pytest.raises(ValueError, match="Plain text error message, code: \\-1") as exc_info:
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/test", bool)
-                assert "Plain text error message" in str(exc_info.value)
+
+            assert message in str(exc_info.value)
+            assert exc_info.value.__cause__ is not None
 
     class TestPluginRuntimeAdvancedScenarios:
         """Advanced test scenarios for plugin runtime.

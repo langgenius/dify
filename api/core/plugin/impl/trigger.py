@@ -50,6 +50,7 @@ class PluginTriggerClient(BasePluginClient):
             type_=list[PluginTriggerProviderEntity],
             params={"page": 1, "page_size": 256},
             transformer=transformer,
+            map_malformed_error_to_internal_server=True,
         )
 
         for provider in response:
