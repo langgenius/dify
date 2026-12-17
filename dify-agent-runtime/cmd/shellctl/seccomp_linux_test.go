@@ -220,10 +220,11 @@ func (b *seccompBroker) close() {
 }
 
 type brokeredChild struct {
-	cmd    *exec.Cmd
-	broker *seccompBroker
-	waitCh chan error
-	addrCh chan string
+	cmd     *exec.Cmd
+	broker  *seccompBroker
+	done    chan struct{}
+	waitErr error
+	addrCh  chan string
 
 	logMu      sync.Mutex
 	logBuf     bytes.Buffer
@@ -286,7 +287,7 @@ func startBrokeredChild(
 
 	child := &brokeredChild{
 		cmd:    cmd,
-		waitCh: make(chan error, 1),
+		done:   make(chan struct{}),
 		addrCh: make(chan string, 1),
 	}
 	cmd.Stdout = child
@@ -299,18 +300,18 @@ func startBrokeredChild(
 	_ = childFile.Close()
 
 	go func() {
-		child.waitCh <- cmd.Wait()
-		close(child.waitCh)
+		child.waitErr = cmd.Wait()
+		close(child.done)
 	}()
 
 	cleanupProcess := func() {
 		select {
-		case <-child.waitCh:
+		case <-child.done:
 		default:
 			if cmd.Process != nil {
 				_ = cmd.Process.Kill()
 			}
-			<-child.waitCh
+			<-child.done
 		}
 		if child.broker != nil {
 			child.broker.close()
@@ -442,15 +443,15 @@ func requireSeccompBrokerSupport(t *testing.T) {
 		t.Fatalf("start seccomp probe helper: %v", err)
 	}
 
-	waitErr := <-child.waitCh
+	<-child.done
 	child.broker.close()
 	stats := child.broker.snapshot()
 
-	if waitErr != nil {
+	if child.waitErr != nil {
 		if errors.Is(stats.firstReadErr, unix.EPERM) || errors.Is(stats.firstReadErr, unix.ENOSYS) {
 			t.Skipf("parent-to-child process_vm_readv unavailable for dumpable child (e.g. Yama ptrace_scope >= 2): %v", stats.firstReadErr)
 		}
-		t.Fatalf("dumpable seccomp probe failed: err=%v stats=%+v\nlogs:\n%s", waitErr, stats, child.logs())
+		t.Fatalf("dumpable seccomp probe failed: err=%v stats=%+v\nlogs:\n%s", child.waitErr, stats, child.logs())
 	}
 	if stats.bindAllowed < 1 || stats.bindDenied != 0 {
 		t.Fatalf("unexpected probe broker stats: %+v", stats)
@@ -477,11 +478,11 @@ func TestShellctlSeccompUserNotifHardening(t *testing.T) {
 			t.Fatalf("start negative control helper: %v", err)
 		}
 
-		waitErr := <-child.waitCh
+		<-child.done
 		child.broker.close()
 		stats := child.broker.snapshot()
-		if waitErr != nil {
-			t.Fatalf("negative control helper failed: %v\nstats=%+v\nlogs:\n%s", waitErr, stats, child.logs())
+		if child.waitErr != nil {
+			t.Fatalf("negative control helper failed: %v\nstats=%+v\nlogs:\n%s", child.waitErr, stats, child.logs())
 		}
 		if stats.bindDenied < 1 || stats.bindAllowed != 0 {
 			t.Fatalf("expected broker to deny post-hardening bind with EACCES, got stats=%+v", stats)
@@ -527,9 +528,9 @@ func TestShellctlSeccompUserNotifHardening(t *testing.T) {
 		var listenAddr string
 		select {
 		case listenAddr = <-child.addrCh:
-		case waitErr := <-child.waitCh:
+		case <-child.done:
 			t.Fatalf("shellctl exited before serving: err=%v stats=%+v\nlogs:\n%s",
-				waitErr, child.broker.snapshot(), child.logs())
+				child.waitErr, child.broker.snapshot(), child.logs())
 		case <-time.After(10 * time.Second):
 			t.Fatalf("timed out waiting for shellctl listen address\nstats=%+v\nlogs:\n%s",
 				child.broker.snapshot(), child.logs())
@@ -563,8 +564,8 @@ func TestShellctlSeccompUserNotifHardening(t *testing.T) {
 				t.Fatalf("GET /healthz failed: %v\nlogs:\n%s", reqErr, child.logs())
 			}
 			select {
-			case waitErr := <-child.waitCh:
-				t.Fatalf("shellctl exited during health check: %v\nlogs:\n%s", waitErr, child.logs())
+			case <-child.done:
+				t.Fatalf("shellctl exited during health check: %v\nlogs:\n%s", child.waitErr, child.logs())
 			case <-time.After(25 * time.Millisecond):
 			}
 		}
@@ -589,10 +590,13 @@ func TestShellctlSeccompUserNotifHardening(t *testing.T) {
 		if !errors.Is(vmErr, unix.EPERM) {
 			t.Fatalf("ProcessVMReadv on running shellctl pid=%d err=%v, want EPERM (PR_SET_DUMPABLE=0)", pid, vmErr)
 		}
-		if memFile, memErr := os.Open(fmt.Sprintf("/proc/%d/mem", pid)); memErr == nil {
+		memFile, memErr := os.Open(fmt.Sprintf("/proc/%d/mem", pid))
+		if memErr == nil {
 			_ = memFile.Close()
 			t.Fatalf("expected /proc/%d/mem open to fail, succeeded", pid)
-		} else if !errors.Is(memErr, unix.EACCES) && !(os.Geteuid() == 0 && errors.Is(memErr, unix.EPERM)) {
+		}
+		allowedMemErr := errors.Is(memErr, unix.EACCES) || (os.Geteuid() == 0 && errors.Is(memErr, unix.EPERM))
+		if !allowedMemErr {
 			t.Fatalf("open /proc/%d/mem err=%v, want EACCES (or EPERM for root without CAP_SYS_PTRACE)", pid, memErr)
 		}
 
@@ -660,9 +664,9 @@ func TestShellctlSeccompUserNotifHardening(t *testing.T) {
 			t.Fatalf("send SIGTERM to shellctl: %v", err)
 		}
 		select {
-		case waitErr := <-child.waitCh:
-			if waitErr != nil {
-				t.Fatalf("shellctl exit after SIGTERM = %v, want nil (exit 0)\nlogs:\n%s", waitErr, child.logs())
+		case <-child.done:
+			if child.waitErr != nil {
+				t.Fatalf("shellctl exit after SIGTERM = %v, want nil (exit 0)\nlogs:\n%s", child.waitErr, child.logs())
 			}
 		case <-time.After(10 * time.Second):
 			t.Fatalf("timed out waiting for shellctl graceful shutdown\nlogs:\n%s", child.logs())
