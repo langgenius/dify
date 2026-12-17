@@ -27,7 +27,7 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolInvokeError
-from core.tools.mcp_tool.tool import MCPTool
+from core.tools.mcp_tool.tool import MCPTool, filename_from_resource_uri
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from services.tools.tools_transform_service import ToolTransformService
@@ -463,6 +463,40 @@ class TestMcpToolCasesTools:
             assert isinstance(msg.message, ToolInvokeMessage.BlobMessage)
             assert msg.message.blob == raw
             assert msg.meta == {"mime_type": expected_mime}
+
+        def test_invoke_embedded_blob_resource_keeps_file_name_from_uri(self, orm_session: Session) -> None:
+            tool = _make_mcp_tool()
+            b64 = base64.b64encode(b"xlsx-bytes").decode()
+            blob_resource = BlobResourceContents(
+                uri="app://files/1/%E5%A3%B2%E4%B8%8A_3%E6%9C%9F.xlsx",
+                mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                blob=b64,
+            )
+            result = CallToolResult(content=[EmbeddedResource(type="resource", resource=blob_resource)])
+
+            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
+
+            assert messages[0].meta == {
+                "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "filename": "売上_3期.xlsx",
+            }
+
+        @pytest.mark.parametrize(
+            ("uri", "expected"),
+            [
+                ("file:///tmp/report.pdf", "report.pdf"),
+                ("app://files/7/q3%20summary.csv", "q3 summary.csv"),
+                ("file://doc.bin", None),
+                ("app://files/", None),
+                ("app://files/..", None),
+                ("app://files/a%2Fb.txt", None),
+                ("app://files/a%5Cb.txt", None),
+                ("app://files/a%0Ab.txt", None),
+            ],
+        )
+        def test_filename_from_resource_uri(self, uri: str, expected: str | None) -> None:
+            assert filename_from_resource_uri(uri) == expected
 
         def test_invoke_yields_variables_when_structured_content_and_schema(self, orm_session: Session) -> None:
             tool = _make_mcp_tool(output_schema={"type": "object"})

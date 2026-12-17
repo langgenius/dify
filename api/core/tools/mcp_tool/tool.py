@@ -3,9 +3,11 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import posixpath
 from collections.abc import Generator, Mapping
 from copy import deepcopy
 from typing import Any, cast, override
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -35,6 +37,30 @@ logger = logging.getLogger(__name__)
 # stomping on the workspace-scoped Authorization header (provider OAuth /
 # user-supplied custom credentials), which would silently break those flows.
 FORWARDED_IDENTITY_HEADER = "X-Dify-SSO-Token"
+
+
+# Longest file name kept from a resource URI (most file systems allow 255 bytes).
+MAX_RESOURCE_FILENAME_LENGTH = 255
+
+
+def filename_from_resource_uri(uri: str) -> str | None:
+    """Return the last path segment of an embedded resource's URI as a file name, or None.
+
+    MCP servers name an embedded blob through its URI (for example ``file:///reports/q3.xlsx`` or
+    ``app://files/7/q3.xlsx``). The name is only used as the tool file's display name; storage keeps
+    its generated key. Segments that are empty, ``.`` or ``..``, or that hold a separator or a control
+    character after decoding, are ignored.
+    """
+    try:
+        path = urlsplit(uri).path
+    except ValueError:
+        return None
+    name = unquote(posixpath.basename(path)).strip()
+    if not name or name in {".", ".."} or "/" in name or "\\" in name:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        return None
+    return name[:MAX_RESOURCE_FILENAME_LENGTH]
 
 
 def schema_accepts_multiple_types(schema: Mapping[str, Any]) -> bool:
@@ -114,9 +140,11 @@ class MCPTool(Tool):
                             yield self.create_text_message(resource.text)
                         case BlobResourceContents():
                             mime_type = resource.mimeType or "application/octet-stream"
-                            yield self.create_blob_message(
-                                blob=base64.b64decode(resource.blob), meta={"mime_type": mime_type}
-                            )
+                            meta: dict[str, Any] = {"mime_type": mime_type}
+                            filename = filename_from_resource_uri(str(resource.uri))
+                            if filename:
+                                meta["filename"] = filename
+                            yield self.create_blob_message(blob=base64.b64decode(resource.blob), meta=meta)
                         case _:
                             raise ToolInvokeError(f"Unsupported embedded resource type: {type(resource)}")
                 case _:
