@@ -106,7 +106,7 @@ def _persist_message(
 
 
 def _persist_workflow(database: Session, app: App, *, node_type: str | None) -> Workflow:
-    nodes = [] if node_type is None else [{"id": "node", "data": {"type": node_type}}]
+    nodes: list[dict[str, object]] = [] if node_type is None else [{"id": "node", "data": {"type": node_type}}]
     workflow = Workflow.new(
         tenant_id=app.tenant_id,
         app_id=app.id,
@@ -168,7 +168,7 @@ class TestLlmGeneratorCases:
     def database(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
         """Bind the shared SQLite session to the generator's scoped-session interface."""
 
-        registry = scoped_session(lambda: sqlite_session)
+        registry = scoped_session(lambda: sqlite_session)  # pyrefly: ignore[bad-argument-type] - reuse the test session.
         monkeypatch.setattr(llm_generator_module.db, "session", registry)
         try:
             yield sqlite_session
@@ -188,7 +188,7 @@ class TestLlmGeneratorCases:
 
     class TestLLMGenerator:
         @pytest.fixture
-        def mock_model_instance(self):
+        def mock_model_instance(self) -> Iterator[MagicMock]:
             with patch("core.llm_generator.llm_generator.ModelManager.for_tenant") as mock_manager:
                 instance = MagicMock()
                 mock_manager.return_value.get_default_model_instance.return_value = instance
@@ -196,7 +196,7 @@ class TestLlmGeneratorCases:
                 yield instance
 
         @pytest.fixture
-        def model_config_entity(self):
+        def model_config_entity(self) -> ModelConfig:
             return ModelConfig(
                 provider="openai", name="gpt-4", mode=LLMMode.CHAT, completion_params={"temperature": 0.7}
             )
@@ -240,7 +240,7 @@ class TestLlmGeneratorCases:
             )
             assert payload.ended_at >= payload.started_at
 
-        def test_generate_conversation_name_truncated(self, mock_model_instance):
+        def test_generate_conversation_name_truncated(self, mock_model_instance: MagicMock) -> None:
             long_query = "a" * 2100
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = json.dumps({"Your Output": "Short Name"})
@@ -249,7 +249,7 @@ class TestLlmGeneratorCases:
             name = LLMGenerator.generate_conversation_name("tenant_id", long_query, trace_scope=None)
             assert name == "Short Name"
 
-        def test_generate_conversation_name_empty_answer(self, mock_model_instance):
+        def test_generate_conversation_name_empty_answer(self, mock_model_instance: MagicMock) -> None:
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = ""
             mock_model_instance.invoke_llm.return_value = mock_response
@@ -257,7 +257,7 @@ class TestLlmGeneratorCases:
             name = LLMGenerator.generate_conversation_name("tenant_id", "test query", trace_scope=None)
             assert name == "test query"
 
-        def test_generate_conversation_name_json_repair(self, mock_model_instance):
+        def test_generate_conversation_name_json_repair(self, mock_model_instance: MagicMock) -> None:
             mock_response = MagicMock()
             # Invalid JSON that json_repair can fix
             mock_response.message.get_text_content.return_value = "{'Your Output': 'Repaired Name'}"
@@ -266,21 +266,21 @@ class TestLlmGeneratorCases:
             name = LLMGenerator.generate_conversation_name("tenant_id", "test query", trace_scope=None)
             assert name == "Repaired Name"
 
-        def test_generate_conversation_name_not_dict_result(self, mock_model_instance):
+        def test_generate_conversation_name_not_dict_result(self, mock_model_instance: MagicMock) -> None:
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = '["not a dict"]'
             mock_model_instance.invoke_llm.return_value = mock_response
             name = LLMGenerator.generate_conversation_name("tenant_id", "test query", trace_scope=None)
             assert name == "test query"
 
-        def test_generate_conversation_name_no_output_in_dict(self, mock_model_instance):
+        def test_generate_conversation_name_no_output_in_dict(self, mock_model_instance: MagicMock) -> None:
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = '{"something": "else"}'
             mock_model_instance.invoke_llm.return_value = mock_response
             name = LLMGenerator.generate_conversation_name("tenant_id", "test query", trace_scope=None)
             assert name == "test query"
 
-        def test_generate_conversation_name_long_output(self, mock_model_instance):
+        def test_generate_conversation_name_long_output(self, mock_model_instance: MagicMock) -> None:
             long_output = "a" * 100
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = json.dumps({"Your Output": long_output})
@@ -290,7 +290,9 @@ class TestLlmGeneratorCases:
             assert len(name) == 78  # 75 + "..."
             assert name.endswith("...")
 
-        def test_generate_rule_config_no_variable_success(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_no_variable_success(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=True
             )
@@ -302,7 +304,9 @@ class TestLlmGeneratorCases:
             assert result["prompt"] == "Generated Prompt"
             assert result["error"] == ""
 
-        def test_generate_rule_config_no_variable_invoke_error(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_no_variable_invoke_error(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=True
             )
@@ -311,7 +315,9 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_rule_config("tenant_id", payload)
             assert "Failed to generate rule config" in result["error"]
 
-        def test_generate_rule_config_no_variable_exception(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_no_variable_exception(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=True
             )
@@ -321,7 +327,9 @@ class TestLlmGeneratorCases:
             assert "Failed to generate rule config" in result["error"]
             assert "Random error" in result["error"]
 
-        def test_generate_rule_config_with_variable_success(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_with_variable_success(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=False
             )
@@ -343,7 +351,9 @@ class TestLlmGeneratorCases:
             assert result["opening_statement"] == "Opening Statement"
             assert result["error"] == ""
 
-        def test_generate_rule_config_with_variable_step1_error(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_with_variable_step1_error(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=False
             )
@@ -352,7 +362,9 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_rule_config("tenant_id", payload)
             assert "Failed to generate prefix prompt" in result["error"]
 
-        def test_generate_rule_config_with_variable_step2_error(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_with_variable_step2_error(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=False
             )
@@ -365,7 +377,9 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_rule_config("tenant_id", payload)
             assert "Failed to generate variables" in result["error"]
 
-        def test_generate_rule_config_with_variable_step3_error(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_with_variable_step3_error(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=False
             )
@@ -381,7 +395,9 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_rule_config("tenant_id", payload)
             assert "Failed to generate conversation opener" in result["error"]
 
-        def test_generate_rule_config_with_variable_exception(self, mock_model_instance, model_config_entity):
+        def test_generate_rule_config_with_variable_exception(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleGeneratePayload(
                 instruction="test instruction", model_config=model_config_entity, no_variable=False
             )
@@ -391,7 +407,9 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_rule_config("tenant_id", payload)
             assert "Unexpected multi-step error" in result["error"]
 
-        def test_generate_code_python_success(self, mock_model_instance, model_config_entity):
+        def test_generate_code_python_success(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleCodeGeneratePayload(
                 instruction="print hello", code_language="python", model_config=model_config_entity
             )
@@ -403,7 +421,9 @@ class TestLlmGeneratorCases:
             assert result["code"] == "print('hello')"
             assert result["language"] == "python"
 
-        def test_generate_code_javascript_success(self, mock_model_instance, model_config_entity):
+        def test_generate_code_javascript_success(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleCodeGeneratePayload(
                 instruction="console log hello", code_language="javascript", model_config=model_config_entity
             )
@@ -415,7 +435,9 @@ class TestLlmGeneratorCases:
             assert result["code"] == "console.log('hello')"
             assert result["language"] == "javascript"
 
-        def test_generate_code_invoke_error(self, mock_model_instance, model_config_entity):
+        def test_generate_code_invoke_error(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleCodeGeneratePayload(
                 instruction="error", code_language="python", model_config=model_config_entity
             )
@@ -424,7 +446,9 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_code("tenant_id", payload)
             assert "Failed to generate code" in result["error"]
 
-        def test_generate_code_exception(self, mock_model_instance, model_config_entity):
+        def test_generate_code_exception(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleCodeGeneratePayload(
                 instruction="error", code_language="python", model_config=model_config_entity
             )
@@ -433,20 +457,22 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_code("tenant_id", payload)
             assert "Random error" in result["error"]
 
-        def test_generate_qa_document_success(self, mock_model_instance):
+        def test_generate_qa_document_success(self, mock_model_instance: MagicMock) -> None:
             mock_response = _llm_result("QA Document Content")
             mock_model_instance.invoke_llm.return_value = mock_response
 
             result = LLMGenerator.generate_qa_document("tenant_id", "query", "English")
             assert result == "QA Document Content"
 
-        def test_generate_qa_document_type_error(self, mock_model_instance):
+        def test_generate_qa_document_type_error(self, mock_model_instance: MagicMock) -> None:
             mock_model_instance.invoke_llm.return_value = "Not an LLMResult"
 
             with pytest.raises(TypeError, match="Expected LLMResult when stream=False"):
                 LLMGenerator.generate_qa_document("tenant_id", "query", "English")
 
-        def test_generate_structured_output_success(self, mock_model_instance, model_config_entity):
+        def test_generate_structured_output_success(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleStructuredOutputPayload(instruction="generate schema", model_config=model_config_entity)
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = '{"type": "object", "properties": {}}'
@@ -457,7 +483,9 @@ class TestLlmGeneratorCases:
             assert parsed_output["type"] == "object"
             assert result["error"] == ""
 
-        def test_generate_structured_output_json_repair(self, mock_model_instance, model_config_entity):
+        def test_generate_structured_output_json_repair(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleStructuredOutputPayload(instruction="generate schema", model_config=model_config_entity)
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = "{'type': 'object'}"
@@ -467,7 +495,9 @@ class TestLlmGeneratorCases:
             parsed_output = json.loads(result["output"])
             assert parsed_output["type"] == "object"
 
-        def test_generate_structured_output_not_dict_or_list(self, mock_model_instance, model_config_entity):
+        def test_generate_structured_output_not_dict_or_list(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleStructuredOutputPayload(instruction="generate schema", model_config=model_config_entity)
             mock_response = MagicMock()
             mock_response.message.get_text_content.return_value = "true"  # parsed as bool
@@ -476,14 +506,18 @@ class TestLlmGeneratorCases:
             result = LLMGenerator.generate_structured_output("tenant_id", payload)
             assert "Failed to parse structured output" in result["error"]
 
-        def test_generate_structured_output_invoke_error(self, mock_model_instance, model_config_entity):
+        def test_generate_structured_output_invoke_error(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleStructuredOutputPayload(instruction="error", model_config=model_config_entity)
             mock_model_instance.invoke_llm.side_effect = InvokeError("Invoke failed")
 
             result = LLMGenerator.generate_structured_output("tenant_id", payload)
             assert "Invoke failed" in result["error"]
 
-        def test_generate_structured_output_exception(self, mock_model_instance, model_config_entity):
+        def test_generate_structured_output_exception(
+            self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
+        ) -> None:
             payload = RuleStructuredOutputPayload(instruction="error", model_config=model_config_entity)
             mock_model_instance.invoke_llm.side_effect = Exception("Random error")
 
@@ -495,7 +529,7 @@ class TestLlmGeneratorCases:
             database: Session,
             llm_invocation: Mock,
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             llm_invocation.return_value = _llm_result('{"modified": "prompt"}')
 
@@ -519,7 +553,7 @@ class TestLlmGeneratorCases:
             database: Session,
             llm_invocation: Mock,
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             _persist_message(
                 database,
@@ -560,7 +594,7 @@ class TestLlmGeneratorCases:
             database: Session,
             sqlite_session_factory: sessionmaker[Session],
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             workflow_service = WorkflowService(sqlite_session_factory)
 
             with pytest.raises(ValueError, match="App not found"):
@@ -581,7 +615,7 @@ class TestLlmGeneratorCases:
             database: Session,
             sqlite_session_factory: sessionmaker[Session],
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             workflow_service = WorkflowService(sqlite_session_factory)
 
@@ -603,7 +637,7 @@ class TestLlmGeneratorCases:
             database: Session,
             sqlite_session_factory: sessionmaker[Session],
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             workflow_service = WorkflowService(sqlite_session_factory)
 
@@ -626,7 +660,7 @@ class TestLlmGeneratorCases:
             sqlite_session_factory: sessionmaker[Session],
             llm_invocation: Mock,
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             workflow = _persist_workflow(database, app, node_type="llm")
             _persist_node_execution(
@@ -661,7 +695,7 @@ class TestLlmGeneratorCases:
             sqlite_session_factory: sessionmaker[Session],
             llm_invocation: Mock,
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             workflow = _persist_workflow(database, app, node_type="llm")
             _persist_node_execution(database, app, workflow, agent_log=[])
@@ -697,7 +731,7 @@ class TestLlmGeneratorCases:
             llm_invocation: Mock,
             model_config_entity: ModelConfig,
             node_type: str | None,
-        ):
+        ) -> None:
             app = _persist_app(database)
             _persist_workflow(database, app, node_type=node_type)
             workflow_service = WorkflowService(sqlite_session_factory)
@@ -723,7 +757,7 @@ class TestLlmGeneratorCases:
             sqlite_session_factory: sessionmaker[Session],
             llm_invocation: Mock,
             model_config_entity: ModelConfig,
-        ):
+        ) -> None:
             app = _persist_app(database)
             _persist_workflow(database, app, node_type="unknown")
             workflow_service = WorkflowService(sqlite_session_factory)
@@ -758,7 +792,7 @@ class TestLlmGeneratorCases:
             model_config_entity: ModelConfig,
             raw_output: str,
             error_fragment: str,
-        ):
+        ) -> None:
             app = _persist_app(database)
             response = MagicMock()
             response.message.get_text_content.return_value = raw_output
@@ -781,7 +815,7 @@ class TestLlmGeneratorCases:
             model_config_entity: ModelConfig,
             model_error: Exception,
             error_fragment: str,
-        ):
+        ) -> None:
             app = _persist_app(database)
             mock_model_instance.invoke_llm.side_effect = model_error
 
@@ -909,34 +943,34 @@ class TestLlmGeneratorMissingCases:
         return sqlite_session
 
     class TestParseStringList:
-        def test_empty(self):
+        def test_empty(self) -> None:
             assert _parse_string_list("") == []
 
-        def test_no_match(self):
+        def test_no_match(self) -> None:
             assert _parse_string_list("no list here") == []
 
-        def test_valid_json(self):
+        def test_valid_json(self) -> None:
             assert _parse_string_list('["item1", "item2"]') == ["item1", "item2"]
 
-        def test_with_surrounding_text(self):
+        def test_with_surrounding_text(self) -> None:
             assert _parse_string_list('Here is the list: ["a", "b"] enjoy!') == ["a", "b"]
 
-        def test_invalid_json_fallback(self):
+        def test_invalid_json_fallback(self) -> None:
             # json_repair can fix missing quotes
             assert _parse_string_list("[item1, item2]") == ["item1", "item2"]
 
-        def test_completely_invalid_json(self):
+        def test_completely_invalid_json(self) -> None:
             assert _parse_string_list("[{}}]") == []
 
-        def test_not_a_list(self):
+        def test_not_a_list(self) -> None:
             assert _parse_string_list('{"a": "b"}') == []
 
-        def test_filter_non_strings(self):
+        def test_filter_non_strings(self) -> None:
             assert _parse_string_list('["a", 1, "b", {"foo": "bar"}]') == ["a", "b"]
 
     class TestGenerateWorkflowInstructionSuggestions:
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
-        def test_no_default_model(self, mock_for_tenant, monkeypatch: pytest.MonkeyPatch):
+        def test_no_default_model(self, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
             model_manager, _, resolve_default = _model_manager(monkeypatch)
             resolve_default.side_effect = RuntimeError("no default model")
             mock_for_tenant.return_value = model_manager
@@ -945,7 +979,9 @@ class TestLlmGeneratorMissingCases:
 
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
         @patch("core.llm_generator.llm_generator.LLMGenerator._build_suggestion_context")
-        def test_llm_success(self, mock_build_context, mock_for_tenant, monkeypatch: pytest.MonkeyPatch):
+        def test_llm_success(
+            self, mock_build_context: Mock, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
             mock_build_context.return_value = "context"
             model_manager, invocation, _ = _model_manager(monkeypatch)
             invocation.return_value = _llm_generator_missing_llm_result('["idea 1", "idea 2"]')
@@ -957,7 +993,9 @@ class TestLlmGeneratorMissingCases:
 
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
         @patch("core.llm_generator.llm_generator.LLMGenerator._build_suggestion_context")
-        def test_llm_error(self, mock_build_context, mock_for_tenant, monkeypatch: pytest.MonkeyPatch):
+        def test_llm_error(
+            self, mock_build_context: Mock, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
             mock_build_context.return_value = "context"
             model_manager, invocation, _ = _model_manager(monkeypatch)
             invocation.side_effect = RuntimeError("API error")
@@ -969,7 +1007,9 @@ class TestLlmGeneratorMissingCases:
 
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
         @patch("core.llm_generator.llm_generator.LLMGenerator._build_suggestion_context")
-        def test_llm_bad_output(self, mock_build_context, mock_for_tenant, monkeypatch: pytest.MonkeyPatch):
+        def test_llm_bad_output(
+            self, mock_build_context: Mock, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
             mock_build_context.return_value = "context"
             model_manager, invocation, _ = _model_manager(monkeypatch)
             invocation.return_value = _llm_generator_missing_llm_result("Not a list")
@@ -981,7 +1021,7 @@ class TestLlmGeneratorMissingCases:
 
     @pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
     class TestBuildSuggestionContext:
-        def test_both_success(self, dataset_session: Session, monkeypatch: pytest.MonkeyPatch):
+        def test_both_success(self, dataset_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
             now = datetime.now()
             dataset_session.add_all(
                 (
@@ -1029,7 +1069,7 @@ class TestLlmGeneratorMissingCases:
                 '- provider/tool2 [provider_id="provider"; tool_name="tool2"] — Second tool'
             ) in result
 
-        def test_both_fail(self, dataset_session: Session, monkeypatch: pytest.MonkeyPatch):
+        def test_both_fail(self, dataset_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
             def fail_query(_orm_execute_state: object) -> None:
                 raise SQLAlchemyError("DB error")
 
@@ -1045,7 +1085,7 @@ class TestLlmGeneratorMissingCases:
                 event.remove(dataset_session, "do_orm_execute", fail_query)
 
     class TestWorkflowServiceInterface:
-        def test_real_workflow_service_exposes_protocol_methods(self):
+        def test_real_workflow_service_exposes_protocol_methods(self) -> None:
             from core.llm_generator.llm_generator import WorkflowServiceInterface
 
             service: WorkflowServiceInterface = WorkflowService(sessionmaker())

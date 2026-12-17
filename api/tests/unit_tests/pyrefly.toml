@@ -43,7 +43,6 @@ project-excludes = [
   "services/test_workflow_persistence.py",
   "core/workflow/test_node_factory.py",
   "core/app/workflow/layers/test_observability.py",
-  "core/llm_generator/test_llm_generator.py",
   "core/mcp/auth/test_auth_flow.py",
   "core/mcp/client/test_sse_client.py",
   "core/mcp/client/test_streamable_client.py",
