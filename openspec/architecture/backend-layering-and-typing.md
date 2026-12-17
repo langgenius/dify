@@ -179,11 +179,14 @@ unknown fields (`extra="forbid"`) and repeat the constraints of the query they b
 patterns, ranges); malformed input is answered 400 before any downstream call and MUST NOT fall
 back to a default. Data read back from a cache or from a serialised column is external too: it is
 validated on read, an invalid cache entry is a miss, and a trusted internal reference is rebuilt
-from validated database state after a payload or async boundary.
+from validated database state after a payload or async boundary. Settings read from the
+environment are external as well: a check that relates several of them MUST run on the parsed
+fields (an `after` model validator), never on the raw input.
 
 **Why.** A typo in a query parameter is silently ignored and returns an unfiltered list; a
 malformed cursor travels downstream and comes back as an outage; a cache entry written by an older
-version crashes the request that reads it.
+version crashes the request that reads it. A check on raw settings compares strings: a valid
+configuration is refused at startup and an invalid one is accepted.
 
 **Evidence.**
 
@@ -199,14 +202,18 @@ version crashes the request that reads it.
   downstream constraints, so a bad cursor is an invalid argument rather than an outage"; list
   query models forbid unknown parameters.
 - `214cdfd6fae` fix: reject empty user_input_form items instead of raising IndexError (#37671).
+- `569c593240f` feat: Add InterSystems IRIS vector database support (#29480) — a `before` model
+  validator compared the pool bounds as raw strings, so `3`/`10` was refused, `10`/`3` was
+  accepted and a single bound raised `TypeError` (#48545). The check now runs on parsed fields.
 
 **Test case.** `api/tests/unit_tests/core/helper/test_provider_cache.py` ›
 `test_get_treats_invalid_entries_as_cache_misses`;
 `api/tests/unit_tests/core/workflow/test_environment_variables.py` ›
 `test_load_environment_variables_rejects_invalid_mapping_shapes`;
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
-`test_unknown_parameters_and_malformed_cursors_are_a_400_and_nothing_is_forwarded`; ruff TID251
-in `make lint`.
+`test_unknown_parameters_and_malformed_cursors_are_a_400_and_nothing_is_forwarded`;
+`api/tests/unit_tests/configs/middleware/vdb/test_iris_config.py` ›
+`test_connection_pool_bounds_read_from_environment`; ruff TID251 in `make lint`.
 
 ### DIFY-ARCH-08 — Time is UTC, converted through the shared helpers
 
