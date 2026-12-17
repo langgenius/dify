@@ -87,6 +87,12 @@ def _cloud_config(module, **overrides):
     return module.ElasticSearchConfig.model_validate(values)
 
 
+def _build_vector(module, **config_overrides):
+    """Construct the vector through its public __init__ using the fake Elasticsearch client."""
+    return module.ElasticSearchVector(
+        "collection_1", _regular_config(module, **config_overrides), attributes=["doc_id"]
+    )
+
 @pytest.mark.parametrize(
     ("values", "message"),
     [
@@ -104,7 +110,7 @@ def test_elasticsearch_config_validation(elasticsearch_module, values, message):
 
 
 def test_init_client_cloud_configuration(elasticsearch_module):
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
+    vector = _build_vector(elasticsearch_module)
     client = MagicMock()
     client.ping.return_value = True
 
@@ -120,7 +126,7 @@ def test_init_client_cloud_configuration(elasticsearch_module):
 
 
 def test_init_client_regular_https_and_http_fallback(elasticsearch_module):
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
+    vector = _build_vector(elasticsearch_module)
     client = MagicMock()
     client.ping.return_value = True
 
@@ -147,7 +153,7 @@ def test_init_client_regular_https_and_http_fallback(elasticsearch_module):
 
 
 def test_init_client_connection_failures(elasticsearch_module):
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
+    vector = _build_vector(elasticsearch_module)
 
     client = MagicMock()
     client.ping.return_value = False
@@ -183,8 +189,7 @@ def test_init_get_version_and_check_version(elasticsearch_module):
     check_version.assert_called_once()
     assert vector._attributes == ["doc_id"]
 
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
-    vector._client = MagicMock()
+    vector = _build_vector(elasticsearch_module)
     vector._client.info.return_value = {"version": {"number": "8.13.2-SNAPSHOT"}}
     assert vector._get_version() == "8.13.2"
 
@@ -197,8 +202,7 @@ def test_init_get_version_and_check_version(elasticsearch_module):
 
 
 def test_crud_methods_and_get_type(elasticsearch_module):
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
-    vector._collection_name = "collection_1"
+    vector = _build_vector(elasticsearch_module)
     vector._client = MagicMock()
     vector._client.indices = SimpleNamespace(refresh=MagicMock(), delete=MagicMock())
     vector._get_uuids = MagicMock(return_value=["id-1", "id-2"])
@@ -271,8 +275,7 @@ def test_delete_only_ignores_missing_index(elasticsearch_module, japanese, statu
         vector_class = importlib.reload(ja_module).ElasticSearchJaVector
     else:
         vector_class = elasticsearch_module.ElasticSearchVector
-    vector = vector_class.__new__(vector_class)
-    vector._collection_name = "collection_1"
+    vector = vector_class("collection_1", _regular_config(elasticsearch_module), attributes=["doc_id"])
     response = TransportApiResponse(
         ApiResponseMeta(
             status=status,
@@ -300,8 +303,7 @@ def test_delete_only_ignores_missing_index(elasticsearch_module, japanese, statu
 
 
 def test_search_by_vector_and_full_text(elasticsearch_module):
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
-    vector._collection_name = "collection_1"
+    vector = _build_vector(elasticsearch_module)
     vector._client = MagicMock()
 
     vector._client.search.return_value = {
@@ -367,8 +369,7 @@ def test_create_and_create_collection_paths(elasticsearch_module, monkeypatch: p
     monkeypatch.setattr(elasticsearch_module.redis_client, "lock", MagicMock(return_value=lock))
     monkeypatch.setattr(elasticsearch_module.redis_client, "set", MagicMock())
 
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
-    vector._collection_name = "collection_1"
+    vector = _build_vector(elasticsearch_module)
     vector._client = MagicMock()
     vector._client.indices = SimpleNamespace(exists=MagicMock(return_value=False), create=MagicMock())
 
@@ -379,8 +380,7 @@ def test_create_and_create_collection_paths(elasticsearch_module, monkeypatch: p
     vector.create_collection.assert_called_once()
     vector.add_texts.assert_called_once_with(docs, [[0.1]])
 
-    vector = elasticsearch_module.ElasticSearchVector.__new__(elasticsearch_module.ElasticSearchVector)
-    vector._collection_name = "collection_1"
+    vector = _build_vector(elasticsearch_module)
     vector._client = MagicMock()
     vector._client.indices = SimpleNamespace(exists=MagicMock(return_value=False), create=MagicMock())
 
