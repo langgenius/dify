@@ -154,7 +154,7 @@ Knowledge pipeline and snippet editors SHALL exclude App user authentication fro
 
 ### Requirement: Reset App user authorization when transferring tools into knowledge pipelines or snippets
 
-Pasting or importing tools into a knowledge pipeline or snippet, including creating a snippet from a selection and inserting a snippet into a pipeline, SHALL reset App user authorization to the workspace default in the destination. The transfer SHALL discard the user authorization settings and test connection, preserve workspace connections and references between transferred nodes, and leave the source unchanged.
+Pasting or importing tools into a knowledge pipeline or snippet in Studio, including creating a snippet from a selection and inserting a snippet into a pipeline, SHALL reset App user authorization to the workspace default in the destination. The transfer SHALL discard the user authorization settings and test connection, preserve workspace connections and references between transferred nodes, and leave the source unchanged.
 
 #### Scenario: Paste tools into a knowledge pipeline or snippet
 
@@ -171,8 +171,9 @@ Pasting or importing tools into a knowledge pipeline or snippet, including creat
 
 #### Scenario: Import tools into a knowledge pipeline or snippet
 
-- **WHEN** a member imports a knowledge pipeline or snippet containing tools with App user and workspace authorization
-- **THEN** only the App user connections reset to the workspace default and their test connections and user settings are discarded
+- **WHEN** a member imports a knowledge pipeline or snippet in Studio containing tools with App user and workspace authorization
+- **THEN** Studio resets only the imported draft's App user connections to the workspace default and discards their test connections and user settings
+- **AND** Studio skips the additional save when no App user tools are present
 
 ### Requirement: Validate and resolve end-user tool authentication
 

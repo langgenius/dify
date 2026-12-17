@@ -320,7 +320,6 @@ class PipelineDslImportService:
         workflow = (
             dsl.require_workflow()
             .without_viewport()
-            .without_app_user_auth()
             .with_dataset_references(partial(_restore_reference, context.active_workspace_id))
         )
         knowledge_index_nodes = workflow.knowledge_index_nodes()

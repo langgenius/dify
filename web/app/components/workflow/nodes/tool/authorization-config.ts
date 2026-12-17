@@ -6,6 +6,7 @@ import type {
   AuthorizationTab,
 } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import { BlockEnum } from '../../types'
+import { isGraphNode } from '../../utils/published-workflow'
 import { ToolCredentialSource } from './types'
 
 export type ToolAuthorizationData = Pick<
@@ -74,4 +75,21 @@ export function getTransferredToolData(
     if (sourceId) return { ...data, reuse_node_id: sourceId }
   }
   return data
+}
+
+// Keep the original reference when the imported draft needs no follow-up save.
+export function getImportedToolGraph<T extends Record<string, unknown>>(
+  graph: T,
+  resourceKind: Exclude<EditorResource['kind'], 'app'>,
+): T {
+  if (!Array.isArray(graph.nodes)) return graph
+  let changed = false
+  const nodes = graph.nodes.map((node: unknown) => {
+    if (!isGraphNode(node)) return node
+    const data = getTransferredToolData(node.data, resourceKind)
+    if (data === node.data) return node
+    changed = true
+    return { ...node, data }
+  })
+  return changed ? { ...graph, nodes } : graph
 }

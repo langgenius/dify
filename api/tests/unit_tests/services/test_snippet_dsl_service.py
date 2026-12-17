@@ -568,52 +568,6 @@ def test_import_existing_snippet_accepts_owned_workflow_file_through_real_file_v
     assert persisted_draft.graph_dict == new_graph
 
 
-# spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
-def test_snippet_import_resets_only_app_user_tools(
-    service: SnippetDslService, snippets: SnippetService, sqlite_session: Session
-) -> None:
-    """Import a tool graph and verify the saved draft keeps compatible connections and references."""
-    snippet = _snippet()
-    sqlite_session.add(snippet)
-    sqlite_session.commit()
-    source = {
-        "type": "tool",
-        "credential_source": "end_user",
-        "end_user_auth": {"allowed_credential_types": ["api-key"], "purpose": "Search"},
-        "test_credential_id": "test-key",
-        "tool_name": "search",
-    }
-    workspace = {
-        "id": "shared",
-        "data": {"type": "tool", "credential_source": "workspace", "credential_id": "shared-key"},
-    }
-    reuse = {"id": "reuse", "data": {"type": "tool", "credential_source": "reuse_node", "reuse_node_id": "source"}}
-    graph: dict[str, object] = {"nodes": [{"id": "source", "data": source}, workspace, reuse], "edges": []}
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content=yaml.safe_dump(
-            {
-                "kind": "snippet",
-                "version": "0.2.0",
-                "snippet": {"name": "Imported"},
-                "workflow": {"graph": graph},
-            }
-        ),
-        snippet_id=snippet.id,
-    )
-
-    assert result.status == ImportStatus.COMPLETED
-    draft = snippets.get_draft_workflow(snippet)
-    assert draft is not None
-    assert draft.graph_dict["nodes"] == [
-        {"id": "source", "data": {"type": "tool", "credential_source": "workspace", "tool_name": "search"}},
-        workspace,
-        reuse,
-    ]
-
-
 def test_import_snippet_passes_dependencies_to_create_or_update(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

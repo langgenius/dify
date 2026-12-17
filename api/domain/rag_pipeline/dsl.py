@@ -5,7 +5,7 @@ Invariants:
 - A ``PipelineDsl`` exists only for a document whose envelope is valid: a mapping with a text version and
   pipeline data. Its workflow is validated separately, because an import that needs confirmation is held
   without looking at the workflow.
-- The workflow graph and variables stay JSON mappings whose unknown keys
+- The workflow graph and variables are stored verbatim, so they stay JSON mappings whose unknown keys
   survive. Transformations return new values and never change their input.
 - Everything here is decided from values alone. Nothing performs I/O.
 """
@@ -23,7 +23,6 @@ from domain.rag_pipeline.errors import (
     PipelineDslSyntaxError,
     PipelineDslWorkflowError,
 )
-from domain.workflow.tool_authorization import without_app_user_auth
 from graphon.enums import BuiltinNodeTypes
 
 CURRENT_PIPELINE_DSL_VERSION = "0.1.0"
@@ -75,10 +74,6 @@ class PipelineWorkflowDsl:
     def without_viewport(self) -> Self:
         """Drop the source canvas position, which must not decide the imported pipeline's first view."""
         return self._with_graph({key: value for key, value in self.graph.items() if key != "viewport"})
-
-    def without_app_user_auth(self) -> Self:
-        """Reset App user tools to the workspace default in a copy of the validated graph."""
-        return self._with_graph(without_app_user_auth(self.graph))
 
     def with_dataset_references(self, restore: Callable[[object], str | None]) -> Self:
         """Replace exported knowledge base references in retrieval nodes with the ids ``restore`` returns.
