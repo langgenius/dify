@@ -388,15 +388,20 @@ class AppPackageService(RosterAgentPackageReader):
         include_secret: bool = False,
         workflow_id: str | None = None,
         preserve_agent_bindings: bool = False,
+        keep_schedules: bool = False,
         may_bundle: Callable[[App], bool],
     ) -> RosterAgentPackageExport:
-        """Export an App with the workflows it calls; ``may_bundle`` admits each called workflow's App."""
+        """Export an App with the workflows it calls; ``may_bundle`` admits each called workflow's App.
+
+        ``keep_schedules`` keeps the App's schedule trigger settings instead of resetting them.
+        """
         prepared, resources = self._prepare_export(
             workspace_skills=workspace_skills,
             app_model=app_model,
             include_secret=include_secret,
             workflow_id=workflow_id,
             preserve_agent_bindings=preserve_agent_bindings,
+            keep_schedules=keep_schedules,
         )
         workflow_tools = self._export_workflow_tools(
             workspace_skills=workspace_skills,
@@ -425,6 +430,7 @@ class AppPackageService(RosterAgentPackageReader):
         include_secret: bool,
         workflow_id: str | None,
         preserve_agent_bindings: bool,
+        keep_schedules: bool = False,
     ) -> tuple[AppDslExportData, AgentPackageResourceExporter]:
         resources = AgentPackageResourceExporter(storage_backend=storage)
         with session_factory.create_session() as session:
@@ -435,6 +441,7 @@ class AppPackageService(RosterAgentPackageReader):
                 workflow_id=workflow_id,
                 resource_exporter=resources,
                 preserve_agent_bindings=preserve_agent_bindings,
+                keep_schedules=keep_schedules,
             )
             metadata = [prepared.data["app"]]
             if isinstance(prepared.data.get("site"), dict):

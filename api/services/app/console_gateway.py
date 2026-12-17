@@ -522,6 +522,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             include_secret=options.include_secret,
             workflow_id=options.workflow_id,
             preserve_agent_bindings=options.preserve_agent_bindings,
+            keep_schedules=options.keep_schedules,
             may_bundle=lambda called_app: options.bundle_workflow_tools and self._may_export_app(context, called_app),
         )
 

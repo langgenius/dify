@@ -209,7 +209,10 @@ class CopyAppParams(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class AppExportOptions:
-    """``bundle_workflow_tools`` off leaves every workflow the app calls as a tool a plain reference."""
+    """``bundle_workflow_tools`` off leaves every workflow the app calls as a tool a plain reference.
+
+    ``keep_schedules`` keeps schedule trigger settings, which a shareable export resets to the default.
+    """
 
     format: Literal["yaml", "ifpkg"] | None = None
     include_secret: bool = False
@@ -217,6 +220,7 @@ class AppExportOptions:
     version_id: UUID | None = None
     preserve_agent_bindings: bool = False
     bundle_workflow_tools: bool = True
+    keep_schedules: bool = False
 
 
 @dataclass(frozen=True, slots=True)

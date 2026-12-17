@@ -1141,8 +1141,13 @@ class AppDslService:
         version_id: uuid.UUID | None = None,
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
+        keep_schedules: bool = False,
     ) -> AppDslExportData:
-        """Load App and Site data, optionally retaining roster references for duplication."""
+        """Load App and Site data, optionally retaining roster references for duplication.
+
+        ``keep_schedules`` keeps each schedule trigger's settings; otherwise they are reset to the default,
+        so a shared DSL does not carry the source app's timing.
+        """
         app_mode = AppMode.value_of(app_model.mode)
 
         if app_mode == AppMode.AGENT:
@@ -1179,6 +1184,7 @@ class AppDslService:
                 session=session,
                 resource_exporter=resource_exporter,
                 preserve_agent_bindings=preserve_agent_bindings,
+                keep_schedules=keep_schedules,
             )
         else:
             dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
@@ -1222,6 +1228,7 @@ class AppDslService:
         workflow_id: str | None = None,
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
+        keep_schedules: bool = False,
     ) -> list[str]:
         """
         Append workflow export data
@@ -1292,7 +1299,7 @@ class AppDslService:
             if not include_secret and data_type == BuiltinNodeTypes.AGENT:
                 for tool in node_data.get("agent_parameters", {}).get("tools", {}).get("value", []):
                     tool.pop("credential_id", None)
-            if data_type == TRIGGER_SCHEDULE_NODE_TYPE:
+            if data_type == TRIGGER_SCHEDULE_NODE_TYPE and not keep_schedules:
                 # override the config with the default config
                 node_data["config"] = TriggerScheduleNode.get_default_config()["config"]
             if data_type == TRIGGER_WEBHOOK_NODE_TYPE:

@@ -1222,7 +1222,12 @@ _DATASET_ID = "44444444-4444-4444-4444-444444444444"
 
 
 def _export_nodes(
-    monkeypatch: pytest.MonkeyPatch, session: Session, nodes: list[dict[str, object]], *, include_secret: bool
+    monkeypatch: pytest.MonkeyPatch,
+    session: Session,
+    nodes: list[dict[str, object]],
+    *,
+    include_secret: bool,
+    keep_schedules: bool = False,
 ) -> list[dict[str, object]]:
     workflow = _workflow(graph={"nodes": nodes, "edges": []})
     monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
@@ -1233,10 +1238,20 @@ def _export_nodes(
         app_model=_app(mode=AppMode.WORKFLOW),
         include_secret=include_secret,
         session=session,
+        keep_schedules=keep_schedules,
     )
     workflow_export = exported["workflow"]
     assert isinstance(workflow_export, dict)
     return [node["data"] for node in workflow_export["graph"]["nodes"]]
+
+
+def test_workflow_export_can_keep_schedule_settings(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    config = {"mode": "cron", "cron": "0 9 * * 1"}
+    nodes: list[dict[str, object]] = [{"id": "schedule", "data": {"type": "trigger-schedule", "config": config}}]
+
+    (schedule,) = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, keep_schedules=True)
+
+    assert schedule["config"] == config
 
 
 @pytest.mark.parametrize("include_secret", [False, True])
