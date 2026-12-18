@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
+import { renderFeature } from '@/app/components/base/features/new-feature-panel/__tests__/feature-browser-test-env'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { setupFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
-import { renderFeature } from '../../__tests__/feature-browser-test-env'
-import AnnotationCtrlButton from '../annotation-ctrl-button'
+import AddAnswerAnnotationButton from '../add-answer-annotation-button'
 
 // The contract requires a UUID app id.
 const appId = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a'
@@ -31,7 +31,7 @@ function Answer({ answer = 'test answer' }: { answer?: string }) {
   return (
     <>
       <output aria-label="Added annotation">{added}</output>
-      <AnnotationCtrlButton
+      <AddAnswerAnnotationButton
         appId={appId}
         messageId="msg-1"
         query="test query"
@@ -94,31 +94,27 @@ it('marks the cached annotation list and export stale after adding from the answ
   expect(queryClient.getQueryState(exportKey)?.isInvalidated).toBe(true)
 })
 
-// https://github.com/langgenius/dify/issues/46103: GridMask intercepts the Close control.
-it('opens the real quota modal instead of posting an annotation and restores trigger focus', async () => {
+it('offers the workspace owner an upgrade at the annotation limit and restores trigger focus', async () => {
   const { screen } = await renderFeature(
     <Answer />,
     {},
     {
       systemFeatures: { deployment_edition: 'CLOUD' },
+      currentWorkspace: { role: 'owner' },
       features: { annotation_quota_limit: { size: 100, limit: 100 } },
     },
   )
   const trigger = screen.getByRole('button', { name: 'Add annotation' })
   await trigger.click()
-  const dialog = screen.getByRole('dialog')
-  await expect.element(dialog.getByText('Upgrade your plan to', { exact: true })).toBeVisible()
+  const dialog = screen.getByRole('dialog', { name: 'Annotation limit reached' })
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      'This workspace has reached the annotation limit for its current plan. Upgrade to add more annotations.',
+    )
+  await expect.element(dialog.getByRole('button', { name: 'Upgrade plan' })).toBeEnabled()
   expect(fake.console.apps.byAppId.annotations.post).not.toHaveBeenCalled()
-  const close = dialog.getByRole('button', { name: 'Close', exact: true })
-  await expect.element(close).toBeVisible()
-  const button = close.element()
-  const bounds = button.getBoundingClientRect()
-  expect(
-    button.contains(
-      document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2),
-    ),
-  ).toBe(true)
-  await close.click()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   await expect.element(trigger).toHaveFocus()
 })

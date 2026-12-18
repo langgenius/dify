@@ -23,7 +23,7 @@ import {
 import { noop } from 'es-toolkit/function'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import Chat from '@/app/components/base/chat/chat'
@@ -67,7 +67,6 @@ type IDetailPanel = {
 }
 
 function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetailPanel) {
-  const chatAnnotationControls = useChatAnnotationControls()
   const MIN_ITEMS_FOR_SCROLL_LOADING = 8
   const SCROLL_DEBOUNCE_MS = 200
   const { data: timezone } = useQuery({

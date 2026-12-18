@@ -1,8 +1,8 @@
 import type { ChatProps } from '@/app/components/base/chat/chat'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
+import AddAnswerAnnotationButton from './add-answer-annotation-button'
 import EditAnnotationDialog from './edit-annotation-modal'
 
 export function useAnnotationQuotaReached() {
@@ -14,10 +14,7 @@ export function useAnnotationQuotaReached() {
   return data === true
 }
 
-export function useChatAnnotationControls() {
-  const quotaReached = useAnnotationQuotaReached()
-  return useMemo<NonNullable<ChatProps['annotationControls']>>(
-    () => ({ canCreate: !quotaReached, EditAnnotation: EditAnnotationDialog }),
-    [quotaReached],
-  )
-}
+export const chatAnnotationControls = {
+  AddAnnotation: AddAnswerAnnotationButton,
+  EditAnnotation: EditAnnotationDialog,
+} satisfies NonNullable<ChatProps['annotationControls']>

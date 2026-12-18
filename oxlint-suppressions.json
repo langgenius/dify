@@ -1173,11 +1173,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button.tsx": {
-    "dify/feature-boundary": {
-      "count": 2
-    }
-  },
   "web/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal.tsx": {
     "dify/feature-boundary": {
       "count": 3

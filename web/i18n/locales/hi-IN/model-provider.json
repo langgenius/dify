@@ -75,6 +75,7 @@
   "modelProvider.loadBalancingDescription": "कई सेट्स की साख के साथ दबाव कम करें।",
   "modelProvider.loadBalancingInfo": "डिफ़ॉल्ट रूप से, लोड बैलेंसिंग राउंड-रॉबिन रणनीति का उपयोग करता है। यदि रेट लिमिटिंग ट्रिगर हो जाती है, तो 1 मिनट का कूलडाउन पीरियड लागू होगा।",
   "modelProvider.loadBalancingLeastKeyWarning": "लोड बैलेंसिंग सक्षम करने के लिए कम से कम 2 कुंजियों को सक्षम होना चाहिए।",
+  "modelProvider.loadBalancingPlanRestriction": "फ़िलहाल सिर्फ़ डिफ़ॉल्ट क्रेडेंशियल का इस्तेमाल हो रहा है। अगर आपने पहले लोड बैलेंसिंग कॉन्फ़िगर की थी, तो अपग्रेड के बाद आपका सहेजा गया कॉन्फ़िगरेशन बहाल हो जाएगा।",
   "modelProvider.loadPresets": "प्रस्ताव प्रस्तुत करें",
   "modelProvider.model": "मॉडल",
   "modelProvider.modelHasBeenDeprecated": "यह मॉडल अप्रचलित हो गया है",

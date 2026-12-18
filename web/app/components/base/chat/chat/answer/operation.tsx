@@ -22,7 +22,6 @@ import { memo, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Log from '@/app/components/base/chat/chat/log'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
 import NewAudioButton from '@/app/components/base/new-audio-button'
 import { useChatConfigContext } from '../context'
 
@@ -42,7 +41,7 @@ export type AnswerActionPosition = 'auto' | 'below'
 const feedbackTooltipClassName = 'max-w-65'
 const answerActiveFlexClassName = 'group-hover:flex group-has-[[data-popup-open]]:flex'
 const answerActiveBlockClassName = 'group-hover:block group-has-[[data-popup-open]]:block'
-const feedbackActionsClassName =
+const focusableActionsClassName =
   'flex pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100'
 const accentPressedClassName =
   'data-pressed:bg-state-accent-active data-pressed:text-text-accent data-pressed:hover:bg-state-accent-active-alt'
@@ -176,10 +175,11 @@ function Operation({
     !isOpeningStatement && config?.supportFeedback && !!onFeedback && !!config?.supportAnnotation
   const canManageAnnotation =
     !readonly && !!onAnnotationAdded && !!onAnnotationEdited && !!onAnnotationRemoved
+  const AddAnnotation = annotationControls?.AddAnnotation
   const EditAnnotation = annotationControls?.EditAnnotation
   const shouldShowAnnotationAction =
     canManageAnnotation &&
-    (annotation?.id ? !!EditAnnotation : annotationControls?.canCreate) &&
+    (annotation?.id ? !!EditAnnotation : !!AddAnnotation) &&
     hasPublicContent &&
     !!config?.supportAnnotation &&
     !!config.annotation_reply?.enabled &&
@@ -297,7 +297,7 @@ function Operation({
             <div
               className={cn(
                 'ms-1 items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs',
-                hasUserFeedback ? 'flex' : feedbackActionsClassName,
+                hasUserFeedback ? 'flex' : focusableActionsClassName,
               )}
             >
               {hasUserFeedback ? (
@@ -375,7 +375,7 @@ function Operation({
             <div
               className={cn(
                 'ms-1 items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs',
-                hasAdminFeedback || hasUserFeedback ? 'flex' : feedbackActionsClassName,
+                hasAdminFeedback || hasUserFeedback ? 'flex' : focusableActionsClassName,
               )}
             >
               {displayUserFeedback?.rating && (
@@ -496,8 +496,13 @@ function Operation({
         {!isOpeningStatement && (
           <div
             className={cn(
-              'ms-1 hidden items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs',
-              answerActiveFlexClassName,
+              'ms-1 items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs',
+              shouldShowAnnotationAction && !annotation?.id
+                ? cn(
+                    focusableActionsClassName,
+                    'absolute group-hover:static focus-within:static has-[[data-popup-open]]:static',
+                  )
+                : cn('hidden', answerActiveFlexClassName),
             )}
             data-testid="operation-actions"
           >
@@ -533,15 +538,17 @@ function Operation({
                   onRemoved={() => onAnnotationRemoved?.(index)}
                 />
               ) : (
-                <AnnotationCtrlButton
-                  appId={config?.appId || ''}
-                  messageId={id}
-                  query={question}
-                  answer={content}
-                  onAdded={(id, authorName) =>
-                    onAnnotationAdded?.(id, authorName, question, content, index)
-                  }
-                />
+                AddAnnotation && (
+                  <AddAnnotation
+                    appId={config?.appId || ''}
+                    messageId={id}
+                    query={question}
+                    answer={content}
+                    onAdded={(id, authorName) =>
+                      onAnnotationAdded?.(id, authorName, question, content, index)
+                    }
+                  />
+                )
               ))}
           </div>
         )}

@@ -1,7 +1,5 @@
 'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
-import type { DialogHandle } from '@langgenius/dify-ui/dialog'
-import type { RefObject } from 'react'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,14 +13,11 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { noop, useMutation, useQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
-import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { deploymentEditionAtom } from '@/features/system-features/state'
+import { AnnotationCreationLimitDialog } from '@/app/components/billing/annotation-full/creation-limit-dialog'
 import { LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
@@ -128,33 +123,6 @@ const OperationsMenu = ({
         {t(($) => $['table.header.clearAll'], { ns: 'appAnnotation' })}
       </MenuItem>
     </>
-  )
-}
-
-function AnnotationCreationLimitDialog({
-  handle,
-  finalFocus,
-}: {
-  handle: DialogHandle
-  finalFocus: RefObject<HTMLElement | null>
-}) {
-  const { t } = useTranslation(['billing'])
-  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const canUpgrade = deploymentEdition === 'CLOUD' && isWorkspaceManager
-
-  return (
-    <PlanLimitDialog
-      handle={handle}
-      finalFocus={finalFocus}
-      title={t(($) => $['planLimit.annotationTitle'])}
-      description={
-        canUpgrade
-          ? t(($) => $['planLimit.annotationUpgradeDescription'])
-          : t(($) => $['planLimit.annotationContactAdminDescription'])
-      }
-      upgradeLabelKey={canUpgrade ? undefined : null}
-    />
   )
 }
 

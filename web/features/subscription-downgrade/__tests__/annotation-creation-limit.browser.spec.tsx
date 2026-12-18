@@ -1,9 +1,8 @@
-import type { ComponentProps } from 'react'
 import { noop } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
-import { useChatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import HeaderOptions from '@/app/components/app/annotation/header-opts'
 import Operation from '@/app/components/base/chat/chat/answer/operation'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
@@ -124,15 +123,13 @@ it.each(['owner', 'admin'] as const)(
   },
 )
 
-function QuotaAwareChat(props: ComponentProps<typeof ChatContextProvider>) {
-  const annotationControls = useChatAnnotationControls()
-  return <ChatContextProvider {...props} annotationControls={annotationControls} />
-}
-
-it('hides creation from chat answers and keeps existing annotations editable', async () => {
+it('opens the limit dialog from chat answers and keeps existing annotations editable', async () => {
   const { wrapper: QueryProvider } = createConsoleQueryWrapper({
+    currentWorkspace: { role: 'normal' },
     features: { annotation_quota_limit: { size: 10, limit: 10 } },
+    systemFeatures: { deployment_edition: 'CLOUD' },
   })
+  const { wrapper: UrlState } = createNuqsTestWrapper()
   const config = createChatConfigFixture({
     appId: TEST_APP_ID,
     supportAnnotation: true,
@@ -148,38 +145,49 @@ it('hides creation from chat answers and keeps existing annotations editable', a
   const i18n = await createEnglishI18n()
   const screen = await render(
     <QueryProvider>
-      <I18nextProvider i18n={i18n}>
-        <QuotaAwareChat
-          chatList={[unannotated, annotated]}
-          config={config}
-          onAnnotationAdded={noop}
-          onAnnotationEdited={noop}
-          onAnnotationRemoved={noop}
-        >
-          {[unannotated, annotated].map((item, index) => (
-            <article key={item.id} aria-label={item.id} className="group relative m-4 h-24">
-              <p>{item.content}</p>
-              <Operation
-                item={item}
-                question={question}
-                index={index}
-                maxSize={300}
-                contentWidth={150}
-                hasWorkflowProcess={false}
-              />
-            </article>
-          ))}
-        </QuotaAwareChat>
-      </I18nextProvider>
+      <UrlState>
+        <I18nextProvider i18n={i18n}>
+          <ChatContextProvider
+            chatList={[unannotated, annotated]}
+            config={config}
+            annotationControls={chatAnnotationControls}
+            onAnnotationAdded={noop}
+            onAnnotationEdited={noop}
+            onAnnotationRemoved={noop}
+          >
+            {[unannotated, annotated].map((item, index) => (
+              <article key={item.id} aria-label={item.id} className="group relative m-4 h-24">
+                <p>{item.content}</p>
+                <Operation
+                  item={item}
+                  question={question}
+                  index={index}
+                  maxSize={300}
+                  contentWidth={150}
+                  hasWorkflowProcess={false}
+                />
+              </article>
+            ))}
+          </ChatContextProvider>
+        </I18nextProvider>
+      </UrlState>
     </QueryProvider>,
   )
 
   const unannotatedAnswer = screen.getByRole('article', { name: unannotated.id })
   await unannotatedAnswer.hover()
-  await expect.element(unannotatedAnswer.getByRole('button', { name: 'Copy' })).toBeVisible()
+  const trigger = unannotatedAnswer.getByRole('button', { name: 'Add annotation' })
+  await trigger.click()
+  const quotaDialog = screen.getByRole('dialog', { name: 'Annotation limit reached' })
   await expect
-    .element(unannotatedAnswer.getByRole('button', { name: 'Add annotation' }))
+    .element(quotaDialog)
+    .toHaveAccessibleDescription(billing['planLimit.annotationContactAdminDescription'])
+  await expect
+    .element(quotaDialog.getByRole('button', { name: 'Upgrade plan' }))
     .not.toBeInTheDocument()
+  await quotaDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.element(quotaDialog).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
 
   const annotatedAnswer = screen.getByRole('article', { name: annotated.id })
   await annotatedAnswer.hover()

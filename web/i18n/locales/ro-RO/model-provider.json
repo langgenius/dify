@@ -75,6 +75,7 @@
   "modelProvider.loadBalancingDescription": "Reduceți presiunea cu mai multe seturi de acreditări.",
   "modelProvider.loadBalancingInfo": "În mod implicit, echilibrarea încărcării utilizează strategia Round-robin. Dacă se declanșează limitarea ratei, se va aplica o perioadă de reactivare de 1 minut.",
   "modelProvider.loadBalancingLeastKeyWarning": "Pentru a activa echilibrarea încărcării trebuie activate cel puțin 2 chei.",
+  "modelProvider.loadBalancingPlanRestriction": "În prezent se folosesc doar datele de autentificare implicite. Dacă ai configurat anterior echilibrarea sarcinii, configurația salvată va fi restaurată după ce treci la un plan superior.",
   "modelProvider.loadPresets": "Încarcă presetări",
   "modelProvider.model": "Model",
   "modelProvider.modelHasBeenDeprecated": "Acest model a fost depreciat",

@@ -20,6 +20,14 @@ import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
 import { useStableCallback } from './use-stable-callback'
 
+export type AddChatAnnotationProps = {
+  appId: string
+  messageId?: string
+  query: string
+  answer: string
+  onAdded: (annotationId: string, authorName: string) => void
+}
+
 export type ChatProps = {
   answerActionPosition?: AnswerActionPosition
   isTryApp?: boolean
@@ -48,7 +56,7 @@ export type ChatProps = {
   answerIcon?: ReactNode
   allToolIcons?: Record<string, ToolIcon>
   annotationControls?: {
-    canCreate: boolean
+    AddAnnotation?: ComponentType<AddChatAnnotationProps>
     EditAnnotation: ComponentType<{
       appId: string
       annotationId: string

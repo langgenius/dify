@@ -3,7 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 
 export function AlertActionsDemo() {
   return (
-    <Alert type="warning" className="w-full max-w-90">
+    <Alert type="warning" size="lg" className="w-full max-w-90">
       <AlertTitle>Knowledge base index is out of date.</AlertTitle>
       <AlertDescription>
         Three documents changed since the last sync. Re-index to include the latest edits in

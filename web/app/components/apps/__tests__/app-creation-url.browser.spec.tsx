@@ -273,9 +273,12 @@ const withCloudAppQuota = (size: number, limit: number) => ({
   systemFeatures: { deployment_edition: 'CLOUD' as const },
 })
 
-it('offers pricing to the workspace owner when usage exceeds the app limit', async () => {
-  const { screen } = await setup('/apps', withCloudAppQuota(7, 5))
-  await expect.element(screen.getByText('Active app limit reached')).toBeVisible()
+it.each([1, 5])('offers pricing when usage exceeds the shared limit of %i', async (limit) => {
+  const { screen } = await setup('/apps', withCloudAppQuota(7, limit))
+  await expect.element(screen.getByText('Active app and agent limit reached')).toBeVisible()
+  await expect
+    .element(screen.getByText(`Your plan allows up to ${limit} active apps and agents combined.`))
+    .toBeVisible()
   await expect.element(screen.getByText('Some apps are disabled.')).not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Upgrade', exact: true }).click()
   await expect.poll(currentUrl).toBe('/apps?pricing=open')
@@ -288,7 +291,7 @@ it.each([true, false])(
       ...withCloudAppQuota(7, 5),
       currentWorkspace: { role: canUpgrade ? 'owner' : 'editor' },
     })
-    await expect.element(screen.getByText('Active app limit reached')).toBeVisible()
+    await expect.element(screen.getByText('Active app and agent limit reached')).toBeVisible()
     const upgrade = screen.getByRole('button', { name: 'Upgrade', exact: true })
     await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
 

@@ -9,6 +9,7 @@ import type {
   ModelProvider,
 } from '../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -20,9 +21,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import s from '@/app/components/custom/style.module.css'
 import AddCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/add-credential-in-load-balancing'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -350,16 +349,21 @@ const ModelLoadBalancingConfigs = ({
       </div>
 
       {restrictedByPlan && (
-        <GridMask canvasClassName="rounded-xl!">
-          <div className="mt-2 flex h-14 items-center justify-between rounded-xl border-[0.5px] border-components-panel-border px-4 shadow-md">
-            <div className={cn('text-gradient text-sm/tight font-semibold', s.textGradient)}>
-              {canUpgrade
-                ? t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })
-                : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
-            </div>
-            {canUpgrade && <UpgradeBtn />}
-          </div>
-        </GridMask>
+        <Alert type="info" size="lg" role="note" className="mt-3">
+          <AlertTitle>
+            {canUpgrade
+              ? t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
+          </AlertTitle>
+          <p className="system-xs-regular wrap-break-word text-text-tertiary">
+            {t(($) => $['modelProvider.loadBalancingPlanRestriction'], { ns: 'modelProvider' })}
+          </p>
+          {canUpgrade && (
+            <AlertActions>
+              <UpgradeBtn size="custom" className="ms-auto h-8 rounded-lg px-2.5" />
+            </AlertActions>
+          )}
+        </Alert>
       )}
     </>
   )

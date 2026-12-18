@@ -12,6 +12,8 @@ type AlertProps = React.ComponentProps<'div'> & {
    * The tone of the message, which sets its icon, color, and default `role`.
    */
   type: 'info' | 'success' | 'warning' | 'error'
+  /** Changes the padding and content spacing. @default 'sm' */
+  size?: 'sm' | 'lg'
 }
 type AlertTitleProps = useRender.ComponentProps<'div'>
 type AlertDescriptionProps = useRender.ComponentProps<'div'>
@@ -33,13 +35,14 @@ type AlertCloseProps = Omit<
  * Sets `role="alert"` when `type="error"` and `role="status"` otherwise; pass `role` explicitly
  * when an error is already present on load.
  */
-function Alert({ type, className, children, role, ...props }: AlertProps) {
+function Alert({ type, size = 'sm', className, children, role, ...props }: AlertProps) {
   return (
     <div
       role={role ?? (type === 'error' ? 'alert' : 'status')}
       data-type={type}
+      data-size={size}
       className={cn(
-        'group/alert relative flex items-start gap-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]',
+        'group/alert relative flex items-start gap-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px] data-[size=lg]:gap-2 data-[size=lg]:p-3.5',
         className,
       )}
       {...props}
@@ -48,14 +51,15 @@ function Alert({ type, className, children, role, ...props }: AlertProps) {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-[-0.5px] bg-linear-108 to-background-gradient-mask-transparent opacity-40 rtl:bg-linear-252',
+          'absolute inset-[-0.5px] to-background-gradient-mask-transparent opacity-40',
+          size === 'lg' ? 'bg-linear-100 rtl:bg-linear-260' : 'bg-linear-108 rtl:bg-linear-252',
           'group-data-[type=info]/alert:from-components-badge-status-light-normal-halo',
           'group-data-[type=success]/alert:from-components-badge-status-light-success-halo',
           'group-data-[type=warning]/alert:from-components-badge-status-light-warning-halo',
           'group-data-[type=error]/alert:from-components-badge-status-light-error-halo',
         )}
       />
-      <div className="relative flex shrink-0 items-center justify-center p-1">
+      <div className="relative flex shrink-0 items-center justify-center p-1 group-data-[size=lg]/alert:p-0">
         <span
           aria-hidden="true"
           className={cn(
@@ -67,7 +71,7 @@ function Alert({ type, className, children, role, ...props }: AlertProps) {
           )}
         />
       </div>
-      <div className="relative flex min-w-0 flex-1 flex-col gap-0.5 py-1 has-data-dify-alert-close:pe-6.5">
+      <div className="relative flex min-w-0 flex-1 flex-col gap-0.5 py-1 group-data-[size=lg]/alert:gap-1 group-data-[size=lg]/alert:py-0 has-data-dify-alert-close:pe-6.5">
         {children}
       </div>
     </div>
@@ -114,7 +118,13 @@ function AlertDescription({ className, render, ...props }: AlertDescriptionProps
  */
 function AlertActions({ className, ...props }: AlertActionsProps) {
   return (
-    <div className={cn('flex flex-wrap items-start gap-1 pt-1 pb-0.5', className)} {...props} />
+    <div
+      className={cn(
+        'flex flex-wrap items-start gap-1 pt-1 pb-0.5 group-data-[size=lg]/alert:pt-2 group-data-[size=lg]/alert:pb-0',
+        className,
+      )}
+      {...props}
+    />
   )
 }
 

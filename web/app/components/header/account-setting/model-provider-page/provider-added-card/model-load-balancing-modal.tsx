@@ -28,11 +28,13 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import SwitchCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/switch-credential-in-load-balancing'
 import { toast } from '@/app/notifications'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
 import { useRefreshModel } from '../hooks'
@@ -63,6 +65,7 @@ const ModelLoadBalancingModal = ({
   onSave,
 }: ModelLoadBalancingModalProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const modelCredentialLabelId = useId()
   const { doingAction, deleteModel, openConfirmDelete, closeConfirmDelete, handleConfirmDelete } =
     useAuth(provider, configurateMethod, currentCustomConfigurationModelFixedFields, {
@@ -208,6 +211,11 @@ const ModelLoadBalancingModal = ({
   const canSaveModelSettings =
     hasLoadBalancingEntitlement === true ||
     (hasLoadBalancingEntitlement === false && !providerFormSchemaPredefined)
+  const saveClosesDialog =
+    deploymentEdition === 'CLOUD' &&
+    hasLoadBalancingEntitlement === false &&
+    providerFormSchemaPredefined
+  const saveLabel = t(($) => $['operation.save'], { ns: 'common' })
   const saveBlockedByCredentialChange =
     doingAction ||
     pendingDraftSyncs > 0 ||
@@ -495,20 +503,27 @@ const ModelLoadBalancingModal = ({
                 <DialogClose render={<Button />} disabled={loading}>
                   {t(($) => $['operation.cancel'], { ns: 'common' })}
                 </DialogClose>
-                <Button
-                  variant="primary"
-                  onClick={handleSave}
-                  loading={loading}
-                  disabled={
-                    !canSaveModelSettings ||
-                    (hasLoadBalancingEntitlement &&
-                      draftConfig.enabled &&
-                      (draftConfig?.configs.filter((config) => config.enabled).length ?? 0) < 2) ||
-                    saveBlockedByCredentialChange
-                  }
-                >
-                  {t(($) => $['operation.save'], { ns: 'common' })}
-                </Button>
+                {saveClosesDialog ? (
+                  <DialogClose render={<Button variant="primary" />} disabled={loading}>
+                    {saveLabel}
+                  </DialogClose>
+                ) : (
+                  <Button
+                    variant="primary"
+                    onClick={handleSave}
+                    loading={loading}
+                    disabled={
+                      !canSaveModelSettings ||
+                      (hasLoadBalancingEntitlement &&
+                        draftConfig.enabled &&
+                        (draftConfig?.configs.filter((config) => config.enabled).length ?? 0) <
+                          2) ||
+                      saveBlockedByCredentialChange
+                    }
+                  >
+                    {saveLabel}
+                  </Button>
+                )}
               </DialogFooter>
             </>
           )}

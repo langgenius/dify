@@ -1,28 +1,23 @@
 'use client'
-import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import type { AddChatAnnotationProps } from '@/app/components/base/chat/chat'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
+import { AnnotationCreationLimitDialog } from '@/app/components/billing/annotation-full/creation-limit-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 
-type AnnotationCtrlButtonProps = {
-  appId: string
-  messageId?: string
-  query: string
-  answer: string
-  onAdded: (annotationId: string, authorName: string) => void
-}
-export default function AnnotationCtrlButton({
+export default function AddAnswerAnnotationButton({
   query,
   answer,
   appId,
   messageId,
   onAdded,
-}: AnnotationCtrlButtonProps) {
+}: AddChatAnnotationProps) {
   const { t } = useTranslation(['appDebug', 'common'])
   const { data: annotationQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -31,6 +26,7 @@ export default function AnnotationCtrlButton({
   )
   const isAnnotationQuotaUnavailable = annotationQuota === undefined
   const isAnnotationFull = annotationQuota !== undefined && isQuotaReached(annotationQuota)
+  const [creationLimitDialog] = useState(() => createDialogHandle())
   // The mutation's cache policy refreshes the annotation list, its export and the quota.
   const creation = useMutation(consoleQuery.apps.byAppId.annotations.post.mutationOptions())
   if (!answer) return null
@@ -60,18 +56,21 @@ export default function AnnotationCtrlButton({
       <span aria-hidden className="i-ri-file-edit-line size-4" />
     </IconButton>
   )
-  const action = (
-    <Tooltip>
-      <TooltipTrigger render={isAnnotationFull ? <DialogTrigger render={button} /> : button} />
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-  return isAnnotationFull ? (
-    <Dialog>
-      {action}
-      <AnnotationFullContent />
-    </Dialog>
-  ) : (
-    action
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            isAnnotationFull ? (
+              <DialogTrigger handle={creationLimitDialog} render={button} />
+            ) : (
+              button
+            )
+          }
+        />
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      {isAnnotationFull && <AnnotationCreationLimitDialog handle={creationLimitDialog} />}
+    </>
   )
 }

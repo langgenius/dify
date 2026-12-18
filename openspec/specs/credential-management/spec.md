@@ -125,6 +125,12 @@ The first saved model provider credential SHALL become active and switch the pro
 - **WHEN** an execution runs
 - **THEN** the credential marked default is selected, or the oldest stored credential if none is marked default
 
+#### Scenario: Save dismisses read-only model settings on a restricted Cloud plan
+
+- **GIVEN** a Cloud workspace's plan does not support load balancing and a model uses the provider-managed credential
+- **WHEN** a member opens the model settings and selects Save
+- **THEN** Save dismisses the settings with the same effect as Cancel
+
 ### Requirement: Refresh and resolve credentials when used
 
 When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility.
