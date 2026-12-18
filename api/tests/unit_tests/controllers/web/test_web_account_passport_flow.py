@@ -48,7 +48,7 @@ class IdentityFlow:
     signer: PassportService
     accounts: WebAccounts
     services: ApplicationServices
-    reader_only_passport: WebPassportService
+    reader_only_passport: WebPassportService[tuple[App, EndUser]]
     app_sessions: PassportWebAppSessionGateway
 
 
@@ -94,7 +94,7 @@ def identity_flow(
         identities=identity,
     )
 
-    def service(enabled: bool) -> WebPassportService:
+    def service(enabled: bool) -> WebPassportService[tuple[App, EndUser]]:
         return WebPassportService(
             passports=WebPassportRepository(
                 session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())

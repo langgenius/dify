@@ -73,7 +73,7 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 class MigrationServices:
     connection_selections: ConnectionSelectionService
     web_identity: WebIdentityService
-    web_passport: WebPassportService
+    web_passport: WebPassportService[tuple[App, EndUser]]
     end_user_connections: ConnectionService
     web_migration: WebMigrationService
     web_login_handoff: WebLoginHandoffService

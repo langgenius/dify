@@ -419,7 +419,7 @@ _MODE_FAILURES = [
     (_MODE_PATH, httpx.ReadTimeout("internal_policy_marker")),
     (_MODE_PATH, EnterpriseServiceError("internal_policy_marker")),
 ]
-_USER_FAILURES = [
+_USER_FAILURES: list[tuple[str, dict[str, object] | str]] = [
     (_PERMISSION_PATH, {"result": "false"}),
     (_PERMISSION_PATH, {"result": {"allowed": False}}),
     (_PERMISSION_PATH, {"result": None}),

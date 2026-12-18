@@ -5,7 +5,7 @@ import logging
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Literal, override
+from typing import Literal, Never, override
 from uuid import uuid4
 
 import pytest
@@ -749,7 +749,7 @@ def test_schema_failure_falls_back_without_logging_provider_details(
     services = _audio_services(runtime)
     monkeypatch.setattr(module, "application_services", lambda: services)
 
-    def fail_schema(_self, **_kwargs):
+    def fail_schema(_self: PluginModelClient, **_kwargs: object) -> Never:
         raise ValueError("internal_schema_marker")
 
     monkeypatch.setattr(PluginModelClient, "get_model_schema", fail_schema)
