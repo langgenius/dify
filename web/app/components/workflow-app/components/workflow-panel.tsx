@@ -23,7 +23,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 
-const MessageLogModal = dynamic(() => import('@/app/components/base/message-log-modal'), {
+const MessageLogModal = dynamic(() => import('@/app/components/workflow/run/message-log-modal'), {
   ssr: false,
 })
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
