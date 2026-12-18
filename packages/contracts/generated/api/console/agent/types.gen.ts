@@ -592,6 +592,7 @@ export type AgentLogListResponse = {
 }
 
 export type ConsoleCallLogsResponse = {
+  caller_location?: CallLogLocation | null
   detail?: ConsoleCallLogDetail | null
   page?: CallLogPage | null
   raw?: ExternalTraceRawResponse | null
@@ -614,6 +615,7 @@ export type AgentLogMessageListResponse = {
 }
 
 export type MessageDetailResponse = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   annotation?: ConversationAnnotation | null
   annotation_hit_history?: ConversationAnnotationHitHistory | null
@@ -1421,6 +1423,19 @@ export type AgentLogConversationItemResponse = {
   user_rate?: number | null
 }
 
+export type CallLogLocation = {
+  agent_id?: string | null
+  app_id?: string | null
+  call_id?: string | null
+  conversation_id?: string | null
+  message_id?: string | null
+  node_execution_id?: string | null
+  node_id?: string | null
+  source_call_id?: string | null
+  surface: CallLogSurface
+  workflow_run_id?: string | null
+}
+
 export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
@@ -1440,6 +1455,7 @@ export type ConsoleCallLogDetail = {
   reply_state: CallReplyState
   status: CallLogStatus
   status_details: CallLogStatusDetails
+  status_message?: string | null
   target_execution?: NativeCallLogResponse | null
   target_icon?: CallTargetIcon | null
   target_id: string
@@ -1523,6 +1539,29 @@ export type AgentLogMessageItemResponse = {
   total_price: string
   total_tokens: number
   updated_at?: number | null
+}
+
+export type CallLogExchange = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  has_more?: boolean
+  input?: JsonValue
+  input_gap?: CallInputGap | null
+  last_sequence?: number
+  messages?: Array<CallLogMessage>
+  next_sequence?: number
+  output?: JsonValue
+  previous_call_id?: string | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  status_message?: string | null
+  target_icon?: CallTargetIcon | null
+  target_id: string
+  target_kind: TargetKind
+  target_name?: string | null
+  task_name?: string | null
 }
 
 export type AgentThought = {
@@ -2163,6 +2202,8 @@ export type AgentLogExportFilters = {
 
 export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 
+export type CallLogSurface = 'agent_app' | 'native_agent' | 'workflow' | 'workflow_last_run'
+
 export type ConsoleCallLogFile = {
   availability: CallLogFileAvailability
   download_url?: string | null
@@ -2195,19 +2236,6 @@ export type CallLogMessage = {
   role: CallLogMessageRole
   sequence: number
   type: CallLogMessageType
-}
-
-export type CallLogLocation = {
-  agent_id?: string | null
-  app_id?: string | null
-  call_id?: string | null
-  conversation_id?: string | null
-  message_id?: string | null
-  node_execution_id?: string | null
-  node_id?: string | null
-  source_call_id?: string | null
-  surface: CallLogSurface
-  workflow_run_id?: string | null
 }
 
 export type CallReplyState = 'no_reply' | 'pending' | 'received'
@@ -2839,8 +2867,6 @@ export type CallLogMessageType =
   | 'needs_input'
   | 'progress'
   | 'supplement'
-
-export type CallLogSurface = 'agent_app' | 'native_agent' | 'workflow' | 'workflow_last_run'
 
 export type CallLogAuthorization = {
   path?: string | null

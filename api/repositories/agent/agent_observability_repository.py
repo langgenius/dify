@@ -1961,7 +1961,7 @@ class SQLAlchemyAgentObservabilityRepository:
         Each child conversation uses its context ID. The context pins the immediate
         caller across continuations, even when the root Agent or Workflow differs.
         """
-        visible = self._caller_visibility(context)
+        visible = self.visible_caller_ids(context)
         if visible is not None and not visible:
             return {}
         statement = (
@@ -1985,7 +1985,7 @@ class SQLAlchemyAgentObservabilityRepository:
         with self._session_factory() as session:
             return _caller_display_rows(session, context.active_workspace_id, session.execute(statement).tuples().all())
 
-    def _caller_visibility(self, context: RequestContext) -> frozenset[str] | None:
+    def visible_caller_ids(self, context: RequestContext) -> frozenset[str] | None:
         """Resolve the current directory scope outside all transactions. Treat failure as no visibility."""
         try:
             visible = self._visible_agent_ids(context)
@@ -1997,7 +1997,7 @@ class SQLAlchemyAgentObservabilityRepository:
     def _filter_visibility(self, context: RequestContext, sources: tuple[str, ...]) -> frozenset[str] | None:
         """Avoid a visibility lookup unless the explicit filter requires it."""
         return (
-            self._caller_visibility(context)
+            self.visible_caller_ids(context)
             if any(s.strip().lower().startswith("caller:") for s in sources)
             else frozenset()
         )
@@ -2174,7 +2174,7 @@ class SQLAlchemyAgentObservabilityRepository:
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:
         """Return available sources after closing their database session."""
-        visible = self._caller_visibility(context)
+        visible = self.visible_caller_ids(context)
         with self._runtime(context, agent_id) as (session, app):
             return AgentObservabilityQueries(session, visible_callers=visible).list_log_sources(
                 app=app, agent_id=agent_id

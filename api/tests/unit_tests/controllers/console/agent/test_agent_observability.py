@@ -44,12 +44,15 @@ from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from machinery.context import RequestContext
 from models import Account
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentStatus
 from models.agent_call import AgentCall, AgentCallContext
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
 from models.model import App, AppMode, IconType, MessageAgentThought
+from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
+from services.agent.observability_contracts import AgentLogExportQuery
 from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_conversation, make_message
@@ -336,7 +339,9 @@ def test_agent_chat_history_and_logs_return_persisted_activity_without_tracing(h
 # spec: agent-v2-conversation-runtime/read-a-continued-delegation
 # spec: agent-v2-conversation-runtime/show-the-immediate-caller-in-a-nested-delegation
 # spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
-def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness: Harness) -> None:
+def test_agent_logs_distinguish_direct_and_continued_child_conversations(
+    harness: Harness, sqlite_engine: Engine
+) -> None:
     """Attribute both turns to their immediate caller without disclosing its IDs or logs."""
     agent_id, app_id, direct_id, _ = _persist_native_activity_message(harness)
     caller, caller_app = harness.create_agent(name="Procurement")
@@ -481,6 +486,44 @@ def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness
         headers=harness.headers,
     )
     assert export.get_json()["counts"] == {"log_count": 1, "row_count": 2}
+    context = RequestContext("request", None, harness.account_id, harness.tenant_id)
+    visible = {caller}
+    repo = SQLAlchemyAgentObservabilityRepository(session_factory=harness.sessions, visible_agent_ids=lambda _: visible)
+
+    def install_function(connection: Connection, _record: object, _proxy: object) -> None:
+        connection.create_function("CONVERT_TZ", 3, lambda x, _from, _to: x)
+
+    event.listen(sqlite_engine, "checkout", install_function)
+    try:
+        for selector, conversations, messages in (
+            (caller_key, {context_id}, 2),
+            (direct_key, {direct_id}, 1),
+            (source["id"], {direct_id, context_id}, 3),
+        ):
+            query = AgentLogExportQuery(sources=(selector,), start=None, end=None, end_user_ids=())
+            filters = repo.resolve_log_export_filters(context, agent_id, query)
+            exported = list(repo.iter_export_rows(tenant_id=harness.tenant_id, agent_id=agent_id, filters=filters))
+            assert len(exported) == messages
+            assert {record.conversation_id for record in exported} == conversations
+            with config_overrides_context(DB_TYPE="mysql"):
+                response = harness.client.get(
+                    f"/console/api/agent/{agent_id}/statistics/summary",
+                    query_string={"source": selector},
+                    headers=harness.headers,
+                )
+            assert response.status_code == HTTPStatus.OK
+            assert response.get_json()["summary"]["total_messages"] == messages
+    finally:
+        event.remove(sqlite_engine, "checkout", install_function)
+
+    visible.clear()
+    denied_query = AgentLogExportQuery(sources=(caller_key,), start=None, end=None, end_user_ids=())
+    counts = repo.count_export_logs(context, agent_id, denied_query)
+    assert counts is not None
+    assert counts.row_count == 0
+    with pytest.raises(ValueError, match="Unsupported Agent log source"):
+        repo.resolve_log_export_filters(context, agent_id, denied_query)
+    assert "Procurement" not in json.dumps(repo.list_log_sources(context, agent_id))
 
     for path in (base, detail_path):
         filtered = harness.client.get(f"{path}?sources=webapp:{uuid4()}", headers=harness.headers)

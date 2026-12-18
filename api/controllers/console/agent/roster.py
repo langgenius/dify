@@ -206,8 +206,9 @@ class AgentLogMessagesQuery(BaseModel):
     sources: list[str] = Field(
         default_factory=list,
         description=(
-            "Filter by one or more source IDs, e.g. webapp:<app_id> "
-            "or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported."
+            "Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. "
+            "Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. "
+            "Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported."
         ),
     )
     sort_by: str = Field(default="updated_at", description="Sort by created_at or updated_at")

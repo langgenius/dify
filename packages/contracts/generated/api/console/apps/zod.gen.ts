@@ -4091,6 +4091,57 @@ export const zExternalTraceCaptureResponse = z.object({
 })
 
 /**
+ * CallInputGap
+ *
+ * Display data for a native child that concluded without the requested input.
+ */
+export const zCallInputGap = z.object({
+  artifacts: z.array(zJsonValue),
+  completed_work: z.string(),
+  missing_input: z.string(),
+  reason: z.enum(['parent_input_timeout', 'parent_input_unavailable', 'parent_input_unconfirmed']),
+})
+
+/**
+ * CallReplyState
+ */
+export const zCallReplyState = z.enum(['no_reply', 'pending', 'received'])
+
+/**
+ * CallLogStatus
+ */
+export const zCallLogStatus = z.enum([
+  'authorization_required',
+  'dispatching',
+  'failed',
+  'input_required',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * CallTargetIcon
+ *
+ * Display-only icon of an admitted target. Uploaded images use a signed URL.
+ */
+export const zCallTargetIcon = z.object({
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: zIconType,
+  icon_url: z.string().nullish(),
+})
+
+/**
+ * TargetKind
+ */
+export const zTargetKind = z.enum(['dify', 'external', 'temporary'])
+
+/**
  * SimpleAccount
  */
 export const zSimpleAccount = z.object({
@@ -4496,15 +4547,31 @@ export const zWorkflowRunForLogResponse = z.object({
 })
 
 /**
- * CallInputGap
- *
- * Display data for a native child that concluded without the requested input.
+ * CallLogSurface
  */
-export const zCallInputGap = z.object({
-  artifacts: z.array(zJsonValue),
-  completed_work: z.string(),
-  missing_input: z.string(),
-  reason: z.enum(['parent_input_timeout', 'parent_input_unavailable', 'parent_input_unconfirmed']),
+export const zCallLogSurface = z.enum([
+  'agent_app',
+  'native_agent',
+  'workflow',
+  'workflow_last_run',
+])
+
+/**
+ * CallLogLocation
+ *
+ * An admitted Console address for one particular Call.
+ */
+export const zCallLogLocation = z.object({
+  agent_id: z.string().nullish(),
+  app_id: z.string().nullish(),
+  call_id: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  message_id: z.string().nullish(),
+  node_execution_id: z.string().nullish(),
+  node_id: z.string().nullish(),
+  source_call_id: z.string().nullish(),
+  surface: zCallLogSurface,
+  workflow_run_id: z.string().nullish(),
 })
 
 /**
@@ -4514,45 +4581,6 @@ export const zCallLogTraceResponse = z.object({
   reason: z.string().nullish(),
   state: z.string(),
 })
-
-/**
- * CallReplyState
- */
-export const zCallReplyState = z.enum(['no_reply', 'pending', 'received'])
-
-/**
- * CallLogStatus
- */
-export const zCallLogStatus = z.enum([
-  'authorization_required',
-  'dispatching',
-  'failed',
-  'input_required',
-  'not_executed',
-  'outcome_unknown',
-  'queued',
-  'running',
-  'stop_unconfirmed',
-  'stopped',
-  'succeeded',
-])
-
-/**
- * CallTargetIcon
- *
- * Display-only icon of an admitted target. Uploaded images use a signed URL.
- */
-export const zCallTargetIcon = z.object({
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: zIconType,
-  icon_url: z.string().nullish(),
-})
-
-/**
- * TargetKind
- */
-export const zTargetKind = z.enum(['dify', 'external', 'temporary'])
 
 /**
  * AgentCallTraceLink
@@ -5488,6 +5516,119 @@ export const zConversationLogExportLatestResponse = z.object({
 })
 
 /**
+ * CallLogMessageRole
+ */
+export const zCallLogMessageRole = z.enum(['parent', 'subagent'])
+
+/**
+ * CallLogMessageType
+ */
+export const zCallLogMessageType = z.enum([
+  'authorization_required',
+  'input_required',
+  'input_unavailable',
+  'needs_input',
+  'progress',
+  'supplement',
+])
+
+/**
+ * CallLogMessage
+ */
+export const zCallLogMessage = z.object({
+  created_at: z.iso.datetime(),
+  payload: zJsonValue.optional(),
+  role: zCallLogMessageRole,
+  sequence: z.int(),
+  type: zCallLogMessageType,
+})
+
+/**
+ * CallLogAuthorization
+ *
+ * Retained provider action with an optional verified help path.
+ */
+export const zCallLogAuthorization = z.object({
+  path: z.string().nullish(),
+  path_available: z.boolean(),
+  reason: z.string().nullish(),
+})
+
+/**
+ * CallLogStatusDetails
+ *
+ * Independent lifecycle facts; business replies are only in Input, Output and Messages.
+ */
+export const zCallLogStatusDetails = z.object({
+  authorization: zCallLogAuthorization.nullish(),
+  cancel_dispatched_at: z.iso.datetime().nullish(),
+  deadline_at: z.iso.datetime().nullish(),
+  last_execution_state: z.string().nullish(),
+  lifecycle_status: zCallStatus,
+  reason: z.string().nullish(),
+  stop_confirmed_at: z.iso.datetime().nullish(),
+  stop_confirmed_source: z.string().nullish(),
+  stop_requested_at: z.iso.datetime().nullish(),
+  stop_requested_reason: z.string().nullish(),
+  terminal_at: z.iso.datetime().nullish(),
+  wait_ended_at: z.iso.datetime().nullish(),
+  wait_ended_reason: z.string().nullish(),
+})
+
+/**
+ * CallLogExchange
+ *
+ * Handoff fields shared by runtime Thinking and admitted Console Call logs.
+ */
+export const zCallLogExchange = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  has_more: z.boolean().optional().default(false),
+  input: zJsonValue.optional(),
+  input_gap: zCallInputGap.nullish(),
+  last_sequence: z.int().optional().default(0),
+  messages: z.array(zCallLogMessage).optional(),
+  next_sequence: z.int().optional().default(0),
+  output: zJsonValue.optional(),
+  previous_call_id: z.string().nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  status_message: z.string().nullish(),
+  target_icon: zCallTargetIcon.nullish(),
+  target_id: z.string(),
+  target_kind: zTargetKind,
+  target_name: z.string().nullish(),
+  task_name: z.string().nullish(),
+})
+
+/**
+ * CallLogSummary
+ */
+export const zCallLogSummary = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  last_sequence: z.int().optional().default(0),
+  previous_call_id: z.string().nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  target_id: z.string(),
+  target_kind: zTargetKind,
+  task_name: z.string().nullish(),
+})
+
+/**
+ * CallLogPage
+ */
+export const zCallLogPage = z.object({
+  items: z.array(zCallLogSummary).optional(),
+  next_call_id: z.string().nullish(),
+})
+
+/**
  * ToolCallLimitMetadata
  *
  * Usage at this call's dispatch boundary and its authoritative disposition.
@@ -5543,6 +5684,7 @@ export const zAgentThought = z.object({
  * MessageDetail
  */
 export const zMessageDetail = z.object({
+  agent_calls: z.array(zCallLogExchange).optional(),
   agent_thoughts: z.array(zAgentThought),
   annotation: zConversationAnnotation.nullish(),
   annotation_hit_history: zConversationAnnotationHitHistory.nullish(),
@@ -5903,94 +6045,6 @@ export const zConsoleCallLogFile = z.object({
 })
 
 /**
- * CallLogMessageRole
- */
-export const zCallLogMessageRole = z.enum(['parent', 'subagent'])
-
-/**
- * CallLogMessageType
- */
-export const zCallLogMessageType = z.enum([
-  'authorization_required',
-  'input_required',
-  'input_unavailable',
-  'needs_input',
-  'progress',
-  'supplement',
-])
-
-/**
- * CallLogMessage
- */
-export const zCallLogMessage = z.object({
-  created_at: z.iso.datetime(),
-  payload: zJsonValue.optional(),
-  role: zCallLogMessageRole,
-  sequence: z.int(),
-  type: zCallLogMessageType,
-})
-
-/**
- * CallLogSurface
- */
-export const zCallLogSurface = z.enum([
-  'agent_app',
-  'native_agent',
-  'workflow',
-  'workflow_last_run',
-])
-
-/**
- * CallLogLocation
- *
- * An admitted Console address for one particular Call.
- */
-export const zCallLogLocation = z.object({
-  agent_id: z.string().nullish(),
-  app_id: z.string().nullish(),
-  call_id: z.string().nullish(),
-  conversation_id: z.string().nullish(),
-  message_id: z.string().nullish(),
-  node_execution_id: z.string().nullish(),
-  node_id: z.string().nullish(),
-  source_call_id: z.string().nullish(),
-  surface: zCallLogSurface,
-  workflow_run_id: z.string().nullish(),
-})
-
-/**
- * CallLogAuthorization
- *
- * Retained provider action with an optional verified help path.
- */
-export const zCallLogAuthorization = z.object({
-  path: z.string().nullish(),
-  path_available: z.boolean(),
-  reason: z.string().nullish(),
-})
-
-/**
- * CallLogStatusDetails
- *
- * Independent lifecycle facts; business replies are only in Input, Output and Messages.
- */
-export const zCallLogStatusDetails = z.object({
-  authorization: zCallLogAuthorization.nullish(),
-  cancel_dispatched_at: z.iso.datetime().nullish(),
-  deadline_at: z.iso.datetime().nullish(),
-  last_execution_state: z.string().nullish(),
-  lifecycle_status: zCallStatus,
-  reason: z.string().nullish(),
-  stop_confirmed_at: z.iso.datetime().nullish(),
-  stop_confirmed_source: z.string().nullish(),
-  stop_requested_at: z.iso.datetime().nullish(),
-  stop_requested_reason: z.string().nullish(),
-  terminal_at: z.iso.datetime().nullish(),
-  wait_ended_at: z.iso.datetime().nullish(),
-  wait_ended_reason: z.string().nullish(),
-})
-
-/**
  * ConsoleCallLogDetail
  */
 export const zConsoleCallLogDetail = z.object({
@@ -6012,6 +6066,7 @@ export const zConsoleCallLogDetail = z.object({
   reply_state: zCallReplyState,
   status: zCallLogStatus,
   status_details: zCallLogStatusDetails,
+  status_message: z.string().nullish(),
   target_execution: zNativeCallLogResponse.nullish(),
   target_icon: zCallTargetIcon.nullish(),
   target_id: z.string(),
@@ -6023,34 +6078,10 @@ export const zConsoleCallLogDetail = z.object({
 })
 
 /**
- * CallLogSummary
- */
-export const zCallLogSummary = z.object({
-  call_id: z.string(),
-  context_id: z.string().nullish(),
-  created_at: z.iso.datetime(),
-  last_sequence: z.int().optional().default(0),
-  previous_call_id: z.string().nullish(),
-  reply_state: zCallReplyState,
-  status: zCallLogStatus,
-  status_details: zCallLogStatusDetails,
-  target_id: z.string(),
-  target_kind: zTargetKind,
-  task_name: z.string().nullish(),
-})
-
-/**
- * CallLogPage
- */
-export const zCallLogPage = z.object({
-  items: z.array(zCallLogSummary).optional(),
-  next_call_id: z.string().nullish(),
-})
-
-/**
  * ConsoleCallLogsResponse
  */
 export const zConsoleCallLogsResponse = z.object({
+  caller_location: zCallLogLocation.nullish(),
   detail: zConsoleCallLogDetail.nullish(),
   page: zCallLogPage.nullish(),
   raw: zExternalTraceRawResponse.nullish(),
@@ -7008,6 +7039,7 @@ export const zHumanInputContent = z.object({
  * MessageDetailResponse
  */
 export const zMessageDetailResponse = z.object({
+  agent_calls: z.array(zCallLogExchange).optional(),
   agent_thoughts: z.array(zAgentThought),
   annotation: zConversationAnnotation.nullish(),
   annotation_hit_history: zConversationAnnotationHitHistory.nullish(),

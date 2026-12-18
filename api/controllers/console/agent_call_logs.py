@@ -28,7 +28,14 @@ from fields.base import ResponseModel
 from machinery.context import RequestContext
 from repositories.agent_calls.log_sources import NativeLogTarget
 from repositories.agent_calls.tracing import usage_id
-from services.agent_calls.contracts import CallNotFoundError, CallStatus, InvalidAgentCallError, ParentScope, TargetKind
+from services.agent_calls.contracts import (
+    CallNotFoundError,
+    CallStatus,
+    InvalidAgentCallError,
+    ParentScope,
+    ParentSurface,
+    TargetKind,
+)
 from services.agent_calls.files import CallLogFileAvailability
 from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage, call_error_message
 from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
@@ -134,6 +141,11 @@ class WorkflowCallSource(ResponseModel):
 
 
 class ConsoleCallLogsResponse(ResponseModel):
+    caller_location: CallLogLocation | None = Field(
+        default=None,
+        description="Exact calling record for a native target log. Omitted unless the reader can see and open it.",
+        exclude_if=lambda value: value is None,
+    )
     page: CallLogPage | None = Field(default=None, exclude_if=lambda value: value is None)
     detail: ConsoleCallLogDetail | None = Field(default=None, exclude_if=lambda value: value is None)
     target_execution: NativeCallLogResponse | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -252,6 +264,71 @@ def _log_files(
                 projected.source_url = urlsplit(file.source_url)._replace(path="", query="", fragment="").geturl()
         result.append(projected)
     return result
+
+
+def _caller_location(context: RequestContext, target: NativeLogTarget) -> CallLogLocation | None:
+    """Return a verified direct caller link only if the reader may open that exact source log.
+
+    The target has already been admitted. A missing permission, archived
+    caller or unavailable source must leave the target readable without IDs.
+    """
+    services = application_services()
+    sources = services.agent_call_log_sources
+    tenant_id = context.active_workspace_id
+    owner = sources.caller_owner(
+        tenant_id=tenant_id, target=target, visible_ids=services.agent_observability.visible_caller_ids(context)
+    )
+    if owner is None:
+        return None
+    parent = owner.scope
+    try:
+        if parent.surface == ParentSurface.WORKFLOW:
+            _check(context, _WORKFLOW_LOG, app_id=parent.app_id)
+            node = sources.caller_node(parent)
+            if node is None:
+                return None
+            return CallLogLocation(
+                surface=CallLogSurface.WORKFLOW,
+                app_id=parent.app_id,
+                workflow_run_id=parent.workflow_run_id,
+                node_id=node.node_id,
+                node_execution_id=node.node_execution_id,
+                call_id=target.message_id,
+            )
+        _check(context, _AGENT_LOG, agent_id=parent.parent_agent_id)
+        if parent.parent_call_id is not None:
+            caller = sources.native_target(
+                tenant_id=tenant_id, agent_id=parent.parent_agent_id, call_id=parent.parent_call_id
+            )
+            if caller.scope != parent:
+                return None
+            return CallLogLocation(
+                surface=CallLogSurface.NATIVE_AGENT,
+                agent_id=caller.agent_id,
+                conversation_id=caller.conversation_id,
+                message_id=caller.message_id,
+                source_call_id=caller.message_id,
+                call_id=target.message_id,
+            )
+        if owner.message_id is None or parent.conversation_id is None:
+            return None
+        owners = sources.app_message(
+            tenant_id=tenant_id,
+            agent_id=parent.parent_agent_id,
+            conversation_id=parent.conversation_id,
+            message_id=owner.message_id,
+        )
+        if parent not in owners:
+            return None
+        return CallLogLocation(
+            surface=CallLogSurface.AGENT_APP,
+            agent_id=parent.parent_agent_id,
+            conversation_id=parent.conversation_id,
+            message_id=owner.message_id,
+            call_id=target.message_id,
+        )
+    except (Forbidden, NotFound, CallNotFoundError):
+        return None
 
 
 def _previous_location(
@@ -430,6 +507,8 @@ def _read_log(
         elif query.call_id is None:
             if query.view != CallLogView.HANDOFF:
                 raise BadRequest("A Call is required for Internal trace.")
+            if target is not None:
+                response.caller_location = _caller_location(context, target)
             response.page = services.agent_call_logs.list_direct_scopes(
                 scopes,
                 limit=query.limit or 50,
