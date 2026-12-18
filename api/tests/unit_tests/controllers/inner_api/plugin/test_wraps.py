@@ -4,12 +4,11 @@ Unit tests for inner_api plugin decorators
 
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
@@ -378,15 +377,10 @@ class TestGetUserTenant:
         assert user_model.session_id == DEFAULT_END_USER_SESSION_ID
 
 
-class PluginTestPayload:
+class PluginTestPayload(BaseModel):
     """Simple test payload class"""
 
-    def __init__(self, data: dict[str, Any]) -> None:
-        self.value = data.get("value")
-
-    @classmethod
-    def model_validate(cls, data: dict[str, Any]) -> "PluginTestPayload":
-        return cls(data)
+    value: str | None = None
 
 
 class TestPluginData:
@@ -396,7 +390,7 @@ class TestPluginData:
         """Test that valid payload is injected into kwargs"""
 
         # Arrange
-        @plugin_data(payload_type=PluginTestPayload)  # pyrefly: ignore[bad-argument-type]
+        @plugin_data(payload_type=PluginTestPayload)
         def protected_view(
             payload: PluginTestPayload | None = None,
             **kwargs: object,
@@ -415,7 +409,7 @@ class TestPluginData:
         """Test that ValueError is raised when JSON parsing fails"""
 
         # Arrange
-        @plugin_data(payload_type=PluginTestPayload)  # pyrefly: ignore[bad-argument-type]
+        @plugin_data(payload_type=PluginTestPayload)
         def protected_view(
             payload: PluginTestPayload | None = None,
             **kwargs: object,
@@ -435,12 +429,10 @@ class TestPluginData:
         """Test that ValueError is raised when payload validation fails"""
 
         # Arrange
-        class InvalidPayload:
-            @classmethod
-            def model_validate(cls, data: dict[str, Any]) -> None:
-                raise Exception("Validation failed")
+        class InvalidPayload(BaseModel):
+            value: int
 
-        @plugin_data(payload_type=InvalidPayload)  # pyrefly: ignore[bad-argument-type]
+        @plugin_data(payload_type=InvalidPayload)
         def protected_view(
             payload: PluginTestPayload | None = None,
             **kwargs: object,
@@ -452,15 +444,15 @@ class TestPluginData:
         with app.test_request_context(json={"data": "test"}):
             with pytest.raises(ValueError, match="invalid payload") as exc_info:
                 protected_view()
-            # PEP 3134: the re-raised ValueError must chain the original Exception from model_validate.
+            # PEP 3134: the re-raised ValueError must chain the underlying validation failure.
             assert exc_info.value.__cause__ is not None
-            assert str(exc_info.value.__cause__) == "Validation failed"
+            assert isinstance(exc_info.value.__cause__, ValidationError)
 
     def test_should_work_as_parameterized_decorator(self, app: Flask) -> None:
         """Test that decorator works when used with parentheses"""
 
         # Arrange
-        @plugin_data(payload_type=PluginTestPayload)  # pyrefly: ignore[bad-argument-type]
+        @plugin_data(payload_type=PluginTestPayload)
         def protected_view(
             payload: PluginTestPayload | None = None,
             **kwargs: object,
