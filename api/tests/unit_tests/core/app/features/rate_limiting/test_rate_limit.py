@@ -6,8 +6,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
+from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitClock, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
+
+
+class FakeRateLimitClock(RateLimitClock):
+    def __init__(self, current_time: float) -> None:
+        self.current_time = current_time
+
+    def time(self) -> float:
+        return self.current_time
 
 
 class TestRateLimit:
@@ -152,11 +160,10 @@ class TestRateLimit:
 
         assert rate_limit.max_active_requests == 10
 
-    @patch("time.time")
-    def test_should_clean_timeout_requests_from_active_list(self, mock_time: MagicMock, redis_patch: MagicMock) -> None:
+    def test_should_clean_timeout_requests_from_active_list(self, redis_patch: MagicMock) -> None:
         """Test cleanup of timed-out requests."""
-        current_time = 1000.0
-        mock_time.return_value = current_time
+        clock = FakeRateLimitClock(1000.0)
+        current_time = clock.time()
 
         # Setup mock Redis with timed-out requests
         timeout_requests = {
@@ -174,7 +181,7 @@ class TestRateLimit:
             }
         )
 
-        rate_limit = RateLimit("test_client", 5)
+        rate_limit = RateLimit("test_client", 5, clock=clock)
         redis_patch.reset_mock()  # Reset to avoid counting initialization calls
         rate_limit.flush_cache()
 
@@ -290,8 +297,7 @@ class TestRateLimitEnterExit:
         new_request_id = rate_limit.enter()
         assert new_request_id is not None
 
-    @patch("time.time")
-    def test_should_flush_cache_when_interval_exceeded(self, mock_time: MagicMock, redis_patch: MagicMock) -> None:
+    def test_should_flush_cache_when_interval_exceeded(self, redis_patch: MagicMock) -> None:
         """Test cache flush when time interval exceeded."""
         redis_patch.configure_mock(
             **{
@@ -301,11 +307,11 @@ class TestRateLimitEnterExit:
             }
         )
 
-        mock_time.return_value = 1000.0
-        rate_limit = RateLimit("test_client", 5)
+        clock = FakeRateLimitClock(1000.0)
+        rate_limit = RateLimit("test_client", 5, clock=clock)
 
         # Advance time beyond flush interval
-        mock_time.return_value = 1400.0  # 400 seconds later
+        clock.current_time = 1400.0  # 400 seconds later
         redis_patch.reset_mock()
 
         rate_limit.enter()
@@ -393,31 +399,32 @@ class TestRateLimitEnterExit:
         redis_patch.hset.assert_not_called()
 
     @pytest.mark.parametrize(
-        ("kwargs", "expected_message"),
+        ("timeout_seconds", "poll_interval_seconds", "expected_message"),
         [
-            ({"timeout_seconds": 0}, "timeout_seconds must be greater than 0"),
-            (
-                {"timeout_seconds": 1, "poll_interval_seconds": 0},
-                "poll_interval_seconds must be greater than 0",
-            ),
+            (0, 0.5, "timeout_seconds must be greater than 0"),
+            (1, 0, "poll_interval_seconds must be greater than 0"),
         ],
     )
     def test_enter_with_wait_rejects_nonpositive_intervals(
         self,
-        kwargs: dict[str, object],
+        timeout_seconds: float,
+        poll_interval_seconds: float,
         expected_message: str,
     ) -> None:
         rate_limit = RateLimit(f"invalid-wait-{expected_message}", 0)
 
         with pytest.raises(ValueError, match=expected_message):
-            rate_limit.enter_with_wait(**kwargs)  # pyrefly: ignore[bad-argument-type] - parametrized keyword payload.
+            rate_limit.enter_with_wait(
+                timeout_seconds=timeout_seconds,
+                poll_interval_seconds=poll_interval_seconds,
+            )
 
 
 class TestRateLimitGenerator:
     """Rate limit generator wrapper tests."""
 
     def test_should_wrap_generator_and_iterate_normally(
-        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+        self, redis_patch: MagicMock, sample_generator: Callable[[bool], Generator[str]]
     ) -> None:
         """Test normal generator iteration with rate limit wrapper."""
         redis_patch.configure_mock(
@@ -429,7 +436,7 @@ class TestRateLimitGenerator:
         )
 
         rate_limit = RateLimit("test_client", 5)
-        generator = sample_generator()
+        generator = sample_generator(False)
         request_id = "test_request"
 
         wrapped_gen = rate_limit.generate(generator, request_id)
@@ -447,7 +454,7 @@ class TestRateLimitGenerator:
         assert result is sample_mapping
 
     def test_should_cleanup_on_exception_during_iteration(
-        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+        self, redis_patch: MagicMock, sample_generator: Callable[[bool], Generator[str]]
     ) -> None:
         """Test cleanup when exception occurs during iteration."""
         redis_patch.configure_mock(
@@ -459,7 +466,7 @@ class TestRateLimitGenerator:
         )
 
         rate_limit = RateLimit("test_client", 5)
-        generator = sample_generator(raise_error=True)
+        generator = sample_generator(True)
         request_id = "test_request"
 
         wrapped_gen = rate_limit.generate(generator, request_id)
@@ -471,7 +478,7 @@ class TestRateLimitGenerator:
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", request_id)
 
     def test_should_cleanup_on_explicit_close(
-        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+        self, redis_patch: MagicMock, sample_generator: Callable[[bool], Generator[str]]
     ) -> None:
         """Test cleanup on explicit generator close."""
         redis_patch.configure_mock(
@@ -483,7 +490,7 @@ class TestRateLimitGenerator:
         )
 
         rate_limit = RateLimit("test_client", 5)
-        generator = sample_generator()
+        generator = sample_generator(False)
         request_id = "test_request"
 
         wrapped_gen = rate_limit.generate(generator, request_id)
@@ -527,7 +534,7 @@ class TestRateLimitGenerator:
         redis_patch.hdel.assert_called_once()
 
     def test_should_prevent_iteration_after_close(
-        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+        self, redis_patch: MagicMock, sample_generator: Callable[[bool], Generator[str]]
     ) -> None:
         """Test StopIteration after generator is closed."""
         redis_patch.configure_mock(
@@ -539,7 +546,7 @@ class TestRateLimitGenerator:
         )
 
         rate_limit = RateLimit("test_client", 5)
-        generator = sample_generator()
+        generator = sample_generator(False)
 
         wrapped_gen = rate_limit.generate(generator, "test_request")
         assert isinstance(wrapped_gen, RateLimitGenerator)
@@ -626,16 +633,14 @@ class TestRateLimitConcurrency:
         assert len(results) + len(errors) == 5
         assert len(errors) > 0  # Some should be rejected
 
-    @patch("time.time")
-    def test_should_maintain_accurate_count_under_load(self, mock_time: MagicMock, redis_patch: MagicMock) -> None:
+    def test_should_maintain_accurate_count_under_load(self, redis_patch: MagicMock) -> None:
         """Test accurate count maintenance under concurrent load."""
-        mock_time.return_value = 1000.0
+        clock = FakeRateLimitClock(1000.0)
 
         # Use real mock_redis fixture for better simulation
-        mock_client = self._create_mock_redis()
-        redis_patch.configure_mock(**mock_client)
+        self._configure_mock_redis(redis_patch)
 
-        rate_limit = RateLimit("load_test_client", 10)
+        rate_limit = RateLimit("load_test_client", 10, clock=clock)
         active_requests = []
 
         def enter_and_exit() -> None:
@@ -658,8 +663,8 @@ class TestRateLimitConcurrency:
         # All requests should have been cleaned up
         assert len(active_requests) == 0
 
-    def _create_mock_redis(self) -> dict[str, object]:
-        """Create a thread-safe mock Redis for concurrency tests."""
+    def _configure_mock_redis(self, redis_patch: MagicMock) -> None:
+        """Configure a thread-safe mock Redis for concurrency tests."""
         import threading
 
         lock = threading.Lock()
@@ -687,10 +692,8 @@ class TestRateLimitConcurrency:
                     return count
                 return 0
 
-        return {
-            "exists.return_value": False,
-            "setex.return_value": True,
-            "hlen.side_effect": mock_hlen,
-            "hset.side_effect": mock_hset,
-            "hdel.side_effect": mock_hdel,
-        }
+        redis_patch.exists.return_value = False
+        redis_patch.setex.return_value = True
+        redis_patch.hlen.side_effect = mock_hlen
+        redis_patch.hset.side_effect = mock_hset
+        redis_patch.hdel.side_effect = mock_hdel
