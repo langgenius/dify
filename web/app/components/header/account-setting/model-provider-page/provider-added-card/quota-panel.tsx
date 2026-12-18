@@ -38,12 +38,10 @@ type MarketplacePluginToInstall = {
 
 const balanceIndicators = {
   low: {
-    label: 'modelProvider.quotaLowBalance',
     textColor: 'text-text-warning',
     meterTone: 'warning',
   },
   exhausted: {
-    label: 'modelProvider.card.quotaExhausted',
     textColor: 'text-text-destructive',
     meterTone: 'error',
   },
@@ -177,6 +175,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
     : getCreditBalanceStatus(creditPool?.remaining_credits, creditPool?.quota_limit)
   const balanceIndicator = balanceStatus ? balanceIndicators[balanceStatus] : undefined
   const isTrial = creditPool?.pool_type === 'trial'
+  const showTrialBadge = isTrial && balanceStatus !== 'exhausted'
   const exhaustedAt = isTrial && balanceStatus === 'exhausted' ? creditPool.exhausted_at : null
   const resetAt = creditPool?.pool_type === 'paid' ? creditPool.next_credit_reset_date : null
   const schedule = exhaustedAt
@@ -212,26 +211,21 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
               {tipText}
             </InfotipContent>
           </Infotip>
-          {balanceIndicator && (
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 system-xs-medium',
-                balanceIndicator.textColor,
-              )}
-            >
+          {balanceStatus === 'low' && (
+            <span className="inline-flex items-center gap-1 system-xs-medium text-text-warning">
               <span
                 aria-hidden
                 className="i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0"
               />
-              {t(($) => $[balanceIndicator.label], { ns: 'modelProvider' })}
+              {t(($) => $['modelProvider.quotaLowBalance'], { ns: 'modelProvider' })}
             </span>
           )}
-          {(schedule || isTrial) && (
+          {(schedule || showTrialBadge) && (
             <span aria-hidden className="h-3 w-px shrink-0 bg-effects-icon-border" />
           )}
           {schedule ? (
             <span className="system-xs-regular text-text-tertiary">{schedule}</span>
-          ) : isTrial ? (
+          ) : showTrialBadge ? (
             <span className="inline-flex h-4 items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary">
               {t(($) => $['modelProvider.quotaTrial'], { ns: 'modelProvider' })}
             </span>
