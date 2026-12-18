@@ -254,6 +254,33 @@ class WorkflowRunCleanupRepository(Protocol):
         ...
 
 
+class WorkflowRunCleanupBillingService(Protocol):
+    """
+    Billing operations required by WorkflowRunCleanup.
+
+    BillingService structurally satisfies this protocol. Tests may supply a lightweight fake
+    implementing only these cleanup-facing methods.
+    """
+
+    def get_expired_subscription_cleanup_whitelist(self) -> Sequence[str]:
+        """
+        Return tenant identifiers whose expired subscriptions are excluded from cleanup.
+
+        Postconditions: returns the tenant identifiers from the billing cleanup whitelist.
+        Failure behavior: exceptions propagate to the caller, which treats them as an empty whitelist.
+        """
+        ...
+
+    def get_plan_bulk_with_cache(self, tenant_ids: Sequence[str]) -> dict[str, SubscriptionPlanItem]:
+        """
+        Return subscription plans for the given tenants.
+
+        Postconditions: maps tenant identifiers to their subscription plans; tenants without billing
+        information are omitted from the mapping.
+        """
+        ...
+
+
 class WorkflowRunCleanup:
     """
     Coordinates free-plan workflow run retention cleanup.
@@ -273,15 +300,18 @@ class WorkflowRunCleanup:
         task_label: str = "custom",
         free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
         cleanup_whitelist: Callable[[], set[str]] | None = None,
+        billing_service: WorkflowRunCleanupBillingService | None = None,
     ):
         """
         Configure a cleanup run.
 
         Preconditions: batch_size is positive; start_from and end_before are both set or both omitted,
         with end_before greater than start_from when both are present. free_tenant_filter overrides tenant
-        eligibility, and cleanup_whitelist overrides the whitelist source when supplied.
-        Postconditions: the instance is bound to workflow_run_repo (or a default repository), with an
-        initialized metrics recorder and an unpopulated whitelist cache.
+        eligibility, cleanup_whitelist overrides the whitelist source when supplied, and billing_service
+        overrides the billing service used for cloud-edition eligibility decisions.
+        Postconditions: the instance is bound to workflow_run_repo (or a default repository) and
+        billing_service (or BillingService), with an initialized metrics recorder and an unpopulated
+        whitelist cache.
         """
         if (start_from is None) ^ (end_before is None):
             raise ValueError("start_from and end_before must be both set or both omitted.")
@@ -300,6 +330,9 @@ class WorkflowRunCleanup:
         self._free_tenant_filter = free_tenant_filter
         self._cleanup_whitelist_loader = cleanup_whitelist
         self._cleanup_whitelist: set[str] | None = None
+        self._billing_service: WorkflowRunCleanupBillingService = (
+            billing_service if billing_service is not None else BillingService
+        )
         self.dry_run = dry_run
         self._metrics = WorkflowRunCleanupMetrics(
             dry_run=dry_run,
@@ -566,7 +599,7 @@ class WorkflowRunCleanup:
         cleanup_whitelist = self._get_cleanup_whitelist()
 
         try:
-            bulk_info = BillingService.get_plan_bulk_with_cache(tenant_id_list)
+            bulk_info = self._billing_service.get_plan_bulk_with_cache(tenant_id_list)
         except Exception:
             bulk_info = {}
             logger.exception("Failed to fetch billing plans in bulk for tenants: %s", tenant_id_list)
@@ -632,7 +665,7 @@ class WorkflowRunCleanup:
             return self._cleanup_whitelist
 
         try:
-            whitelist_ids = BillingService.get_expired_subscription_cleanup_whitelist()
+            whitelist_ids = self._billing_service.get_expired_subscription_cleanup_whitelist()
         except Exception:
             logger.exception("Failed to fetch cleanup whitelist from billing service")
             whitelist_ids = []

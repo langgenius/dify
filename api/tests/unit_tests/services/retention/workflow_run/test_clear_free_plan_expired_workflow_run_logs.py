@@ -12,7 +12,6 @@ from enums import DeploymentEdition
 from graphon.enums import WorkflowType
 from repositories.api_workflow_run_repository import RunsWithRelatedCountsDict, WorkflowRunCleanupRef
 from services.billing_client.billing import SubscriptionPlanItem
-from services.retention.workflow_run import clear_free_plan_expired_workflow_run_logs as cleanup_module
 from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import WorkflowRunCleanup
 from tests.helpers import billing_builders as builders
 
@@ -223,13 +222,11 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
-            ) as bs:
-                bs.get_expired_subscription_cleanup_whitelist.return_value = ["t1", "t2"]
-                result = c._get_cleanup_whitelist()
+            billing = FakeBillingService(whitelist=["t1", "t2"])
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
+            result = c._get_cleanup_whitelist()
             assert result == {"t1", "t2"}
+            assert billing.whitelist_calls == 1
 
         def test_cached_whitelist_returned(self, cleanup: WorkflowRunCleanup) -> None:
             cleanup._cleanup_whitelist = {"cached"}
@@ -240,13 +237,11 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
-            ) as bs:
-                bs.get_expired_subscription_cleanup_whitelist.side_effect = Exception("error")
-                result = c._get_cleanup_whitelist()
+            billing = FakeBillingService(whitelist_error=Exception("error"))
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
+            result = c._get_cleanup_whitelist()
             assert result == set()
+            assert billing.whitelist_calls == 1
 
     # ---------------------------------------------------------------------------
     # _filter_free_tenants
@@ -266,56 +261,44 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
 
         def test_whitelisted_tenant_excluded(self, repo: FakeRepo, config_overrides: Callable[..., None]) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
-            c._cleanup_whitelist = {"t1"}
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
-            ) as bs:
-                bs.get_plan_bulk_with_cache.return_value = {
+            billing = FakeBillingService(
+                plans={
                     "t1": builders.plan_item("sandbox", -1),
                     "t2": builders.plan_item("sandbox", -1),
                 }
-                result = c._filter_free_tenants(["t1", "t2"])
+            )
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
+            c._cleanup_whitelist = {"t1"}
+            result = c._filter_free_tenants(["t1", "t2"])
             assert "t1" not in result
             assert "t2" in result
 
         def test_paid_tenant_excluded(self, repo: FakeRepo, config_overrides: Callable[..., None]) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
+            billing = FakeBillingService(plans={"t1": builders.plan_item("professional", -1)})
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
             c._cleanup_whitelist = set()
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
-            ) as bs:
-                bs.get_plan_bulk_with_cache.return_value = {
-                    "t1": builders.plan_item("professional", -1),
-                }
-                result = c._filter_free_tenants(["t1"])
+            result = c._filter_free_tenants(["t1"])
             assert result == set()
 
         def test_missing_billing_info_treats_as_non_free(
             self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
+            billing = FakeBillingService(plans={})
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
             c._cleanup_whitelist = set()
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
-            ) as bs:
-                bs.get_plan_bulk_with_cache.return_value = dict[str, SubscriptionPlanItem]()
-                result = c._filter_free_tenants(["t1"])
+            result = c._filter_free_tenants(["t1"])
             assert result == set()
 
         def test_billing_bulk_error_treats_as_non_free(
             self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
+            billing = FakeBillingService(plans_error=Exception("fail"))
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
             c._cleanup_whitelist = set()
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
-            ) as bs:
-                bs.get_plan_bulk_with_cache.side_effect = Exception("fail")
-                result = c._filter_free_tenants(["t1"])
+            result = c._filter_free_tenants(["t1"])
             assert result == set()
 
     # ---------------------------------------------------------------------------
@@ -491,6 +474,43 @@ def _services_clear_free_plan_expired_workflow_run_logs_make_ref(
     return WorkflowRunCleanupRef(id=run_id, tenant_id=tenant_id, created_at=created_at)
 
 
+class FakeBillingService:
+    """
+    In-memory WorkflowRunCleanupBillingService for retention cleanup tests.
+
+    Preconditions: plans maps tenant identifiers to subscription plans; whitelist/whitelist_error and
+    plans_error configure the two billing operations.
+    Postconditions: get_plan_bulk_with_cache and get_expired_subscription_cleanup_whitelist record their
+    calls and return the configured results or raise the configured errors.
+    """
+
+    def __init__(
+        self,
+        plans: dict[str, SubscriptionPlanItem] | None = None,
+        whitelist: Sequence[str] = (),
+        whitelist_error: Exception | None = None,
+        plans_error: Exception | None = None,
+    ) -> None:
+        self.plans: dict[str, SubscriptionPlanItem] = plans or {}
+        self.whitelist = list(whitelist)
+        self.whitelist_error = whitelist_error
+        self.plans_error = plans_error
+        self.whitelist_calls = 0
+        self.plan_calls: list[list[str]] = []
+
+    def get_expired_subscription_cleanup_whitelist(self) -> Sequence[str]:
+        self.whitelist_calls += 1
+        if self.whitelist_error is not None:
+            raise self.whitelist_error
+        return self.whitelist
+
+    def get_plan_bulk_with_cache(self, tenant_ids: Sequence[str]) -> dict[str, SubscriptionPlanItem]:
+        self.plan_calls.append(list(tenant_ids))
+        if self.plans_error is not None:
+            raise self.plans_error
+        return {tenant_id: self.plans[tenant_id] for tenant_id in tenant_ids if tenant_id in self.plans}
+
+
 class FakeRepo:
     """
     In-memory WorkflowRunCleanupRepository for retention cleanup tests.
@@ -605,17 +625,21 @@ def create_cleanup(
     repo: FakeRepo,
     *,
     whitelist: set[str] | None = None,
+    billing_service: FakeBillingService | None = None,
     **kwargs: Any,
 ) -> WorkflowRunCleanup:
     """
-    Create a WorkflowRunCleanup bound to a FakeRepo and an injected whitelist loader.
+    Create a WorkflowRunCleanup bound to a FakeRepo and an injected whitelist loader and billing service.
 
-    Preconditions: repo is a FakeRepo and kwargs are valid WorkflowRunCleanup arguments.
-    Postconditions: the cleanup reads its whitelist from the injected loader and no monkeypatching is applied.
+    Preconditions: repo is a FakeRepo, billing_service is a FakeBillingService, and kwargs are valid
+    WorkflowRunCleanup arguments.
+    Postconditions: the cleanup reads its whitelist from the injected loader and its billing plans from the
+    injected billing service, and no monkeypatching is applied.
     """
     return WorkflowRunCleanup(
         workflow_run_repo=repo,
         cleanup_whitelist=lambda: whitelist or set(),
+        billing_service=billing_service or FakeBillingService(),
         **kwargs,
     )
 
@@ -630,116 +654,89 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         )
 
     @staticmethod
-    def test_filter_free_tenants_outside_cloud_edition(monkeypatch: pytest.MonkeyPatch) -> None:
-        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
-
-        def fail_bulk(_: list[str]) -> dict[str, SubscriptionPlanItem]:
-            raise RuntimeError("should not call")
-
-        monkeypatch.setattr(cleanup_module.BillingService, "get_plan_bulk_with_cache", staticmethod(fail_bulk))
+    def test_filter_free_tenants_outside_cloud_edition() -> None:
+        billing = FakeBillingService(plans_error=RuntimeError("should not call"))
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10, billing_service=billing)
 
         tenants = {"t1", "t2"}
         free = cleanup._filter_free_tenants(tenants)
 
         assert free == tenants
+        assert billing.plan_calls == []
 
     @staticmethod
-    def test_filter_free_tenants_bulk_mixed(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_filter_free_tenants_bulk_mixed(config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
-
-        monkeypatch.setattr(
-            cleanup_module.BillingService,
-            "get_plan_bulk_with_cache",
-            staticmethod(
-                lambda tenant_ids: {
-                    tenant_id: (plan_info("team", -1) if tenant_id == "t_paid" else plan_info("sandbox", -1))
-                    for tenant_id in tenant_ids
-                }
-            ),
+        billing = FakeBillingService(
+            plans={
+                "t_free": plan_info("sandbox", -1),
+                "t_paid": plan_info("team", -1),
+                "t_missing": plan_info("sandbox", -1),
+            }
         )
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10, billing_service=billing)
 
         free = cleanup._filter_free_tenants({"t_free", "t_paid", "t_missing"})
 
         assert free == {"t_free", "t_missing"}
+        assert billing.plan_calls == [["t_free", "t_missing", "t_paid"]]
 
     @staticmethod
-    def test_filter_free_tenants_respects_grace_period(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_filter_free_tenants_respects_grace_period(config_overrides: Callable[..., None]) -> None:
         config_overrides(
             DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
             SANDBOX_EXPIRED_RECORDS_CLEAN_GRACEFUL_PERIOD=45,
         )
-        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
-
         now = datetime.datetime.now(datetime.UTC)
         within_grace_ts = int((now - datetime.timedelta(days=10)).timestamp())
         outside_grace_ts = int((now - datetime.timedelta(days=90)).timestamp())
-
-        def fake_bulk(_: list[str]) -> dict[str, SubscriptionPlanItem]:
-            return {
+        billing = FakeBillingService(
+            plans={
                 "recently_downgraded": plan_info("sandbox", within_grace_ts),
                 "long_sandbox": plan_info("sandbox", outside_grace_ts),
             }
-
-        monkeypatch.setattr(cleanup_module.BillingService, "get_plan_bulk_with_cache", staticmethod(fake_bulk))
+        )
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10, billing_service=billing)
 
         free = cleanup._filter_free_tenants({"recently_downgraded", "long_sandbox"})
 
         assert free == {"long_sandbox"}
 
     @staticmethod
-    def test_filter_free_tenants_skips_cleanup_whitelist(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_filter_free_tenants_skips_cleanup_whitelist(config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        billing = FakeBillingService(
+            plans={
+                "tenant_whitelist": plan_info("team", -1),
+                "tenant_regular": plan_info("sandbox", -1),
+            }
+        )
         cleanup = create_cleanup(
             repo=FakeRepo([]),
             days=30,
             batch_size=10,
             whitelist={"tenant_whitelist"},
-        )
-
-        monkeypatch.setattr(
-            cleanup_module.BillingService,
-            "get_plan_bulk_with_cache",
-            staticmethod(
-                lambda tenant_ids: {
-                    tenant_id: (plan_info("team", -1) if tenant_id == "t_paid" else plan_info("sandbox", -1))
-                    for tenant_id in tenant_ids
-                }
-            ),
+            billing_service=billing,
         )
 
         tenants = {"tenant_whitelist", "tenant_regular"}
         free = cleanup._filter_free_tenants(tenants)
 
         assert free == {"tenant_regular"}
+        assert billing.whitelist_calls == 0
 
     @staticmethod
-    def test_filter_free_tenants_bulk_failure(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_filter_free_tenants_bulk_failure(config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
-
-        monkeypatch.setattr(
-            cleanup_module.BillingService,
-            "get_plan_bulk_with_cache",
-            staticmethod(lambda tenant_ids: (_ for _ in ()).throw(RuntimeError("boom"))),
-        )
+        billing = FakeBillingService(plans_error=RuntimeError("boom"))
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10, billing_service=billing)
 
         free = cleanup._filter_free_tenants({"t1", "t2"})
 
         assert free == set()
 
     @staticmethod
-    def test_run_deletes_only_free_tenants(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_run_deletes_only_free_tenants(config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         cutoff = datetime.datetime.now()
         repo = FakeRepo(
@@ -750,73 +747,54 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
                 ]
             ]
         )
-        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
-
-        monkeypatch.setattr(
-            cleanup_module.BillingService,
-            "get_plan_bulk_with_cache",
-            staticmethod(
-                lambda tenant_ids: {
-                    tenant_id: (plan_info("team", -1) if tenant_id == "t_paid" else plan_info("sandbox", -1))
-                    for tenant_id in tenant_ids
-                }
-            ),
-        )
-
-        cleanup.run()
-
-        assert repo.deleted == [["run-free"]]
-        assert repo.cleanup_ref_calls[1]["tenant_ids"] == ["t_free"]
-
-    @staticmethod
-    def test_run_filters_candidate_tenants_before_target_query(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        cutoff = datetime.datetime.now()
-        repo = FakeRepo(
-            batches=[
-                [
-                    _services_clear_free_plan_expired_workflow_run_logs_make_ref("run-free", "t_free", cutoff),
-                    _services_clear_free_plan_expired_workflow_run_logs_make_ref("run-paid", "t_paid", cutoff),
-                ]
-            ]
-        )
-        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
-
-        billing_calls: list[list[str]] = []
-
-        def fake_bulk(tenant_ids: list[str]) -> dict[str, SubscriptionPlanItem]:
-            billing_calls.append(tenant_ids)
-            return {
+        billing = FakeBillingService(
+            plans={
                 "t_free": plan_info("sandbox", -1),
                 "t_paid": plan_info("team", -1),
             }
-
-        monkeypatch.setattr(cleanup_module.BillingService, "get_plan_bulk_with_cache", staticmethod(fake_bulk))
+        )
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10, billing_service=billing)
 
         cleanup.run()
 
-        assert billing_calls == [["t_free", "t_paid"]]
+        assert repo.deleted == [["run-free"]]
+        assert repo.cleanup_ref_calls[1]["tenant_ids"] == ["t_free"]
+
+    @staticmethod
+    def test_run_filters_candidate_tenants_before_target_query(config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        cutoff = datetime.datetime.now()
+        repo = FakeRepo(
+            batches=[
+                [
+                    _services_clear_free_plan_expired_workflow_run_logs_make_ref("run-free", "t_free", cutoff),
+                    _services_clear_free_plan_expired_workflow_run_logs_make_ref("run-paid", "t_paid", cutoff),
+                ]
+            ]
+        )
+        billing = FakeBillingService(
+            plans={
+                "t_free": plan_info("sandbox", -1),
+                "t_paid": plan_info("team", -1),
+            }
+        )
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10, billing_service=billing)
+
+        cleanup.run()
+
+        assert billing.plan_calls == [["t_free", "t_paid"]]
         assert repo.cleanup_ref_calls[1]["tenant_ids"] == ["t_free"]
         assert repo.deleted == [["run-free"]]
 
     @staticmethod
-    def test_run_skips_when_no_free_tenants(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_run_skips_when_no_free_tenants(config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         cutoff = datetime.datetime.now()
         repo = FakeRepo(
             batches=[[_services_clear_free_plan_expired_workflow_run_logs_make_ref("run-paid", "t_paid", cutoff)]]
         )
-        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
-
-        monkeypatch.setattr(
-            cleanup_module.BillingService,
-            "get_plan_bulk_with_cache",
-            staticmethod(lambda tenant_ids: {tenant_id: plan_info("team", 1893456000) for tenant_id in tenant_ids}),
-        )
+        billing = FakeBillingService(plans={"t_paid": plan_info("team", 1893456000)})
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10, billing_service=billing)
 
         cleanup.run()
 
@@ -832,13 +810,9 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         repo = FakeRepo(
             batches=[[_services_clear_free_plan_expired_workflow_run_logs_make_ref("run-paid", "t_paid", cutoff)]]
         )
-        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
+        billing = FakeBillingService(plans={"t_paid": plan_info("team", 1893456000)})
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10, billing_service=billing)
 
-        monkeypatch.setattr(
-            cleanup_module.BillingService,
-            "get_plan_bulk_with_cache",
-            staticmethod(lambda tenant_ids: {tenant_id: plan_info("team", 1893456000) for tenant_id in tenant_ids}),
-        )
         batch_calls: list[dict[str, object]] = []
         monkeypatch.setattr(cleanup._metrics, "record_batch", lambda **kwargs: batch_calls.append(kwargs))
 
