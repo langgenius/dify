@@ -6,18 +6,22 @@ Pacing is a Celery countdown, so the scheduler never holds a worker between batc
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
-from types import ModuleType, TracebackType
+from types import ModuleType
 
 import pytest
 from celery import Celery
 from celery.contrib.testing.worker import start_worker
 from celery.exceptions import Retry
 from redis import RedisError
+from sqlalchemy import Engine, event
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from models.account import (
     TenantPluginAutoUpgradeCategory,
@@ -73,60 +77,56 @@ class Clock:
         self.elapsed += seconds
 
 
-@dataclass
-class ScalarResult:
-    strategies: Sequence[TenantPluginAutoUpgradeStrategy]
+class PoolTracker:
+    """Track real SQLAlchemy pool checkouts to verify no connection stays open during I/O."""
 
-    def all(self) -> Sequence[TenantPluginAutoUpgradeStrategy]:
-        """Return the configured rows without accessing a database."""
-        return self.strategies
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+        self.checkouts = 0
+        self.active_checkouts = 0
+        event.listen(engine, "checkout", self._on_checkout)
+        event.listen(engine, "checkin", self._on_checkin)
 
-
-@dataclass
-class ReadSession:
-    strategies: Sequence[TenantPluginAutoUpgradeStrategy]
-    closed: bool = False
-
-    def __enter__(self) -> "ReadSession":
-        """Open the fake read scope and return its session."""
-        self.closed = False
-        return self
-
-    def __exit__(
+    def _on_checkout(
         self,
-        _exc_type: type[BaseException] | None,
-        _exc_value: BaseException | None,
-        _traceback: TracebackType | None,
+        _dbapi_connection: DBAPIConnection,
+        _connection_record: ConnectionPoolEntry,
+        _connection_proxy: PoolProxiedConnection,
     ) -> None:
-        """Close the read scope on success and failure."""
-        self.closed = True
+        self.checkouts += 1
+        self.active_checkouts += 1
 
-    def scalars(self, _statement: object) -> ScalarResult:
-        """Return the configured strategy rows while the read scope is open."""
-        assert not self.closed
-        return ScalarResult(self.strategies)
+    def _on_checkin(
+        self,
+        _dbapi_connection: DBAPIConnection | None,
+        _connection_record: ConnectionPoolEntry,
+    ) -> None:
+        self.active_checkouts -= 1
 
-
-@dataclass
-class SessionFactory:
-    strategies: Sequence[TenantPluginAutoUpgradeStrategy]
-    sessions: list[ReadSession] = field(default_factory=list)
-
-    def __call__(self, _engine: object, **_kwargs: object) -> ReadSession:
-        """Create a recorded read session for each scheduler invocation."""
-        session = ReadSession(self.strategies)
-        self.sessions.append(session)
-        return session
+    def reset_counts(self) -> None:
+        """Reset checkout totals after test fixture seeding completes."""
+        assert self.active_checkouts == 0
+        self.checkouts = 0
 
     def assert_closed(self) -> None:
-        """Require that every materialized read has closed before external work."""
-        assert self.sessions
-        assert all(session.closed for session in self.sessions)
+        """Require that at least one real DB read happened and all connections returned to the pool."""
+        assert self.checkouts > 0
+        assert self.active_checkouts == 0
+
+    def detach(self) -> None:
+        """Remove SQLAlchemy pool listeners at test teardown."""
+        event.remove(self._engine, "checkout", self._on_checkout)
+        event.remove(self._engine, "checkin", self._on_checkin)
 
 
-@dataclass
-class Database:
-    engine: object = field(default_factory=object)
+@pytest.fixture
+def pool_tracker(sqlite_engine: Engine) -> Iterator[PoolTracker]:
+    """Attach a pool checkout tracker to the isolated SQLite engine for one test."""
+    tracker = PoolTracker(sqlite_engine)
+    try:
+        yield tracker
+    finally:
+        tracker.detach()
 
 
 @dataclass
@@ -200,7 +200,7 @@ class Coordinator:
 @dataclass
 class Dispatcher:
     clock: Clock
-    sessions: SessionFactory
+    pool_tracker: PoolTracker
     duration: float
     calls: list[tuple[tuple[object, ...], dict[str, object], float]] = field(default_factory=list)
     expirations: list[datetime] = field(default_factory=list)
@@ -216,7 +216,7 @@ class Dispatcher:
         countdown: float = 0,
     ) -> None:
         """Record child publication after the read closes, then simulate broker latency."""
-        self.sessions.assert_closed()
+        self.pool_tracker.assert_closed()
         self.calls.append((args, headers, self.clock.elapsed))
         self.expirations.append(expires)
         self.countdowns.append(countdown)
@@ -228,7 +228,7 @@ class Dispatcher:
 @dataclass
 class ManifestFetcher:
     clock: Clock
-    sessions: SessionFactory
+    pool_tracker: PoolTracker
     duration: float
     count: int = 1
     calls: int = 0
@@ -236,7 +236,7 @@ class ManifestFetcher:
 
     def __call__(self, _prefix: str, _ttl: int) -> int:
         """Fetch after closing the read, returning the configured snapshot or failure."""
-        self.sessions.assert_closed()
+        self.pool_tracker.assert_closed()
         self.calls += 1
         self.clock.elapsed += self.duration
         if self.failure is not None:
@@ -250,67 +250,125 @@ class Harness:
     coordinator: Coordinator
     dispatcher: Dispatcher
     manifests: ManifestFetcher
-    sessions: SessionFactory
+    pool_tracker: PoolTracker
+    session_maker: sessionmaker[Session]
 
 
 def strategy(
     tenant_id: str,
     category: TenantPluginAutoUpgradeCategory = TenantPluginAutoUpgradeCategory.TOOL,
+    *,
+    strategy_setting: TenantPluginAutoUpgradeStrategySetting = TenantPluginAutoUpgradeStrategySetting.LATEST,
+    upgrade_time_of_day: int = 27000,
 ) -> TenantPluginAutoUpgradeStrategy:
-    """Given an owner/category, construct a real enabled persistence row without I/O."""
+    """Given an owner/category, construct a real persistence row without I/O."""
     return TenantPluginAutoUpgradeStrategy(
         tenant_id=tenant_id,
         category=category,
-        strategy_setting=TenantPluginAutoUpgradeStrategySetting.LATEST,
+        strategy_setting=strategy_setting,
         upgrade_mode=TenantPluginAutoUpgradeMode.ALL,
-        upgrade_time_of_day=27000,
+        upgrade_time_of_day=upgrade_time_of_day,
     )
+
+
+def _seed_strategies(
+    session_maker: sessionmaker[Session],
+    strategies: Sequence[TenantPluginAutoUpgradeStrategy],
+) -> None:
+    if not strategies:
+        return
+    with session_maker.begin() as session:
+        session.add_all(strategies)
 
 
 def setup_scheduler(
     monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
     strategies: Sequence[TenantPluginAutoUpgradeStrategy],
     *,
     dispatch_seconds: float = 0,
     manifest_seconds: float = 0,
 ) -> Harness:
-    """Replace external dependencies with stateful fakes; leave scheduler code real."""
+    """Seed real SQLite rows and wire stateful non-DB fakes; leave scheduler and DB real."""
+    _seed_strategies(sqlite_session_factory, strategies)
+    pool_tracker.reset_counts()
     clock = Clock()
-    sessions = SessionFactory(strategies)
     coordinator = Coordinator()
-    dispatcher = Dispatcher(clock, sessions, dispatch_seconds)
-    manifests = ManifestFetcher(clock, sessions, manifest_seconds)
+    dispatcher = Dispatcher(clock, pool_tracker, dispatch_seconds)
+    manifests = ManifestFetcher(clock, pool_tracker, manifest_seconds)
     monkeypatch.setattr(scheduler, "time", clock)
-    monkeypatch.setattr(scheduler, "Session", sessions)
-    monkeypatch.setattr(scheduler, "db", Database())
     monkeypatch.setattr(scheduler, "get_upgrade_check_coordinator", lambda: coordinator)
     monkeypatch.setattr(scheduler, "fetch_global_plugin_manifest", manifests)
     monkeypatch.setattr(scheduler.check_task, "process_tenant_plugin_autoupgrade_check_task", dispatcher)
-    return Harness(clock, coordinator, dispatcher, manifests, sessions)
+    return Harness(clock, coordinator, dispatcher, manifests, pool_tracker, sqlite_session_factory)
 
 
-def test_no_strategies_skips_manifest_and_child_work(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_strategies_skips_manifest_and_child_work(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """An empty scan closes its session and produces no external work."""
-    harness = setup_scheduler(monkeypatch, [])
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, [])
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
 
-    harness.sessions.assert_closed()
+    harness.pool_tracker.assert_closed()
     assert harness.manifests.calls == 0
     assert harness.coordinator.reserve_calls == []
     assert harness.dispatcher.calls == []
     assert harness.clock.sleeps == []
 
 
-def test_later_batch_deduplicates_pending_work_and_preserves_categories(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dispatch_filters_by_window_and_excludes_disabled_strategies(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
+    """Only non-disabled strategies inside [now_seconds_of_day, now_seconds_of_day + interval) are dispatched."""
+    window_start = int(SCHEDULED_AT % 86400 - 30)
+    harness = setup_scheduler(
+        monkeypatch,
+        sqlite_session_factory,
+        pool_tracker,
+        [
+            strategy("tenant-before", upgrade_time_of_day=window_start - 1),
+            strategy("tenant-at-start", upgrade_time_of_day=window_start),
+            strategy("tenant-inside", upgrade_time_of_day=window_start + 300),
+            strategy(
+                "tenant-disabled",
+                strategy_setting=TenantPluginAutoUpgradeStrategySetting.DISABLED,
+                upgrade_time_of_day=window_start + 300,
+            ),
+            strategy(
+                "tenant-at-end",
+                upgrade_time_of_day=window_start + scheduler.AUTO_UPGRADE_MINIMAL_CHECKING_INTERVAL,
+            ),
+        ],
+    )
+
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
+
+    harness.pool_tracker.assert_closed()
+    assert {call[0][0] for call in harness.dispatcher.calls} == {"tenant-at-start", "tenant-inside"}
+
+
+def test_later_batch_deduplicates_pending_work_and_preserves_categories(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """A later batch cannot republish pending work, but distinct categories both survive."""
     harness = setup_scheduler(
         monkeypatch,
+        sqlite_session_factory,
+        pool_tracker,
         [strategy("tenant-1"), strategy("tenant-1", TenantPluginAutoUpgradeCategory.MODEL)],
     )
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT + 900)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT + 15, session_maker=harness.session_maker)
 
     assert len(harness.dispatcher.calls) == 2
     assert len(harness.coordinator.reserve_calls) == 4
@@ -320,32 +378,42 @@ def test_later_batch_deduplicates_pending_work_and_preserves_categories(monkeypa
     assert {reservation.tenant_id for reservation in harness.coordinator.pending.values()} == {"tenant-1"}
 
 
-def test_broker_failure_cancels_only_the_unpublished_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_broker_failure_cancels_only_the_unpublished_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """Failed publication releases pending ownership so a later scan may dispatch it."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1")])
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, [strategy("tenant-1")])
     harness.dispatcher.failure = RuntimeError("broker failed")
 
     with pytest.raises(RuntimeError, match="broker failed"):
-        scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+        scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
 
     assert len(harness.coordinator.canceled) == 1
     assert harness.coordinator.pending == {}
     assert harness.coordinator.queued == []
     harness.dispatcher.failure = None
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
     assert len(harness.dispatcher.calls) == 2
 
 
-def test_absolute_pacing_accounts_for_manifest_and_broker_latency(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_absolute_pacing_accounts_for_manifest_and_broker_latency(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """The second group is delivered at its absolute target, without adding dispatch overhead or sleeping."""
     harness = setup_scheduler(
         monkeypatch,
+        sqlite_session_factory,
+        pool_tracker,
         [strategy(f"tenant-{index}") for index in range(40)],
         dispatch_seconds=2,
         manifest_seconds=30,
     )
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
 
     assert len(harness.dispatcher.calls) == 40
     assert harness.dispatcher.calls[0][2] == 30
@@ -361,38 +429,52 @@ def test_absolute_pacing_accounts_for_manifest_and_broker_latency(monkeypatch: p
     assert harness.clock.elapsed == 110
 
 
-def test_slow_dispatch_does_not_add_another_full_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slow_dispatch_does_not_add_another_full_sleep(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """Work that passes the next absolute target continues without extra pacing delay."""
     harness = setup_scheduler(
         monkeypatch,
+        sqlite_session_factory,
+        pool_tracker,
         [strategy(f"tenant-{index}") for index in range(40)],
         dispatch_seconds=30,
     )
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
 
     assert harness.dispatcher.calls[20][2] == 600
     assert harness.dispatcher.countdowns[20] == 0
     assert harness.clock.sleeps == []
 
 
-def test_manifest_failure_skips_dispatch_without_leaking_reservations(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_manifest_failure_skips_dispatch_without_leaking_reservations(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """An unavailable marketplace does not reserve or dispatch a doomed child batch."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1")])
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, [strategy("tenant-1")])
     harness.manifests.failure = RuntimeError("marketplace unavailable")
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
 
     assert harness.coordinator.pending == {}
     assert harness.dispatcher.calls == []
 
 
-def test_empty_manifest_snapshot_still_dispatches_fallback_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_manifest_snapshot_still_dispatches_fallback_checks(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """A reachable but empty snapshot preserves the existing per-plugin fallback."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1")])
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, [strategy("tenant-1")])
     harness.manifests.count = 0
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(SCHEDULED_AT, session_maker=harness.session_maker)
 
     assert len(harness.dispatcher.calls) == 1
     reservation = next(iter(harness.coordinator.pending.values()))
@@ -402,9 +484,19 @@ def test_empty_manifest_snapshot_still_dispatches_fallback_checks(monkeypatch: p
     assert harness.coordinator.queued == [reservation]
 
 
-def test_scheduler_retry_keeps_original_anchor_and_existing_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_scheduler_retry_keeps_original_anchor_and_existing_headers(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """Redis failure retries the original scan window without shifting it to execution time."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1")])
+    original_anchor = SCHEDULED_AT - 900
+    harness = setup_scheduler(
+        monkeypatch,
+        sqlite_session_factory,
+        pool_tracker,
+        [strategy("tenant-1", upgrade_time_of_day=26100)],
+    )
     harness.coordinator.failure = RedisError("redis unavailable")
     captured: list[dict[str, object]] = []
 
@@ -415,7 +507,6 @@ def test_scheduler_retry_keeps_original_anchor_and_existing_headers(monkeypatch:
 
     task = scheduler.check_upgradable_plugin_task
     monkeypatch.setattr(task, "retry", retry)
-    original_anchor = SCHEDULED_AT - 900
     task.push_request(
         id="producer-1",
         headers={scheduler.SCHEDULE_ANCHOR_HEADER: original_anchor, "traceparent": "parent-trace"},
@@ -437,9 +528,19 @@ def test_scheduler_retry_keeps_original_anchor_and_existing_headers(monkeypatch:
     assert "kwargs" not in captured[0]
 
 
-def test_new_beat_invocation_captures_wall_time_once(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_new_beat_invocation_captures_wall_time_once(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """A headerless Beat delivery fixes the current wall timestamp for every reservation."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1"), strategy("tenant-2")], dispatch_seconds=2)
+    harness = setup_scheduler(
+        monkeypatch,
+        sqlite_session_factory,
+        pool_tracker,
+        [strategy("tenant-1"), strategy("tenant-2")],
+        dispatch_seconds=2,
+    )
     task = scheduler.check_upgradable_plugin_task
     task.push_request(headers=None)
     try:
@@ -450,9 +551,13 @@ def test_new_beat_invocation_captures_wall_time_once(monkeypatch: pytest.MonkeyP
     assert {call[3] for call in harness.coordinator.reserve_calls} == {SCHEDULED_AT}
 
 
-def test_parent_redelivery_without_headers_keeps_its_persisted_scan_window(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parent_redelivery_without_headers_keeps_its_persisted_scan_window(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """A producer redelivered after worker loss cannot shift its query or deduplication window."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1")])
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, [strategy("tenant-1")])
     harness.coordinator.failure = RedisError("redis unavailable")
     retries: list[dict[str, object]] = []
 
@@ -485,10 +590,13 @@ def test_parent_redelivery_without_headers_keeps_its_persisted_scan_window(monke
 
 @pytest.mark.parametrize("lost_reply", ["reserve", "queued"])
 def test_parent_retry_recovers_ambiguous_redis_writes_without_losing_or_duplicating_publication(
-    lost_reply: str, monkeypatch: pytest.MonkeyPatch
+    lost_reply: str,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
 ) -> None:
     """The same producer resumes a pending claim or skips broker-confirmed work after reply loss."""
-    harness = setup_scheduler(monkeypatch, [strategy("tenant-1")])
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, [strategy("tenant-1")])
     harness.coordinator.lose_reserve_reply = lost_reply == "reserve"
     harness.coordinator.lose_queued_reply = lost_reply == "queued"
     task = scheduler.check_upgradable_plugin_task
@@ -523,8 +631,14 @@ def test_parent_retry_recovers_ambiguous_redis_writes_without_losing_or_duplicat
 
 
 @pytest.mark.parametrize("count", [0, 1, 20, 21, 24, 41])
-def test_batches_are_paced_without_sleeping_in_worker(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+def test_batches_are_paced_without_sleeping_in_worker(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+    count: int,
+) -> None:
     """Later batches carry their pacing delay to Celery, so the shared worker is never held between batches."""
+    scheduled_at = datetime(2026, 11, 16, 1, 1, 40, tzinfo=UTC).timestamp()
     strategies = [
         TenantPluginAutoUpgradeStrategy(
             tenant_id=f"tenant-{index}",
@@ -537,9 +651,9 @@ def test_batches_are_paced_without_sleeping_in_worker(monkeypatch: pytest.Monkey
         )
         for index in range(count)
     ]
-    harness = setup_scheduler(monkeypatch, strategies)
+    harness = setup_scheduler(monkeypatch, sqlite_session_factory, pool_tracker, strategies)
 
-    scheduler._dispatch_upgrade_checks(SCHEDULED_AT)
+    scheduler._dispatch_upgrade_checks(scheduled_at, session_maker=harness.session_maker)
 
     assert harness.clock.sleeps == []
     assert len(harness.dispatcher.calls) == count
@@ -560,7 +674,11 @@ def test_batches_are_paced_without_sleeping_in_worker(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.usefixtures(preserve_celery_apps.__name__)
-def test_single_worker_runs_ready_task_before_delayed_plugin_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_single_worker_runs_ready_task_before_delayed_plugin_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    pool_tracker: PoolTracker,
+) -> None:
     """A solo worker serving plugin and mail queues runs ready work while a plugin batch waits."""
     celery = Celery("plugin-pacing-test", broker="memory://", set_as_current=False)
     celery.conf.update(
@@ -573,11 +691,12 @@ def test_single_worker_runs_ready_task_before_delayed_plugin_batch(monkeypatch: 
     # Celery's typing stubs omit the class-level `_setup` flag that `Logging.setup` flips.
     monkeypatch.setattr(type(celery.log), "_setup", type(celery.log)._setup)  # pyrefly: ignore[missing-attribute]
     monkeypatch.setattr(celery.log, "setup", lambda **_kwargs: None)
-    strategies = [strategy(f"tenant-{index}") for index in range(21)]
-    sessions = SessionFactory(strategies)
+    anchor = float(int(time.time()))
+    target_time_of_day = int(anchor % 86400) - 20
+    strategies = [strategy(f"tenant-{index}", upgrade_time_of_day=target_time_of_day) for index in range(21)]
+    _seed_strategies(sqlite_session_factory, strategies)
+    pool_tracker.reset_counts()
     coordinator = Coordinator()
-    monkeypatch.setattr(scheduler, "Session", sessions)
-    monkeypatch.setattr(scheduler, "db", Database())
     monkeypatch.setattr(scheduler, "get_upgrade_check_coordinator", lambda: coordinator)
     monkeypatch.setattr(scheduler, "fetch_global_plugin_manifest", lambda *_args: 1)
     order: list[str] = []
@@ -604,11 +723,12 @@ def test_single_worker_runs_ready_task_before_delayed_plugin_batch(monkeypatch: 
     producer = celery.tasks[scheduler.check_upgradable_plugin_task.name]
     with start_worker(celery, pool="solo", concurrency=1, queues=("plugin", "mail"), perform_ping_check=False):
         started = time.monotonic()
-        producer.apply_async().get(timeout=5)
+        producer.apply_async(headers={scheduler.SCHEDULE_ANCHOR_HEADER: anchor}).get(timeout=5)
         # The producer returned without waiting for the delayed batch.
         assert time.monotonic() - started < 5
         ready.apply_async()
         assert done.wait(20), order
+    pool_tracker.assert_closed()
     assert len(order) == 22
     assert set(order) == {"mail", *(item.tenant_id for item in strategies)}
     assert order.index("mail") < 21
