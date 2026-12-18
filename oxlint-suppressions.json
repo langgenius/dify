@@ -615,16 +615,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/log/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/log/list.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/app/log/var-panel.tsx": {
     "react/no-array-index-key": {
       "count": 2
@@ -686,16 +676,6 @@
   },
   "web/app/components/app/tracing/config-panel.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/workflow-log/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/workflow-log/list.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },

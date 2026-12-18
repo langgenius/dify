@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 type AgentDetailSectionSurfaceProps = {
   children: ReactNode
   className?: string
-  label: string
+  label?: string
   panelClassName?: string
 }
 

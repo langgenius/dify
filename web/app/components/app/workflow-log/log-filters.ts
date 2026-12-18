@@ -64,14 +64,19 @@ export function toWorkflowLogFilters(
   }
 }
 
+export function getWorkflowLogIdentity({
+  created_by_end_user: endUser,
+  created_by_account: account,
+}: WorkflowAppLogPartialResponse): LogIdentity | undefined {
+  if (endUser)
+    return { id: endUser.id, label: endUser.session_id || endUser.id, source: 'end-user' }
+  if (account) return { id: account.id, label: account.name || account.id, source: 'account' }
+}
+
 export function getWorkflowLogIdentities(logs: WorkflowAppLogPartialResponse[]): LogIdentity[] {
   const identities = new Map<string, LogIdentity>()
-  for (const { created_by_end_user: endUser, created_by_account: account } of logs) {
-    const identity = endUser
-      ? { id: endUser.id, label: endUser.session_id || endUser.id, source: 'end-user' as const }
-      : account
-        ? { id: account.id, label: account.name || account.id, source: 'account' as const }
-        : null
+  for (const log of logs) {
+    const identity = getWorkflowLogIdentity(log)
     if (identity) identities.set(identityKey(identity), identity)
   }
   return [...identities.values()]
