@@ -152,7 +152,7 @@ class TestWorkspaceCases:
             assert body["tenant"]["encrypt_public_key"] == "public-key"
             assert body["tenant"]["custom_config"] == {"remove_webapp_brand": True}
         else:
-            provisioning.create.assert_called_once_with(name="Test", owner_email="owner@example.com")
+            provisioning.create.assert_called_once_with(name="Test", owner_email="owner@example.com", workspace_id=None)
             assert "encrypt_public_key" not in body["tenant"]
             assert "custom_config" not in body["tenant"]
 

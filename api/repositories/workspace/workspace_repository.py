@@ -5,7 +5,7 @@ from dataclasses import replace
 from typing import override
 
 from sqlalchemy import Select, case, func, or_, select, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.shared import AccountId
@@ -37,6 +37,7 @@ from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnkn
 from services.errors.workspace import (
     MemberNotInTenantError,
     WorkspaceAlreadyHasOwnerError,
+    WorkspaceIDConflictError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
     WorkspaceOwnerNotFoundError,
@@ -113,6 +114,7 @@ class WorkspaceRepository(
         only_if_no_active_workspace: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
+        requested_workspace: tuple[str, str] | None = None,
     ) -> CreatedWorkspace | None:
         """Commit the account, workspace, membership and defaults as one aggregate.
 
@@ -135,6 +137,7 @@ class WorkspaceRepository(
                     only_if_no_active_workspace=only_if_no_active_workspace,
                     before_commit=before_commit,
                     first_workspace_after_joining=first_workspace_after_joining,
+                    requested_workspace=requested_workspace,
                 )
             except BaseException:
                 session.rollback()
@@ -167,6 +170,7 @@ class WorkspaceRepository(
         only_if_no_active_workspace: bool,
         first_workspace_after_joining: str | None,
         before_commit: Callable[[], None],
+        requested_workspace: tuple[str, str] | None,
     ) -> CreatedWorkspace | None:
         owner = None
         if account is not None:
@@ -190,10 +194,25 @@ class WorkspaceRepository(
                 return None
             if first_workspace_after_joining is not None and active_workspace_ids != [first_workspace_after_joining]:
                 return None
+        tenant = None
+        if requested_workspace is not None:
+            workspace_id, workspace_name = requested_workspace
+            tenant = Tenant(name=workspace_name)
+            tenant.id = workspace_id
+            session.add(tenant)
+            try:
+                # DIFY-DATA-05: reserve the ID with the primary key before
+                # writing external resources, even without a workspace quota.
+                session.flush()
+            except IntegrityError as error:
+                raise WorkspaceIDConflictError() from error
+
         creation = prepare()
-        tenant = Tenant(name=creation.name, encrypt_public_key=creation.encrypt_public_key)
-        tenant.id = creation.id
-        session.add(tenant)
+        if tenant is None:
+            tenant = Tenant(name=creation.name)
+            tenant.id = creation.id
+            session.add(tenant)
+        tenant.encrypt_public_key = creation.encrypt_public_key
         if owner_id is not None:
             session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=owner_id, role=TenantAccountRole.OWNER))
             if account is None:

@@ -162,6 +162,9 @@ redeemed twice, a revoked record is written to again, a per-tenant limit is exce
 - `56b627899eb` — "A grant update checks and writes under one row lock"; `aeb882288dd` — "updating
   an expired grant is a 404, not a crash".
 - `9f5a7033c60` — the count limit and the name are checked inside the lock.
+- Enterprise workspace provisioning reserves an internal caller's workspace ID with the tenant
+  primary key before preparing its encryption key or owner role. The transaction still commits
+  the workspace and owner membership together.
 - `ca7065e69b6` fix(api): compare datasource credentials as JSON on MySQL (#44039) — an
   "update if unchanged" conditional write whose comparison was wrong on one dialect.
 

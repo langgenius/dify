@@ -664,8 +664,9 @@ class DeploymentWorkspaceMemberRoleResolver(WorkspaceMemberRoleResolver):
 class WorkspaceProvisioningEffectsGateway:
     """Prepare external resources and publish committed workspace creation."""
 
-    def prepare(self, name: str) -> WorkspaceCreation:
-        workspace_id = str(uuid4())
+    def prepare(self, name: str, *, workspace_id: str | None = None) -> WorkspaceCreation:
+        """Initialize encryption and upgrade defaults for a fresh workspace ID."""
+        workspace_id = workspace_id or str(uuid4())
         return WorkspaceCreation(
             id=workspace_id,
             name=name,
