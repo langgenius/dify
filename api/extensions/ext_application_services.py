@@ -95,7 +95,7 @@ from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
 from libs.passport import PassportService
-from models.model import EndUser
+from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
@@ -189,8 +189,6 @@ from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
-from services.app_audio_adapters import AppAudioRuntime
-from services.app_audio_service import AppAudio
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.app_generate_service import AppGenerateService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
@@ -347,10 +345,7 @@ from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService
 from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_migration_service import WebMigrationService
-from services.web_passport_gateways import (
-    DeploymentWebPassportAuthGateway,
-    PassportTokenGateway,
-)
+from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
@@ -525,7 +520,6 @@ class ApplicationServices:
     app_tasks: AppTaskControlService
     run_jobs: RunJobService
     file_transfers: FileTransferService
-    app_audio: AppAudio
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
@@ -535,7 +529,7 @@ class ApplicationServices:
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     workflow_comments: WorkflowCommentService
     inner_mail: InnerMailService
-    web_passport: WebPassportService
+    web_passport: WebPassportService[tuple[App, EndUser]]
     web_identity: WebIdentityService
     web_login_handoff: WebLoginHandoffService
     connection_selections: ConnectionSelectionService
@@ -549,6 +543,18 @@ class ApplicationServices:
     workflow_statistics: WorkflowStatisticQueryService
     tracing: TracingServices
     external_agents: ExternalAgentServices
+
+
+def build_webapp_access(
+    *, webapp_access_repository: WebAppAccessQueryRepository, webapp_auth_enabled: bool
+) -> WebAppAccessQueryService:
+    return WebAppAccessQueryService(
+        access=webapp_access_repository,
+        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
+        webapp_auth_enabled=webapp_auth_enabled,
+        get_access_modes=_batch_get_enterprise_webapp_access_modes,
+        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
+    )
 
 
 def _build_oauth_server_service(
@@ -676,12 +682,8 @@ def build_application_services(
     )
     webapp_auth_enabled = SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition)
     webapp_access_repository = WebAppAccessQueryRepository(session_factory=database_client)
-    webapp_access = WebAppAccessQueryService(
-        access=webapp_access_repository,
-        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
-        webapp_auth_enabled=webapp_auth_enabled,
-        get_access_modes=_batch_get_enterprise_webapp_access_modes,
-        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
+    webapp_access = build_webapp_access(
+        webapp_access_repository=webapp_access_repository, webapp_auth_enabled=webapp_auth_enabled
     )
     app_preview_repository = AppPreviewQueryRepository(session_factory=database_client)
     feature_gateway = FeatureServiceGateway()
@@ -747,6 +749,8 @@ def build_application_services(
         provider=tracing.provider_configs,
     )
     apps = build_app_services(
+        webapp_access=webapp_access,
+        definitions=app_definition_repository,
         database_client=database_client,
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
@@ -903,11 +907,7 @@ def build_application_services(
     )
     web_passport = WebPassportService(
         passports=web_passport_repository,
-        auth=DeploymentWebPassportAuthGateway(
-            webapp_auth_enabled=SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition),
-            get_app_access_mode=EnterpriseService.WebAppAuth.get_app_access_mode_by_id,
-            is_user_allowed=EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp,
-        ),
+        auth=webapp_access,
         tokens=web_passport_tokens,
         identities=web_identity,
         account_passports_enabled=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
@@ -1295,9 +1295,7 @@ def build_application_services(
             paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
         ),
         file_transfers=_build_file_transfer_service(database_client=database_client),
-        app_audio=AppAudioRuntime(session_factory=database_client, agent_audio=agent_app_repository),
         trial_apps=build_trial_app_services(
-            database_client=database_client,
             trial_apps=trial_apps,
             app_generation=app_generation,
         ),

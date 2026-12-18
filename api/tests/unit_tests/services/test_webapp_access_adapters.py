@@ -15,7 +15,7 @@ from services.webapp_access_query_service import WebAppAccessUnavailableError
 @dataclass
 class EnterpriseWebAppAuthStub:
     access_mode: str = WebAppAccessMode.PRIVATE.value
-    allowed: bool = True
+    allowed: object = True
     access_mode_error: Exception | None = None
     permission_error: Exception | None = None
     access_mode_calls: list[str] = field(default_factory=list)
@@ -31,7 +31,7 @@ class EnterpriseWebAppAuthStub:
         del app_id
         self.access_mode = access_mode
 
-    def is_user_allowed_to_access_webapp(self, user_id: str, app_id: str) -> bool:
+    def is_user_allowed_to_access_webapp(self, user_id: str, app_id: str) -> object:
         self.permission_calls.append((user_id, app_id))
         if self.permission_error is not None:
             raise self.permission_error
@@ -106,3 +106,19 @@ def test_is_user_allowed_maps_connection_failure() -> None:
         gateway.is_user_allowed(user_id="user-1", app_id="app-1")
 
     assert raised.value.__cause__ is failure
+
+
+@pytest.mark.parametrize("decision", ["false", "true", {"allowed": False}, 0, 1, None, []])
+def test_permission_gateway_requires_an_explicit_boolean(decision: object) -> None:
+    gateway = EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseWebAppAuthStub(allowed=decision))
+    with pytest.raises(WebAppAccessUnavailableError):
+        gateway.is_user_allowed(user_id="user-1", app_id="app-1")
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("timestamp", ["2023-01-01T00:00:00", "invalid", {"timestamp": "invalid"}])
+def test_sso_update_must_be_an_aware_time(monkeypatch: pytest.MonkeyPatch, external: bool, timestamp: object) -> None:
+    gateway = EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseWebAppAuthStub())
+    monkeypatch.setattr("services.enterprise.base.EnterpriseRequest.send_request", lambda *_args: timestamp)
+    with pytest.raises(WebAppAccessUnavailableError):
+        gateway.sso_updated_at(external=external)
