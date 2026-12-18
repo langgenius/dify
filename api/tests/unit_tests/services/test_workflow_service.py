@@ -23,6 +23,7 @@ from typing_extensions import TypedDict
 
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from core.workflow.graph_config import WorkflowGraphConfigDict
 from core.workflow.human_input_adapter import (
     EmailDeliveryConfig,
     EmailDeliveryMethod,
@@ -91,7 +92,6 @@ from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
-from core.workflow.graph_config import WorkflowGraphConfigDict
 from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
@@ -1042,9 +1042,7 @@ class TestWorkflowServiceCases:
                 """Capture the service callback for this regression test."""
                 synced_events.append((sender, synced_draft_workflow))
 
-            workflow_service = WorkflowService(
-                draft_workflow_synced_callback=capture_draft_workflow_synced_event
-            )
+            workflow_service = WorkflowService(draft_workflow_synced_callback=capture_draft_workflow_synced_event)
             result = workflow_service.sync_draft_workflow(
                 app_model=app,
                 graph=updated_graph,
@@ -1097,9 +1095,7 @@ class TestWorkflowServiceCases:
                 """Keep this behavior test isolated from global signal receivers."""
                 return None
 
-            workflow_service = WorkflowService(
-                draft_workflow_synced_callback=ignore_draft_workflow_synced_event
-            )
+            workflow_service = WorkflowService(draft_workflow_synced_callback=ignore_draft_workflow_synced_event)
             workflow = workflow_service.sync_draft_workflow(
                 app_model=app,
                 graph=graph,
