@@ -66,7 +66,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
-from repositories.app.availability import is_app_available
+from repositories.app.availability import app_availability_status
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 
 if TYPE_CHECKING:
@@ -79,8 +79,13 @@ _file_access_controller = DatabaseFileAccessController()
 
 def _require_workflow_tool_app(tenant_id: str, app_id: str) -> None:
     """Check the materialized source's current owner and status before any child work or recency write."""
-    if not is_app_available(tenant_id, app_id):
-        raise ValueError("Workflow Tool source was not found")
+    match app_availability_status(tenant_id, app_id):
+        case "available":
+            return
+        case "disabled":
+            raise ValueError("Node unavailable")
+        case "missing":
+            raise ValueError("Workflow Tool source was not found")
 
 
 def _record_workflow_tool_app_run(tenant_id: str, app_id: str) -> None:

@@ -94,6 +94,7 @@ from repositories.agent.agent_workspace_repository import (
     validate_binding_generation,
 )
 from repositories.agent.console_visibility import find_console_agent
+from repositories.app.availability import find_disabled_workflow_tool_provider_ids
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -849,9 +850,12 @@ class AgentAppRepository:
         """Resolve shared, private Build, or immutable config and commit explicit draft preparation."""
         tenant_id = context.active_workspace_id
         account_id = context.account_id
-        if version_id:
-            return AgentConfigSelection(tenant_id, agent_id, account_id, version_id, ConfigSelectionKind.SNAPSHOT)
         try:
+            # Verify the owning Agent's quota availability on every path (including explicit
+            # snapshots and personal debug_build drafts) before exposing or mutating its config.
+            agent = resolved_agent or require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+            if version_id:
+                return AgentConfigSelection(tenant_id, agent_id, account_id, version_id, ConfigSelectionKind.SNAPSHOT)
             if build:
                 draft = find_agent_draft(
                     session,
@@ -863,7 +867,6 @@ class AgentAppRepository:
                 if draft is None:
                     raise AgentConfigVersionMissingError
                 return AgentConfigSelection(tenant_id, agent_id, account_id, draft.id, ConfigSelectionKind.BUILD_DRAFT)
-            agent = resolved_agent or require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
             if for_write:
                 draft = get_or_create_agent_draft(
                     session=session,
@@ -901,6 +904,14 @@ class AgentAppRepository:
             agent = require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
             return read_composer_state(session, agent=agent)
 
+    @staticmethod
+    def _workflow_tool_provider_ids(soul: AgentSoulConfig) -> set[str]:
+        return {
+            provider_id
+            for item in soul.tools.dify_tools
+            if item.provider_type.value == "workflow" and (provider_id := item.provider_id or item.provider)
+        }
+
     def save_composer(
         self, *, tenant_id: str, agent_id: str, account_id: str, soul: AgentSoulConfig
     ) -> AgentComposerState:
@@ -908,6 +919,22 @@ class AgentAppRepository:
         try:
             with self._session_factory.begin() as session, session.no_autoflush:
                 agent = require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+                existing_workflow_tool_ids: set[str] = set()
+                try:
+                    existing_state = read_composer_state(session, agent=agent)
+                except AgentComposerSnapshotMissingError:
+                    existing_state = None
+                if existing_state is not None:
+                    existing_workflow_tool_ids = self._workflow_tool_provider_ids(
+                        AgentSoulConfig.model_validate(existing_state.agent_soul)
+                    )
+                new_workflow_tool_ids = self._workflow_tool_provider_ids(soul) - existing_workflow_tool_ids
+                if new_workflow_tool_ids and find_disabled_workflow_tool_provider_ids(
+                    session,
+                    tenant_id=tenant_id,
+                    provider_ids=tuple(new_workflow_tool_ids),
+                ):
+                    raise ValueError("Cannot add a disabled workflow tool.")
                 draft = save_agent_draft(
                     session=session,
                     tenant_id=tenant_id,

@@ -461,13 +461,76 @@ def test_materialized_tool_rechecks_current_source_before_scheduling_a_child(sql
     assert isinstance(task, ResumeTask)
     assert isinstance(task.result, ContainerExecutionResult)
     assert task.result.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
-    assert task.result.node_run_result.error == "Workflow Tool source was not found"
+    assert task.result.node_run_result.error == "Node unavailable"
     assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
     assert records == []
     app.status = AppStatus.NORMAL
     sqlite_session.commit()
     handler.handle_request(invocation_id="invocation", request=request)
     assert frames["invocation:workflow-tool"].graph is not None
+
+
+@pytest.mark.usefixtures("sqlite_session")
+def test_materialized_tool_missing_source_app_reports_not_found() -> None:
+    _, frames, state, request, sources = _workflow_tool_container_container_handler()
+    records: list[tuple[str, str]] = []
+    handler = WorkflowToolContainerHandler(
+        frames,
+        sources=sources,
+        require_available_app=_require_workflow_tool_app,
+        record_app_run=lambda tenant, app: records.append((tenant, app)),
+    )
+    handler.handle_request(invocation_id="invocation", request=request)
+    task = state.ready_queue.get(timeout=0.01)
+    assert isinstance(task, ResumeTask)
+    assert isinstance(task.result, ContainerExecutionResult)
+    assert task.result.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+    assert task.result.node_run_result.error == "Workflow Tool source was not found"
+    assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
+    assert records == []
+
+
+def test_materialized_tool_restore_frame_rechecks_disabled_source_before_resuming(sqlite_session: Session) -> None:
+    _, frames, state, request, sources = _workflow_tool_container_container_handler()
+    records: list[tuple[str, str]] = []
+    app = App(
+        id="source-app",
+        tenant_id="tenant",
+        name="Tool",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+        enable_api=False,
+        enable_site=False,
+    )
+    sqlite_session.add(app)
+    sqlite_session.commit()
+
+    handler = WorkflowToolContainerHandler(
+        frames,
+        sources=sources,
+        require_available_app=_require_workflow_tool_app,
+        record_app_run=lambda tenant, app: records.append((tenant, app)),
+    )
+    handler.handle_request(invocation_id="invocation", request=request)
+    frame_id = "invocation:workflow-tool"
+    frame = frames[frame_id]
+    frame_state = state.get_container_frame(frame_id)
+    frame_state = frame_state.model_copy(update={"runtime_data": frame.state.snapshot_frame()})
+    state.put_container_frame(frame_state)
+    frames.remove(frame_id)
+    records.clear()
+
+    app.status = AppStatus.DISABLED
+    sqlite_session.commit()
+    with pytest.raises(ValueError, match="^Node unavailable$"):
+        handler.restore_frame(frame_state)
+    assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
+    assert records == []
+
+    app.status = AppStatus.NORMAL
+    sqlite_session.commit()
+    handler.restore_frame(frame_state)
+    assert frames[frame_id].graph is not None
 
 
 class TestWorkflowToolContainerCases:

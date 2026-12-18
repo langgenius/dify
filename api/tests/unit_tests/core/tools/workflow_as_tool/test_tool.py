@@ -796,8 +796,15 @@ def test_legacy_tool_rechecks_source_app_before_invoking_pinned_workflow(
         app.status = AppStatus.DISABLED
         sqlite_tool_db.caller_session.commit()
     tool = _build_tool(tenant_id=OTHER_TENANT_ID if restriction == "foreign" else TENANT_ID, workflow_app_id=APP_ID)
-    with pytest.raises(ValueError, match="app not found"):
-        list(tool._invoke(sqlite_tool_db.caller_session, ACCOUNT_ID, {}))
+    if restriction == "disabled":
+        with pytest.raises(ToolInvokeError, match="^Node unavailable$"):
+            list(tool._invoke(sqlite_tool_db.caller_session, ACCOUNT_ID, {}))
+        app.status = AppStatus.NORMAL
+        sqlite_tool_db.caller_session.commit()
+        assert tool._get_app(APP_ID).id == APP_ID
+    else:
+        with pytest.raises(ValueError, match="^app not found$"):
+            list(tool._invoke(sqlite_tool_db.caller_session, ACCOUNT_ID, {}))
 
 
 def test_get_workflow_and_get_app_db_branches(sqlite_tool_db: SqliteToolDb) -> None:

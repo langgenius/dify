@@ -58,10 +58,14 @@ def find_composer_agent(
     agent_id: str | None,
     agent_kind: AgentKind | None = None,
     for_update: bool = False,
+    allow_disabled: bool = False,
 ) -> Agent | None:
     """Return None only for an absent binding. A disabled owner must not be replaced.
 
     Native Composer mutations pass a kind to exclude external Agents.
+    Read-only inspection of an existing Workflow Roster Agent binding may pass
+    ``allow_disabled=True`` so editors can display its disabled state and pinned
+    snapshot without permitting mutations.
     Before a write the caller may lock and refresh the Agent without flushing
     pending changes. The caller owns the session and its transaction.
     """
@@ -76,7 +80,7 @@ def find_composer_agent(
     if row is None:
         return None
     agent, disabled = row
-    if disabled:
+    if disabled and not allow_disabled:
         raise AgentComposerAgentMissingError
     return agent
 

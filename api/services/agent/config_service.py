@@ -109,13 +109,13 @@ class ConfigPushPayload(BaseModel):
 
 def _target_error(error: AgentConfigTargetError) -> AgentConfigServiceError:
     """Preserve the Config API's public code and status for a scoped version lookup failure."""
-    return AgentConfigServiceError(
-        error.code.value,
-        str(error),
-        status_code=404
-        if error.code in {AgentConfigTargetErrorCode.AGENT_NOT_FOUND, AgentConfigTargetErrorCode.VERSION_NOT_FOUND}
-        else 400,
-    )
+    if error.code == AgentConfigTargetErrorCode.AGENT_DISABLED:
+        status_code = 403
+    elif error.code in {AgentConfigTargetErrorCode.AGENT_NOT_FOUND, AgentConfigTargetErrorCode.VERSION_NOT_FOUND}:
+        status_code = 404
+    else:
+        status_code = 400
+    return AgentConfigServiceError(error.code.value, str(error), status_code=status_code)
 
 
 @dataclass(frozen=True, slots=True)

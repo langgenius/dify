@@ -85,6 +85,7 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
@@ -5181,3 +5182,154 @@ def test_convert_to_workflow_inherits_webapp_access(
         assert workflow.version == Workflow.VERSION_DRAFT
         assert verification.scalar(select(Site).where(Site.app_id == target.id)) is not None
         assert verification.scalar(select(InstalledApp).where(InstalledApp.app_id == target.id)) is not None
+
+
+def test_sync_draft_workflow_preserves_existing_disabled_workflow_tool_and_blocks_new_one(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    app = TestWorkflowAssociatedDataFactory.create_app()
+    account = TestWorkflowAssociatedDataFactory.create_account()
+    existing_disabled_app = make_app(
+        app_id="disabled-wf-existing",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    new_disabled_app = make_app(
+        app_id="disabled-wf-new",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    active_app = make_app(
+        app_id="active-wf-tool",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+    )
+    existing_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=existing_disabled_app.id,
+        user_id=account.id,
+        name="existing_disabled",
+        label="Existing Disabled",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    existing_provider.id = "provider-disabled-existing"
+    new_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=new_disabled_app.id,
+        user_id=account.id,
+        name="new_disabled",
+        label="New Disabled",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    new_provider.id = "provider-disabled-new"
+    active_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=active_app.id,
+        user_id=account.id,
+        name="active_tool",
+        label="Active Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    active_provider.id = "provider-active"
+    initial_graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
+            {
+                "id": "tool-existing",
+                "data": {
+                    "type": "tool",
+                    "title": "Existing Disabled Tool",
+                    "provider_type": "workflow",
+                    "provider_id": existing_provider.id,
+                },
+            },
+        ],
+        "edges": [],
+    }
+    draft = TestWorkflowAssociatedDataFactory.create_workflow(graph=initial_graph)
+    sqlite_session.add_all(
+        [
+            existing_disabled_app,
+            new_disabled_app,
+            active_app,
+            existing_provider,
+            new_provider,
+            active_provider,
+            draft,
+        ]
+    )
+    sqlite_session.commit()
+
+    service = WorkflowService(session_maker=sqlite_session_factory)
+    # Saving edits while preserving the existing disabled Workflow Tool node and adding an active one succeeds.
+    updated_graph = {
+        "nodes": [
+            *initial_graph["nodes"],
+            {
+                "id": "tool-active",
+                "data": {
+                    "type": "tool",
+                    "title": "Active Tool",
+                    "provider_type": "workflow",
+                    "provider_id": active_provider.id,
+                },
+            },
+        ],
+        "edges": [],
+    }
+    with patch("services.workflow_service.app_draft_workflow_was_synced"):
+        saved = service.sync_draft_workflow(
+            app_model=app,
+            graph=updated_graph,
+            features={},
+            unique_hash=draft.unique_hash,
+            account=account,
+            environment_variables=[],
+            conversation_variables=[],
+            session=sqlite_session,
+            sync_agent_bindings=False,
+        )
+    assert len(saved.graph_dict["nodes"]) == 3
+
+    # Adding a NEW disabled Workflow Tool node is rejected without modifying the persisted draft.
+    blocked_graph = {
+        "nodes": [
+            *updated_graph["nodes"],
+            {
+                "id": "tool-new-disabled",
+                "data": {
+                    "type": "tool",
+                    "title": "New Disabled Tool",
+                    "provider_type": "workflow",
+                    "provider_id": new_provider.id,
+                },
+            },
+        ],
+        "edges": [],
+    }
+    with pytest.raises(ValueError, match="Cannot add a disabled workflow tool"):
+        service.sync_draft_workflow(
+            app_model=app,
+            graph=blocked_graph,
+            features={},
+            unique_hash=saved.unique_hash,
+            account=account,
+            environment_variables=[],
+            conversation_variables=[],
+            session=sqlite_session,
+            sync_agent_bindings=False,
+        )
+    sqlite_session.refresh(draft)
+    assert len(draft.graph_dict["nodes"]) == 3

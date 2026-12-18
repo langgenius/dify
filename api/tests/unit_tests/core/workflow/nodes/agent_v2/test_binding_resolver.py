@@ -25,6 +25,7 @@ from models.agent import (
     AgentConfigSnapshot,
     AgentConfigVersionKind,
     AgentHomeSnapshot,
+    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -676,6 +677,7 @@ def test_binding_resolver_uses_pinned_snapshot_for_existing_node_execution(
         with pytest.raises(WorkflowAgentBindingError) as error:
             WorkflowAgentBindingResolver().resolve(**ids, binding_id=binding.id, snapshot_id=pinned_snapshot.id)
         assert error.value.error_code == "agent_not_available"
+        assert str(error.value) == "Node unavailable"
         agent.status = AgentStatus.ACTIVE
         sqlite_session.commit()
         assert (
@@ -872,3 +874,35 @@ def test_binding_resolver_raises_when_snapshot_missing(
         WorkflowAgentBindingResolver().resolve(**ids)
 
     assert exc_info.value.error_code == "agent_config_snapshot_not_found"
+
+
+@pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
+def test_binding_resolver_exempts_external_a2a_agent_from_quota_disable(
+    sqlite_session: Session,
+) -> None:
+    ids = _resolve_ids()
+    agent = _agent(
+        tenant_id=ids["tenant_id"],
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.DISABLED,
+    )
+    agent.agent_kind = AgentKind.EXTERNAL_A2A
+    sqlite_session.add(agent)
+    sqlite_session.flush()
+    snapshot = _snapshot(tenant_id=ids["tenant_id"], agent_id=agent.id)
+    sqlite_session.add(snapshot)
+    sqlite_session.flush()
+    agent.active_config_snapshot_id = snapshot.id
+    binding = _binding(
+        ids=ids,
+        agent_id=agent.id,
+        snapshot_id=snapshot.id,
+        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+    )
+    sqlite_session.add(binding)
+    sqlite_session.commit()
+
+    bundle = WorkflowAgentBindingResolver().resolve(**ids)
+    assert bundle.agent.id == agent.id
+    assert bundle.snapshot.id == snapshot.id

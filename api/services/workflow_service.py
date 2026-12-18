@@ -111,6 +111,7 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
+from repositories.app.availability import find_disabled_workflow_tool_provider_ids
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
@@ -544,6 +545,21 @@ class WorkflowService:
 
             # validate graph structure
             self.validate_graph_structure(graph=graph)
+
+            previous_workflow_tool_bindings = (
+                self._workflow_tool_node_bindings(workflow.graph_dict) if workflow is not None else set()
+            )
+            new_workflow_tool_provider_ids = {
+                provider_id
+                for node_id, provider_id in self._workflow_tool_node_bindings(graph)
+                if (node_id, provider_id) not in previous_workflow_tool_bindings
+            }
+            if new_workflow_tool_provider_ids and find_disabled_workflow_tool_provider_ids(
+                session,
+                tenant_id=app_model.tenant_id,
+                provider_ids=tuple(new_workflow_tool_provider_ids),
+            ):
+                raise ValueError("Cannot add a disabled workflow tool.")
 
             # create draft workflow if not found
             if not workflow:
@@ -2329,6 +2345,29 @@ class WorkflowService:
             EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, str(identity[0]))
 
         return new_app
+
+    @staticmethod
+    def _workflow_tool_node_bindings(graph: Mapping[str, Any] | None) -> set[tuple[str, str]]:
+        """Extract (node_id, provider_id) pairs for Workflow-as-Tool nodes in a workflow graph."""
+        if not isinstance(graph, Mapping):
+            return set()
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, Sequence) or isinstance(nodes, (str, bytes)):
+            return set()
+        bindings: set[tuple[str, str]] = set()
+        for node in nodes:
+            if not isinstance(node, Mapping):
+                continue
+            node_id = node.get("id")
+            data = node.get("data")
+            if not isinstance(node_id, str) or not node_id or not isinstance(data, Mapping):
+                continue
+            if data.get("type") != BuiltinNodeTypes.TOOL or data.get("provider_type") != "workflow":
+                continue
+            provider_id = data.get("provider_id")
+            if isinstance(provider_id, str) and provider_id:
+                bindings.add((node_id, provider_id))
+        return bindings
 
     def validate_graph_structure(self, graph: Mapping[str, Any]):
         """

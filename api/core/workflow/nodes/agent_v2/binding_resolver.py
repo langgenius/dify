@@ -89,18 +89,25 @@ class WorkflowAgentBindingResolver:
             if binding.agent_id is None:
                 raise WorkflowAgentBindingError("agent_not_available", "Workflow Agent binding has no agent.")
 
-            agent_stmt = select(Agent).where(
+            agent_stmt = select(Agent, agent_quota_disabled()).where(
                 Agent.tenant_id == tenant_id,
                 Agent.id == binding.agent_id,
-                ~agent_quota_disabled(),
             )
             if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
                 agent_stmt = agent_stmt.where(
                     Agent.scope == AgentScope.ROSTER,
                     workflow_callable_active_snapshot_filter(),
                 )
-            agent = session.scalar(agent_stmt.limit(1))
-            if agent is None or agent.status == AgentStatus.ARCHIVED:
+            row = session.execute(agent_stmt.limit(1)).one_or_none()
+            if row is None:
+                raise WorkflowAgentBindingError(
+                    "agent_not_available",
+                    f"Agent {binding.agent_id} is not available or has not been published.",
+                )
+            agent, is_disabled = row
+            if is_disabled:
+                raise WorkflowAgentBindingError("agent_not_available", "Node unavailable")
+            if agent.status == AgentStatus.ARCHIVED:
                 raise WorkflowAgentBindingError(
                     "agent_not_available",
                     f"Agent {binding.agent_id} is not available or has not been published.",
