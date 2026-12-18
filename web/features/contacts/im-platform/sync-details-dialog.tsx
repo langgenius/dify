@@ -1,11 +1,9 @@
 'use client'
 
 import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
@@ -21,7 +19,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -31,30 +29,11 @@ import { loadContactImSyncReport, syncResults } from './sync-report'
 import { useContactImSyncResultUrlState } from './sync-run-url-state'
 import { ContactImRepositoryError, ContactImRepositoryErrorCode } from './types'
 
-export function ContactImSyncDetailsDialog({
-  open,
-  runId,
-  onOpenChange,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
-  runId: string | null
-}) {
-  const [displayedRunId, setDisplayedRunId] = useState(runId)
-  const subject = runId ?? displayedRunId
+export function ContactImSyncDetailsDialogContent({ runId }: { runId: string | null }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen) setDisplayedRunId(runId)
-        onOpenChange(nextOpen, details)
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        setDisplayedRunId(nextOpen ? runId : null)
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-173.25">
-        {subject && <SyncDetailsContent key={subject} runId={subject} />}
-      </DialogContent>
-    </Dialog>
+    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-173.25">
+      {runId && <SyncDetailsContent key={runId} runId={runId} />}
+    </DialogContent>
   )
 }
 

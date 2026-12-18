@@ -1,10 +1,8 @@
 'use client'
 
-import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
-  Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -13,7 +11,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
@@ -22,13 +20,7 @@ import { availablePlatformCandidatesOptions } from './available-platform-candida
 import { useContactsFeatureContext } from './composition-context'
 import { ContactAvatar } from './contact-avatar'
 
-function PlatformContactPickerContent({
-  onClose,
-  onBusyChange,
-}: {
-  onClose: () => void
-  onBusyChange: (busy: boolean) => void
-}) {
+function PlatformContactPickerContent({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
@@ -54,9 +46,6 @@ function PlatformContactPickerContent({
       meta: { errorToast: false },
     }),
   )
-  useEffect(() => {
-    onBusyChange(add.isPending)
-  }, [add.isPending, onBusyChange])
 
   function toggleContact(id: string, checked: boolean) {
     add.reset()
@@ -224,31 +213,10 @@ function PlatformContactPickerContent({
   )
 }
 
-export function PlatformContactPickerDialog({
-  onOpenChange,
-  open,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>>) {
-  const actionsRef = useRef<DialogActions>(null)
-  const [busy, setBusy] = useState(false)
+export function PlatformContactPickerDialogContent({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog
-      open={open}
-      actionsRef={actionsRef}
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && details.reason !== 'imperative-action' && busy) {
-          details.cancel()
-          return
-        }
-        onOpenChange(nextOpen, details)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="h-84 w-86.5 overflow-hidden">
-        <PlatformContactPickerContent
-          onClose={() => actionsRef.current?.close()}
-          onBusyChange={setBusy}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-84 w-86.5 overflow-hidden">
+      <PlatformContactPickerContent onClose={onClose} />
+    </DialogContent>
   )
 }
