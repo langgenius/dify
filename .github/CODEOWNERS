@@ -19,10 +19,9 @@
 /.github/ @hyoban @lyzno1 @JohnJyong
 
 # api
-/api/ @41tair @JohnJyong
+/api/ @hjlarry @JohnJyong @41tair
 /api/adapters/ @zyssyz123
 /api/clients/ @zyssyz123 @BeautyyuYanli @linw1995
-/api/commands/ @hjlarry @JohnJyong @41tair
 /api/configs/ @zyssyz123 @laipz8200 @GareArc
 /api/constants/ @41tair @GareArc @linw1995
 /api/controllers/ @hjlarry @laipz8200 @asukaminato0721
