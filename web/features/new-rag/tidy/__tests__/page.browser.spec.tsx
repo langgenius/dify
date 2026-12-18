@@ -89,6 +89,38 @@ async function setup(withFinding = false) {
     </QueryClientTestProvider>,
   )
 }
+
+describe('Tidy overlap labels and accessible meter values', () => {
+  // spec: knowledge-tidy/semantic-coverage-alongside-a-conflict
+  it('explains that full semantic coverage can coexist with differing facts', async () => {
+    openFindings = [
+      finding,
+      { ...finding, id: 's', kind: 'similar', reason: 'semantic_overlap', similarity: 1 },
+    ]
+    const screen = await setup()
+    const card = screen.getByRole('article', { name: /knowledgeSpace\.tidy\.pairConflictTitle/ })
+    await expect
+      .element(card.getByRole('meter', { name: /semanticCoverage.*"percent":100/ }))
+      .toHaveAttribute('aria-valuenow', '100')
+    await expect.element(card.getByText('knowledgeSpace.tidy.semanticReason')).toBeVisible()
+    await expect
+      .element(card.getByText(/knowledgeSpace\.tidy\.pairAlsoSimilar/))
+      .not.toBeInTheDocument()
+  })
+
+  // spec: knowledge-tidy/overlap-is-never-shown-as-identical
+  it.each([
+    ['semantic_overlap', /semanticCoverage.*"percent":99/],
+    ['textual_overlap', /tidy\.overlap.*"percent":99/],
+  ] as const)('keeps the label and meter below 100 for partial %s', async (reason, label) => {
+    openFindings = [{ ...finding, kind: 'similar', reason, similarity: 0.999 }]
+    const screen = await setup()
+    await expect
+      .element(screen.getByRole('meter', { name: label }))
+      .toHaveAttribute('aria-valuenow', '99')
+  })
+})
+
 // A controlled popup opens from either a switch or a card button removed after processing.
 // Real focus and animation completion prove restoration when that original target disappears.
 describe('Tidy confirmation focus', () => {

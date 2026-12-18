@@ -13,6 +13,13 @@ type TidyDocumentCard = KnowledgeFsTidyDocumentCardResponse
 /** Actions that need no text; `adopt` carries a replacement and is requested on its own. */
 type TidyAction = Exclude<KnowledgeFsTidyActionPayload['action'], 'adopt'>
 
+/** Full semantic coverage measures the scanned text. Only exact copies are identical. */
+export function matchPercent(finding: TidyFinding) {
+  if (finding.kind === 'duplicate') return 100
+  if (finding.reason === 'semantic_overlap' && finding.similarity === 1) return 100
+  return Math.min(99, Math.round((finding.similarity ?? 0) * 100))
+}
+
 /**
  * Identical documents linked by duplicate findings: one connected component of the findings
  * given to `groupDuplicates`. It is the whole set of copies only if those were every open

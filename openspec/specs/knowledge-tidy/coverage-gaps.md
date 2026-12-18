@@ -20,7 +20,6 @@ not listed here is referenced by at least one test (`spec: knowledge-tidy/<scena
 | A reader sees the pause               | partial  | Does not assert the pause notice specifically                                                              |
 | Three pause reasons                   | partial  | The web warning text is not asserted for each of the three reasons                                         |
 | A document keeps failing              | untested | The "Scan failed" rows and the page's count of documents that could not be scanned are not asserted        |
-| Overlap is never shown as identical   | untested | The 99% cap on overlap cards is not asserted                                                               |
 | Loading fails                         | untested | Error state of the findings list is not tested                                                             |
 | Tabs and statuses                     | partial  | The default status and the per-tab counts are not asserted on their own                                    |
 | Two headings                          | untested | The two headings are not asserted                                                                          |
