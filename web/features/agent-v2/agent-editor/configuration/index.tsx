@@ -22,6 +22,7 @@ import { AgentBuildDraftChangedKeysProvider } from './build-draft-changes-contex
 import { AgentConfigApiContextProvider } from './config-context'
 import { AgentDifyctlPatCard } from './difyctl-pat'
 import { AgentFiles, AgentTemplateFiles } from './files'
+import { AgentHarnessField } from './harness'
 import { AgentOrchestrateHeader } from './header'
 import { AgentKnowledgeRetrieval } from './knowledge'
 import { AgentModelField } from './model-config/field'
@@ -166,6 +167,7 @@ export function AgentConfigurationPanel({
                         }
                       >
                         <AgentModelField currentModel={currentModel} onSelect={onSelectModel} />
+                        <AgentHarnessField />
                         {isTemplatePreview ? (
                           <>
                             <AgentTemplatePromptEditor />

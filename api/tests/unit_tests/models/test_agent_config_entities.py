@@ -1,12 +1,18 @@
+import json
+
 import pytest
 from pydantic import ValidationError
 
 from core.workflow.file_reference import build_file_reference
 from models.agent_config_entities import (
+    MAX_CONFIG_NOTE_CHARS,
+    AgentHarnessCompactionMode,
+    AgentHarnessProfile,
     AgentKnowledgeSpaceConfig,
     AgentSoulAppFeaturesConfig,
     AgentSoulConfig,
     AgentSoulDifyToolConfig,
+    AgentSoulHarnessConfig,
     AgentSoulKnowledgeConfig,
     AgentSoulModelSettings,
     DeclaredArrayItem,
@@ -488,3 +494,74 @@ def test_mixed_bindings_cannot_share_identity(overrides: dict[str, str]) -> None
                 ],
             }
         )
+
+
+"""Harness profile authoring and historical snapshot decoding contracts."""
+
+
+def test_harness_defaults_to_standard_profile_with_safe_ceiling() -> None:
+    soul = AgentSoulConfig.model_validate({})
+
+    assert soul.harness.profile is AgentHarnessProfile.STANDARD
+    assert soul.harness.compaction is AgentHarnessCompactionMode.AUTO
+    assert soul.harness.shell_timeout_ceiling_seconds == 3600
+
+
+def test_agent_soul_schema_version_defaults_to_two() -> None:
+    assert AgentSoulConfig.model_validate({}).schema_version == 2
+
+
+def test_config_note_rejects_text_over_the_cap() -> None:
+    AgentSoulConfig.model_validate({"config_note": "x" * MAX_CONFIG_NOTE_CHARS})
+
+    with pytest.raises(ValidationError):
+        AgentSoulConfig.model_validate({"config_note": "x" * (MAX_CONFIG_NOTE_CHARS + 1)})
+
+
+def test_historical_snapshot_without_harness_section_decodes_as_standard() -> None:
+    legacy = AgentSoulConfig.model_validate({"schema_version": 1, "config_note": "note"})
+    legacy_dump = legacy.model_dump(mode="json", exclude={"harness"})
+
+    restored = AgentSoulConfig.model_validate_json(json.dumps(legacy_dump))
+
+    assert restored.schema_version == 1
+    assert restored.harness.profile is AgentHarnessProfile.STANDARD
+    assert restored.harness.compaction is AgentHarnessCompactionMode.AUTO
+
+
+def test_minimal_profile_round_trips_compaction_and_timeout_ceiling() -> None:
+    soul = AgentSoulConfig.model_validate(
+        {"harness": {"profile": "minimal", "compaction": "off", "shell_timeout_ceiling_seconds": 7200}}
+    )
+
+    restored = AgentSoulConfig.model_validate_json(soul.model_dump_json())
+
+    assert restored.harness == soul.harness
+    assert restored.harness.profile is AgentHarnessProfile.MINIMAL
+    assert restored.harness.compaction is AgentHarnessCompactionMode.OFF
+    assert restored.harness.shell_timeout_ceiling_seconds == 7200
+
+
+@pytest.mark.parametrize("overrides", [{"compaction": "off"}, {"shell_timeout_ceiling_seconds": 86400}])
+def test_standard_profile_rejects_minimal_only_overrides(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValidationError, match="standard"):
+        AgentSoulHarnessConfig.model_validate({"profile": "standard", **overrides})
+
+
+def test_standard_profile_accepts_default_minimal_only_fields() -> None:
+    config = AgentSoulHarnessConfig.model_validate(
+        {"profile": "standard", "compaction": "auto", "shell_timeout_ceiling_seconds": 3600}
+    )
+
+    assert config.profile is AgentHarnessProfile.STANDARD
+
+
+@pytest.mark.parametrize("ceiling", [0, -1, 86401, 1.5, True])
+def test_shell_timeout_ceiling_rejects_out_of_range_values(ceiling: object) -> None:
+    with pytest.raises(ValidationError, match="shell_timeout_ceiling_seconds"):
+        AgentSoulHarnessConfig.model_validate({"profile": "minimal", "shell_timeout_ceiling_seconds": ceiling})
+
+
+def test_unknown_profile_values_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="profile"):
+        AgentSoulHarnessConfig.model_validate({"profile": "turbo"})

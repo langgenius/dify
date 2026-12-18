@@ -1,0 +1,26 @@
+{
+  "tasks": [
+    {
+      "id": "arithmetic-sum",
+      "prompt": "Compute 17 + 25 and print only the resulting number.",
+      "checker": { "kind": "exact", "value": "42" },
+      "success_criteria": ["The final output is exactly 42."]
+    },
+    {
+      "id": "print-marker",
+      "prompt": "Print the marker string DIFY_OK to stdout.",
+      "checker": { "kind": "contains", "value": "DIFY_OK" },
+      "success_criteria": ["The output contains DIFY_OK."]
+    },
+    {
+      "id": "iso-date",
+      "prompt": "Print today's date in ISO YYYY-MM-DD format.",
+      "checker": { "kind": "regex", "value": "\\d{4}-\\d{2}-\\d{2}" },
+      "success_criteria": ["The output contains an ISO-8601 date."]
+    }
+  ],
+  "models": [
+    { "name": "frontier-model", "tier": "frontier" },
+    { "name": "weak-model", "tier": "weak" }
+  ]
+}

@@ -110,7 +110,10 @@ class Capability(AbstractCapability[Deps]):
         toolset = FunctionToolset[Deps](id=self.name, sequential=True)
 
         async def hide_without_skills(ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition | None:
-            return tool_def if Config.model_validate(ctx.deps.layers[self.name]["config"]).skills else None
+            config = Config.model_validate(ctx.deps.layers[self.name]["config"])
+            if not config.expose_cli_help:
+                return None
+            return tool_def if config.skills else None
 
         @toolset.tool(name="read_config_skill_md", prepare=hide_without_skills)
         async def read_config_skill_md(ctx: RunContext[Deps], name: str) -> str:
@@ -187,6 +190,9 @@ class _ConfigContext:
             f"{_CONFIG_CONTEXT_HEADING}\n"
             f"{_format_command_output(_CONFIG_CONTEXT_COMMAND, self._format_config_context_json())}"
         ]
+        if not self.config.expose_cli_help:
+            # Minimal harness: no general CLI reference is injected.
+            return "\n\n".join(section for section in sections if section)
         usage_lines = [_CONFIG_CLI_USAGE_PROMPT]
         if self.config.skills:
             usage_lines.append(_READ_SKILL_TOOL_PROMPT)

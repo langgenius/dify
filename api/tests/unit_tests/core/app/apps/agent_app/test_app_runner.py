@@ -14,6 +14,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from dify_agent.protocol import (
+    DIFY_AGENT_MODEL_LAYER_ID,
+    DIFY_AGENT_OUTPUT_LAYER_ID,
     AgentRunUsage,
     CancelRunRequest,
     CancelRunResponse,
@@ -53,6 +55,9 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from clients.agent_backend import (
+    DIFY_CORE_TOOLS_LAYER_ID,
+    DIFY_KNOWLEDGE_BASE_LAYER_ID,
+    DIFY_PLUGIN_TOOLS_LAYER_ID,
     AgentBackendError,
     AgentBackendRunCancelledInternalEvent,
     AgentBackendRunEventAdapter,
@@ -63,6 +68,7 @@ from clients.agent_backend import (
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
+from clients.agent_backend.request_builder import DIFY_CONFIG_LAYER_ID, DIFY_SHELL_LAYER_ID
 from core.app.apps.agent_app import app_runner as app_runner_module
 from core.app.apps.agent_app.app_runner import AgentAppRunner
 from core.app.apps.agent_app.runtime_request_builder import (
@@ -691,12 +697,12 @@ def _runner(
     )
 
 
-def _run(runner: AgentAppRunner, qm: _FakeQueueManager) -> None:
+def _run(runner: AgentAppRunner, qm: _FakeQueueManager, *, soul: AgentSoulConfig | None = None) -> None:
     runner.run(
         dify_context=_dify_ctx(),
         agent_id="agent-1",
         agent_config_snapshot_id="snap-1",
-        agent_soul=_soul(),
+        agent_soul=soul or _soul(),
         home_snapshot_id="home-1",
         conversation_id="conv-1",
         query="hello",
@@ -789,6 +795,46 @@ def test_turn_uses_resolved_backend_binding_before_backend_invocation() -> None:
     assert layers["runtime"]["config"]["backend_binding_ref"] == "backend-binding-2"
     assert store.saved[0][1] == "binding-2"
     assert len(store.resolved_scopes) == 1
+
+
+def test_minimal_profile_run_records_trimmed_surface_and_still_succeeds() -> None:
+    """End-to-end smoke: a minimal harness run trims the model surface, disables
+    automatic compaction, and still completes through the fake backend."""
+    soul = AgentSoulConfig.model_validate(
+        {
+            "model": {
+                "plugin_id": "langgenius/openai",
+                "model_provider": "langgenius/openai/openai",
+                "model": "gpt-4o-mini",
+            },
+            "prompt": {"system_prompt": "You are Iris."},
+            "harness": {"profile": "minimal", "compaction": "off"},
+        }
+    )
+    client = FakeAgentBackendRunClient()
+    qm = _FakeQueueManager()
+
+    _run(_runner(client, _FakeSessionStore()), qm, soul=soul)
+
+    assert client.request is not None
+    layers = {layer["name"]: layer for layer in client.request.model_dump(mode="json")["composition"]["layers"]}
+
+    # Minimal surface: single shell tool, no config CLI help, compaction off.
+    assert layers[DIFY_SHELL_LAYER_ID]["config"]["expose_shell_run_only"] is True
+    assert layers[DIFY_CONFIG_LAYER_ID]["config"]["expose_cli_help"] is False
+    assert layers[DIFY_AGENT_MODEL_LAYER_ID]["config"]["compaction"] == "off"
+
+    # Optional layers are dropped even though the soul could configure them.
+    for dropped in (
+        DIFY_PLUGIN_TOOLS_LAYER_ID,
+        DIFY_CORE_TOOLS_LAYER_ID,
+        DIFY_KNOWLEDGE_BASE_LAYER_ID,
+        DIFY_AGENT_OUTPUT_LAYER_ID,
+    ):
+        assert dropped not in layers
+
+    # The run still completes and republishes the backend answer.
+    assert _llm_result(qm).message.content == "hello agent"
 
 
 def test_successful_turn_routes_stream_text_to_agent_message_and_uses_terminal_output(

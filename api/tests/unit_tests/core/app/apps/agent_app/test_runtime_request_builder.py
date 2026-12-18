@@ -46,7 +46,13 @@ from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
-from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
+from models.agent_config_entities import (
+    AgentHarnessProfile,
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+    AgentSoulHarnessConfig,
+    AppVariableConfig,
+)
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
@@ -388,6 +394,30 @@ class TestAgentAppRuntimeRequestBuilder:
         )
         assert "credentials" not in redacted_llm["config"]
         assert result.metadata["conversation_id"] == "conv-1"
+
+    def test_build_minimal_harness_trims_optional_layers(self):
+        builder = AgentAppRuntimeRequestBuilder(
+            dify_tools_builder=_PluginLayerBuilder(),  # type: ignore[arg-type]
+        )
+        soul = _soul_with_model().model_copy(
+            update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
+        )
+
+        result = builder.build(_ctx(soul))
+
+        names = [layer.name for layer in result.request.composition.layers]
+        assert names[:9] == [
+            "agent_soul_prompt",
+            "agent_app_user_prompt",
+            "execution_context",
+            "runtime",
+            DIFY_SHELL_LAYER_ID,
+            DIFY_CONFIG_LAYER_ID,
+            "history",
+            "transcript",
+            "llm",
+        ]
+        assert names[9] == "read_media"
 
     def test_build_sends_images_directly_to_vision_model(
         self, monkeypatch: pytest.MonkeyPatch, model_context_window_calls: list[tuple[object, str, str]]
@@ -1038,6 +1068,30 @@ class TestAgentAppConfigLayer:
         assert names.index(DIFY_SHELL_LAYER_ID) == names.index("execution_context") + 2
         assert names.index(DIFY_CONFIG_LAYER_ID) == names.index(DIFY_SHELL_LAYER_ID) + 1
 
+    def test_config_layer_includes_note_as_read_only_data_for_every_agent_app_run(self):
+        builder = AgentAppRuntimeRequestBuilder(
+            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
+        )
+        minimal_soul = _soul_with_model_and_skill().model_copy(
+            update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
+        )
+
+        minimal = builder.build(_ctx(minimal_soul))
+        minimal_config = next(
+            layer for layer in minimal.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID
+        )
+        minimal_note = DifyConfigLayerConfig.model_validate(minimal_config.config)
+        assert minimal_note.note == "Read the proposal first."
+        assert "note_writable" not in minimal_note.model_dump()
+
+        standard = builder.build(_ctx(_soul_with_model_and_skill()))
+        standard_config = next(
+            layer for layer in standard.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID
+        )
+        standard_note = DifyConfigLayerConfig.model_validate(standard_config.config)
+        assert standard_note.note == "Read the proposal first."
+        assert "note_writable" not in standard_note.model_dump()
+
     def test_config_layer_present_when_agent_soul_has_no_config_assets(self, monkeypatch: pytest.MonkeyPatch):
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         builder = AgentAppRuntimeRequestBuilder(
@@ -1057,6 +1111,7 @@ class TestAgentAppConfigLayer:
             "note": "",
             "mentioned_skill_names": [],
             "mentioned_file_names": [],
+            "expose_cli_help": True,
         }
         assert layers[DIFY_SHELL_LAYER_ID].config["execution_context"] == "execution_context"
         assert layers[DIFY_SHELL_LAYER_ID].config["runtime"] == "runtime"
@@ -1086,6 +1141,7 @@ class TestAgentAppConfigLayer:
             "note": "Read the proposal first.",
             "mentioned_skill_names": ["tender-analyzer"],
             "mentioned_file_names": [],
+            "expose_cli_help": True,
         }
 
     # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings

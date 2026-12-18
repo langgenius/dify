@@ -50,6 +50,11 @@ class DifyConfigLayerConfig(BaseModel):
     mentioned_skill_names: list[str] = Field(default_factory=list)
     mentioned_file_names: list[str] = Field(default_factory=list)
 
+    # Minimal harness profile: inject only the config manifest. CLI usage
+    # guidance, CLI reference help, and the skill-reading tool are withheld
+    # (an undocumented tool is not offered to the model).
+    expose_cli_help: bool = True
+
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 

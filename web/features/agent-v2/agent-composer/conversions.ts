@@ -633,6 +633,14 @@ export const formStateToAgentSoulConfig = ({
       cli_tools: toCliToolConfigs(formState.tools),
     },
     app_features: formState.appFeatures ?? baseConfig?.app_features,
+    harness: {
+      ...baseConfig?.harness,
+      profile: formState.harnessProfile,
+      // The minimal harness owns compaction itself (warn at 90%, then hard-truncate),
+      // so saving a minimal profile must disable the automatic compactor. The
+      // standard profile keeps the default automatic compaction.
+      compaction: formState.harnessProfile === 'minimal' ? 'off' : 'auto',
+    },
     knowledge: toKnowledgeConfig(formState.knowledgeRetrievals),
     env: toEnvConfig(formState.envVariables),
     config_skills: toConfigSkillConfigs(formState.skills, baseConfig),
@@ -653,6 +661,7 @@ export const agentSoulConfigToFormState = (
     prompt: config?.prompt?.system_prompt ?? '',
     model: toDraftModel(config),
     appFeatures: config?.app_features,
+    harnessProfile: config?.harness?.profile ?? 'standard',
     skills: toSkillFormState(config),
     files: toFileFormState(config),
     tools: [...providerToolState.tools, ...toCliToolFormState(config)],
