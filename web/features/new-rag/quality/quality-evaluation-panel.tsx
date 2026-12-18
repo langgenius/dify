@@ -5,6 +5,7 @@ import type {
   KnowledgeFsQualityReplayResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { BadgeTone } from '@langgenius/dify-ui/badge'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { RetrievalMode } from '../components/retrieval-mode-segmented-control'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -13,6 +14,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -313,7 +315,7 @@ function EvidenceDetailsDialog({
   runId,
 }: {
   item?: ReplayItem
-  onOpenChange: (open: boolean) => void
+  onOpenChange: NonNullable<DialogProps['onOpenChange']>
   runId: string
 }) {
   return (
@@ -466,17 +468,19 @@ function RunEvaluationDialog({
   onOpenChange,
   onRunStarted,
   open,
-}: {
-  onOpenChange: (open: boolean) => void
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onRunStarted: (runId: string) => void
-  open: boolean
 }) {
   const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
+  const actionsRef = useRef<DialogActions>(null)
 
   return (
-    <Dialog open={canEdit && open} onOpenChange={onOpenChange}>
+    <Dialog actionsRef={actionsRef} open={canEdit && open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <RunEvaluationForm onClose={() => onOpenChange(false)} onRunStarted={onRunStarted} />
+        <RunEvaluationForm
+          onClose={() => actionsRef.current?.close()}
+          onRunStarted={onRunStarted}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -600,9 +604,9 @@ function RunEvaluationForm({
         />
       </DialogBody>
       <DialogFooter>
-        <Button type="button" disabled={createMutation.isPending} onClick={onClose}>
+        <DialogClose render={<Button type="button" disabled={createMutation.isPending} />}>
           {t(($) => $['qualityPage.cancel'], { ns: 'knowledgeQuality' })}
-        </Button>
+        </DialogClose>
         <Button type="submit" variant="primary" loading={createMutation.isPending}>
           {t(($) => $['qualityPage.evaluation.start'], { ns: 'knowledgeQuality' })}
         </Button>

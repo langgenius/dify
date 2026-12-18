@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { SkillUploadQueueItem } from './upload-queue'
 import type { SkillUploadDecision, SkillUploadReviewItem } from './upload-workflow'
 import { Button } from '@langgenius/dify-ui/button'
@@ -145,12 +146,10 @@ export function SkillUploadReviewDialog({
   onOpenChange,
   onUpload,
   open,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   items: SkillUploadReviewItem[]
   onDecision: (id: string, decision: SkillUploadDecision) => void
-  onOpenChange: (open: boolean) => void
   onUpload: () => void
-  open: boolean
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
@@ -224,13 +223,12 @@ export function SkillUploadFailuresDialog({
   onRetry,
   onRetryItem,
   open,
-}: {
+}: Required<Pick<DialogProps, 'open'>> & {
   items: SkillUploadQueueItem[]
   onDecision: (id: string, decision: SkillUploadDecision) => void
   onDismiss: () => void
   onRetry: () => void
   onRetryItem: (id: string) => void
-  open: boolean
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])

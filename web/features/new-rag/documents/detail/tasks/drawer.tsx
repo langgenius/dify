@@ -1,5 +1,6 @@
 'use client'
 
+import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Drawer,
@@ -49,10 +50,7 @@ const noopSubscribe = () => () => undefined
 export function DocumentDetailTasksDrawer({
   onOpenChange,
   open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
+}: Required<Pick<DrawerProps, 'open' | 'onOpenChange'>>) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
   const { t: tCommon } = useTranslation(['common'])
   const currentDocument = useAtomValueRawSync(documentDetailDocumentAtom)
@@ -175,12 +173,12 @@ export function DocumentDetailTasksDrawer({
       open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, details) => {
         if (!nextOpen) {
           loadMoreRequestedRef.current = false
           setVisibleTaskLimit(TASK_DRAWER_LIMIT)
         }
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, details)
       }}
     >
       <DrawerPortal>

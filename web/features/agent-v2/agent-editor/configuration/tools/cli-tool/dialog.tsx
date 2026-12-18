@@ -1,4 +1,5 @@
 'use client'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type {
   AgentCliTool,
   EnvScope,
@@ -8,6 +9,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -18,7 +20,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { TextLink } from '@/app/components/base/text-link'
@@ -47,17 +49,16 @@ export function CliToolDialog({
   open,
   onOpenChange,
   tool,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   mode?: 'add' | 'edit'
   onDeleteCliTool?: (toolId: string) => void
   onSaveCliTool: (tool: AgentCliTool) => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
   tool?: AgentCliTool | null
 }) {
   const { t } = useTranslation(['agentV2', 'common'])
   const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
+  const actionsRef = useRef<DialogActions>(null)
   const [installCommand, setInstallCommand] = useState(tool?.installCommand ?? '')
   const [toolName, setToolName] = useState(tool?.name ?? '')
   const [envVariables, setEnvVariables] = useState<EnvVariable[]>(() =>
@@ -70,11 +71,11 @@ export function CliToolDialog({
     setEnvVariables(tool?.envVariables?.length ? tool.envVariables : [createCliEnvVariable()])
   }, [tool])
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
+  const handleOpenChange: NonNullable<DialogProps['onOpenChange']> = useCallback(
+    (nextOpen, details) => {
       if (nextOpen) resetForm()
 
-      onOpenChange(nextOpen)
+      onOpenChange(nextOpen, details)
     },
     [onOpenChange, resetForm],
   )
@@ -146,24 +147,25 @@ export function CliToolDialog({
       setInstallCommand('')
       setToolName('')
       setEnvVariables([createCliEnvVariable()])
-      onOpenChange(false)
+      actionsRef.current?.close()
     },
-    [envVariables, installCommand, onOpenChange, onSaveCliTool, t, tool, toolName],
+    [envVariables, installCommand, onSaveCliTool, t, tool, toolName],
   )
-
-  const handleCancel = useCallback(() => {
-    onOpenChange(false)
-  }, [onOpenChange])
 
   const handleDelete = useCallback(() => {
     if (!tool) return
 
     onDeleteCliTool?.(tool.id)
-    onOpenChange(false)
-  }, [onDeleteCliTool, onOpenChange, tool])
+    actionsRef.current?.close()
+  }, [onDeleteCliTool, tool])
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange} disablePointerDismissal>
+    <Dialog
+      open={open}
+      actionsRef={actionsRef}
+      onOpenChange={handleOpenChange}
+      disablePointerDismissal
+    >
       <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>
@@ -252,9 +254,9 @@ export function CliToolDialog({
                 <div className="h-4 w-px bg-divider-regular" aria-hidden />
               </>
             )}
-            <Button type="button" onClick={handleCancel}>
+            <DialogClose render={<Button type="button" />}>
               {tCommon(($) => $['operation.cancel'])}
-            </Button>
+            </DialogClose>
             <Button type="submit" variant="primary">
               {tCommon(($) => $[mode === 'edit' ? 'operation.save' : 'operation.add'])}
             </Button>

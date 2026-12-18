@@ -1,10 +1,12 @@
 'use client'
 
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -30,10 +32,8 @@ export function KnowledgeModelSetupDialog({
   onOpenChange,
   open,
   readiness,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onConfigure: () => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
   readiness?: KnowledgeFsSettingsResponse
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
@@ -78,9 +78,7 @@ export function KnowledgeModelSetupDialog({
           </DialogBody>
         )}
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>
-            {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          <DialogClose render={<Button />}>{tCommon(($) => $['operation.cancel'])}</DialogClose>
           <Button variant="primary" onClick={onConfigure}>
             {tCommon(($) => $['modelProvider.selector.configure'], { ns: 'modelProvider' })}
           </Button>

@@ -1,6 +1,7 @@
 'use client'
 
 import type { KnowledgeFsGoldenQuestionResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from './types'
 import {
   AlertDialog,
@@ -21,7 +22,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Menu, MenuContent, MenuItem, MenuSeparator } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -115,14 +116,13 @@ function GoldenQuestionEditorDialog({
   onOpenChange,
   open,
   session,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   session?: GoldenQuestionDialogState
 }) {
   const { t } = useTranslation(['dataset', 'knowledgeQuality'])
   const { space } = useKnowledgeSpace()
   const knowledgeSpaceId = space.control_space_id
+  const actionsRef = useRef<DialogActions>(null)
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
   const createMutation = useMutation(
@@ -138,10 +138,6 @@ function GoldenQuestionEditorDialog({
     ),
   )
 
-  const close = () => {
-    setError(undefined)
-    onOpenChange(false)
-  }
   const submit = async (draft: GoldenQuestionDraft) => {
     if (!session) return
     setError(undefined)
@@ -160,7 +156,7 @@ function GoldenQuestionEditorDialog({
         })
         toast.success(t(($) => $['qualityPage.createdToast'], { ns: 'knowledgeQuality' }))
       }
-      close()
+      actionsRef.current?.close()
     } catch (error) {
       setError(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
     } finally {
@@ -170,6 +166,7 @@ function GoldenQuestionEditorDialog({
 
   return (
     <GoldenQuestionDialog
+      actionsRef={actionsRef}
       evidenceOptions={session?.mode === 'edit' ? session.evidenceOptions : []}
       error={error}
       initialValue={session?.value ?? emptyGoldenQuestionDraft}
@@ -178,8 +175,13 @@ function GoldenQuestionEditorDialog({
       open={open}
       pending={submitting || createMutation.isPending || updateMutation.isPending}
       sessionKey={session?.mode === 'edit' ? session.id : 'create'}
-      onOpenChange={(open) => {
-        if (!open && !submitting) close()
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && submitting) {
+          details.cancel()
+          return
+        }
+        if (!nextOpen) setError(undefined)
+        onOpenChange(nextOpen, details)
       }}
       onSubmit={submit}
     />
@@ -514,8 +516,12 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
       <GoldenQuestionImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <AlertDialog
         open={Boolean(deleteIds)}
-        onOpenChange={(open) => {
-          if (!open && !deleteSubmitting) setDeleteIds(undefined)
+        onOpenChange={(open, details) => {
+          if (!open && deleteSubmitting) {
+            details.cancel()
+            return
+          }
+          if (!open) setDeleteIds(undefined)
         }}
       >
         <AlertDialogContent>

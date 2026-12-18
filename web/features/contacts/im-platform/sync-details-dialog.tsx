@@ -1,6 +1,7 @@
 'use client'
 
 import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -34,19 +35,17 @@ export function ContactImSyncDetailsDialog({
   open,
   runId,
   onOpenChange,
-}: {
-  open: boolean
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   runId: string | null
-  onOpenChange: (open: boolean) => void
 }) {
   const [displayedRunId, setDisplayedRunId] = useState(runId)
   const subject = runId ?? displayedRunId
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, details) => {
         if (!nextOpen) setDisplayedRunId(runId)
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, details)
       }}
       onOpenChangeComplete={(nextOpen) => {
         setDisplayedRunId(nextOpen ? runId : null)

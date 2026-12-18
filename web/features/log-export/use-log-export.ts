@@ -1,3 +1,4 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ProcedureUtils } from '@orpc/tanstack-query'
 import type { MutationKey, QueryKey } from '@tanstack/react-query'
 import type { RefObject } from 'react'
@@ -97,12 +98,17 @@ export function useLogExportOpen(createMutationKey: MutationKey) {
   const [open, setOpen] = useState(false)
   const isCreating = useIsMutating({ mutationKey: createMutationKey }) > 0
 
+  const onOpenChange: NonNullable<DialogProps['onOpenChange']> = (next, details) => {
+    if (!next && isCreating) {
+      details.cancel()
+      return
+    }
+    setOpen(next)
+  }
+
   return {
     open,
-    onOpenChange: (next: boolean) => {
-      if (!next && isCreating) return
-      setOpen(next)
-    },
+    onOpenChange,
     close: () => setOpen(false),
   }
 }
