@@ -19,9 +19,10 @@
 /.github/ @hyoban @lyzno1 @JohnJyong
 
 # api
-/api/ @hjlarry @41tair @JohnJyong
+/api/ @41tair @JohnJyong
 /api/adapters/ @zyssyz123
 /api/clients/ @zyssyz123 @BeautyyuYanli @linw1995
+/api/commands/ @hjlarry @JohnJyong @41tair
 /api/configs/ @zyssyz123 @laipz8200 @GareArc
 /api/constants/ @41tair @GareArc @linw1995
 /api/controllers/ @hjlarry @laipz8200 @asukaminato0721
@@ -92,7 +93,6 @@
 /api/libs/ @GareArc @hyoban @laipz8200
 /api/libs/broadcast_channel/ @QuantumGhost @WTW0313 @wylswz
 /api/models/ @asukaminato0721 @QuantumGhost @zyssyz123
-/api/providers/ @asukaminato0721
 /api/providers/trace/ @laipz8200
 /api/providers/vdb/vdb-tidb-on-qdrant/ @JohnJyong @zyssyz123
 /api/providers/vdb/vdb-weaviate/ @laipz8200 @FFXN
@@ -178,7 +178,7 @@
 /api/tests/unit_tests/controllers/inner_api/ @JohnJyong @hjlarry @41tair
 /api/tests/unit_tests/controllers/service_api/ @41tair @asukaminato0721 @QuantumGhost
 /api/tests/unit_tests/controllers/web/ @linw1995 @41tair
-/api/tests/unit_tests/core/ @asukaminato0721 @linw1995 @laipz8200
+/api/tests/unit_tests/core/ @asukaminato0721 @laipz8200 @linw1995
 /api/tests/unit_tests/core/agent/ @asukaminato0721 @zyssyz123
 /api/tests/unit_tests/core/app/apps/ @asukaminato0721 @laipz8200 @41tair
 /api/tests/unit_tests/core/app/apps/advanced_chat/ @laipz8200 @asukaminato0721 @QuantumGhost
@@ -221,7 +221,7 @@
 /api/tests/unit_tests/tasks/ @41tair @FFXN @asukaminato0721
 
 # dify-agent-runtime
-/dify-agent-runtime/ @wylswz @BeautyyuYanli
+/dify-agent-runtime/ @BeautyyuYanli @wylswz
 /dify-agent-runtime/internal/snapshot/ @GareArc @BeautyyuYanli
 /dify-agent-runtime/internal/tunnel/ @BeautyyuYanli
 
@@ -238,7 +238,7 @@
 /packages/ @hyoban
 /packages/dev-proxy/ @hyoban @lyzno1 @WTW0313
 /packages/dify-ui-docs/ @lyzno1
-/packages/dify-ui/ @hyoban @lyzno1
+/packages/dify-ui/ @lyzno1 @hyoban
 /packages/dify-ui/src/coachmark/ @lyzno1
 /packages/dify-ui/src/date-time/ @lyzno1
 /packages/dify-ui/src/themes/ @lyzno1 @WTW0313
@@ -255,7 +255,7 @@
 # web
 /web/ @hyoban @lyzno1
 /web/__tests__/ @lyzno1 @CodingOnStar @hyoban
-/web/app/ @hyoban @iamjoel @lyzno1
+/web/app/ @lyzno1 @hyoban @iamjoel
 /web/app/(auth)/ @lyzno1 @hyoban
 /web/app/(auth)/device/ @GareArc @hyoban
 /web/app/(auth)/signin/ @iamjoel @lyzno1 @hyoban
@@ -267,7 +267,7 @@
 /web/app/components/app/annotation/ @lyzno1 @hyoban
 /web/app/components/app/app-access-control/ @lyzno1 @WTW0313 @hyoban
 /web/app/components/app/app-publisher/ @WTW0313 @hyoban
-/web/app/components/app/configuration/ @lyzno1 @CodingOnStar @hyoban
+/web/app/components/app/configuration/ @lyzno1 @hyoban @CodingOnStar
 /web/app/components/app/configuration/config-prompt/ @iamjoel @lyzno1 @hyoban
 /web/app/components/app/configuration/config-var/ @iamjoel @lyzno1 @CodingOnStar
 /web/app/components/app/configuration/config/ @lyzno1 @iamjoel @hyoban
@@ -286,7 +286,7 @@
 /web/app/components/base/chat/ @iamjoel @wylswz @hyoban
 /web/app/components/base/chat/chat-with-history/ @hyoban @iamjoel @lyzno1
 /web/app/components/base/chat/chat-with-history/__tests__/ @hyoban @iamjoel
-/web/app/components/base/chat/chat/ @hyoban @iamjoel @lyzno1
+/web/app/components/base/chat/chat/ @lyzno1 @hyoban @iamjoel
 /web/app/components/base/chat/chat/__tests__/ @hyoban @lyzno1
 /web/app/components/base/chat/chat/answer/ @lyzno1 @QuantumGhost @hyoban
 /web/app/components/base/chat/embedded-chatbot/ @hyoban @lyzno1 @iamjoel
@@ -303,7 +303,7 @@
 /web/app/components/base/prompt-editor/plugins/component-picker-block/ @iamjoel @lyzno1 @WTW0313
 /web/app/components/base/prompt-editor/plugins/hitl-input-block/ @QuantumGhost @hyoban
 /web/app/components/billing/ @lyzno1 @WTW0313
-/web/app/components/datasets/ @lyzno1 @hyoban @WTW0313
+/web/app/components/datasets/ @WTW0313 @lyzno1 @hyoban
 /web/app/components/datasets/create-from-pipeline/ @lyzno1 @CodingOnStar @WTW0313
 /web/app/components/datasets/create/ @CodingOnStar @hyoban @lyzno1
 /web/app/components/datasets/create/step-one/ @CodingOnStar @iamjoel @WTW0313
@@ -322,7 +322,7 @@
 /web/app/components/evaluation/ @FFXN @hyoban
 /web/app/components/goto-anything/ @lyzno1 @crazywoola
 /web/app/components/header/ @lyzno1 @hyoban
-/web/app/components/header/account-setting/ @lyzno1 @hyoban @WTW0313
+/web/app/components/header/account-setting/ @lyzno1 @WTW0313 @hyoban
 /web/app/components/header/account-setting/api-based-extension-page/ @lyzno1 @hyoban
 /web/app/components/header/account-setting/data-source-page-new/ @hyoban @lyzno1 @iamjoel
 /web/app/components/header/account-setting/ip-policies-page/ @CodingOnStar @lyzno1
@@ -351,7 +351,7 @@
 /web/app/components/plugins/plugin-detail-panel/ @lyzno1 @CodingOnStar @hyoban
 /web/app/components/plugins/plugin-detail-panel/app-selector/ @lyzno1 @CodingOnStar
 /web/app/components/rag-pipeline/ @hyoban @lyzno1
-/web/app/components/rag-pipeline/components/ @lyzno1 @CodingOnStar @hyoban
+/web/app/components/rag-pipeline/components/ @lyzno1 @hyoban @CodingOnStar
 /web/app/components/rag-pipeline/components/panel/ @WTW0313 @hyoban @lyzno1
 /web/app/components/rag-pipeline/hooks/ @hyoban @CodingOnStar @WTW0313
 /web/app/components/share/ @iamjoel
@@ -443,7 +443,7 @@
 /web/features/agent-v2/external-agent/ @iamjoel @lyzno1
 /web/features/agent-v2/external-agent/overview/ @iamjoel
 /web/features/agent-v2/external-agent/workflow-preview/ @iamjoel
-/web/features/agent-v2/roster/ @lyzno1 @iamjoel
+/web/features/agent-v2/roster/ @iamjoel @lyzno1
 /web/features/agent-v2/roster/external-agent-guide/ @lyzno1
 /web/features/app-access-error/ @CodingOnStar @zyssyz123
 /web/features/app-creation/ @lyzno1 @Mairuis
