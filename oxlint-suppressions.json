@@ -5556,11 +5556,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-editor/configuration/advanced/content-moderation.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/configuration/advanced/env.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -5590,9 +5585,6 @@
     }
   },
   "web/features/agent-v2/agent-editor/configuration/skills/use-skill-detail.ts": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5621,9 +5613,6 @@
     }
   },
   "web/features/agent-v2/agent-editor/preview/working-directory-panel.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5771,11 +5760,6 @@
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/features/dify-builder/composer/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/features/dify-builder/conversation/index.tsx": {
@@ -6052,11 +6036,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/sources/create/connected-source-workflow.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/sources/create/crawl-selection-form.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -6065,9 +6044,6 @@
   "web/features/new-rag/sources/create/page.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 3
     },
     "react/refs": {
       "count": 1
