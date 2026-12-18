@@ -72,11 +72,11 @@ describe('PluginTagsFilter', () => {
 
     await user.click(screen.getByRole('button', { name: 'Agent' }))
     await user.click(screen.getByRole('checkbox', { name: 'Agent' }))
-    expect(onTagsChange).toHaveBeenCalledWith([])
+    expect(onTagsChange).toHaveBeenCalledWith([], expect.anything())
 
     rerender(<PluginTagsFilter value={['agent']} onValueChange={onTagsChange} />)
     await user.click(screen.getByRole('checkbox', { name: 'RAG' }))
-    expect(onTagsChange).toHaveBeenCalledWith(['agent', 'rag'])
+    expect(onTagsChange).toHaveBeenCalledWith(['agent', 'rag'], expect.anything())
   })
 
   it('renders selected tag labels and overflow count', () => {
