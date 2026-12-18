@@ -1,6 +1,10 @@
 'use client'
 
-import type { AlertDialogContentProps } from '@langgenius/dify-ui/alert-dialog'
+import type {
+  AlertDialogActions,
+  AlertDialogContentProps,
+  AlertDialogProps,
+} from '@langgenius/dify-ui/alert-dialog'
 import type { ConnectionMethod } from './required-services'
 import {
   AlertDialog,
@@ -18,11 +22,9 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isAbortError } from '@/service/client-error'
 
-type Props = {
+type Props = Required<Pick<AlertDialogProps, 'open' | 'onOpenChange'>> & {
   name: string
   method?: ConnectionMethod
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onConfirm: () => void | Promise<void>
   finalFocus: AlertDialogContentProps['finalFocus']
   disabled?: boolean
@@ -40,13 +42,14 @@ export default function RemoveConnectionDialog({
   const { t } = useTranslation(['app', 'common'])
   const [pending, setPending] = useState(false)
   const pendingRef = useRef(false)
+  const actionsRef = useRef<AlertDialogActions>(null)
   const confirm = async () => {
     if (disabled || pendingRef.current) return
     pendingRef.current = true
     setPending(true)
     try {
       await onConfirm()
-      onOpenChange(false)
+      actionsRef.current?.close()
     } catch (error) {
       if (!isAbortError(error)) toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
     } finally {
@@ -58,8 +61,13 @@ export default function RemoveConnectionDialog({
   return (
     <AlertDialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!pendingRef.current) onOpenChange(nextOpen)
+      actionsRef={actionsRef}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && pendingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen, details)
       }}
     >
       <AlertDialogContent

@@ -102,7 +102,7 @@ it('prevents duplicate submission and dismissal while creation is pending, then 
 
   request.resolve({ credentialId: 'new-api-key' })
   await waitFor(() => expect(onCreated).toHaveBeenCalledExactlyOnceWith('new-api-key'))
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
   expect(onClose).toHaveBeenCalledOnce()
 })
 

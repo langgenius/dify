@@ -1,14 +1,19 @@
 import type { ReactNode } from 'react'
 import { TextLink } from '@/app/components/base/text-link'
 
-type PageTitleProps = {
+type LogPageTitleProps = {
   title: ReactNode
   description: ReactNode
   learnMoreHref?: string
   learnMoreLabel?: ReactNode
 }
 
-const PageTitle = ({ title, description, learnMoreHref, learnMoreLabel }: PageTitleProps) => {
+export function LogPageTitle({
+  title,
+  description,
+  learnMoreHref,
+  learnMoreLabel,
+}: LogPageTitleProps) {
   const showLearnMore = !!learnMoreHref && learnMoreLabel !== undefined && learnMoreLabel !== null
 
   return (
@@ -32,5 +37,3 @@ const PageTitle = ({ title, description, learnMoreHref, learnMoreLabel }: PageTi
     </div>
   )
 }
-
-export default PageTitle

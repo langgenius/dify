@@ -6,7 +6,6 @@ import type {
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeBaseOption } from './knowledge-base-options'
 import {
-  AlertDialog,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
@@ -17,8 +16,8 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -129,40 +128,25 @@ type ExpiryChoice = `${number}` | 'never' | 'custom'
 const expiryChoice = (option: (typeof PERSONAL_TOKEN_EXPIRY_OPTIONS)[number]): ExpiryChoice =>
   option === null ? 'never' : option === 'custom' ? 'custom' : `${option}`
 
-export function CreateTokenDialog({
+export function CreateTokenDialogContent({
   knowledgeBases,
   onCreated,
-  onOpenChange,
-  open,
 }: {
   knowledgeBases: PickerProps
   onCreated: (result: KnowledgeAgentTokenCreatedResponse) => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        {/* Mounted with the dialog, so every opening starts from an empty form. */}
-        {open && (
-          <CreateTokenForm
-            knowledgeBases={knowledgeBases}
-            onCancel={() => onOpenChange(false)}
-            onCreated={onCreated}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <DialogContent>
+      <CreateTokenForm knowledgeBases={knowledgeBases} onCreated={onCreated} />
+    </DialogContent>
   )
 }
 
 function CreateTokenForm({
   knowledgeBases,
-  onCancel,
   onCreated,
 }: {
   knowledgeBases: PickerProps
-  onCancel: () => void
   onCreated: (result: KnowledgeAgentTokenCreatedResponse) => void
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
@@ -308,9 +292,9 @@ function CreateTokenForm({
         )}
       </DialogBody>
       <DialogFooter>
-        <Button type="button" disabled={create.isPending} onClick={onCancel}>
+        <DialogClose render={<Button type="button" disabled={create.isPending} />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           type="submit"
           variant="primary"
@@ -324,99 +308,89 @@ function CreateTokenForm({
   )
 }
 
-/** The only time the token is shown. It cannot be dismissed by clicking away. */
-export function TokenCreatedDialog({
+/** The only time the token is shown. Compose under a Dialog with `disablePointerDismissal`. */
+export function TokenCreatedDialogContent({
   mcpUrl,
-  onDone,
   result,
 }: {
   mcpUrl: string
-  onDone: () => void
-  result: KnowledgeAgentTokenCreatedResponse | null
+  result: KnowledgeAgentTokenCreatedResponse
+}) {
+  return (
+    <DialogContent className="w-150">
+      <TokenCreatedSession mcpUrl={mcpUrl} result={result} />
+    </DialogContent>
+  )
+}
+
+function TokenCreatedSession({
+  mcpUrl,
+  result,
+}: {
+  mcpUrl: string
+  result: KnowledgeAgentTokenCreatedResponse
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const { copied, copy } = useClipboard({ timeout: 2000 })
   return (
-    <Dialog
-      open={result !== null}
-      disablePointerDismissal
-      onOpenChange={(next) => {
-        if (!next) onDone()
-      }}
-    >
-      <DialogContent className="w-150">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['agents.tokenCreatedTitle'])}</DialogTitle>
-          <DialogDescription>{t(($) => $['agents.tokenCreated'])}</DialogDescription>
-        </DialogHeader>
-        <DialogBody className="flex flex-col gap-5">
-          <div className="flex h-8 items-center justify-between gap-2 rounded-lg bg-components-input-bg-normal ps-3 pe-1.5">
-            <code
-              className="min-w-0 flex-1 truncate font-mono text-xs text-text-primary"
-              translate="no"
-              aria-label={t(($) => $['agents.token'])}
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['agents.tokenCreatedTitle'])}</DialogTitle>
+        <DialogDescription>{t(($) => $['agents.tokenCreated'])}</DialogDescription>
+      </DialogHeader>
+      <DialogBody className="flex flex-col gap-5">
+        <div className="flex h-8 items-center justify-between gap-2 rounded-lg bg-components-input-bg-normal ps-3 pe-1.5">
+          <code
+            className="min-w-0 flex-1 truncate font-mono text-xs text-text-primary"
+            translate="no"
+            aria-label={t(($) => $['agents.token'])}
+          >
+            {result.token}
+          </code>
+          {copied ? (
+            <span
+              role="status"
+              className="flex shrink-0 items-center gap-1 pe-1.5 system-xs-medium text-text-success"
             >
-              {result?.token}
-            </code>
-            {copied ? (
-              <span
-                role="status"
-                className="flex shrink-0 items-center gap-1 pe-1.5 system-xs-medium text-text-success"
-              >
-                <span aria-hidden className="i-ri-check-line size-4" />
-                {tCommon(($) => $['operation.copied'])}
-              </span>
-            ) : (
-              <IconButton
-                variant="ghost"
-                size="md"
-                aria-label={tCommon(($) => $['operation.copy'])}
-                onClick={() => result && copy(result.token)}
-              >
-                <span aria-hidden className="i-ri-file-copy-line size-4" />
-              </IconButton>
-            )}
-          </div>
-          <TokenSnippets mcpUrl={mcpUrl} server={KNOWLEDGE_MCP_SERVER} />
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="primary" onClick={onDone}>
-            {t(($) => $['agents.done'])}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+              <span aria-hidden className="i-ri-check-line size-4" />
+              {tCommon(($) => $['operation.copied'])}
+            </span>
+          ) : (
+            <IconButton
+              variant="ghost"
+              size="md"
+              aria-label={tCommon(($) => $['operation.copy'])}
+              onClick={() => void copy(result.token)}
+            >
+              <span aria-hidden className="i-ri-file-copy-line size-4" />
+            </IconButton>
+          )}
+        </div>
+        <TokenSnippets mcpUrl={mcpUrl} server={KNOWLEDGE_MCP_SERVER} />
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose render={<Button variant="primary" />}>
+          {t(($) => $['agents.done'])}
+        </DialogClose>
+      </DialogFooter>
+    </>
   )
 }
 
-export function EditGrantDialog({
+export function EditGrantDialogContent({
   grant,
   knowledgeBases,
   onClose,
 }: {
-  grant: KnowledgeAgentGrantResponse | null
+  grant: KnowledgeAgentGrantResponse
   knowledgeBases: PickerProps
   onClose: () => void
 }) {
   return (
-    <Dialog
-      open={grant !== null}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-    >
-      <DialogContent>
-        {grant && (
-          <EditGrantForm
-            key={grant.id}
-            grant={grant}
-            knowledgeBases={knowledgeBases}
-            onClose={onClose}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <DialogContent>
+      <EditGrantForm grant={grant} knowledgeBases={knowledgeBases} onClose={onClose} />
+    </DialogContent>
   )
 }
 
@@ -493,9 +467,9 @@ function EditGrantForm({
         )}
       </DialogBody>
       <DialogFooter>
-        <Button disabled={save.isPending} onClick={onClose}>
+        <DialogClose render={<Button disabled={save.isPending} />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           variant="primary"
           loading={save.isPending}
@@ -515,11 +489,25 @@ function EditGrantForm({
 }
 
 /** Deleting a personal token or disconnecting an authorized agent, one's own or a member's. */
-export function RevokeGrantDialog({
+export function RevokeGrantDialogContent({
   grant,
   onClose,
 }: {
-  grant: KnowledgeAgentGrantResponse | null
+  grant: KnowledgeAgentGrantResponse
+  onClose: () => void
+}) {
+  return (
+    <AlertDialogContent>
+      <RevokeGrantSession grant={grant} onClose={onClose} />
+    </AlertDialogContent>
+  )
+}
+
+function RevokeGrantSession({
+  grant,
+  onClose,
+}: {
+  grant: KnowledgeAgentGrantResponse
   onClose: () => void
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
@@ -532,51 +520,41 @@ export function RevokeGrantDialog({
       },
     }),
   )
-  const personal = grant?.kind === 'personal'
-  const member = grant?.account ? grant.account.name || grant.account.email : null
+  const personal = grant.kind === 'personal'
+  const member = grant.account ? grant.account.name || grant.account.email : null
   return (
-    <AlertDialog
-      open={grant !== null}
-      onOpenChange={(next) => {
-        if (!next && !revoke.isPending) {
-          onClose()
-          revoke.reset()
-        }
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {personal
-              ? t(($) => $['agents.deleteTokenTitle'])
-              : t(($) => $['agents.disconnectTitle'], { name: grant ? grantName(grant) : '' })}
-          </AlertDialogTitle>
-          {grant && personal && <GrantIdentity grant={grant} />}
-          <AlertDialogDescription>
-            {member
-              ? t(($) => $['agents.disconnectMemberDescription'], { member })
-              : personal
-                ? t(($) => $['agents.deleteTokenDescription'])
-                : t(($) => $['agents.disconnectDescription'])}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {revoke.isError && (
-          <p role="alert" className="px-6 body-xs-regular text-text-destructive">
-            {t(($) => $['agents.errorGeneric'])}
-          </p>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancelButton disabled={revoke.isPending}>
-            {tCommon(($) => $['operation.cancel'])}
-          </AlertDialogCancelButton>
-          <AlertDialogConfirmButton
-            loading={revoke.isPending}
-            onClick={() => grant && revoke.mutate({ params: { grant_id: grant.id } })}
-          >
-            {personal ? t(($) => $['agents.deleteToken']) : t(($) => $['agents.disconnect'])}
-          </AlertDialogConfirmButton>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {personal
+            ? t(($) => $['agents.deleteTokenTitle'])
+            : t(($) => $['agents.disconnectTitle'], { name: grantName(grant) })}
+        </AlertDialogTitle>
+        {personal && <GrantIdentity grant={grant} />}
+        <AlertDialogDescription>
+          {member
+            ? t(($) => $['agents.disconnectMemberDescription'], { member })
+            : personal
+              ? t(($) => $['agents.deleteTokenDescription'])
+              : t(($) => $['agents.disconnectDescription'])}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {revoke.isError && (
+        <p role="alert" className="px-6 body-xs-regular text-text-destructive">
+          {t(($) => $['agents.errorGeneric'])}
+        </p>
+      )}
+      <AlertDialogFooter>
+        <AlertDialogCancelButton disabled={revoke.isPending}>
+          {tCommon(($) => $['operation.cancel'])}
+        </AlertDialogCancelButton>
+        <AlertDialogConfirmButton
+          loading={revoke.isPending}
+          onClick={() => revoke.mutate({ params: { grant_id: grant.id } })}
+        >
+          {personal ? t(($) => $['agents.deleteToken']) : t(($) => $['agents.disconnect'])}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
   )
 }

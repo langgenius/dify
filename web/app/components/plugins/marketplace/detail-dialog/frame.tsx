@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,12 +10,10 @@ import { isMarketplaceImagePreviewMessage } from './image-preview-message'
 
 type ReplyToMarketplaceFrame = (data: unknown) => void
 
-type MarketplaceDetailDialogFrameProps = {
-  open: boolean
+type MarketplaceDetailDialogFrameProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   src: string
   title: string
   onMessage?: (data: unknown, reply: ReplyToMarketplaceFrame) => void
-  onOpenChange: (open: boolean) => void
 }
 
 // The iframe load event can be delayed indefinitely on a stalled connection
@@ -69,12 +68,12 @@ export default function MarketplaceDetailDialogFrame({
     return () => window.removeEventListener('message', handleMessage)
   }, [onMessage, open, src])
 
-  const handleOpenChange = (nextOpen: boolean) => {
+  const handleOpenChange: NonNullable<DialogProps['onOpenChange']> = (nextOpen, details) => {
     if (!nextOpen) {
       setIsLoading(true)
       setImagePreview({ src, dialogOpen: open, open: false })
     }
-    onOpenChange(nextOpen)
+    onOpenChange(nextOpen, details)
   }
 
   return (

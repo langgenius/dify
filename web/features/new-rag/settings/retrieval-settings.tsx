@@ -12,6 +12,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import {
   NumberField,
@@ -81,8 +82,7 @@ export function RetrievalSettingsSection() {
       select: (response) => response.data,
     }),
   )
-  const [pendingEmbeddingModel, setPendingEmbeddingModel] = useState<DefaultModel>()
-  const [embeddingDialogOpen, setEmbeddingDialogOpen] = useState(false)
+  const [embeddingDialog] = useState(() => createAlertDialogHandle<DefaultModel>())
 
   if (!space || !settings || !current) return null
   const canEdit = space.permission_keys.includes('knowledge_space_edit') && !interactionLocked
@@ -190,8 +190,7 @@ export function RetrievalSettingsSection() {
                 if (!canEdit) return
                 if (modelFingerprint(model) === modelFingerprint(current.embeddingModel)) return
                 if ((space.technical_summary?.document_count ?? 0) > 0) {
-                  setPendingEmbeddingModel(model)
-                  setEmbeddingDialogOpen(true)
+                  embeddingDialog.openWithPayload(model)
                   return
                 }
                 updateRetrievalDraft({ embeddingModel: model })
@@ -364,42 +363,38 @@ export function RetrievalSettingsSection() {
       </section>
 
       <AlertDialog
-        open={embeddingDialogOpen && canEdit}
-        onOpenChange={(open) => {
-          setEmbeddingDialogOpen(open)
-          if (!open) setPendingEmbeddingModel(undefined)
+        handle={embeddingDialog}
+        onOpenChange={(open, details) => {
+          if (open && !canEdit) details.cancel()
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tSettings(($) => $['form.embeddingModel'])}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton
-              type="button"
-              onClick={() => setPendingEmbeddingModel(undefined)}
-            >
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              type="button"
-              tone="default"
-              disabled={!canEdit}
-              onClick={() => {
-                const model = pendingEmbeddingModel
-                setEmbeddingDialogOpen(false)
-                setPendingEmbeddingModel(undefined)
-                if (!model) return
-                updateRetrievalDraft({ embeddingModel: model })
-              }}
-            >
-              {tCommon(($) => $['operation.confirm'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload }) => (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{tSettings(($) => $['form.embeddingModel'])}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton type="button">
+                {tCommon(($) => $['operation.cancel'])}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                type="button"
+                tone="default"
+                disabled={!canEdit}
+                onClick={() => {
+                  embeddingDialog.close()
+                  if (!payload) return
+                  updateRetrievalDraft({ embeddingModel: payload })
+                }}
+              >
+                {tCommon(($) => $['operation.confirm'])}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
     </>
   )
