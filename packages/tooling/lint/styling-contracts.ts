@@ -312,7 +312,7 @@ export const stylingContractRules = {
         },
         {
           pattern:
-            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
+            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|SheetTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
@@ -601,6 +601,13 @@ export const stylingContractRules = {
             '"{{className}}" is outside the {{component}} styling contract. The surface owns position, chrome and scrolling, and keeps itself within the viewport. Size it with w-* and h-* (h-dvh fills the viewport). Change the viewport margin with max-w-[calc(100vw-Nrem)] or max-h-[calc(100dvh-Nrem)], and bound a height cap or floor by the viewport, e.g. max-h-[80dvh] or min-h-[min(20rem,calc(100dvh-2rem))]. Compose DialogPortal, DialogBackdrop and DialogPopup for a custom surface.',
         },
         {
+          pattern: '^SheetContent$',
+          allow: ['w-*', 'max-w-[calc(100vw-*rem)]'],
+          deny: ['w-[*]', 'w-screen', 'max-w-[calc(100vw-0*rem)]'],
+          message:
+            '"{{className}}" is outside the SheetContent styling contract. The sheet owns its edge, inset, height, corner radius, chrome and motion; callers may set its width with w-* and change the viewport margin with max-w-[calc(100vw-Nrem)], where N is at least 1 so the inset stays on screen.',
+        },
+        {
           pattern: '^DialogPopup$',
           allow: ['*'],
           deny: ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2'],
@@ -634,25 +641,25 @@ export const stylingContractRules = {
             '"{{className}}" changes the {{component}} position. The backdrop owns its viewport coverage, including iOS Safari; callers may change its color, opacity and motion.',
         },
         {
-          pattern: '^(Dialog|AlertDialog)(Title|Description)$',
+          pattern: '^(Dialog|AlertDialog|Sheet)(Title|Description)$',
           allow: ['sr-only'],
           message:
             '"{{className}}" is outside the {{component}} styling contract. Use its default typography and colour; callers may only hide it visually.',
         },
         {
-          pattern: '^(DialogHeader|AlertDialogHeader|AlertDialogFooter)$',
+          pattern: '^(DialogHeader|AlertDialogHeader|AlertDialogFooter|SheetHeader)$',
           allow: [],
           message:
             '"{{className}}" is outside the {{component}} styling contract. The part owns its spacing and layout.',
         },
         {
-          pattern: '^DialogFooter$',
+          pattern: '^(Dialog|Sheet)Footer$',
           allow: ['flex-col', 'items-stretch'],
           message:
-            '"{{className}}" is outside the DialogFooter styling contract. The footer owns its spacing and alignment; callers may stack full-width actions.',
+            '"{{className}}" is outside the {{component}} styling contract. The footer owns its spacing and alignment; callers may stack full-width actions.',
         },
         {
-          pattern: '^(Dialog|AlertDialog)Body$',
+          pattern: '^(Dialog|AlertDialog|Sheet)Body$',
           allow: ['layout', 'gap-*', 'space-x-*', 'space-y-*'],
           deny: ['flex-1', 'flex-auto', 'flex-initial', 'flex-none', 'overflow-*'],
           message:

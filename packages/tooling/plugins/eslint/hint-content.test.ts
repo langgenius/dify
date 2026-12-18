@@ -208,6 +208,35 @@ it('keeps centered dialogs on DialogContent while DialogPopup places custom surf
     expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
 })
 
+it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () => {
+  const diagnostics = lintFixture(`
+    import { SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '@langgenius/dify-ui/sheet'
+    const examples = <>
+      <SheetContent className="w-100 max-w-[calc(100vw-2rem)] sm:w-160" />
+      <SheetContent className="top-16 right-0 rounded-2xl w-[420px] shadow-none max-w-[calc(100vw-0.5rem)]" />
+      <SheetTitle className="sr-only" />
+      <SheetTitle className="system-md-semibold" />
+      <SheetHeader className="px-6" />
+      <SheetFooter className="flex-col items-stretch" />
+      <SheetBody className="gap-3 overflow-visible" />
+    </>
+  `)
+  const rejected = [
+    'top-16',
+    'right-0',
+    'rounded-2xl',
+    'w-[420px]',
+    'shadow-none',
+    'max-w-[calc(100vw-0.5rem)]',
+    'system-md-semibold',
+    'px-6',
+    'overflow-visible',
+  ]
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected)
+    expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
+})
+
 it('keeps dialog sizes within the viewport bound owned by the surface', () => {
   const diagnostics = lintFixture(`
     import { DialogContent } from '@langgenius/dify-ui/dialog'
