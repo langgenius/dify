@@ -43,7 +43,7 @@ const GetSchema = ({ onChange }: Props) => {
   return (
     <div className="flex w-56 justify-end gap-1">
       <Popover open={showImportFromUrl} onOpenChange={setShowImportFromUrl}>
-        <PopoverTrigger render={<Button size="small" />}>
+        <PopoverTrigger render={<Button size="sm" />}>
           <span className="i-ri-add-line size-3" aria-hidden />
           <span className="system-xs-medium text-text-secondary">
             {t(($) => $['createTool.importFromUrl'], { ns: 'tools' })}
@@ -74,7 +74,7 @@ const GetSchema = ({ onChange }: Props) => {
               <InputGroupAddon align="inline-end" className="pe-1">
                 <Button
                   type="submit"
-                  size="small"
+                  size="sm"
                   variant="primary"
                   disabled={!importUrl}
                   loading={isParsing}
@@ -87,7 +87,7 @@ const GetSchema = ({ onChange }: Props) => {
         </PopoverContent>
       </Popover>
       <Menu>
-        <MenuTrigger render={<Button size="small" />}>
+        <MenuTrigger render={<Button size="sm" />}>
           <span className="system-xs-medium text-text-secondary">
             {t(($) => $['createTool.examples'], { ns: 'tools' })}
           </span>

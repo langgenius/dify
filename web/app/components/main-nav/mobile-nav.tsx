@@ -62,7 +62,7 @@ export function MainNavMobileBar() {
             }
           />
           <DrawerPortal>
-            <DrawerBackdrop className="fixed" />
+            <DrawerBackdrop />
             <DrawerViewport>
               <DrawerPopup
                 aria-label={menuLabel}

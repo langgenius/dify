@@ -134,11 +134,16 @@ Extra `SHELLCTL_LANDLOCK_RW_PATHS` grant read-write access without `REFER`, so
 cross-directory renames and hard links within those extra paths or between
 them and `$HOME`/`cwd` remain denied.
 
-On Linux, `shellctl serve` also sets `PR_SET_DUMPABLE=0` at startup to prevent
-same-UID job processes from inspecting `shellctl` memory via `/proc/<pid>/mem`
-or `ptrace`. When path isolation is enabled on a kernel without Landlock
-support, `shellctl serve` logs a startup warning while continuing to start and
-serve `/healthz`.
+On Linux, `shellctl serve` also sets `PR_SET_DUMPABLE=0` after binding its
+startup listeners (`proxy.sock` and the HTTP API socket) and before serving
+requests. Deferring hardening until startup sockets are bound allows
+seccomp user-notification supervisors (such as OpenShell) to inspect startup
+`bind`/`listen` calls while still preventing same-UID job processes from
+reading `/proc/<pid>/mem`, `/proc/<pid>/environ`, or attaching via `ptrace`.
+
+When path isolation is enabled on a kernel without Landlock support,
+`shellctl serve` logs a startup warning while continuing to start and serve
+`/healthz`.
 
 ### Environment Variables
 

@@ -112,9 +112,13 @@ describe('proxy frame options', () => {
     )
   })
 
-  it('should protect device routes when global embedding is enabled', async () => {
+  it.each([
+    '/device/code',
+    '/account/mcp/authorize?client_id=agent-client',
+    '/account/oauth/authorize?client_id=marketplace-client',
+  ])('should protect the consent page %s when global embedding is enabled', async (path) => {
     mockEnv.NEXT_PUBLIC_ALLOW_EMBED = true
-    const response = await proxy(createRequest('https://cloud.dify.ai/device/code'))
+    const response = await proxy(createRequest(`https://cloud.dify.ai${path}`))
 
     expect(response.headers.get('x-frame-options')).toBe('DENY')
     expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")

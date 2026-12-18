@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -88,17 +89,29 @@ func run() error {
 		return err
 	}
 
-	if err := server.HardenProcess(); err != nil {
-		log.Printf("warning: failed to harden shellctl process: %v", err)
-	}
 	warnIfLandlockUnavailable()
 
-	// Initialize service
+	// Initialize service (binds and listens on <RuntimeDir>/proxy.sock).
 	svc := server.NewService(config)
 	if err := svc.Initialize(); err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}
 	defer svc.Shutdown()
+
+	// Bind and listen on the HTTP API socket before setting PR_SET_DUMPABLE=0
+	// so seccomp user-notification supervisors (e.g. OpenShell) can inspect task
+	// memory and /proc/<tid>/fd during startup bind/listen for both proxy.sock
+	// and the TCP listener. Hardening still runs before background loops and
+	// srv.Serve(ln), so no HTTP endpoint or job is admitted while dumpable.
+	ln, err := net.Listen("tcp", config.Listen)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
+
+	if err := server.HardenProcess(); err != nil {
+		log.Printf("warning: failed to harden shellctl process: %v", err)
+	}
 
 	svc.StartBackgroundGC()
 	svc.StartBackgroundPipeMonitor()
@@ -106,7 +119,6 @@ func run() error {
 	// Create HTTP server
 	handler := server.Handler(svc, config)
 	srv := &http.Server{
-		Addr:         config.Listen,
 		Handler:      handler,
 		ReadTimeout:  0, // Long-poll requires no read timeout
 		WriteTimeout: 0,
@@ -124,8 +136,8 @@ func run() error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("shellctl serving on %s", config.Listen)
-	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+	log.Printf("shellctl serving on %s", ln.Addr())
+	if err := srv.Serve(ln); err != http.ErrServerClosed {
 		return err
 	}
 	return nil

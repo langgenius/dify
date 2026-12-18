@@ -208,7 +208,7 @@ export function MainNav({ className }: { className?: string }) {
       <div className="isolate w-60 shrink-0">
         <StepByStepTourMount
           recoveryAnchorRef={brandingEnabled ? undefined : helpMenuTriggerRef}
-          className="relative z-1 ms-2.5 -mb-1 h-8 w-45.75 overflow-visible"
+          className="relative z-1 ms-2.5 mb-1 h-8 w-45.75 overflow-visible"
         />
         <MainNavFooter helpMenuTriggerRef={helpMenuTriggerRef} />
       </div>

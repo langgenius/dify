@@ -21,7 +21,7 @@ import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { toast } from '@/app/notifications'
@@ -52,16 +52,19 @@ const toUploadedSkill = (
 }
 
 function AgentSkillPackageUploader({
+  disabled,
   file,
   onChange,
   showWarning,
 }: {
+  disabled: boolean
   file?: File
   onChange: (file?: File) => void
   showWarning: boolean
 }) {
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
+  const sizeLimitId = useId()
   const { data: fileUploadConfig } = useQuery(consoleQuery.files.upload.get.queryOptions())
   const { skillSizeLimit } = getFileSizeLimit(fileUploadConfig)
 
@@ -81,6 +84,7 @@ function AgentSkillPackageUploader({
   return (
     <FileDrop
       accept=".zip,.skill"
+      disabled={disabled}
       onFileSelect={selectFile}
       onFilesReject={() =>
         toast.error(t(($) => $['agentDetail.configure.skills.upload.invalidFile']))
@@ -95,7 +99,10 @@ function AgentSkillPackageUploader({
             <span aria-hidden className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
             <div className="text-text-tertiary">
               {t(($) => $['agentDetail.configure.skills.upload.dropzone'])}
-              <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent">
+              <FileDropTrigger
+                aria-describedby={sizeLimitId}
+                className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+              >
                 {t(($) => $['agentDetail.configure.skills.upload.browse'])}
               </FileDropTrigger>
             </div>
@@ -113,7 +120,9 @@ function AgentSkillPackageUploader({
             </span>
             <div className="flex h-3 items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase">
               <span>{t(($) => $['agentDetail.configure.skills.upload.fileType'])}</span>
-              <span className="text-text-quaternary">·</span>
+              <span aria-hidden="true" className="text-text-quaternary">
+                ·
+              </span>
               <span>{formatFileSize(file.size)}</span>
             </div>
           </div>
@@ -123,6 +132,7 @@ function AgentSkillPackageUploader({
                 render={
                   <IconButton
                     aria-label={tCommon(($) => $['operation.remove'])}
+                    disabled={disabled}
                     onClick={() => onChange(undefined)}
                   >
                     <span aria-hidden className="i-ri-delete-bin-line size-4" />
@@ -134,7 +144,7 @@ function AgentSkillPackageUploader({
           </div>
         </div>
       )}
-      <p className="mt-2 system-xs-regular text-text-tertiary">
+      <p id={sizeLimitId} className="mt-2 system-xs-regular text-text-tertiary">
         {t(($) => $['agentDetail.configure.skills.upload.sizeLimit'], {
           sizeLimit: formatFileSize(skillSizeLimit),
         })}
@@ -259,7 +269,7 @@ export function AgentSkillUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true, className: 'fixed' }}>
+      <DialogContent backdropProps={{ forceRender: true }}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['agentDetail.configure.skills.upload.title'])}</DialogTitle>
           <DialogDescription>
@@ -269,6 +279,7 @@ export function AgentSkillUploadDialog({
         </DialogHeader>
         <DialogBody>
           <AgentSkillPackageUploader
+            disabled={uploadSkillMutation.isPending}
             file={file}
             onChange={setFile}
             showWarning={uploadSkillMutation.isError}

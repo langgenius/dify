@@ -276,7 +276,7 @@ const QueryInput = ({
             <Button
               type="button"
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={() => setIsSettingsOpen(!isSettingsOpen)}
             >
               <span
@@ -293,7 +293,7 @@ const QueryInput = ({
             <Button
               type="button"
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={onClickRetrievalMethod}
               className="h-7 px-1.5 backdrop-blur-[5px]"
             >

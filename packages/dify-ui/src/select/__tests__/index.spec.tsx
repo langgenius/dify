@@ -16,6 +16,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -61,6 +62,7 @@ const renderOpenSelect = ({
     <Select open defaultValue="seattle" onValueChange={onValueChange} {...rootProps}>
       <SelectTrigger aria-label="city select" {...triggerProps}>
         <SelectValue />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent {...contentProps}>
         <SelectItem value="seattle">
@@ -84,6 +86,7 @@ describe('Select wrappers', () => {
           <Select defaultValue="seattle" name="city" autoComplete="address-level2">
             <SelectTrigger aria-label="city select">
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="seattle">
@@ -115,6 +118,7 @@ describe('Select wrappers', () => {
                 selectedValue === null ? 'No cities selected' : selectedValue.join(', ')
               }
             </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem<string> value="seattle">
@@ -135,6 +139,7 @@ describe('Select wrappers', () => {
           <SelectLabel>City</SelectLabel>
           <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="seattle">
@@ -181,6 +186,106 @@ describe('Select wrappers', () => {
           .display,
       ).not.toBe('none')
     })
+
+    it('should render no icon when SelectIcon is omitted', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultValue="seattle">
+          <SelectTrigger aria-label="city select">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="seattle">
+              <SelectItemText>Seattle</SelectItemText>
+            </SelectItem>
+          </SelectContent>
+        </Select>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'city select' }).element()
+      expect(trigger.querySelector('[data-dify-select-icon]')).toBeNull()
+      expect(trigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+    })
+  })
+
+  describe('SelectIcon', () => {
+    it('should render the default chevron icon with the dify select icon attribute', async () => {
+      const screen = await renderOpenSelect()
+      const trigger = screen.getByRole('combobox', { name: 'city select' }).element()
+      const icon = trigger.querySelector('[data-dify-select-icon]')
+
+      expect(icon).not.toBeNull()
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
+    })
+
+    it('should replace the default chevron when custom children are provided', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultValue="seattle">
+          <SelectTrigger aria-label="city select">
+            <SelectValue />
+            <SelectIcon>
+              <span data-testid="custom-select-icon">+</span>
+            </SelectIcon>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="seattle">
+              <SelectItemText>Seattle</SelectItemText>
+            </SelectItem>
+          </SelectContent>
+        </Select>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'city select' }).element()
+      expect(trigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+      await expect.element(screen.getByTestId('custom-select-icon')).toBeVisible()
+    })
+  })
+
+  describe('SelectValue', () => {
+    it('should apply truncation layout styles and merge string and callback classNames', async () => {
+      const screen = await renderWithSafeViewport(
+        <div style={{ width: '160px' }}>
+          <Select defaultValue="long">
+            <SelectTrigger aria-label="string class select">
+              <SelectValue data-testid="value-string" className="text-end" />
+              <SelectIcon />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="long">
+                <SelectItemText>A very long option label that should truncate</SelectItemText>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <Select>
+            <SelectTrigger aria-label="callback class select">
+              <SelectValue
+                data-testid="value-callback"
+                placeholder="Choose an option"
+                className={(state) => (state.placeholder ? 'opacity-50' : undefined)}
+              />
+              <SelectIcon />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">
+                <SelectItemText>Option A</SelectItemText>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>,
+      )
+
+      const stringValueStyle = getComputedStyle(screen.getByTestId('value-string').element())
+      expect(stringValueStyle.minWidth).toBe('0px')
+      expect(stringValueStyle.flexGrow).toBe('1')
+      expect(stringValueStyle.overflow).toBe('hidden')
+      expect(stringValueStyle.textOverflow).toBe('ellipsis')
+      expect(stringValueStyle.whiteSpace).toBe('nowrap')
+      expect(stringValueStyle.textAlign).toBe('end')
+
+      const callbackValueStyle = getComputedStyle(screen.getByTestId('value-callback').element())
+      expect(callbackValueStyle.textOverflow).toBe('ellipsis')
+      expect(callbackValueStyle.opacity).toBe('0.5')
+    })
   })
 
   describe('SelectContent', () => {
@@ -199,6 +304,7 @@ describe('Select wrappers', () => {
             <Select open defaultValue="english">
               <SelectTrigger aria-label="deployment target">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent ref={popupRef}>
                 <SelectItem value="english">
@@ -246,6 +352,7 @@ describe('Select wrappers', () => {
             <Select open defaultValue="option-1">
               <SelectTrigger aria-label="deployment target">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent ref={popupRef}>
                 {longOptions.map((option) => (
@@ -288,6 +395,7 @@ describe('Select wrappers', () => {
             <Select open defaultValue="stable">
               <SelectTrigger aria-label="package version">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent ref={popupRef} className="w-lg">
                 <SelectItem value="stable">
@@ -312,6 +420,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle">
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
@@ -366,6 +475,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle">
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent id="select-popup" ref={popupRef} onClick={onPopupClick}>
             <SelectItem value="seattle">
@@ -389,6 +499,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle" onValueChange={onValueChange}>
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner>
@@ -421,6 +532,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle">
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="seattle">
@@ -445,6 +557,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="a">
           <SelectTrigger aria-label="custom select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="a" className="gap-2">
@@ -470,6 +583,7 @@ describe('Select wrappers', () => {
         <Select items={cityItems} defaultValue="seattle">
           <SelectTrigger aria-label="City">
             <SelectValue placeholder="Select a city" />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {cityItems.map((city) => (
@@ -512,6 +626,7 @@ describe('Select wrappers', () => {
               <SelectLabel>Timezone</SelectLabel>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a timezone" />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {timezoneItems.map((item) => (
@@ -559,6 +674,7 @@ describe('Select wrappers', () => {
               <SelectLabel>Model</SelectLabel>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a model" />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent data-testid="select-a11y-popup">
                 <SelectGroup>
@@ -608,6 +724,7 @@ describe('Select wrappers', () => {
               <SelectLabel>Model</SelectLabel>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a model" />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="gpt-5">

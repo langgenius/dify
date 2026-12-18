@@ -124,7 +124,7 @@ function AgentContentModerationSettingsContent() {
                   handle={dialog}
                   payload={moderation}
                   render={
-                    <Button size="small" variant="ghost" className="h-6 py-1 text-text-tertiary" />
+                    <Button size="sm" variant="ghost" className="h-6 py-1 text-text-tertiary" />
                   }
                 >
                   <span className="i-ri-equalizer-2-line size-3.5" aria-hidden />

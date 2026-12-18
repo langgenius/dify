@@ -130,6 +130,9 @@ export const zConsoleFeatureResponse = z.object({
   knowledge_pipeline: zKnowledgePipeline.default({ publish_enabled: false }),
   members: zLimitationModel.default({ limit: 1, size: 0 }),
   model_load_balancing_enabled: z.boolean().default(false),
+  plugin_debug_enabled: z.boolean().default(false),
+  plugin_github_install_enabled: z.boolean().default(false),
+  plugin_local_package_install_enabled: z.boolean().default(false),
   trigger_event: zQuota.default({
     limit: 3000,
     reset_date: 0,
@@ -137,6 +140,7 @@ export const zConsoleFeatureResponse = z.object({
   }),
   webapp_account_login_enabled: z.boolean(),
   webapp_copyright_enabled: z.boolean().default(false),
+  workflow_agent_text_variable_character_limit: z.int(),
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
   workflow_max_tree_depth: z.int().gt(0).nullable(),

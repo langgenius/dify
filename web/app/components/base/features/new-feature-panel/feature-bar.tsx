@@ -227,7 +227,7 @@ const FeatureBar = ({
               className="shrink-0"
               variant="ghost-accent"
               disabled={disabled}
-              size="small"
+              size="sm"
               onClick={() => onFeatureBarClick?.(true)}
             >
               <div>{t(($) => $['feature.bar.manage'], { ns: 'appDebug' })}</div>

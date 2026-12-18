@@ -1,3 +1,4 @@
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
 import type { Shape as WorkflowStoreShape } from '@/app/components/workflow/store/workflow'
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
@@ -131,11 +132,13 @@ export function createExternalAgentWorkflowGraph({
 export async function renderExternalAgentWorkflow({
   graph,
   name = 'Contract Review Agent',
+  deploymentEdition = 'COMMUNITY',
   locale = 'en-US',
   initialStoreState = {},
 }: {
   graph?: WorkflowDataUpdater
   name?: string
+  deploymentEdition?: DeploymentEdition
   locale?: Locale
   initialStoreState?: Partial<WorkflowStoreShape>
 } = {}) {
@@ -151,6 +154,7 @@ export async function renderExternalAgentWorkflow({
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: deploymentEdition },
     currentWorkspace: { role: 'owner' },
   })
   seedExternalAgentWorkflowQueries(queryClient, workflowPreviewAppId)

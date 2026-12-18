@@ -36,7 +36,7 @@ export function CompactTagFilterTrigger({
           <Button
             ref={triggerRef}
             variant="ghost"
-            size="small"
+            size="sm"
             aria-label={label}
             className={cn(
               'h-7 max-w-32 justify-start text-text-tertiary focus-visible:-outline-offset-2',

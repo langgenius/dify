@@ -99,7 +99,7 @@ export function GotoAnything() {
       >
         <DrawerVirtualKeyboardProvider>
           <DrawerPortal>
-            <DrawerBackdrop className="fixed bg-background-overlay-alt" />
+            <DrawerBackdrop className="bg-background-overlay-alt" />
             <DrawerViewport>
               <DrawerPopup
                 initialFocus={drawerInputRef}

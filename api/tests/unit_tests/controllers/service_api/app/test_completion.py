@@ -14,11 +14,13 @@ Focus on:
 import sys
 import uuid
 from decimal import Decimal
+from functools import wraps
 from inspect import unwrap
+from typing import Never
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine
@@ -26,6 +28,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 
 import services
+from controllers.service_api import bp
 from controllers.service_api.app.completion import (
     ChatApi,
     ChatRequestPayload,
@@ -544,6 +547,51 @@ class TestChatRequestPayloadController:
 
 
 class TestCompletionApiController:
+    @pytest.mark.parametrize("response_mode", ["blocking", "streaming"])
+    @pytest.mark.parametrize(
+        ("source_error", "description", "status", "code"),
+        [
+            (InvokeRateLimitError, "Workspace quota reached", 429, "rate_limit_error"),
+            (InvokeRateLimitError, "", 429, "rate_limit_error"),
+            (ProviderInvokeRateLimitError, "Provider throttled", 400, "completion_request_error"),
+            (InvokeError, "Provider failed", 400, "completion_request_error"),
+        ],
+        ids=["cloud-quota", "cloud-quota-no-description", "provider-rate-limit", "provider-error"],
+    )
+    def test_rate_limit_before_generation(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
+        response_mode: str,
+        source_error: type[InvokeRateLimitError | InvokeError],
+        description: str,
+        status: int,
+        code: str,
+    ) -> None:
+        """A refusal before generation must return the source-specific JSON error in either response mode."""
+        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
+        handler = unwrap(CompletionApi.post)
+
+        @wraps(CompletionApi.post)
+        def admitted_post(api: CompletionApi) -> Response:
+            return handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+        def refuse_generation(*, streaming: bool, **_kwargs: object) -> Never:
+            assert streaming == (response_mode == "streaming")
+            raise source_error(description)
+
+        monkeypatch.setattr(CompletionApi, "post", admitted_post)
+        monkeypatch.setattr(app_generation, "generate", refuse_generation)
+        app.register_blueprint(bp)
+        response = app.test_client().post(
+            "/v1/completion-messages", json={"inputs": {}, "response_mode": response_mode}
+        )
+
+        assert response.status_code == status
+        assert response.get_json() == {"status": status, "code": code, "message": description or "Rate Limit Error"}
+
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:
         api = CompletionApi()
         handler = unwrap(api.post)

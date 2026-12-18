@@ -160,6 +160,7 @@ function PickerRoot({
   onReset: (details: PickerChangeEventDetails) => boolean
 }) {
   const field = useFieldRootContext()
+  const { focusOwnerRef } = field
   const { clearErrors, elementRef: formElementRef, formRef } = useFormContext()
   const { labelId: fieldLabelId } = useLabelableContext()
   const triggerId = useLabelableId()
@@ -251,14 +252,14 @@ function PickerRoot({
     blurTimeout.clear()
     if (disabled || element.matches(':disabled')) return
     focusedPartRef.current = element
-    field.focusOwnerRef.current = triggerRef
+    focusOwnerRef.current = triggerRef
     field.setFocused(true)
   })
   const releaseFocus = useStableCallback((element?: HTMLElement) => {
     if (element && focusedPartRef.current !== element) return
-    if (field.focusOwnerRef.current !== triggerRef) return
+    if (focusOwnerRef.current !== triggerRef) return
     focusedPartRef.current = null
-    field.focusOwnerRef.current = undefined
+    focusOwnerRef.current = undefined
     field.setFocused(false)
   })
   const blur = useStableCallback((nextTarget: Element | null) => {
@@ -270,7 +271,7 @@ function PickerRoot({
         nextTarget.parentElement === popupRef.current?.parentElement)
     )
       return
-    if (field.focusOwnerRef.current !== triggerRef) return
+    if (focusOwnerRef.current !== triggerRef) return
     // Closing popovers can briefly restore trigger focus before the outside target receives it.
     blurTimeout.start(0, () => {
       const target = activeElement(ownerDocument(inputRef.current))
@@ -605,15 +606,15 @@ type PickerValueProps = Omit<React.ComponentProps<'span'>, 'children' | 'id'> & 
   children?: React.ReactNode | ((displayValue: string) => React.ReactNode)
 }
 /**
- * Displays the formatted committed value, or the placeholder while empty. Trigger renders it by
- * default when given no children.
+ * Displays the formatted committed value or placeholder, truncating to fit the trigger.
+ * Trigger renders it by default when given no children.
  * Renders a `<span>` element.
  */
-function PickerValue({ children, ...props }: PickerValueProps) {
+function PickerValue({ className, children, ...props }: PickerValueProps) {
   const field = usePickerContext()
   const displayValue = field.serializedValue ? field.displayValue : (field.placeholder ?? '')
   return (
-    <span {...props} id={field.valueId}>
+    <span {...props} id={field.valueId} className={cn('min-w-0 grow truncate', className)}>
       {typeof children === 'function' ? children(displayValue) : (children ?? displayValue)}
     </span>
   )
@@ -629,7 +630,7 @@ function PickerIcon({ className, glyph, ...props }: PickerIconProps & { glyph: s
         glyph,
         'size-4 shrink-0 text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none',
         'group-data-popup-open/picker-trigger:text-text-secondary group-[:enabled:not([data-readonly]):hover]/picker-trigger:text-text-secondary',
-        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-has-[:focus-visible]/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
+        'group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
         className,
       )}
     />
@@ -640,7 +641,7 @@ type PickerGroupState = Field.Root.State & { readOnly: boolean }
 type PickerGroupProps = Omit<BaseUIComponentProps<'div', PickerGroupState>, 'render'>
 const pickerGroupProps = { role: 'group', 'data-dify-picker-group': '' }
 /**
- * Groups Trigger and Clear, sharing the field's width and hover scope.
+ * Groups Trigger and Clear, sharing the field's width and Clear placement.
  * Renders a `<div>` element.
  *
  * Place Clear after Trigger; it takes the place of the trailing icon.
@@ -677,8 +678,8 @@ type PickerClearProps = Omit<
     ref?: React.Ref<HTMLButtonElement>
   }
 /**
- * Clears the committed value. Shown in place of the trailing icon on hover or focus within its
- * Group, and always on devices with a touch pointer.
+ * Clears the committed value. Always shown in place of the trailing icon while a value is set and
+ * editable.
  * Renders a `<button>` element, or nothing while the field is empty or read-only.
  *
  * Place it inside Group, after Trigger. Requires `aria-label` or `aria-labelledby`.
@@ -690,7 +691,6 @@ function PickerClear({
   disabled,
   ref,
   className,
-  type = 'button',
   ...props
 }: PickerClearProps) {
   const field = usePickerContext()
@@ -700,7 +700,6 @@ function PickerClear({
   return (
     <BaseButton
       {...props}
-      type={type}
       data-dify-picker-clear=""
       onFocus={
         mergeProps<'button'>({ onFocus: (event) => field.focus(event.currentTarget) }, { onFocus })
@@ -718,8 +717,7 @@ function PickerClear({
       }}
       className={(state) =>
         cn(
-          'absolute inset-y-0 end-0 flex items-center ps-0.5 pe-2 text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible any-pointer-coarse:ps-2',
-          'opacity-0 group-hover/picker:opacity-100 group-has-[:focus-visible]/picker:opacity-100 any-pointer-coarse:opacity-100',
+          'absolute inset-y-0 inset-e-0 flex items-center ps-0.5 pe-2 text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible any-pointer-coarse:ps-2',
           resolveClassName(className, state),
         )
       }

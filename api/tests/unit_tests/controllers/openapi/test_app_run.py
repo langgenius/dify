@@ -19,7 +19,7 @@ from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
-from controllers.openapi._errors import AppModeMismatch, TestCredentialsNotReady
+from controllers.openapi._errors import AppModeMismatch, AppNotPublished, TestCredentialsNotReady
 from controllers.openapi._models import (
     AdvancedChatRunPayload,
     ChatRunPayload,
@@ -34,6 +34,7 @@ from controllers.openapi.app_run import (
     CompletionRunApi,
     _translate_service_errors,
 )
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import Subject, subject_from_auth
 from controllers.service_api.app.error import TriggerWorkflowServiceModeUnavailableError
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
@@ -41,7 +42,6 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
-from libs.oauth_bearer import AuthContext
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
@@ -50,6 +50,7 @@ from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
+from services.errors.app import WorkflowNotPublishedError
 from services.errors.llm import InvokeRateLimitError
 from services.workflow_test_credentials import (
     TestCredentialNotReadyError,
@@ -98,6 +99,18 @@ def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:
             raise ValueError("variable 'secret_key' of node 42 is missing")
     assert exc.value.code == 400
     assert exc.value.description == "invalid run input"
+
+
+def test_translate_maps_an_unpublished_app_to_its_own_error_with_the_publish_step() -> None:
+    # Collapsing it into "invalid run input" hid the one action that fixes it.
+    with pytest.raises(AppNotPublished) as exc:
+        with _translate_service_errors():
+            raise WorkflowNotPublishedError()
+
+    assert exc.value.code == 409
+    assert exc.value.error_code == "app_not_published"
+    assert exc.value.hint is not None
+    assert "publish.console_app" in exc.value.hint
 
 
 def test_translate_keeps_unready_test_credentials_out_of_the_generic_rejection() -> None:

@@ -64,7 +64,7 @@ const AddCustomModel = ({
       const item = (
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           onClick={onClick}
           className={cn(
             'text-text-tertiary',

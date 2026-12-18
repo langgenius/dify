@@ -5,6 +5,7 @@ import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { VisionFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -47,7 +48,11 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
   const [controlStopResponding, setControlStopResponding] = useState(0)
   const [resultExisted, setResultExisted] = useState(false)
   const [isShowResultPanel, setIsShowResultPanel] = useState(false)
-  const hideResultPanel = useCallback(() => setIsShowResultPanel(false), [])
+  const showResultPanelTimeout = useTimeout()
+  const hideResultPanel = useCallback(() => {
+    showResultPanelTimeout.clear()
+    setIsShowResultPanel(false)
+  }, [showResultPanelTimeout])
   const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
   }, [])
@@ -95,10 +100,10 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
     t,
   })
   const showResultPanel = useCallback(() => {
-    setTimeout(() => {
+    showResultPanelTimeout.start(0, () => {
       setIsShowResultPanel(true)
-    }, 0)
-  }, [])
+    })
+  }, [showResultPanelTimeout])
   const handleRunStart = useCallback(() => {
     setResultExisted(true)
   }, [])

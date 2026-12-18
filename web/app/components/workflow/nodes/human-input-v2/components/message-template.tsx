@@ -25,6 +25,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -366,12 +367,13 @@ const MessageTemplateSession = ({
                 <SelectLabel className="mb-1 block system-xs-medium text-text-secondary">
                   {t(($) => $['nodes.humanInputV2.template.testChannel'], { ns: 'workflow' })}
                 </SelectLabel>
-                <SelectTrigger className="w-full">
+                <SelectTrigger>
                   <SelectValue
                     placeholder={t(($) => $['nodes.humanInputV2.template.notConfigured'], {
                       ns: 'workflow',
                     })}
                   />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {configured.channels.map((value) => (
@@ -394,7 +396,7 @@ const MessageTemplateSession = ({
               {configured.isError && (
                 <div role="alert" className="mt-1 system-xs-regular text-text-destructive">
                   {t(($) => $['imPlatform.loadError.title'], { ns: 'contacts' })}
-                  <Button size="small" onClick={() => void configured.refetch()}>
+                  <Button size="sm" onClick={() => void configured.refetch()}>
                     {t(($) => $['operation.retry'], { ns: 'common' })}
                   </Button>
                 </div>

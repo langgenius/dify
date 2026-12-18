@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 from werkzeug.routing.rules import Rule
 
+from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, TokenType
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.product_dto import KnowledgeFSListQuery
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import (
@@ -141,6 +142,7 @@ def test_list_controller_adapts_public_pagination_to_the_product_operation(monke
                 ),
                 session=Session(),
                 view_args={},
+                grant_scopes=frozenset(),
             ),
         )
 
@@ -328,6 +330,7 @@ def test_each_custom_interface_delegates_with_an_internal_product_query(
             ),
             session=Session(),
             view_args={},
+            grant_scopes=frozenset(),
         ),
         **({"body": public_model} if method_name == "post" else {"query": public_model}),
     )

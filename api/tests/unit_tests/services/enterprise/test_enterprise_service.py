@@ -128,10 +128,11 @@ class TestWebAppAuth:
             req.send_request.return_value = {"result": True}
             assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is True
 
-    def test_is_user_allowed_defaults_false(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = dict[str, object]()
-            assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is False
+    @pytest.mark.parametrize("response", [{}, None, [], {"result": None}, {"result": "false"}, {"result": 1}])
+    def test_is_user_allowed_rejects_invalid_decisions(self, monkeypatch: pytest.MonkeyPatch, response: object) -> None:
+        monkeypatch.setattr(f"{MODULE}.EnterpriseRequest.send_request", lambda *_args, **_kwargs: response)
+        with pytest.raises(EnterpriseServiceError):
+            EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1")
 
     def test_batch_is_user_allowed_returns_empty_for_no_apps(self) -> None:
         assert EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps("u1", []) == {}

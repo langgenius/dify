@@ -30,31 +30,20 @@ Web App plugin README and asset lookups SHALL admit only plugins declared in the
 
 Execution SHALL enforce app mode compatibility (`workflow`, `completion`, and `chat`/`agent-chat`/`advanced-chat`/`agent`, with `agent` rejecting `blocking`). Chat SHALL validate supplied `conversation_id` ownership before launching and set `auto_generate_name: false`. With Account Passport enabled, workflow/chatflow launches SHALL recheck ownership and identity fences (`end_user_busy`, `webapp_resources_changed`) and settle unfinished runs on failure.
 
-#### Executable Scenarios
-
-```gherkin
-@apps @core
-Feature: Use a shared workflow app
-
-  @unauthenticated
-  Scenario: Access a shared workflow app without authentication
-    Given a workflow app has been published and shared via API
-    When I open the shared app URL
-    Then the shared app page should be accessible
-
-  @unauthenticated
-  Scenario: Run a shared workflow app without authentication
-    Given a workflow app has been published and shared via API
-    When I open the shared app URL
-    And I run the shared workflow app
-    Then the shared workflow run should succeed
-```
-
 #### Scenario: Mode mismatches and blocking requests on Agent apps are rejected
 
 - **GIVEN** a published `workflow` Web App and a published `agent` Web App
 - **WHEN** a visitor sends a chat request to the `workflow` app or a `blocking` chat request to the `agent` app
 - **THEN** the `workflow` app rejects the chat request as not a chat app and the `agent` app rejects blocking mode
+
+In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL preserve rendered attachments, including their download destinations, and keep the answer readable.
+
+#### Scenario: Legacy Agent tool attachments remain available when the tool step completes
+
+- **GIVEN** a legacy Agent tool returns a file during a streamed answer
+- **WHEN** the tool step completes
+- **THEN** the file remains available for download from that step
+- **AND** the answer continues to display
 
 ### Requirement: Stream workflow execution events for end-user runs
 
@@ -70,60 +59,48 @@ Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-u
 
 When a published `chatbot` or `chatflow` answer fails before the server returns a structured error (such as an aborted or dropped network connection), the Web App SHALL display the generic failure reason (`Action failed`). When the server rejects a published chat request with a specific error reason (such as referencing a deleted conversation), the Web App SHALL display the reason returned by the server rather than the generic fallback.
 
-#### Executable Scenarios
+#### Scenario: Connection lost before the answer starts shows the generic failure reason
 
-```gherkin
-@apps @web-app-runtime @core @unauthenticated
-Feature: Published chat answer failures
-  Scenario Outline: A connection lost before the answer starts shows the generic reason in a <app type>
-    Given a shared "<app type>" app has been created via API
-    When I open the shared app URL
-    And the connection drops while I send "connection-drop-marker" to the published chat
-    Then the failed answer should show the generic failure reason
+- **GIVEN** an end user on a published `chatbot` or `chatflow` Web App
+- **WHEN** the connection drops before the server returns a structured error for a sent message
+- **THEN** the failed answer displays the generic failure reason (`Action failed`)
 
-    Examples:
-      | app type |
-      | chatbot  |
-      | chatflow |
+#### Scenario: Server-reported chat failure displays the server's reason
 
-  Scenario: A failure reported by the server shows the server's reason
-    Given a shared "chatflow" app has been created via API
-    When I open the shared app URL
-    And I send "before-deletion-marker" to the published chat
-    Then the published Chatflow should answer "Echo: before-deletion-marker"
-    When the conversation is deleted in another tab
-    And I send "after-deletion-marker" to the published chat
-    Then the failed answer should show the reason the server returned
-```
+- **GIVEN** an end user continuing a published `chatflow` conversation that has been deleted
+- **WHEN** the end user sends a follow-up message and the server rejects the request with a specific error reason
+- **THEN** the failed answer displays the error reason returned by the server rather than the generic fallback
 
 ### Requirement: Manage end-user Web App conversations and preserve history across reloads
 
 Chat-mode Web Apps (`chat`, `agent-chat`, `advanced-chat`, `agent`) SHALL let an end user list non-deleted conversations (`last_id`, `limit` 1–100, `pinned`, `sort_by` defaulting to `-updated_at`), delete, rename (manual or auto-generated from first message), and pin/unpin (unpinning an already unpinned conversation succeeds). Conversation history SHALL persist across reloads for the same visitor, while non-chat apps and unowned conversations SHALL be rejected.
-
-#### Executable Scenario
-
-```gherkin
-@apps @chatflow @web-app-runtime @core @unauthenticated
-Feature: Published Chatflow conversation history
-  Scenario: An anonymous visitor resumes a conversation after reloading
-    Given a model-free echo Chatflow has been published via API
-    When I open the shared app URL
-    And I send "first-history-marker" to the published Chatflow
-    Then the published Chatflow should answer "Echo: first-history-marker"
-    When I refresh the current page
-    Then the published Chatflow should answer "Echo: first-history-marker"
-    When I send "second-history-marker" to the published Chatflow
-    Then the published Chatflow should answer "Echo: second-history-marker"
-    When I refresh the current page
-    Then the published Chatflow should answer "Echo: first-history-marker"
-    And the published Chatflow should answer "Echo: second-history-marker"
-```
 
 #### Scenario: Conversation operations enforce chat mode and end-user isolation
 
 - **GIVEN** a published `workflow` Web App and a published `chat` Web App with a conversation owned by Visitor A
 - **WHEN** Visitor A lists conversations on the `workflow` app, or Visitor B attempts to rename, pin, or delete Visitor A's conversation
 - **THEN** the `workflow` app rejects the request as not a chat app and Visitor B's operations report the conversation as not found
+
+#### Scenario: Switching back preserves the latest exchange
+
+- **GIVEN** a visitor has received a new answer in an existing conversation with a single thread
+- **WHEN** the visitor switches to another conversation and immediately returns
+- **THEN** the Web App immediately shows the latest question and answer while checking for updates
+- **AND** the visitor can draft a follow-up without losing the draft when history refreshes
+- **AND** the follow-up continues from that answer
+
+#### Scenario: Switching back after a resumed answer completes
+
+- **GIVEN** a visitor reopens a paused conversation and the workflow resumes and finishes
+- **WHEN** the visitor switches away and returns while history is refreshing
+- **THEN** the completed answer remains visible and the Web App does not resume the finished workflow again
+
+#### Scenario: Editing a paused question keeps the new branch visible
+
+- **GIVEN** a visitor edits a question whose answer is paused
+- **WHEN** the edited question receives a completed answer
+- **THEN** the Web App stays on the new answer until the visitor selects another branch
+- **AND** the visitor can still select the original branch to resume the paused workflow
 
 ### Requirement: Inspect messages, submit feedback, and generate follow-up questions
 
@@ -154,3 +131,38 @@ End users SHALL be able to upload one file per request (rejecting missing, multi
 - **GIVEN** a published Web App
 - **WHEN** an end user uploads two files in one multipart request or uploads an image with `source=datasets`
 - **THEN** the multi-file request fails as too many files and the non-document upload under `datasets` fails as an unsupported file type
+
+### Requirement: Enforce published speech settings and message ownership
+
+Published speech features MUST use the application's own published settings. A requested voice may override the configured voice only when text-to-speech is enabled. A message must belong to the caller's live conversation, including valid transferred guest history.
+
+#### Scenario: Speech recognition accepts common audio media types
+
+- **GIVEN** an end user has access to an app with speech recognition enabled
+- **WHEN** they upload an MP3, WAV or M4A recording as `audio/mpeg`, `audio/x-wav` or `audio/mp4` respectively
+- **THEN** they can transcribe the recording without overriding the media type
+
+#### Scenario: Web audio rechecks passport access after input parsing
+
+- **GIVEN** a valid Web App passport for a published app
+- **WHEN** the site is disabled, its code changes or the end user no longer belongs to the app while a speech request is parsed
+- **THEN** the request returns app not found without invoking the model, even if a new publication enables speech
+
+#### Scenario: EE - Web App speech requires current user permission
+
+- **GIVEN** an Enterprise passport admitted before speech input is parsed
+- **WHEN** the user's permission is revoked, the access mode changes or the SSO settings invalidate the grant
+- **THEN** the request is denied without invoking a speech model
+
+#### Scenario: A voice cannot enable disabled Web App speech
+
+- **GIVEN** a published Web App with text-to-speech disabled
+- **WHEN** an end user requests speech with a voice, an empty voice, or no voice
+- **THEN** the request fails without calling the model
+
+#### Scenario: Empty replies produce no speech
+
+- **WHEN** the caller requests speech for a missing, inaccessible or whitespace-only reply
+- **THEN** the result is null and the model is not invoked
+- **AND** an interrupted reply with usable text can still be spoken
+- **AND** the player returns to the Play action on a null response and can retry without replaying cached JSON

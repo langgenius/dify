@@ -213,6 +213,22 @@ describe('mutation invalidation fallback', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
   })
 
+  it('gives a caller awaiting an observed first load the read that replaces it', async () => {
+    const client = createClient()
+    const firstLoad = createDeferred<string>()
+    const queryFn = vi.fn().mockReturnValueOnce(firstLoad.promise).mockResolvedValue('after write')
+    const observer = new QueryObserver(client, { queryKey: appsListKey(), queryFn })
+    cleanups.push(observer.subscribe(() => undefined))
+    // Such as a publish click that checks the references still loading on screen.
+    const awaited = client.query({ queryKey: appsListKey(), queryFn })
+    tick()
+
+    await mutate(client, { mutationKey: renameApp() })
+
+    await expect(awaited).resolves.toBe('after write')
+    expect(queryFn).toHaveBeenCalledTimes(2)
+  })
+
   it('leaves an unobserved read running instead of cancelling it', async () => {
     const client = createClient()
     const running = createDeferred<string>()

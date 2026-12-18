@@ -77,7 +77,7 @@ Add surrounding layout or sibling controls only when removing them would leave t
 
 Give each example a single non-redundant question and enough data or configuration to genuinely exercise that feature. Do not repeat the same behavior across two examples on one page, export one named component per demo file, and size containers fluidly (`w-full max-w-*`) instead of hard-coding bare widths.
 
-Give every interactive element on the stage complete `hover`, `active`, `focus-visible` and `disabled` states using package primitives and tokens without overriding component styling contracts. Anchored popup triggers keep a visible open state with `data-popup-open:`, modal and transient hint triggers do not, and region triggers cover their full interactive surface without dead perimeter padding.
+Let package primitives own their interactive states instead of overriding their styling contracts. For custom interactive surfaces on the stage, provide `hover`, `active`, `focus-visible`, and `disabled` states with package tokens, adding `data-popup-open:` only on custom anchored popup triggers.
 
 Keep demos uncontrolled by default and introduce state only when the example specifically demonstrates controlled ownership, shared state or payload flow. Ordinary items and buttons may remain side-effect-free instead of accumulating unrelated state, but controls must never silently discard user input or rely on `#hash` links that mutate the documentation URL.
 
