@@ -579,11 +579,6 @@
       "count": 3
     }
   },
-  "web/app/components/app/configuration/prompt-value-panel/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/tools/external-data-tool-modal.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
