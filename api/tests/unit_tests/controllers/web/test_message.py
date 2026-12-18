@@ -543,6 +543,23 @@ def test_agent_outcomes_labels_and_privacy_survive_end_user_sse_and_history(
             assert activity["error"]
 
 
+@pytest.mark.parametrize("history", ["web"], indirect=True)
+@pytest.mark.parametrize(
+    ("price", "expected"),
+    [(Decimal("0E-7"), "0.0000000"), (Decimal("1E-7"), "0.0000001"), (Decimal("1.2300000"), "1.2300000"), (None, None)],
+)
+def test_web_history_serializes_nullable_prices_as_fixed_point(
+    history: EndUserHistory, price: Decimal | None, expected: str | None
+) -> None:
+    """The WebApp validates the full history page against a decimal string schema without exponents."""
+    with history.sessions.begin() as session:
+        session.get_one(Message, history.message.id).total_price = price
+
+    response = history.history()
+    assert response.status_code == 200
+    assert response.get_json()["data"][0]["total_price"] == expected
+
+
 def test_message_history_admission_and_end_user_isolation(history: EndUserHistory) -> None:
     """Reject absent credentials and another actor/conversation without leaking data."""
     _record(history, "cap")
