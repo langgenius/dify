@@ -383,7 +383,9 @@ class TestAppGeneratorCases:
             app_model = _app_generator_app()
             user = _app_generator_account()
 
-            mocker.patch.object(generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig()))
+            mocker.patch.object(
+                generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig())
+            )
             mocker.patch.object(generator, "_prepare_user_inputs", return_value={})
             mocker.patch.object(generator, "_init_generate_records", return_value=(_conversation(), _message()))
             mocker.patch.object(generator, "_handle_response", return_value="raw-response")
