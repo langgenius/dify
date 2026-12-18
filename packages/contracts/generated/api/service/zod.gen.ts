@@ -4560,18 +4560,6 @@ export const zProviderNotInitializeError = zErrorResponse.and(
 )
 
 /**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * ProviderQuotaExceededError
  *
  * Your quota for Dify Hosted OpenAI has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
@@ -4964,6 +4952,55 @@ export const zProcessRule = z.object({
   mode: zProcessRuleMode,
   rules: zRule.nullish(),
 })
+
+export const zServiceSpeechPayload = z.intersection(
+  z.union([
+    z.object({
+      message_id: z.uuid(),
+      streaming: z.boolean().nullish(),
+      text: z.string().nullish(),
+      voice: z.string().nullish(),
+    }),
+    z.object({
+      message_id: z.uuid().nullish(),
+      streaming: z.boolean().nullish(),
+      text: z.string().regex(/.*\S.*/),
+      voice: z.string().nullish(),
+    }),
+  ]),
+  z.object({
+    message_id: z.uuid().nullish(),
+    streaming: z.boolean().nullish(),
+    text: z.string().nullish(),
+    voice: z.string().nullish(),
+  }),
+)
+
+export const zServiceSpeechPayloadWithUser = z.intersection(
+  z.union([
+    z.object({
+      message_id: z.uuid(),
+      streaming: z.boolean().nullish(),
+      text: z.string().nullish(),
+      user: z.string().optional(),
+      voice: z.string().nullish(),
+    }),
+    z.object({
+      message_id: z.uuid().nullish(),
+      streaming: z.boolean().nullish(),
+      text: z.string().regex(/.*\S.*/),
+      user: z.string().optional(),
+      voice: z.string().nullish(),
+    }),
+  ]),
+  z.object({
+    message_id: z.uuid().nullish(),
+    streaming: z.boolean().nullish(),
+    text: z.string().nullish(),
+    user: z.string().optional(),
+    voice: z.string().nullish(),
+  }),
+)
 
 /**
  * SimpleAccountResponse
@@ -5465,27 +5502,6 @@ export const zTagUnbindingPayload = z.union([
 export const zTagUpdatePayload = z.object({
   name: z.string().min(1).max(50),
   tag_id: z.string(),
-})
-
-/**
- * TextToAudioPayload
- */
-export const zTextToAudioPayload = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  voice: z.string().nullish(),
-})
-
-/**
- * TextToAudioPayload
- */
-export const zTextToAudioPayloadWithUser = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  user: z.string().optional(),
-  voice: z.string().nullish(),
 })
 
 /**
@@ -8222,14 +8238,14 @@ export const zGetParametersResponse = zParameters
  */
 export const zGetSiteResponse = zSite
 
-export const zPostTextToAudioBody = zTextToAudioPayloadWithUser
+export const zPostTextToAudioBody = zServiceSpeechPayloadWithUser
 
 /**
  * Returns the generated audio. The `Content-Type` header reflects the provider audio container, verified from the response bytes when recognizable. The binary response can be AAC, FLAC, MP4, MP3, Ogg, WAV, or WebM.
  */
-export const zPostTextToAudioResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zPostTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetWorkflowByWorkflowRunIdEventsPath = z.object({
   workflow_run_id: z.string(),

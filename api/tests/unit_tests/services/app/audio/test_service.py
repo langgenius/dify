@@ -4,33 +4,49 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from extensions.application_services.agent import build_agent_app_repository
+from extensions.ext_application_services import build_webapp_access
+from machinery.context import RequestContext
 from models import App, AppMode, AppModelConfig, Message
-from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot, AgentScope, AgentSource
+from models.agent import (
+    Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentScope,
+    AgentSource,
+)
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, MessageStatus
-from models.model import AccountTrialAppRecord
+from models.model import AccountTrialAppRecord, Conversation
 from models.workflow import Workflow, WorkflowType
-from services import audio_provider_gateway
+from repositories.app.console_repository import ConsoleAppRepository
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.agent.agent_config_contracts import AgentConfigVersionMissingError
-from services.app_audio_adapters import AppAudioRuntime
+from services.app.audio import provider_gateway as audio_provider_gateway
+from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
+from services.app.audio.service import AppAudioService
 from services.app_definition_query_service import AppDefinitionUnavailableError
-from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
+from services.entities.message_entities import MessageAccount
 from services.errors.audio import NoAudioUploadedServiceError, SpeechToTextDisabledServiceError
+from tests.helpers.unit.model_factories import make_conversation
 
 _ACCOUNT_ID = "11111111-1111-4111-8111-111111111111"
 
 
 @dataclass
 class _Harness:
-    runtime: AppAudioRuntime
+    console: AppAudioService
     app: AudioAppRef
     config_id: str
     message_id: str
@@ -50,12 +66,12 @@ class _Harness:
     def tts(
         self, *, text: str | None = " Text input ", voice: str | None = None, message_id: str | None = None
     ) -> AudioOutput | None:
-        return self.runtime.transcript_tts(
-            app=self.app, account_id=_ACCOUNT_ID, text=text, voice=voice, message_id=message_id
+        return self.console.transcript_tts(
+            app=self.app, actor=MessageAccount(_ACCOUNT_ID), request=SpeechRequest(text, voice, message_id)
         )
 
     def asr(self) -> dict[str, str]:
-        return self.runtime.transcript_asr(
+        return self.console.transcript_asr(
             app=self.app, audio=AudioUpload(stream=io.BytesIO(b"uploaded"), mime_type="audio/mp3")
         )
 
@@ -76,9 +92,17 @@ def harness(
         session.add(config)
         session.flush()
         app.app_model_config_id = config.id
+        conversation = make_conversation(
+            conversation_id=str(uuid4()),
+            app_id=app.id,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+            inputs={},
+        )
+        session.add(conversation)
         message = Message(
             app_id=app.id,
-            conversation_id=str(uuid4()),
+            conversation_id=conversation.id,
             query="Question",
             answer=" Message answer ",
             _inputs={},
@@ -107,8 +131,14 @@ def harness(
 
     factory = sessionmaker[Session](bind=sqlite_engine, class_=TrackedSession, expire_on_commit=True)
     state = _Harness(
-        runtime=AppAudioRuntime(
-            session_factory=factory, agent_audio=build_agent_app_repository(database_client=factory)
+        console=AppAudioService(
+            access=build_webapp_access(
+                webapp_access_repository=WebAppAccessQueryRepository(session_factory=factory), webapp_auth_enabled=False
+            ),
+            published=AppDefinitionQueryRepository(session_factory=factory),
+            apps=ConsoleAppRepository(session_factory=factory),
+            agents=build_agent_app_repository(database_client=factory),
+            provider=audio_provider_gateway,
         ),
         app=AudioAppRef(app_id=app.id, tenant_id=app.tenant_id, app_mode=app.mode),
         config_id=config.id,
@@ -141,14 +171,13 @@ def test_asr_reads_upload_and_invokes_provider_after_releasing_session(
             harness.assert_database_closed()
             return super().read(size)
 
-    assert harness.runtime.transcript_asr(
+    assert harness.console.transcript_asr(
         app=harness.app,
         audio=AudioUpload(stream=CheckedUpload(b"uploaded"), mime_type="audio/x-m4a"),
     ) == {"text": " transcript "}
     assert harness.asr_calls == [
         (AudioAppRef(harness.app.app_id, harness.app.tenant_id, harness.app.app_mode), b"uploaded", None)
     ]
-    assert len(harness.closed_sessions) == 1
     with sqlite_session_factory() as session:
         assert session.scalar(select(AccountTrialAppRecord)) is None
 
@@ -163,13 +192,16 @@ def test_asr_feature_error_precedes_missing_upload(
         config.speech_to_text = json.dumps({"enabled": not disabled})
     error = SpeechToTextDisabledServiceError if disabled else NoAudioUploadedServiceError
     with pytest.raises(error):
-        harness.runtime.transcript_asr(app=harness.app, audio=None)
+        harness.console.transcript_asr(app=harness.app, audio=None)
     harness.assert_database_closed()
     assert harness.asr_calls == []
 
 
-def test_tts_prioritizes_owned_message_and_preserves_provider_output(harness: _Harness) -> None:
-    assert harness.tts(message_id=harness.message_id) is harness.output
+@pytest.mark.parametrize("representation", ["canonical", "hex", "urn"])
+def test_tts_prioritizes_owned_message_and_preserves_provider_output(harness: _Harness, representation: str) -> None:
+    message_id = UUID(harness.message_id)
+    value = {"canonical": str(message_id), "hex": message_id.hex, "urn": message_id.urn}[representation]
+    assert harness.tts(message_id=value) is harness.output
     assert harness.tts_calls == [
         (
             AudioAppRef(harness.app.app_id, harness.app.tenant_id, harness.app.app_mode),
@@ -178,10 +210,29 @@ def test_tts_prioritizes_owned_message_and_preserves_provider_output(harness: _H
             None,
         )
     ]
-    assert len(harness.closed_sessions) == 1
 
 
-@pytest.mark.parametrize("case", ["malformed", "missing", "app", "account", "empty-normal", "empty-paused"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "malformed",
+        "missing",
+        "app",
+        "account",
+        "empty-normal",
+        "empty-paused",
+        "empty-error",
+        "blank",
+        "orphan",
+        "deleted",
+        "transferred",
+        "source",
+        "ambiguous",
+        "conversation-source",
+        "conversation-app",
+    ],
+)
+# spec: webapp-runtime-and-conversations/empty-replies-produce-no-speech
 def test_tts_unavailable_message_does_not_fall_back_to_text_or_invoke_provider(
     harness: _Harness, sqlite_session_factory: sessionmaker[Session], case: str
 ) -> None:
@@ -194,20 +245,38 @@ def test_tts_unavailable_message_does_not_fall_back_to_text_or_invoke_provider(
         with sqlite_session_factory.begin() as session:
             message = session.get(Message, message_id)
             assert message is not None
-            if case == "app":
+            conversation = session.get_one(Conversation, message.conversation_id)
+            if case == "orphan":
+                message.conversation_id = str(uuid4())
+            elif case == "deleted":
+                conversation.is_deleted = True
+            elif case == "transferred":
+                conversation.from_account_id = str(uuid4())
+            elif case == "conversation-source":
+                conversation.from_source = ConversationFromSource.API
+            elif case == "conversation-app":
+                conversation.app_id = str(uuid4())
+            elif case == "source":
+                message.from_source = ConversationFromSource.API
+            elif case == "ambiguous":
+                message.from_end_user_id = str(uuid4())
+            elif case == "app":
                 message.app_id = str(uuid4())
             elif case == "account":
                 message.from_account_id = str(uuid4())
             else:
-                message.answer = ""
-                message.status = MessageStatus.NORMAL if case == "empty-normal" else MessageStatus.PAUSED
+                message.answer = "  \t " if case == "blank" else ""
+                message.status = {"empty-paused": MessageStatus.PAUSED, "empty-error": MessageStatus.ERROR}.get(
+                    case, MessageStatus.NORMAL
+                )
     assert harness.tts(message_id=message_id) is None
     assert harness.tts_calls == []
     harness.assert_database_closed()
 
 
-@pytest.mark.parametrize("case", ["id", "missing", "tenant", "mode"])
-def test_both_methods_revalidate_app_owner_and_mode_before_audio_work(
+@pytest.mark.parametrize("case", ["id", "missing", "tenant", "mode", "abnormal", "empty"])
+# spec: explore-recommendations-and-trials/trial-audio-requires-a-normal-app
+def test_trial_audio_revalidates_app_owner_mode_and_status(
     harness: _Harness, sqlite_session_factory: sessionmaker[Session], case: str
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -220,8 +289,14 @@ def test_both_methods_revalidate_app_owner_and_mode_before_audio_work(
             session.delete(app)
         elif case == "tenant":
             app.tenant_id = str(uuid4())
-        else:
+        elif case == "mode":
             app.mode = AppMode.COMPLETION
+        else:
+            # Historical values cannot be written through the current AppStatus enum.
+            session.execute(
+                text("UPDATE apps SET status = :status WHERE id = :app_id"),
+                {"status": "disabled" if case == "abnormal" else "", "app_id": app.id},
+            )
     with pytest.raises(AppDefinitionUnavailableError):
         harness.asr()
     with pytest.raises(AppDefinitionUnavailableError):
@@ -232,7 +307,7 @@ def test_both_methods_revalidate_app_owner_and_mode_before_audio_work(
 
 @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.COMPLETION])
 @pytest.mark.parametrize("voice", [None, "explicit", ""])
-def test_tts_disabled_config_rejects_implicit_voice_and_keeps_explicit_bypass(
+def test_published_tts_disabled_for_every_voice(
     harness: _Harness, sqlite_session_factory: sessionmaker[Session], mode: AppMode, voice: str | None
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -243,19 +318,27 @@ def test_tts_disabled_config_rejects_implicit_voice_and_keeps_explicit_bypass(
         app.mode = mode
         config.text_to_speech = '{"enabled":false,"voice":"disabled"}'
     harness.app = replace(harness.app, app_mode=mode)
-    if voice is None:
-        with pytest.raises(ValueError, match="^TTS is not enabled$"):
-            harness.tts(voice=voice)
-        assert harness.tts_calls == []
-    else:
-        assert harness.tts(voice=voice) is harness.output
-        assert harness.tts_calls[0][1:] == ("Text input", voice, None)
+    with pytest.raises(ValueError, match="^TTS is not enabled$"):
+        harness.tts(voice=voice)
+    assert harness.tts_calls == []
     harness.assert_database_closed()
 
 
-@pytest.mark.parametrize("published", [False, True])
+def test_cross_app_config_pointer_cannot_enable_audio(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(AppModelConfig, harness.config_id).app_id = str(uuid4())
+    with pytest.raises(SpeechToTextDisabledServiceError):
+        harness.asr()
+    with pytest.raises(ValueError, match="TTS is not enabled"):
+        harness.tts(voice="explicit")
+    assert harness.asr_calls == harness.tts_calls == []
+
+
+@pytest.mark.parametrize("publication", ["valid", "draft", "other-app", "other-tenant", "invalid-switch"])
 def test_both_methods_use_published_workflow_not_draft(
-    harness: _Harness, sqlite_session_factory: sessionmaker[Session], published: bool
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session], publication: str
 ) -> None:
     with sqlite_session_factory.begin() as session:
         app = session.get(App, harness.app.app_id)
@@ -265,17 +348,22 @@ def test_both_methods_use_published_workflow_not_draft(
             tenant_id=app.tenant_id,
             app_id=app.id,
             type=WorkflowType.CHAT,
-            version="published" if published else Workflow.VERSION_DRAFT,
+            version=Workflow.VERSION_DRAFT if publication == "draft" else "published",
             graph='{"nodes":[],"edges":[]}',
             _features='{"speech_to_text":{"enabled":true},"text_to_speech":{"enabled":true,"voice":"workflow"}}',
             created_by=_ACCOUNT_ID,
         )
         session.add(workflow)
         session.flush()
-        if published:
-            app.workflow_id = workflow.id
+        app.workflow_id = workflow.id
+        if publication == "invalid-switch":
+            workflow._features = '{"speech_to_text":{"enabled":"true"},"text_to_speech":{"enabled":1}}'
+        if publication == "other-app":
+            workflow.app_id = str(uuid4())
+        elif publication == "other-tenant":
+            workflow.tenant_id = str(uuid4())
     harness.app = replace(harness.app, app_mode=AppMode.ADVANCED_CHAT)
-    if published:
+    if publication == "valid":
         assert harness.tts() is harness.output
         assert harness.tts_calls[0][1:] == ("Text input", "workflow", None)
         assert harness.asr() == {"text": " transcript "}
@@ -288,9 +376,9 @@ def test_both_methods_use_published_workflow_not_draft(
     harness.assert_database_closed()
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_asr_uses_published_agent_soul_over_model_config(
-    harness: _Harness, sqlite_session_factory: sessionmaker[Session], enabled: bool
+@pytest.mark.parametrize("enabled", [False, True, 1, "true", "false", None])
+def test_asr_and_tts_use_published_agent_soul_over_model_config(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session], enabled: object
 ) -> None:
     with sqlite_session_factory.begin() as session:
         app = session.get(App, harness.app.app_id)
@@ -298,7 +386,7 @@ def test_asr_uses_published_agent_soul_over_model_config(
         assert app is not None
         assert config is not None
         app.mode = AppMode.AGENT
-        config.speech_to_text = json.dumps({"enabled": not enabled})
+        config.speech_to_text = json.dumps({"enabled": enabled is not True})
         agent = Agent(
             tenant_id=app.tenant_id,
             name="Audio Agent",
@@ -312,19 +400,39 @@ def test_asr_uses_published_agent_soul_over_model_config(
             tenant_id=app.tenant_id,
             agent_id=agent.id,
             version=1,
-            config_snapshot=AgentSoulConfig.model_validate({"app_features": {"speech_to_text": {"enabled": enabled}}}),
+            config_snapshot=AgentSoulConfig.model_validate(
+                {
+                    "app_features": {
+                        "speech_to_text": {"enabled": enabled},
+                        "text_to_speech": {"enabled": enabled, "voice": "active_soul"},
+                    }
+                }
+            ),
         )
         session.add(snapshot)
         session.flush()
         agent.active_config_snapshot_id = snapshot.id
+        session.add(
+            AgentConfigRevision(
+                tenant_id=app.tenant_id,
+                agent_id=agent.id,
+                current_snapshot_id=snapshot.id,
+                revision=1,
+                operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+            )
+        )
     harness.app = replace(harness.app, app_mode=AppMode.AGENT)
-    if enabled:
+    if enabled is True:
         assert harness.asr() == {"text": " transcript "}
         assert harness.asr_calls[0][0].app_mode == AppMode.AGENT
+        assert harness.tts(voice="") is harness.output
+        assert harness.tts_calls[0][2] == "active_soul"
     else:
         with pytest.raises(SpeechToTextDisabledServiceError):
             harness.asr()
-        assert harness.asr_calls == []
+        with pytest.raises(ValueError, match="TTS is not enabled"):
+            harness.tts(voice="explicit")
+        assert harness.asr_calls == harness.tts_calls == []
     harness.assert_database_closed()
 
 
@@ -375,20 +483,25 @@ def test_agent_asr_preserves_draft_scope_and_model_config_fallback(
                 ),
             ]
         )
-    assert harness.runtime.transcript_agent_asr(
-        app=harness.app,
+    assert harness.console.transcribe_agent(
+        RequestContext("test", None, _ACCOUNT_ID, harness.app.tenant_id),
         agent_id=agent_id,
-        account_id=_ACCOUNT_ID,
-        build=False,
+        draft_type=AgentConfigDraftType.DRAFT,
         audio=AudioUpload(stream=io.BytesIO(b"draft audio"), mime_type="audio/mp3"),
     ) == {"text": " transcript "}
     with pytest.raises(AgentConfigVersionMissingError):
-        harness.runtime.transcript_agent_asr(
-            app=harness.app, agent_id=agent_id, account_id=_ACCOUNT_ID, build=True, audio=None
+        harness.console.transcribe_agent(
+            RequestContext("test", None, _ACCOUNT_ID, harness.app.tenant_id),
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            audio=None,
         )
     with pytest.raises(SpeechToTextDisabledServiceError):
-        harness.runtime.transcript_agent_asr(
-            app=harness.app, agent_id=agent_id, account_id=other_account, build=True, audio=None
+        harness.console.transcribe_agent(
+            RequestContext("test", None, other_account, harness.app.tenant_id),
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            audio=None,
         )
     assert harness.asr_calls == [(harness.app, b"draft audio", None)]
     harness.assert_database_closed()
@@ -396,26 +509,10 @@ def test_agent_asr_preserves_draft_scope_and_model_config_fallback(
 
 def test_agent_tts_uses_owned_message_without_falling_back_to_text(harness: _Harness, agent_id: str) -> None:
     """Use the owned answer and provider voice default, then reject the same message for another account."""
-    result = harness.runtime.transcript_agent_tts(
-        tenant_id=harness.app.tenant_id,
-        agent_id=agent_id,
-        account_id=_ACCOUNT_ID,
-        text="fallback text",
-        voice=None,
-        message_id=harness.message_id,
-    )
-    assert result is harness.output
-    assert (
-        harness.runtime.transcript_agent_tts(
-            tenant_id=harness.app.tenant_id,
-            agent_id=agent_id,
-            account_id=str(uuid4()),
-            text="fallback text",
-            voice=None,
-            message_id=harness.message_id,
-        )
-        is None
-    )
+    context = RequestContext("test", None, _ACCOUNT_ID, harness.app.tenant_id)
+    request = SpeechRequest(text="fallback text", voice=None, message_id=harness.message_id)
+    assert harness.console.synthesize_agent(context, agent_id, request) is harness.output
+    assert harness.console.synthesize_agent(context._replace(account_id=str(uuid4())), agent_id, request) is None
     assert harness.tts_calls == [(harness.app, "Message answer", None, None)]
     harness.assert_database_closed()
 
@@ -435,3 +532,12 @@ def test_tts_stream_is_unconsumed_and_sessions_stay_closed_during_iteration(harn
     assert chunks_read == []
     assert list(chunks) == [b"first", b"second"]
     assert chunks_read == [b"first"]
+
+
+def test_failed_message_with_partial_answer_still_synthesizes(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Message, harness.message_id).status = MessageStatus.ERROR
+    assert harness.tts(message_id=harness.message_id) is harness.output
+    assert harness.tts_calls[0][1] == "Message answer"

@@ -91,11 +91,9 @@ export function TidyPage() {
       />
 
       <TidyDialog
-        request={dialog.request}
-        open={dialog.open}
-        opening={dialog.opening}
+        handle={dialog.handle}
         pending={pending}
-        onClose={dialog.close}
+        onOpenChange={dialog.onOpenChange}
         finalFocus={() => {
           if (!restoreQueueFocusRef.current) return true
           focusQueue()

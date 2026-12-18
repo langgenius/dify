@@ -428,17 +428,24 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
 
     from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
     from extensions.application_services.app import build_app_services
-    from extensions.ext_application_services import _build_oauth_server_service
+    from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
     from extensions.ext_redis import redis_client
     from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
+    from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+    from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
     from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
 
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     return build_app_services(
+        webapp_access=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
+            webapp_auth_enabled=False,
+        ),
+        definitions=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
         workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),

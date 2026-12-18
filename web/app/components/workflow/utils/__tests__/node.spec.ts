@@ -9,14 +9,13 @@ import { BlockEnum } from '../../types'
 import {
   generateNewNode,
   genNewNodeTitleFromOld,
-  getIterationStartNode,
-  getLoopStartNode,
   getNestedNodePosition,
   getNodeCatalogType,
   getNodeCustomTypeByNodeDataType,
   getTopLeftNodePosition,
   hasRetryNode,
 } from '../node'
+import { getIterationStartNode, getLoopStartNode } from '../node-start'
 
 describe('getNodeCatalogType', () => {
   it('should use Agent V2 catalog type for graph agent nodes with the Agent V2 discriminator', () => {
