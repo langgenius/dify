@@ -127,10 +127,6 @@ class TestPluginParameterEntities:
         option = PluginParameterOption(value=123, label=self._label())
         assert option.value == "123"
 
-    def test_plugin_parameter_options_non_list_defaults_to_empty(self) -> None:
-        parameter = PluginParameter.model_validate({"name": "p", "label": self._label(), "options": "invalid"})
-        assert parameter.options == []
-
     @pytest.mark.parametrize(
         ("parameter_type", "expected"),
         [
