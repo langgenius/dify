@@ -4,6 +4,7 @@ import type { KnowledgeFsResearchTaskResponse } from '@dify/contracts/api/consol
 import type { RetrievalTestMode } from './model'
 import type { KnowledgeQueryEvent } from './services/knowledge-query-events'
 import type { RetrievalComposerImage } from './state/scoped'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
@@ -12,7 +13,7 @@ import { v4 as uuid4 } from 'uuid'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
-import { KnowledgeModelSetupDialog } from '../components/knowledge-model-setup-dialog'
+import { KnowledgeModelSetupDialogContent } from '../components/knowledge-model-setup-dialog'
 import { useKnowledgeModelSetupGuard } from '../use-knowledge-model-setup-guard'
 import { mergeResearchProgressEvent } from './history-utils'
 import {
@@ -135,13 +136,8 @@ export function RetrievalRuntimeController() {
   const setResearchEvents = useSetAtom(retrievalResearchEventsAtom)
   const setAdmittedResearchTasks = useSetAtom(retrievalAdmittedResearchTasksAtom)
   const setResearchRetryPending = useSetAtom(retrievalResearchRetryPendingAtom)
-  const {
-    configureModelSetup,
-    ensureModelReady,
-    modelReadiness,
-    modelSetupDialogOpen,
-    setModelSetupDialogOpen,
-  } = useKnowledgeModelSetupGuard(knowledgeSpaceId)
+  const { configureModelSetup, dialogHandle, ensureModelReady } =
+    useKnowledgeModelSetupGuard(knowledgeSpaceId)
   const sessionControllerRef = useRef<AbortController>(undefined)
   const queryAbortControllerRef = useRef<AbortController>(undefined)
   const consumedRetestTraceIdRef = useRef<string | undefined>(undefined)
@@ -631,11 +627,10 @@ export function RetrievalRuntimeController() {
   ])
 
   return (
-    <KnowledgeModelSetupDialog
-      open={modelSetupDialogOpen}
-      readiness={modelReadiness}
-      onConfigure={configureModelSetup}
-      onOpenChange={setModelSetupDialogOpen}
-    />
+    <Dialog handle={dialogHandle}>
+      {({ payload }) => (
+        <KnowledgeModelSetupDialogContent readiness={payload} onConfigure={configureModelSetup} />
+      )}
+    </Dialog>
   )
 }

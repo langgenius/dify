@@ -1,7 +1,8 @@
+import type { RefObject } from 'react'
 import { act, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { createRef, useImperativeHandle, useState } from 'react'
 import { useReactFlow } from 'reactflow'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
@@ -10,40 +11,41 @@ import { useWorkflowUpdate } from '../use-workflow-update'
 
 function useUpdateProbe() {
   const [graph, setGraph] = useState<unknown>()
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((event) => {
+  useEventEmitterSubscription((event) => {
     if (typeof event === 'object' && event.type === WORKFLOW_DATA_UPDATE) setGraph(event.payload)
   })
   return { ...useWorkflowUpdate(), flow: useReactFlow(), graph }
 }
 
+function Probe({ resultRef }: { resultRef: RefObject<ReturnType<typeof useUpdateProbe> | null> }) {
+  const result = useUpdateProbe()
+  useImperativeHandle(resultRef, () => result, [result])
+  return null
+}
+
 it('publishes initialized graph data and applies the supplied viewport', async () => {
-  const result = {} as { current: ReturnType<typeof useUpdateProbe> }
-  function Probe() {
-    result.current = useUpdateProbe()
-    return null
-  }
+  const result = createRef<ReturnType<typeof useUpdateProbe>>()
   renderWorkflowFlowComponent(
     <EventEmitterContextProvider>
-      <Probe />
+      <Probe resultRef={result} />
     </EventEmitterContextProvider>,
     {
       reactFlowProps: { fitView: false, defaultViewport: { x: 80, y: 40, zoom: 1.5 } },
     },
   )
-  await waitFor(() => expect(result.current.flow.viewportInitialized).toBe(true))
+  await waitFor(() => expect(result.current?.flow.viewportInitialized).toBe(true))
 
   act(() =>
-    result.current.handleUpdateWorkflowCanvas({
+    result.current!.handleUpdateWorkflowCanvas({
       nodes: [createNode({ id: 'source' }), createNode({ id: 'target' })],
       edges: [createEdge({ id: 'edge', source: 'source', target: 'target' })],
       viewport: { x: 10, y: 20, zoom: 0.5 },
     }),
   )
   await waitFor(() =>
-    expect(result.current.flow.getViewport()).toEqual({ x: 10, y: 20, zoom: 0.5 }),
+    expect(result.current?.flow.getViewport()).toEqual({ x: 10, y: 20, zoom: 0.5 }),
   )
-  expect(result.current.graph).toMatchObject({
+  expect(result.current?.graph).toMatchObject({
     nodes: [
       {
         id: 'source',

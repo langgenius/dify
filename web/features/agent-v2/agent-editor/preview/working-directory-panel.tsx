@@ -10,7 +10,7 @@ import type {
   AgentWorkingDirectoryRootPath,
 } from './working-directory-breadcrumb'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { DialogContent } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { ORPCError } from '@orpc/client'
@@ -28,12 +28,6 @@ import {
   AGENT_TEMPORARY_FILES_ROOT_PATH,
   AgentWorkingDirectoryBreadcrumb,
 } from './working-directory-breadcrumb'
-
-type AgentWorkingDirectoryPanelProps = {
-  source: AgentWorkingDirectorySource
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}
 
 export type AgentWorkingDirectorySource =
   | {
@@ -223,17 +217,15 @@ function countReadableFiles(files: AgentFileNode[]): number {
   }, 0)
 }
 
-export function AgentWorkingDirectoryPanel({
+export function AgentWorkingDirectoryDialogContent({
   source,
-  onOpenChange,
-  open,
-}: AgentWorkingDirectoryPanelProps) {
+}: {
+  source?: AgentWorkingDirectorySource
+}) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
-        <AgentWorkingDirectoryContent source={source} open={open} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+      {source && <AgentWorkingDirectoryContent source={source} />}
+    </DialogContent>
   )
 }
 
@@ -258,10 +250,7 @@ function withNoActiveBindingAsEmpty<TContext, TData, TOptions extends object>(
   }
 }
 
-function AgentWorkingDirectoryContent({
-  source,
-  open,
-}: Pick<AgentWorkingDirectoryPanelProps, 'source' | 'open'>) {
+function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirectorySource }) {
   const temporaryFilesLabelId = useId()
   const persistentFilesLabelId = useId()
 
@@ -398,7 +387,7 @@ function AgentWorkingDirectoryContent({
   const fileReadQuery = useQuery(
     queryOptions({
       ...fileReadQueryOptions,
-      enabled: open && shouldReadFile,
+      enabled: shouldReadFile,
       queryFn: async (context): Promise<SandboxReadResponse> => {
         try {
           return await fileReadQueryOptions.queryFn(context)
@@ -474,7 +463,7 @@ function AgentWorkingDirectoryContent({
           },
         )
       },
-      enabled: open && isFileDataPreview,
+      enabled: isFileDataPreview,
       refetchOnWindowFocus: false,
       retry: false,
     }),

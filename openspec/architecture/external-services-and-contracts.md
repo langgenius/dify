@@ -5,8 +5,10 @@ consumed by something else — other services (billing, the plugin daemon, enter
 and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes, and the
 generated clients and schemas that describe them.
 
-Read with `api/controllers/API_SCHEMA_GUIDE.md` and the "Billing And SaaS Calls" section of
-`api/AGENTS.md`. Security of outbound requests is DIFY-SEC-08.
+See [API schemas](../../api/controllers/API_SCHEMA_GUIDE.md),
+[API contracts](../../api/README.md#api-contracts) and
+[billing and SaaS calls](../../api/AGENTS.md#billing-and-saas-calls).
+DIFY-SEC-08 covers outbound request security.
 
 ## Rules
 
@@ -25,18 +27,6 @@ credential is issued or I/O happens.
 credential minted for them; a hand-written call has no permission mapping, no size limit, no
 contract check and breaks silently when the upstream changes.
 
-**Evidence.**
-
-- `api/AGENTS.md` › Billing And SaaS Calls — "Call billing and saas only through the generated
-  functions" in `api/services/billing_client`; `api/.ruff.toml` bans reading
-  `configs.dify_config.BILLING_API_URL` outside that package (TID251).
-- `43d725a1ce1` feat(dataset): proxy KnowledgeFS Console requests (#39158) — the first version was
-  a generic proxy controller; `6a08c082a7d` chore: remove KnowledgeFS and New Knowledge from main
-  (#44163) removed it and `fd2db631842` feat: KnowledgeFS and New Knowledge (#44165) came back
-  with a typed operation manifest (`api/services/knowledge_fs/product_operations.py`: "Declared
-  operations without an executable transport remain explicit gaps and fail before token issuance
-  or external I/O").
-
 **Test case.** `uv run --project api --dev python api/dev/generate_billing_client.py --check`
 (CI "Check Billing Client Is Generated From Snapshot"); ruff TID251 in `make lint`;
 `api/tests/unit_tests/services/knowledge_fs/test_product_operations.py` ›
@@ -53,15 +43,6 @@ then registered (DIFY-EXT-01) and pinned (DIFY-EXT-05).
 
 **Why.** A composition on the calling side has no transaction with the owner, sees only what the
 public API exposes, and silently works for a subset of cases.
-
-**Evidence.**
-
-- `2127e0f308a` feat(tidy): resolve a conflict by adopting one side and rewriting the other
-  document — implemented in the API as read source, substitute text, upload a new revision; it
-  only worked for Markdown and plain-text sources.
-- `6e049b1ad51` feat(tidy): adopt one side of a conflict by patching the other document's indexed
-  passage — one day later the module, its endpoint and their tests were deleted and the action
-  became one upstream operation that works for every source type.
 
 **Test case.** `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
 `test_an_action_is_applied_to_the_finding_in_the_path`. Gap: no structural check; a reviewer
@@ -81,14 +62,6 @@ the endpoint declares that outcome.
 reason the user could have fixed; with raw upstream text, internal details leak across the API
 boundary and free text cannot be translated or reliably tested.
 
-**Evidence.**
-
-- `03fe4879a43` fix(knowledge-fs): preserve model settings failure details (#44971) — the failure
-  was not part of the documented error shape; the fix declares a details model and writes it.
-- `3f72db6c4be` fix(knowledge): show precise document failure reasons and stages (#45128).
-- `7cfaaa7da79` fix(rag): surface Notion database HTTP errors (#44893) — an upstream failure that
-  was swallowed.
-
 **Test case.** `api/tests/unit_tests/services/knowledge_fs/test_product_remote_http.py` ›
 `test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy`;
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_resources.py` ›
@@ -107,18 +80,6 @@ routes of a controller so a new route cannot ship undescribed or uncovered.
 **Why.** Two descriptions of the same arguments drift: the advertised schema promises names and
 ranges that validation does not enforce, clients send calls that fail, and a second accepted
 spelling goes unnoticed (DIFY-SEC-02). An undocumented operation is used by guessing.
-
-**Evidence.**
-
-- `api/controllers/API_SCHEMA_GUIDE.md` › Principles ("Keep runtime validation and Swagger
-  documentation wired to the same Pydantic model").
-- `aeb882288dd` — eleven hand-written tool schema blocks removed; "Tool input schemas are
-  generated from the argument models."
-- `134eb1a2155` fix(api): document multipart upload bodies and binary download responses (#47067).
-- `baabe8e1310` fix(apps): allow unset model selections in list and detail responses (#46593) —
-  a response model stricter than the data it serialises.
-- `56b627899eb` — a generated operation description changed from a generic sentence to what the
-  operation does, because the handler gained a docstring.
 
 **Test case.** `uv run --project api --dev python api/dev/lint_response_contracts.py
 --fail-on-mismatch` (CI "Run Response Contract Linter");
@@ -144,18 +105,6 @@ that no longer exists and fails at runtime, and the drift check fails the pull r
 review is done. CI does not clone the other service, so the pin is the only description of the
 boundary it can verify.
 
-**Evidence.**
-
-- `cec42af64f3` fix(knowledge-fs): repair Tidy CI contract checks — a feature commit left the
-  contract comparison out of date and CI failed.
-- `aeb882288dd`, `e7e8dde32fb`, `1e3f770acea` chore(knowledge-fs): pin the KnowledgeFS contract to
-  e4a4b36 — three re-pins in one day of review fixes; the last commit exists only to bring the pin
-  back in step.
-- `1c1c4d0d158` fix(api): sync the lockfile with dify-agent server dependencies (#47535).
-- `api/README.md` › API contracts ("Update the backend schema owner and regenerate contracts
-  instead of converting types manually or editing generated files"); `api/AGENTS.md` ("Never edit
-  the generated modules or snapshots by hand"); `4471b285c35` ci: enable Ruff N815 (#44118).
-
 **Test case.** `uv lock --project api --check` (CI "Check UV lockfile");
 `api/dev/generate_billing_client.py --check`; `api/dev/generate_knowledge_fs_contract.py --check`
 (`.github/workflows/knowledge-fs-ci.yml`); `.github/workflows/autofix.yml` regenerates the OpenAPI
@@ -175,13 +124,6 @@ confirmation.
 credentials stop working because a metering service is down, or unrelated endpoints fail because
 one usage check failed to load.
 
-**Evidence.**
-
-- `3193f958dde` fix(api): keep custom model providers usable during billing outages (#47226) —
-  "never persist an outage as a negative entitlement".
-- `e11a20ace4a` fix: handle missing optional tracing dependencies (#42724) — a missing optional
-  package becomes a typed "provider unavailable" error instead of an import failure.
-
 **Test case.** `api/tests/unit_tests/core/test_provider_manager.py` ›
 `test_billing_outage_preserves_custom_credentials_and_disables_hosting`;
 `api/tests/unit_tests/services/test_credit_pool_service.py` ›
@@ -198,17 +140,6 @@ error, cancellation and before switching to a fallback transport.
 **Why.** A client built per call pays the TLS setup each time on admission paths; an unclosed
 body or a half-open stream leaks a connection until the pool is empty; a loop without a deadline
 keeps a worker busy forever.
-
-**Evidence.**
-
-- `0ac99ea9f2c` perf(api): reuse one HTTP client per enterprise request class (#46246);
-  `9ee668c94b5` perf(api): build the Celery Redis result backend once per worker process (#46274).
-- `d79bb35e385` perf(api): parallelize hosted moderation within a shared deadline (#47591);
-  `81357116e2d` fix(agent-sdk): stop polling when the wait deadline expires (#46515).
-- `a2d46e0f12f` fix(storage): close archive download response bodies (#42908);
-  `5df8a4c89cc` fix(api): close failed SSE connection before MCP fallback (#42761);
-  `04241bee90b` fix(agent): close LLM gateway streams on context exit (#43967);
-  `db530adfa9d` fix(rag): close downloaded temp file before reopening it in WordExtractor (#39894).
 
 **Test case.** `api/tests/unit_tests/services/enterprise/test_base.py` ›
 `test_concurrent_calls_share_one_client`, `test_error_response_does_not_close_shared_client`;
