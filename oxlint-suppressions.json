@@ -1075,9 +1075,6 @@
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "react/refs": {
       "count": 1
     },
@@ -1175,9 +1172,6 @@
     "dify/feature-boundary": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
@@ -1222,11 +1216,6 @@
   "web/app/components/base/features/new-feature-panel/index.tsx": {
     "dify/feature-boundary": {
       "count": 4
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/moderation/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal.tsx": {
@@ -1286,9 +1275,6 @@
   "web/app/components/base/file-uploader/hooks.ts": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 4
     }
   },
   "web/app/components/base/file-uploader/utils.ts": {
@@ -1514,17 +1500,11 @@
   "web/app/components/base/prompt-editor/plugins/component-picker-block/hooks.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 3
     }
   },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/index.tsx": {
     "dify/feature-boundary": {
       "count": 4
-    },
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/context-block/component.tsx": {
