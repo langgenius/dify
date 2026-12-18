@@ -83,15 +83,19 @@ async function renderWorkspaceRecovery({ hasWorkspace = true } = {}) {
   )
 }
 
-it('keeps the current workspace unavailable and lets the user retry a failed switch', async () => {
+// spec: workspace-lifecycle/disabled-current-workspace-opens-available-alternatives-after-sign-in
+it('opens the available workspace choices and lets the user retry a failed switch', async () => {
   await renderWorkspaceRecovery()
   const trigger = page.getByRole('combobox', {
     name: 'navigation.workspaceUnavailable.switchWorkspace',
   })
-  await expect.element(trigger).toBeEnabled()
-  await userEvent.keyboard('{Tab}')
-  await expect.element(trigger).toHaveFocus()
-  await userEvent.keyboard('{Enter}')
+  await expect
+    .element(page.getByRole('heading', { name: 'navigation.workspaceUnavailable.planLimitTitle' }))
+    .toBeVisible()
+  await expect
+    .element(page.getByText('navigation.workspaceUnavailable.planLimitHelp'))
+    .toBeVisible()
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
 
   const current = page.getByRole('option', { name: /Growth Team/ })
   const destination = page.getByRole('option', { name: /Solar Studio/ })
@@ -101,6 +105,10 @@ it('keeps the current workspace unavailable and lets the user retry a failed swi
   await expect.element(destination).toBeEnabled()
   expect(fake.console.workspaces.switch.post).not.toHaveBeenCalled()
 
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect.element(trigger).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
   await destination.click()
   await expect.element(page.getByRole('alert')).toHaveTextContent(switchError)
   await expect
@@ -126,6 +134,7 @@ it('submits the trimmed workspace name and keeps the draft after a failed creati
   const trigger = page.getByRole('button', {
     name: 'navigation.workspaceUnavailable.switchWorkspace',
   })
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
   await trigger.click()
   await expect.element(page.getByRole('menuitemradio', { name: /Growth Team/ })).toBeDisabled()
   const createItem = page.getByRole('menuitem', {
@@ -254,6 +263,7 @@ it('lets the member choose an available workspace when the current seat is still
     name: 'navigation.workspaceUnavailable.switchWorkspace',
   })
   await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByRole('option', { name: /Solar Studio/ })).toBeEnabled()
   expect(fake.console.account.profile.get).toHaveBeenCalledOnce()

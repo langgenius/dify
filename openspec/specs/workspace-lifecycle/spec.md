@@ -105,6 +105,13 @@ An authenticated active account SHALL be able to update its own language, theme 
 - **WHEN** a workspace request is denied because its seat was disabled
 - **THEN** the Console verifies the account's current workspace seat and opens recovery if that seat is disabled
 
+#### Scenario: Disabled current workspace opens available alternatives after sign-in
+
+- **GIVEN** an account signs in with a disabled current workspace seat and another active workspace membership
+- **WHEN** recovery displays the workspace choices
+- **THEN** the page explains that plan limits disabled access to the current workspace
+- **AND** the workspace chooser opens with the current workspace unavailable and the active workspace selectable
+
 #### Scenario: Restored current workspace returns from recovery
 
 - **WHEN** workspace recovery verifies that the current workspace seat is available again

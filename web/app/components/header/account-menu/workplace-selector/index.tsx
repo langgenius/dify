@@ -19,6 +19,7 @@ type WorkplaceSelectorContentProps = {
   workspaces: TenantListItemResponse[]
   popupClassName?: string
   align?: SelectContentProps['align']
+  sideOffset?: SelectContentProps['sideOffset']
   unavailableWorkspace?: { id: string; label: string }
 }
 
@@ -72,6 +73,7 @@ export const WorkplaceSelectorContent = memo(
     workspaces,
     popupClassName = 'w-[280px] transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
     align,
+    sideOffset,
     unavailableWorkspace,
   }: WorkplaceSelectorContentProps) => {
     const { t } = useTranslation(['common', 'billing'])
@@ -79,7 +81,7 @@ export const WorkplaceSelectorContent = memo(
       unavailableWorkspace?.label ?? t(($) => $['plansCommon.unavailable'], { ns: 'billing' })
 
     return (
-      <SelectContent align={align} className={popupClassName}>
+      <SelectContent align={align} sideOffset={sideOffset} className={popupClassName}>
         <SelectGroup>
           <SelectGroupLabel>
             {t(($) => $['userProfile.workspace'], { ns: 'common' })}

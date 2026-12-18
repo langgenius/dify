@@ -3,7 +3,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Select, SelectIcon, SelectTrigger } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { WorkplaceSelectorContent } from '@/app/components/header/account-menu/workplace-selector'
@@ -18,6 +18,7 @@ export function WorkspaceAccessRecovery() {
   const { t } = useTranslation(['navigation', 'billing', 'common'])
   const switchLabelId = useId()
   const focusSwitchTriggerOnMountRef = useRef(false)
+  const [workspaceChoicesOpen, setWorkspaceChoicesOpen] = useState<boolean>()
   const workspacesQuery = useQuery(
     consoleQuery.workspaces.get.queryOptions({
       meta: { errorToast: false },
@@ -31,6 +32,7 @@ export function WorkspaceAccessRecovery() {
   })
   const reconcileWorkspaces = () => Promise.all([refreshProfile(), workspacesQuery.refetch()])
   const reconcileCreationConflict = async () => {
+    setWorkspaceChoicesOpen(false)
     focusSwitchTriggerOnMountRef.current = true
     const [, workspaces] = await reconcileWorkspaces()
     if (
@@ -71,6 +73,7 @@ export function WorkspaceAccessRecovery() {
   const switchDestinations = workspaces.filter(
     (workspace) => workspace.id !== currentWorkspaceId && workspace.member_status !== 'disabled',
   )
+  const planLimited = profile.current_workspace_member_status === 'disabled'
   const canSwitchWorkspace = switchDestinations.length > 0
   const switching = switchWorkspace.isPending || switchWorkspace.isSuccess
 
@@ -80,20 +83,33 @@ export function WorkspaceAccessRecovery() {
         <DifyLogo alt="Dify" />
         <div className="flex flex-col gap-1.5">
           <h1 className="text-xl/10 font-semibold text-text-primary">
-            {t(($) => $['workspaceUnavailable.title'])}
+            {planLimited
+              ? t(($) => $['workspaceUnavailable.planLimitTitle'])
+              : t(($) => $['workspaceUnavailable.title'])}
           </h1>
-          <p className="system-md-regular wrap-break-word text-text-tertiary">
-            {workspaceName ? (
-              <Trans
-                ns="navigation"
-                i18nKey={($) => $['workspaceUnavailable.description']}
-                values={{ workspaceName }}
-                components={{ workspace: <strong className="font-semibold text-text-secondary" /> }}
-              />
-            ) : (
-              t(($) => $['workspaceUnavailable.descriptionWithoutName'])
-            )}
-          </p>
+          <div className="system-md-regular leading-4.25 wrap-break-word text-text-tertiary">
+            <p>
+              {workspaceName ? (
+                <Trans
+                  ns="navigation"
+                  i18nKey={($) =>
+                    planLimited
+                      ? $['workspaceUnavailable.planLimitDescription']
+                      : $['workspaceUnavailable.description']
+                  }
+                  values={{ workspaceName }}
+                  components={{
+                    workspace: <strong className="font-semibold text-text-secondary" />,
+                  }}
+                />
+              ) : planLimited ? (
+                t(($) => $['workspaceUnavailable.planLimitDescriptionWithoutName'])
+              ) : (
+                t(($) => $['workspaceUnavailable.descriptionWithoutName'])
+              )}
+            </p>
+            {planLimited && <p>{t(($) => $['workspaceUnavailable.planLimitHelp'])}</p>}
+          </div>
         </div>
       </div>
       <div className="flex min-w-0 flex-col items-center gap-2">
@@ -105,6 +121,9 @@ export function WorkspaceAccessRecovery() {
         ) : (
           <Select<string>
             value={currentWorkspaceId ?? null}
+            open={canSwitchWorkspace && !switching && (workspaceChoicesOpen ?? planLimited)}
+            onOpenChange={setWorkspaceChoicesOpen}
+            modal={false}
             onValueChange={(workspaceId) => {
               if (!workspaceId || switching) return
               if (!switchDestinations.some((workspace) => workspace.id === workspaceId)) return
@@ -120,13 +139,13 @@ export function WorkspaceAccessRecovery() {
               size="lg"
               disabled={!canSwitchWorkspace || switching}
               aria-labelledby={switchLabelId}
-              className="w-fit gap-0 bg-components-button-tertiary-bg ps-4 pe-2 system-md-medium text-components-button-tertiary-text data-placeholder:text-components-button-tertiary-text"
+              className="w-fit gap-0 bg-components-button-tertiary-bg ps-4 pe-2 system-md-medium text-components-button-tertiary-text data-placeholder:text-components-button-tertiary-text data-popup-open:bg-components-button-tertiary-bg-hover"
             >
               <span id={switchLabelId}>{t(($) => $['workspaceUnavailable.switchWorkspace'])}</span>
               <SelectIcon>
                 <span
                   aria-hidden
-                  className="i-ri-arrow-down-s-line size-5 text-components-button-tertiary-text forced-colors:text-inherit"
+                  className="i-ri-arrow-down-s-line size-5 text-components-button-tertiary-text group-data-popup-open/select-trigger:rotate-180 forced-colors:text-inherit"
                 />
               </SelectIcon>
             </SelectTrigger>
@@ -141,6 +160,7 @@ export function WorkspaceAccessRecovery() {
                 }
               }
               align="center"
+              sideOffset={6}
               popupClassName="w-[min(20rem,var(--available-width))]"
             />
           </Select>

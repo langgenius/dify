@@ -6,7 +6,10 @@ import { WorkspaceAccessRecovery } from './workspace-access-recovery'
 import { WorkspaceRecoveryPreferences } from './workspace-recovery-preferences'
 
 export async function generateMetadata(): Promise<Metadata> {
-  const metadata = await getRouteMetadata('navigation', ($) => $['workspaceUnavailable.title'])
+  const metadata = await getRouteMetadata(
+    'navigation',
+    ($) => $['workspaceUnavailable.planLimitTitle'],
+  )
 
   return { ...metadata, robots: { index: false } }
 }
