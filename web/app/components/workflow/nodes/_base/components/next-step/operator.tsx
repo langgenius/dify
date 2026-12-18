@@ -1,3 +1,4 @@
+import type { MenuProps } from '@langgenius/dify-ui/menu'
 import type { CommonNodeType, OnSelectBlock } from '@/app/components/workflow/types'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -46,7 +47,7 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
       closeOnClick={false}
       className={buttonVariants({
         variant: 'ghost',
-        size: 'medium',
+        size: 'md',
         className:
           'w-[calc(100%-8px)] justify-start px-2 data-highlighted:bg-components-button-ghost-bg-hover',
       })}
@@ -71,9 +72,7 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
   )
 }
 
-type OperatorProps = {
-  open: boolean
-  onOpenChange: (v: boolean) => void
+type OperatorProps = Required<Pick<MenuProps, 'open' | 'onOpenChange'>> & {
   data: CommonNodeType
   nodeId: string
   sourceHandle: string
@@ -102,22 +101,12 @@ const Operator = ({ open, onOpenChange, data, nodeId, sourceHandle }: OperatorPr
             <div className="min-w-30 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur system-md-regular text-text-secondary shadow-lg">
               <div className="py-1">
                 <ChangeItem data={data} nodeId={nodeId} sourceHandle={sourceHandle} />
-                <MenuItem
-                  onClick={() => {
-                    onOpenChange(false)
-                    handleNodeDisconnect(nodeId)
-                  }}
-                >
+                <MenuItem onClick={() => handleNodeDisconnect(nodeId)}>
                   {t(($) => $['common.disconnect'], { ns: 'workflow' })}
                 </MenuItem>
               </div>
               <div className="py-1">
-                <MenuItem
-                  onClick={() => {
-                    onOpenChange(false)
-                    handleNodeDelete(nodeId)
-                  }}
-                >
+                <MenuItem onClick={() => handleNodeDelete(nodeId)}>
                   {t(($) => $['operation.delete'], { ns: 'common' })}
                 </MenuItem>
               </div>

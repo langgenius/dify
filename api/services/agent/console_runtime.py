@@ -88,9 +88,10 @@ class AgentConsoleRuntime:
         tenant_id = context.active_workspace_id
         account_id = context.account_id
         with self._sessions(expire_on_commit=False) as session:
-            app = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if app is None:
+            target = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if target is None:
                 raise AgentAppNotFoundError
+            _, app = target
             self._require_preview_enabled(draft_type)
             resolved = self._prepare_debug_conversation(
                 session,

@@ -31,7 +31,7 @@ const RunLoadError = ({ retry }: { retry: () => void }) => {
   return (
     <div className="flex flex-col items-start gap-2">
       <p role="alert">{t(($) => $['testResult.resultLoadFailed'], { ns: 'difyBuilder' })}</p>
-      <Button size="small" variant="secondary" onClick={retry}>
+      <Button size="sm" variant="secondary" onClick={retry}>
         {t(($) => $['operation.retry'], { ns: 'common' })}
       </Button>
     </div>

@@ -22,7 +22,7 @@ export function SystemModelTrigger({
   return (
     <DialogTrigger
       handle={systemModelDialog}
-      render={<Button variant={notConfigured ? 'primary' : 'secondary'} size="small" />}
+      render={<Button variant={notConfigured ? 'primary' : 'secondary'} size="sm" />}
       className={cn('relative', className)}
       disabled={isLoading}
     >

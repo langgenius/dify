@@ -1,4 +1,5 @@
 import type { AgentWorkingDirectorySource } from '../working-directory-panel'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -7,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
-import { AgentWorkingDirectoryPanel } from '../working-directory-panel'
+import { AgentWorkingDirectoryDialogContent } from '../working-directory-panel'
 
 type QueryOptionsInput = {
   input: {
@@ -248,7 +249,9 @@ function renderWorkingDirectoryPanel({
 
   const rendered = render(
     <QueryClientProvider client={queryClient}>
-      <AgentWorkingDirectoryPanel open={open} onOpenChange={vi.fn()} source={source} />
+      <Dialog open={open} onOpenChange={vi.fn()}>
+        <AgentWorkingDirectoryDialogContent source={source} />
+      </Dialog>
     </QueryClientProvider>,
   )
   return {
@@ -258,11 +261,9 @@ function renderWorkingDirectoryPanel({
     ) => {
       rendered.rerender(
         <QueryClientProvider client={queryClient}>
-          <AgentWorkingDirectoryPanel
-            open={nextOptions.open}
-            onOpenChange={vi.fn()}
-            source={nextOptions.source}
-          />
+          <Dialog open={nextOptions.open} onOpenChange={vi.fn()}>
+            <AgentWorkingDirectoryDialogContent source={nextOptions.source} />
+          </Dialog>
         </QueryClientProvider>,
       )
     },

@@ -2,6 +2,7 @@
 
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigureRightPanelMode } from './state'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 type PendingDraftSaveResult = { status: 'saved' } | { status: 'failed'; error: unknown }
@@ -25,7 +26,8 @@ export function useAgentConfigureSessionController({
   const [buildDraftActionsDisabled, setBuildDraftActionsDisabled] = useState(false)
   const hasStartedBuildChatRef = useRef(false)
   const [isEnteringBuildMode, setIsEnteringBuildMode] = useState(false)
-  const [showSwitchToPreviewConfirm, setShowSwitchToPreviewConfirm] = useState(false)
+  const [isConfirmingSwitchToPreview, setIsConfirmingSwitchToPreview] = useState(false)
+  const [switchToPreviewConfirmDialog] = useState(() => createAlertDialogHandle())
   const buildCallbackGeneration = useMemo(
     () => Symbol(`agent-build-session:${mode}:${buildCallbackRevision}`),
     [buildCallbackRevision, mode],
@@ -177,6 +179,22 @@ export function useAgentConfigureSessionController({
     [onModeChange, rotateBuildCallbackGeneration, waitForPendingBuildDraftPreparation],
   )
 
+  const confirmSwitchToPreview = useCallback(
+    async (discardBuildDraft: () => Promise<boolean>, stopBuildChat: () => void) => {
+      setIsConfirmingSwitchToPreview(true)
+      try {
+        const switched = await discardBuildDraftAndSwitchToPreview(discardBuildDraft, stopBuildChat)
+        if (switched) switchToPreviewConfirmDialog.close()
+        return switched
+      } catch {
+        return false
+      } finally {
+        setIsConfirmingSwitchToPreview(false)
+      }
+    },
+    [discardBuildDraftAndSwitchToPreview, switchToPreviewConfirmDialog],
+  )
+
   const changeMode = useCallback(
     (
       nextMode: AgentConfigureRightPanelMode,
@@ -198,7 +216,7 @@ export function useAgentConfigureSessionController({
 
       const isLeavingBuildMode = modeRef.current === 'build' && nextMode === 'preview'
       if (isLeavingBuildMode && (hasActiveBuildDraft || hasStartedBuildChatRef.current)) {
-        setShowSwitchToPreviewConfirm(true)
+        switchToPreviewConfirmDialog.open(null)
         return
       }
       if (isLeavingBuildMode && pendingBuildDraftPreparationRef.current) {
@@ -264,6 +282,7 @@ export function useAgentConfigureSessionController({
       onModeChange,
       registerPreviewDraftSave,
       rotateBuildCallbackGeneration,
+      switchToPreviewConfirmDialog,
     ],
   )
 
@@ -271,15 +290,15 @@ export function useAgentConfigureSessionController({
     buildCallbackGeneration,
     buildDraftActionsDisabled,
     changeMode,
-    confirmSwitchToPreview: discardBuildDraftAndSwitchToPreview,
+    confirmSwitchToPreview,
     finishBuildAction,
+    isConfirmingSwitchToPreview,
     isEnteringBuildMode,
     isBuildCallbackCurrent,
     resetBuildSession,
     resetBuildSessionState,
     runBuildPreparation,
-    setShowSwitchToPreviewConfirm,
-    showSwitchToPreviewConfirm,
+    switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   }
 }

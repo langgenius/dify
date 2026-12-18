@@ -82,7 +82,7 @@ describe('InputGroup', () => {
       <InputGroup data-testid="group">
         <InputGroupInput aria-label="API key" defaultValue="sk-test" />
         <InputGroupAddon align="inline-end">
-          <Button size="small" variant="tertiary" onClick={onCopy}>
+          <Button size="sm" variant="tertiary" onClick={onCopy}>
             Copy
           </Button>
         </InputGroupAddon>
@@ -139,7 +139,7 @@ describe('InputGroup', () => {
       <InputGroup>
         <InputGroupInput aria-label="Amount" />
         <InputGroupAddon>
-          <Button size="small" variant="tertiary">
+          <Button size="sm" variant="tertiary">
             Currency
           </Button>
         </InputGroupAddon>
@@ -322,7 +322,7 @@ describe('accessibility', () => {
           <InputGroup>
             <InputGroupInput value="sk-test" readOnly />
             <InputGroupAddon align="inline-end">
-              <Button type="button" size="small" variant="tertiary">
+              <Button type="button" size="sm" variant="tertiary">
                 Copy
               </Button>
             </InputGroupAddon>

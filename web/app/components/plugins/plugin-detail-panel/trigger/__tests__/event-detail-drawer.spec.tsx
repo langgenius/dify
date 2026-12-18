@@ -62,8 +62,7 @@ describe('EventDetailDrawer', () => {
 
   it('shows the event identity, provider, required parameters and output fields', () => {
     renderEvent()
-    const drawer = within(screen.getByRole('dialog'))
-    expect(drawer.getByText('Test Event')).toBeInTheDocument()
+    const drawer = within(screen.getByRole('dialog', { name: 'Test Event' }))
     expect(drawer.getByText('Test event description')).toBeInTheDocument()
     expect(drawer.getByText('test-author')).toBeInTheDocument()
     expect(drawer.getByText('test-name')).toBeInTheDocument()

@@ -248,7 +248,7 @@ const NotionPageSelector = ({
                 {t(($) => $['api.actionFailed'], { ns: 'common' })}
               </p>
               <Button
-                size="small"
+                size="sm"
                 loading={isFetchingNotionPages}
                 onClick={() => void refetchNotionPages()}
               >

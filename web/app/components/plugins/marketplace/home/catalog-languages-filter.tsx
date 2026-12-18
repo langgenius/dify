@@ -61,7 +61,7 @@ export default function CatalogLanguagesFilter() {
             <Button
               ref={triggerRef}
               variant="ghost"
-              size="medium"
+              size="md"
               aria-label={triggerLabel}
               className={cn(
                 'h-8 justify-start px-2 py-1 text-text-tertiary focus-visible:-outline-offset-2',

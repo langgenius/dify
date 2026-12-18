@@ -78,7 +78,10 @@ class DraftVariablePage:
 
 @dataclass(frozen=True, slots=True)
 class EnvironmentVariableView:
-    """An environment variable defined on the draft, shaped like a draft variable for the inspector."""
+    """An environment variable defined on the draft, shaped like a draft variable for the inspector.
+
+    Secret environment variables carry a fixed mask string in ``value`` and never expose plaintext.
+    """
 
     id: str
     type: str
@@ -144,10 +147,15 @@ class DraftVariableStore(Protocol):
     def environment_variables(
         self, *, workspace_id: str, workflow_id: str, stored_number_types: bool
     ) -> tuple[EnvironmentVariableView, ...]:
-        """List the draft's environment variables.
+        """List the draft's environment variables with secret values masked.
 
-        With ``stored_number_types`` a numeric variable reports ``integer`` or ``float`` instead of
-        ``number``. Raise ``DraftWorkflowMissingError`` when the draft no longer exists.
+        Preconditions: ``workspace_id`` and ``workflow_id`` identify a draft workflow owned by the
+        workspace.
+        Postconditions: returns every defined environment variable in definition order with secret
+        values replaced by a fixed mask and without mutating stored state; with
+        ``stored_number_types`` numeric variables report ``integer`` or ``float`` instead of
+        ``number``. Raises ``DraftWorkflowMissingError`` when the draft no longer exists in
+        ``workspace_id``.
         """
         ...
 

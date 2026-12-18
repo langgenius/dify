@@ -23,6 +23,7 @@ type Props = {
   externalBindingEpoch?: string | null
   pendingExternalExecutionId?: string
   canSingleRun: boolean
+  isNativeAgent?: boolean
   isRunAfterSingleRun: boolean
   updateNodeRunningStatus: (status: NodeRunningStatus) => void
   nodeInfo?: NodeTracing
@@ -42,6 +43,7 @@ const LastRun = ({
   externalBindingEpoch,
   pendingExternalExecutionId,
   canSingleRun,
+  isNativeAgent,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
   nodeInfo: _nodeInfo,
@@ -106,7 +108,7 @@ const LastRun = ({
     oneStepRunRunningStatus === NodeRunningStatus.Paused ||
     Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
   const expectedExecutionId = pendingExternalExecutionId
-  const currentSingleRun =
+  const currentExternalSingleRun =
     externalBindingEpoch &&
     singleRunResult &&
     (expectedExecutionId === singleRunResult.id ||
@@ -120,18 +122,25 @@ const LastRun = ({
     select: (execution) => {
       if (!execution) return execution
       if (expectedExecutionId) return execution.id === expectedExecutionId ? execution : undefined
-      if (externalBindingEpoch === undefined || execution.id === currentSingleRun?.id)
+      if (externalBindingEpoch === undefined || execution.id === currentExternalSingleRun?.id)
         return execution
       return isExternalAgentExecutionForBinding(execution, externalAgentId, externalBindingEpoch)
         ? execution
         : null
     },
   })
+  // Prefer the native Agent response until saved history has a newer execution.
+  const currentNativeSingleRun =
+    isNativeAgent && isRunAfterSingleRun && singleRunResult?.node_id === nodeId
+      ? singleRunResult
+      : undefined
+  const currentSingleRun = currentNativeSingleRun ?? currentExternalSingleRun
   const displayedLastRun =
     currentSingleRun &&
     (!lastRunResult ||
-      (currentSingleRun.id !== lastRunResult.id &&
-        (currentSingleRun.created_at ?? 0) >= (lastRunResult.created_at ?? 0)))
+      (currentSingleRun.id === lastRunResult.id
+        ? currentNativeSingleRun !== undefined
+        : (currentSingleRun.created_at ?? 0) >= (lastRunResult.created_at ?? 0)))
       ? currentSingleRun
       : lastRunResult
   const hasAuthoritativeLastRun = canRunLastRun && !!displayedLastRun

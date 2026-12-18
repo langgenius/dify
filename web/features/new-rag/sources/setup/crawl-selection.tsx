@@ -99,7 +99,7 @@ export function CrawlPreviewPageSelection({
           <Button
             type="button"
             variant="ghost-accent"
-            size="small"
+            size="sm"
             disabled={recrawlDisabled ?? selectionLocked}
             loading={busy}
             className="px-0"

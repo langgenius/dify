@@ -46,7 +46,7 @@ export function autocompleteActionsTypeContract() {
   return <Autocomplete actionsRef={actionsRef} />
 }
 
-export function autocompleteVariantTypeContracts(optionalSize?: 'small' | 'medium' | 'large') {
+export function autocompleteVariantTypeContracts(optionalSize?: 'sm' | 'md' | 'lg') {
   const validSizes = (
     <React.Fragment>
       <AutocompleteInputGroup size={undefined} />
@@ -89,6 +89,10 @@ function AutocompleteFilteredGroupsList() {
 }
 
 export function autocompleteGenericContracts() {
+  expectTypeOf<ReturnType<typeof useAutocompleteFilteredItems<string>>>().toEqualTypeOf<
+    readonly string[]
+  >()
+
   const flat = (
     <Autocomplete
       items={suggestions}
@@ -158,7 +162,7 @@ export function autocompleteGenericContracts() {
     // @ts-expect-error Nullish entries are not allowed when Suggestion items are expected.
     <Autocomplete<Suggestion> items={[{ value: 'workflow', label: 'Workflow' }, null]} />
   )
-  // @ts-expect-error AutocompleteInput only supports small, medium, and large sizes.
+  // @ts-expect-error AutocompleteInput only supports sm, md, and lg sizes.
   const unsupportedInputSize = <AutocompleteInput size="xl" />
 
   return {

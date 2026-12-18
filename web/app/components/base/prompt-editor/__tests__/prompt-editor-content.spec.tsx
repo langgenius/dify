@@ -37,10 +37,27 @@ import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block/no
 import PromptEditorContent from '../prompt-editor-content'
 import { textToEditorState } from '../utils'
 
-type Captures = {
-  editor: LexicalEditor | null
-  eventEmitter: EventEmitter<EventEmitterValue> | null
+function createCaptures() {
+  let editor: LexicalEditor | null = null
+  let eventEmitter: EventEmitter<EventEmitterValue> | null = null
+
+  return {
+    get editor() {
+      return editor
+    },
+    get eventEmitter() {
+      return eventEmitter
+    },
+    setEditor(value: LexicalEditor) {
+      editor = value
+    },
+    setEventEmitter(value: EventEmitter<EventEmitterValue> | null) {
+      eventEmitter = value
+    },
+  }
 }
+
+type Captures = ReturnType<typeof createCaptures>
 
 const mockDOMRect = {
   x: 100,
@@ -78,11 +95,11 @@ const CaptureEditorAndEmitter = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
-    captures.editor = editor
+    captures.setEditor(editor)
   }, [captures, editor])
 
   useEffect(() => {
-    captures.eventEmitter = eventEmitter
+    captures.setEventEmitter(eventEmitter)
   }, [captures, eventEmitter])
 
   return null
@@ -156,7 +173,7 @@ describe('PromptEditorContent', () => {
   // The extracted content shell should run with the real Lexical stack and forward editor commands through its composed plugins.
   describe('Rendering', () => {
     it('should render with real dependencies and forward update/focus/blur events', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const onEditorChange = vi.fn()
       const onFocus = vi.fn()
       const onBlur = vi.fn()
@@ -211,7 +228,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render adjacent agent output tokens as inline output blocks', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const initialText =
         '[§output:ccc:ccc§][§output:output_3ggg:output_3ggg§][§output:ggg:ggg§][§output:output_3fdfdf:output_3fdfdf§]'
 
@@ -251,7 +268,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render file-name output tokens with the declared output type', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
 
       render(
         <PromptEditorContentHarness
@@ -274,7 +291,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should update rendered output block type when declared output config changes', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const outputBlock = {
         show: true,
         outputs: [{ name: 'summary', type: 'string' as const }],
@@ -317,7 +334,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should preserve committed output name selection state when refreshing output block props', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const initialOnChange = vi.fn()
       const nextOnChange = vi.fn()
       const nextOutputs = [{ name: 'summary', type: 'string' as const }]
@@ -413,7 +430,7 @@ describe('PromptEditorContent', () => {
 
     it('should render optional blocks and open shortcut popups with the real editor runtime', async () => {
       const user = userEvent.setup()
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const onEditorChange = vi.fn()
       const insertCommand = createCommand<string[]>('prompt-editor-shortcut-insert')
       const insertSpy = vi.fn()
@@ -496,7 +513,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render roster references as inline token pills when enabled', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
 
       const { container } = render(
         <PromptEditorContentHarness

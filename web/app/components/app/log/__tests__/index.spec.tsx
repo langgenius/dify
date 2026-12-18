@@ -98,10 +98,10 @@ describe('Logs', () => {
     expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
   })
 
-  it('should update the page query parameter when pagination changes', async () => {
+  it('syncs the page with the URL and resets it when the page size changes', async () => {
     const user = userEvent.setup()
     getChatConversations.mockResolvedValue({
-      total: APP_PAGE_LIMIT + 1,
+      total: 40,
       data: [],
       page: 1,
       limit: APP_PAGE_LIMIT,
@@ -112,17 +112,28 @@ describe('Logs', () => {
       <Logs appDetail={createAppDetailFixture({ id: 'app-3', mode: 'chat' })} />,
     )
 
-    await user.click(await screen.findByRole('button', { name: 'Go to page 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Go to page 4' }))
 
     await waitFor(() =>
       expect(onUrlUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          queryString: '?page=2',
+          queryString: '?page=4',
           options: expect.objectContaining({ shallow: true }),
         }),
       ),
     )
-    expect(getChatConversations.mock.calls.at(-1)?.[0].query.page).toBe(2)
+    expect(getChatConversations.mock.calls.at(-1)?.[0].query).toMatchObject({ page: 4, limit: 10 })
+    getChatConversations.mockClear()
+
+    await user.click(screen.getByRole('radio', { name: '50' }))
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('page')).toBe(false),
+    )
+    expect(getChatConversations).toHaveBeenCalledOnce()
+    expect(getChatConversations.mock.calls[0]?.[0].query).toMatchObject({ page: 1, limit: 50 })
+
+    await user.click(screen.getByRole('radio', { name: '10' }))
+    expect(screen.getByRole('button', { name: 'Go to page 4' })).toBeInTheDocument()
   })
 
   it('keeps a typed Chatflow search focused and requests the first page once the keyword settles', async () => {
@@ -282,11 +293,6 @@ describe('Logs', () => {
 
     expect(
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.today/ }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: /common\.operation\.clear appLog\.filter\.period\.today/,
-      }),
     ).toBeInTheDocument()
     expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({

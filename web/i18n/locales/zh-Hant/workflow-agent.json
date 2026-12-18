@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "點擊查看參數架構",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> 共 {{original}} 個字元，超過單一變數 {{limit}} 個字元的上限。Agent 僅收到前 {{sent}} 個字元。",
   "nodes.agent.installPlugin.cancel": "取消",
   "nodes.agent.installPlugin.changelog": "更新日誌",
   "nodes.agent.installPlugin.desc": "即將安裝以下整合",
@@ -50,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "內聯設定",
   "nodes.agent.roster.inlineSetup.type": "僅在此節點中",
   "nodes.agent.roster.makeCopy": "建立副本",
-  "nodes.agent.roster.more": "更多 Agent 操作",
   "nodes.agent.roster.openPanel": "開啟 {{name}} 詳情",
   "nodes.agent.roster.panelLabel": "{{name}} 詳情",
   "nodes.agent.sessionContinuity.description": "開啟時，Agent 會保留目前聊天中的歷史。關閉時，每則使用者訊息都會開啟新的工作階段。",
@@ -72,6 +72,7 @@
   "nodes.agent.task.learnMore": "瞭解更多資訊",
   "nodes.agent.task.mention": "提及",
   "nodes.agent.task.placeholder": "描述這個 Agent 要完成的任務...",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent 最多讀取每個引用文字變數的前 {{limit}} 個字元。直接輸入或貼到這裡的文字會作為任務指令另行傳送。",
   "nodes.agent.task.tooltip": "Agent 在該步驟要完成的任務。",
   "nodes.agent.toolbox": "工具箱",
   "nodes.agent.unsupportedStrategy": "不支援的策略"

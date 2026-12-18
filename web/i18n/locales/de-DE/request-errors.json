@@ -196,7 +196,7 @@
   "planLimit.knowledgeRateLimit": "Das Anfragelimit Ihres Plans für die Wissensdatenbank ist erreicht. Versuchen Sie es später erneut oder upgraden Sie Ihren Plan.",
   "planLimit.members": "Das Mitgliederlimit Ihres Plans ist erreicht. Upgraden Sie Ihren Plan, um weitere Mitglieder hinzuzufügen.",
   "planLimit.paidPlan": "Für diese Funktion ist ein kostenpflichtiger Plan erforderlich. Upgraden Sie Ihren Plan, um sie zu nutzen.",
-  "planLimit.vectorSpace": "Der Wissensspeicher Ihres Plans ist voll. Upgraden Sie Ihren Plan oder geben Sie Speicher frei.",
+  "planLimit.vectorSpace": "Der Vektorspeicher der Wissensdatenbank Ihres Plans ist voll. Upgraden Sie Ihren Plan oder geben Sie Speicher frei.",
   "planLimit.workspaceCustom": "Die Anpassung des Arbeitsbereichs ist in Ihrem Plan nicht enthalten. Upgraden Sie Ihren Plan, um sie zu nutzen.",
   "template.dataset_name_duplicate": "Eine Wissensdatenbank mit dem Namen „{{name}}“ existiert bereits. Wählen Sie einen anderen Namen.",
   "template.email_change_rate_limit_exceeded": "Es wurden zu viele E-Mails zur Änderung der E-Mail-Adresse gesendet. Versuchen Sie es in {{minutes}} Min. erneut.",

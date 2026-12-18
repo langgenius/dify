@@ -1,5 +1,7 @@
 'use client'
 
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -9,12 +11,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ReindexConfirmDialog } from '../reindex-confirm-dialog'
+import { ReindexConfirmDialogContent } from '../reindex-confirm-dialog'
 import { documentBulkPendingActionAtom } from '../state/bulk'
 import { reindexUnavailabilityAtom } from '../state/results'
 import { documentCanDownloadAtom, documentCanWriteAtom } from '../state/runtime'
@@ -52,6 +56,7 @@ function BulkReindexAction() {
   const unavailable = disabled || reindexDisabled || busy
   // The selection can change behind the dialog; what is confirmed is the selection as it is then.
   const confirmation = useReindexConfirmation(!unavailable)
+  const reindexActionsRef = useRef<DialogActions>(null)
   const disabledReason =
     unavailableReason === 'sources'
       ? t(($) => $.sourcesErrorDescription)
@@ -76,18 +81,27 @@ function BulkReindexAction() {
         className="shrink-0"
         disabled={disabled || reindexDisabled || (busy && !pending)}
         loading={pending}
-        size="small"
+        size="sm"
         onClick={() => confirmation.setOpen(true)}
       >
         {t(($) => $.reindexDocuments)}
       </Button>
-      <ReindexConfirmDialog
+      <Dialog
+        actionsRef={reindexActionsRef}
         open={confirmation.open}
         onOpenChange={confirmation.setOpen}
-        onConfirm={() => void run()}
-        confirmLabel={t(($) => $.reindexDocuments)}
-        scope={t(($) => $.documentsSelected, { count: selectedCount })}
-      />
+      >
+        <DialogContent>
+          <ReindexConfirmDialogContent
+            confirmLabel={t(($) => $.reindexDocuments)}
+            scope={t(($) => $.documentsSelected, { count: selectedCount })}
+            onConfirm={() => {
+              reindexActionsRef.current?.close()
+              void run()
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       {disabled && disabledReason && (
         <span
           id="document-reindex-unavailable"
@@ -117,7 +131,7 @@ function BulkDownloadAction() {
         className="shrink-0"
         disabled={disabled || (busy && !pending)}
         loading={pending}
-        size="small"
+        size="sm"
         onClick={() => void run()}
       >
         {t(($) => $.downloadDocuments, { ns: 'knowledgeDocuments' })}
@@ -144,7 +158,7 @@ function BulkAvailabilityAction() {
     <Button
       className="shrink-0"
       disabled={resultsUnavailable || actionDisabled || (busy && !pending)}
-      size="small"
+      size="sm"
       loading={pending}
       onClick={() => void run()}
     >
@@ -155,52 +169,58 @@ function BulkAvailabilityAction() {
 
 function BulkRemoveAction() {
   const { t: tCommon } = useTranslation(['common'])
-  const [open, setOpen] = useState(false)
+  const actionsRef = useRef<AlertDialogActions>(null)
   const resultsUnavailable = useAtomValueRawSync(selectedDocumentResultsUnavailableAtom)
   const selectionLimitExceeded = useAtomValueRawSync(documentSelectionLimitExceededAtom)
   const { busy, pending, run } = useBulkRemoveAction()
 
   return (
-    <>
-      <Button
-        aria-describedby={selectionLimitExceeded ? selectionLimitId : undefined}
-        className="shrink-0"
-        disabled={resultsUnavailable || selectionLimitExceeded || (busy && !pending)}
-        loading={pending}
-        size="small"
-        tone="destructive"
-        variant="secondary"
-        onClick={() => setOpen(true)}
-      >
-        {tCommon(($) => $['operation.remove'])}
-      </Button>
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tCommon(($) => $['operation.deleteConfirmTitle'])}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {tCommon(($) => $['operation.confirmAction'])}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={pending}>
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              loading={pending}
-              tone="destructive"
-              onClick={() =>
-                void run().then((removed) => {
-                  if (removed) setOpen(false)
-                })
-              }
-            >
-              {tCommon(($) => $['operation.remove'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <AlertDialog
+      actionsRef={actionsRef}
+      onOpenChange={(open, details) => {
+        if (!open && details.reason !== 'imperative-action' && pending) details.cancel()
+      }}
+    >
+      <AlertDialogTrigger
+        render={
+          <Button
+            aria-describedby={selectionLimitExceeded ? selectionLimitId : undefined}
+            className="shrink-0"
+            disabled={resultsUnavailable || selectionLimitExceeded || (busy && !pending)}
+            loading={pending}
+            size="sm"
+            tone="destructive"
+            variant="secondary"
+          >
+            {tCommon(($) => $['operation.remove'])}
+          </Button>
+        }
+      />
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{tCommon(($) => $['operation.deleteConfirmTitle'])}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {tCommon(($) => $['operation.confirmAction'])}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancelButton disabled={pending}>
+            {tCommon(($) => $['operation.cancel'])}
+          </AlertDialogCancelButton>
+          <AlertDialogConfirmButton
+            loading={pending}
+            tone="destructive"
+            onClick={() =>
+              void run().then((removed) => {
+                if (removed) actionsRef.current?.close()
+              })
+            }
+          >
+            {tCommon(($) => $['operation.remove'])}
+          </AlertDialogConfirmButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -246,7 +266,7 @@ export function DocumentBulkActionsToolbar() {
         {canWrite && <BulkRemoveAction />}
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           aria-label={t(($) => $.clearDocumentSelection, { ns: 'knowledgeDocuments' })}
           className="size-6.5 shrink-0 px-0"
           disabled={busy}

@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "ต้องระบุคำอธิบาย",
   "auth.appUser.enterDescription": "ป้อนคำอธิบายการเชื่อมต่อ",
   "auth.appUser.oauth": "อนุญาตด้วย OAuth",
-  "auth.appUser.oauthClientDescription": "ใช้ไคลเอนต์แยกต่างหากสำหรับการอนุญาตสิทธิ์ผู้ใช้ปลายทาง",
   "auth.appUser.oauthDescription": "ผู้ใช้แอปเชื่อมต่อบัญชีของตนเอง",
   "auth.appUser.selectMethod": "เลือกอย่างน้อยหนึ่งวิธี",
   "auth.appUser.setupClient": "ตั้งค่าไคลเอนต์ OAuth",

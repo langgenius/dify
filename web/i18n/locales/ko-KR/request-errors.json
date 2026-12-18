@@ -196,7 +196,7 @@
   "planLimit.knowledgeRateLimit": "플랜의 지식 베이스 요청 속도 한도에 도달했습니다. 나중에 다시 시도하거나 플랜을 업그레이드하세요.",
   "planLimit.members": "플랜의 멤버 수 한도에 도달했습니다. 더 추가하려면 플랜을 업그레이드하세요.",
   "planLimit.paidPlan": "이 기능은 유료 플랜이 필요합니다. 사용하려면 플랜을 업그레이드하세요.",
-  "planLimit.vectorSpace": "플랜의 지식 저장 공간이 가득 찼습니다. 플랜을 업그레이드하거나 공간을 확보하세요.",
+  "planLimit.vectorSpace": "플랜의 지식베이스 벡터 저장 용량이 가득 찼습니다. 플랜을 업그레이드하거나 공간을 확보하세요.",
   "planLimit.workspaceCustom": "워크스페이스 사용자 지정은 현재 플랜에 포함되어 있지 않습니다. 사용하려면 플랜을 업그레이드하세요.",
   "template.dataset_name_duplicate": "“{{name}}” 이름의 지식 베이스가 이미 있습니다. 다른 이름을 선택하세요.",
   "template.email_change_rate_limit_exceeded": "이메일 변경 메일이 너무 많이 발송되었습니다. {{minutes}}분 후에 다시 시도하세요.",
