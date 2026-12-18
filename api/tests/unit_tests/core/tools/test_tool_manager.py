@@ -25,6 +25,7 @@ from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthCreden
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.builtin_tool.providers.audio.audio import AudioToolProvider
 from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -1011,7 +1012,7 @@ def test_list_hardcoded_providers_internal_loader() -> None:
     assert ToolManager._builtin_providers_loaded is True
 
 
-class _ExternalProvider(BuiltinToolProviderController):
+class _ExternalProvider(AudioToolProvider):
     created = 0
 
     def __init__(self) -> None:
@@ -1024,10 +1025,6 @@ class _ExternalProvider(BuiltinToolProviderController):
             label=I18nObject(en_US="External"),
         )
         super().__init__(entity=ToolProviderEntity(identity=identity))
-
-    @override
-    def _validate_credentials(self, user_id: str, credentials: Mapping[str, Any]) -> None:
-        _ = (user_id, credentials)
 
     @override
     def get_tools(self) -> list[BuiltinTool]:
