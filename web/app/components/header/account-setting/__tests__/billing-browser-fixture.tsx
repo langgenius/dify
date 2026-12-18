@@ -5,7 +5,8 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { ACCOUNT_SETTING_TAB } from '../constants'
-import AccountSetting from '../index'
+import { FullscreenDialog, FullscreenDialogContent } from '../fullscreen-dialog'
+import { AccountSetting } from '../index'
 
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
@@ -41,11 +42,11 @@ export async function renderBillingSettings() {
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
-        <AccountSetting
-          activeTab={ACCOUNT_SETTING_TAB.BILLING}
-          onCancelAction={vi.fn()}
-          onTabChangeAction={vi.fn()}
-        />
+        <FullscreenDialog open>
+          <FullscreenDialogContent title="Settings">
+            <AccountSetting activeTab={ACCOUNT_SETTING_TAB.BILLING} onTabChange={vi.fn()} />
+          </FullscreenDialogContent>
+        </FullscreenDialog>
       </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )

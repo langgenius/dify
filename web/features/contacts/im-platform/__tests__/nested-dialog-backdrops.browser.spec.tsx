@@ -5,7 +5,10 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
+import {
+  FullscreenDialog,
+  FullscreenDialogContent,
+} from '@/app/components/header/account-setting/fullscreen-dialog'
 import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import { seedSystemFeatures } from '@/test/console/query-data'
@@ -87,9 +90,11 @@ async function setup() {
               workspaceId: 'workspace-1',
             }}
           >
-            <MenuDialog title="Workspace settings" onClose={vi.fn()}>
-              <ContactsImPlatformManagementSurface />
-            </MenuDialog>
+            <FullscreenDialog open>
+              <FullscreenDialogContent title="Workspace settings">
+                <ContactsImPlatformManagementSurface />
+              </FullscreenDialogContent>
+            </FullscreenDialog>
           </ContactsImPlatformRuntimeProvider>
         </NuqsTestingAdapter>
       </I18nextProvider>

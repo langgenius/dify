@@ -14,7 +14,7 @@ import navigation from '@/i18n/locales/en-US/navigation.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { act } from '@/test/react-act'
-import { SettingsModal } from '../settings-modal'
+import { SettingsDialog } from '../settings-dialog'
 
 vi.unmock('react-i18next')
 
@@ -61,7 +61,7 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
         }}
       >
         <NuqsTestingAdapter searchParams="?settings=billing">
-          <SettingsModal />
+          <SettingsDialog />
         </NuqsTestingAdapter>
       </I18nClientProvider>
     </Providers>,

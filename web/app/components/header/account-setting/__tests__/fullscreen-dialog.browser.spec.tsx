@@ -9,7 +9,7 @@ import {
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { visibleViewportScrims } from '@/test/overlay-scrims'
-import MenuDialog from '../menu-dialog'
+import { FullscreenDialog, FullscreenDialogContent } from '../fullscreen-dialog'
 
 async function renderSettings() {
   const onClose = vi.fn()
@@ -19,28 +19,30 @@ async function renderSettings() {
       <button type="button" className="fixed inset-e-0 bottom-0 z-50">
         Toast action
       </button>
-      <MenuDialog title="Settings" onClose={onClose}>
-        <Dialog>
-          <DialogTrigger>Open confirmation</DialogTrigger>
-          <DialogContent>
-            <DialogTitle>Confirmation</DialogTitle>
-          </DialogContent>
-        </Dialog>
-        <Dialog modal={false}>
-          <DialogTrigger>Open panel</DialogTrigger>
-          <DialogPortal>
-            <DialogPopup className="fixed inset-y-0 inset-e-0 w-80">
-              <DialogTitle>Panel</DialogTitle>
-              <Dialog>
-                <DialogTrigger>Open panel confirmation</DialogTrigger>
-                <DialogContent>
-                  <DialogTitle>Panel confirmation</DialogTitle>
-                </DialogContent>
-              </Dialog>
-            </DialogPopup>
-          </DialogPortal>
-        </Dialog>
-      </MenuDialog>
+      <FullscreenDialog open onOpenChange={(open) => !open && onClose()}>
+        <FullscreenDialogContent title="Settings">
+          <Dialog>
+            <DialogTrigger>Open confirmation</DialogTrigger>
+            <DialogContent>
+              <DialogTitle>Confirmation</DialogTitle>
+            </DialogContent>
+          </Dialog>
+          <Dialog modal={false}>
+            <DialogTrigger>Open panel</DialogTrigger>
+            <DialogPortal>
+              <DialogPopup className="fixed inset-y-0 inset-e-0 w-80">
+                <DialogTitle>Panel</DialogTitle>
+                <Dialog>
+                  <DialogTrigger>Open panel confirmation</DialogTrigger>
+                  <DialogContent>
+                    <DialogTitle>Panel confirmation</DialogTitle>
+                  </DialogContent>
+                </Dialog>
+              </DialogPopup>
+            </DialogPortal>
+          </Dialog>
+        </FullscreenDialogContent>
+      </FullscreenDialog>
     </>,
   )
   await expect.element(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
