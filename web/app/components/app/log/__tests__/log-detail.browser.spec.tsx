@@ -1,5 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import appLog from '@/i18n/locales/en-US/app-log.json'
+import common from '@/i18n/locales/en-US/common.json'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { conversations, logListHandlers, renderLogs } from './log-list-fixtures'
@@ -202,4 +203,40 @@ it('keeps the conversation in view on read refresh and keyboard close in a narro
     .not.toBeInTheDocument()
   expect(viewport.element().scrollTop).toBe(scrollTop)
   expect(viewport.element().scrollLeft).toBe(0)
+})
+
+it('renders the conversation detail sheet with an unobstructed header close button and contained scroll', async () => {
+  await page.viewport(1440, 900)
+  const screen = await renderLogs(TEST_APP_ID)
+  const row = screen.getByRole('row', { name: /Conversation 1\b/ })
+  const trigger = row.getByRole('button')
+  await trigger.click()
+
+  const sheet = screen.getByRole('dialog', { name: appLog['detail.conversationId'] })
+  await expect.element(sheet).toBeVisible()
+
+  const closeButton = sheet.getByRole('button', { name: common['operation.close'] })
+  const conversationIdText = sheet.getByText(conversations[0]!.id)
+  await expect.element(closeButton).toBeVisible()
+  await expect.element(conversationIdText).toBeVisible()
+
+  const sheetRect = sheet.element().getBoundingClientRect()
+  const headerElement = closeButton.element().parentElement!
+  const headerRect = headerElement.getBoundingClientRect()
+  const closeRect = closeButton.element().getBoundingClientRect()
+  const idRect = conversationIdText.element().getBoundingClientRect()
+
+  expect(sheetRect.right).toBe(document.documentElement.clientWidth - 8)
+  expect(idRect.right).toBeLessThanOrEqual(closeRect.left)
+  expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
+  await expect
+    .poll(() => {
+      const scrollContainer = headerElement.nextElementSibling?.children[1]
+      return scrollContainer ? getComputedStyle(scrollContainer).overscrollBehaviorY : undefined
+    })
+    .toBe('contain')
+
+  await closeButton.click({ position: { x: 16, y: 28 } })
+  await expect.element(sheet).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
 })

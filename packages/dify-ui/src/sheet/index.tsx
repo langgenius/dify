@@ -133,7 +133,7 @@ function SheetHeader({ className, ...props }: SheetHeaderProps) {
   return (
     <div
       className={cn(
-        'relative flex shrink-0 flex-col gap-0.5 px-4 pt-3.5 pb-1 has-data-dify-sheet-header-close:pe-11',
+        'relative flex shrink-0 flex-col gap-0.5 px-4 pt-3.5 pb-1 has-data-dify-sheet-header-close:min-h-10.5 has-data-dify-sheet-header-close:pe-11',
         className,
       )}
       {...props}

@@ -213,7 +213,7 @@ it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () =>
     import { SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '@langgenius/dify-ui/sheet'
     const examples = <>
       <SheetContent className="w-100 sm:w-160" />
-      <SheetContent className="top-16 right-0 rounded-2xl w-[420px] shadow-none max-w-[calc(100vw-2rem)]" />
+      <SheetContent className="top-16 right-0 rounded-2xl w-[420px] w-(--custom-width) [&>*]:w-10 shadow-none max-w-[calc(100vw-2rem)]" />
       <SheetTitle className="sr-only" />
       <SheetTitle className="system-md-semibold" />
       <SheetHeader className="px-6" />
@@ -226,6 +226,8 @@ it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () =>
     'right-0',
     'rounded-2xl',
     'w-[420px]',
+    'w-(--custom-width)',
+    '[&>*]:w-10',
     'shadow-none',
     'max-w-[calc(100vw-2rem)]',
     'system-md-semibold',
@@ -235,6 +237,74 @@ it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () =>
   expect(diagnostics).toHaveLength(rejected.length)
   for (const className of rejected)
     expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
+})
+
+it('blocks margin, positioning, flex-item, sizing, visibility and overscroll overrides on overlay bodies', () => {
+  const diagnostics = lintFixture(`
+    import { AlertDialogBody } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBody } from '@langgenius/dify-ui/dialog'
+    import { SheetBody } from '@langgenius/dify-ui/sheet'
+    const examples = <>
+      <DialogBody className="flex flex-col gap-4 grid space-y-3 min-w-0 min-h-65 max-h-94 @container overscroll-contain" />
+      <AlertDialogBody className="flex flex-col items-start gap-2" />
+      <SheetBody className="flex flex-col gap-4 space-y-6" />
+      <DialogBody className="-mx-6 sm:mx-4 m-2! mt-2 [margin:8px] absolute [position:fixed] top-0 z-10 [z-index:10] flex-1 flex-none grow-0 shrink-0 basis-0 flex-[2] [flex:1] w-full [width:100%] h-40 hidden [overflow:visible] before:block [&>div]:hidden" />
+      <AlertDialogBody className="mbs-2 fixed w-80" />
+      <SheetBody className="overscroll-contain overscroll-auto md:overscroll-auto overscroll-y-none max-h-40 min-h-40 contents order-first -mx-4 relative inset-0 size-full invisible sr-only [overscroll-behavior:auto]" />
+    </>
+  `)
+  const rejected = [
+    '-mx-6',
+    'sm:mx-4',
+    'm-2!',
+    'mt-2',
+    '[margin:8px]',
+    'absolute',
+    '[position:fixed]',
+    'top-0',
+    'z-10',
+    '[z-index:10]',
+    'flex-1',
+    'flex-none',
+    'grow-0',
+    'shrink-0',
+    'basis-0',
+    'flex-[2]',
+    '[flex:1]',
+    'w-full',
+    '[width:100%]',
+    'h-40',
+    'hidden',
+    '[overflow:visible]',
+    'before:block',
+    '[&>div]:hidden',
+    'mbs-2',
+    'fixed',
+    'w-80',
+    'overscroll-contain',
+    'overscroll-auto',
+    'md:overscroll-auto',
+    'overscroll-y-none',
+    'max-h-40',
+    'min-h-40',
+    'contents',
+    'order-first',
+    '-mx-4',
+    'relative',
+    'inset-0',
+    'size-full',
+    'invisible',
+    'sr-only',
+    '[overscroll-behavior:auto]',
+  ]
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected)
+    expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
+  expect(
+    diagnostics.some(
+      ({ message }) => message.includes('"overscroll-contain"') && message.includes('SheetBody'),
+    ),
+  ).toBe(true)
 })
 
 it('keeps dialog sizes within the viewport bound owned by the surface', () => {

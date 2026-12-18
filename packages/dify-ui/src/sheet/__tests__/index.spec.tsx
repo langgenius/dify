@@ -354,6 +354,79 @@ describe('Sheet', () => {
       expect(withClose.paddingInlineEnd).toBe('44px')
       expect(withoutClose.paddingInlineEnd).toBe('16px')
     })
+
+    it('should reserve enough height for the header close button when the title is visually hidden', async () => {
+      const onBodyClick = vi.fn()
+      const screen = await render(
+        <Sheet defaultOpen>
+          <SheetContent>
+            <SheetHeader data-testid="sheet-header">
+              <SheetTitle className="sr-only">Sidebar navigation</SheetTitle>
+              <SheetHeaderCloseButton aria-label="Close sheet" />
+            </SheetHeader>
+            <SheetBody data-testid="sheet-body">
+              <button type="button" onClick={onBodyClick} className="h-12 w-full">
+                Top body action
+              </button>
+            </SheetBody>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Sidebar navigation' })).toBeVisible()
+
+      const headerRect = getRect(screen.getByTestId('sheet-header').element())
+      const closeButton = screen.getByRole('button', { name: 'Close sheet' })
+      const closeRect = getRect(closeButton.element())
+      const bodyRect = getRect(screen.getByTestId('sheet-body').element())
+
+      expect(headerRect.height).toBeGreaterThanOrEqual(42)
+      expect(headerRect.height).toBeGreaterThanOrEqual(closeRect.bottom - headerRect.top)
+      expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
+      expect(headerRect.bottom).toBeLessThanOrEqual(bodyRect.top)
+
+      await closeButton.click({ position: { x: 16, y: 28 } })
+      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+      expect(onBodyClick).not.toHaveBeenCalled()
+    })
+
+    it('should keep exact header height for a visible single-line title with a close button', async () => {
+      const screen = await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetHeader data-testid="sheet-header">
+              <SheetTitle>Run details</SheetTitle>
+              <SheetHeaderCloseButton aria-label="Close sheet" />
+            </SheetHeader>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Run details' })).toBeVisible()
+
+      const headerRect = getRect(screen.getByTestId('sheet-header').element())
+      const closeRect = getRect(screen.getByRole('button', { name: 'Close sheet' }).element())
+
+      expect(headerRect.height).toBe(42)
+      expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
+    })
+
+    it('should not reserve close-button height when the header has a visually hidden title and no close button', async () => {
+      const screen = await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetHeader data-testid="sheet-header">
+              <SheetTitle className="sr-only">Sidebar navigation</SheetTitle>
+            </SheetHeader>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Sidebar navigation' })).toBeVisible()
+
+      const headerRect = getRect(screen.getByTestId('sheet-header').element())
+      expect(headerRect.height).toBe(18)
+    })
   })
 
   describe('User flows', () => {

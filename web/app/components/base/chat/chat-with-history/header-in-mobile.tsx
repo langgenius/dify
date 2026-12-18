@@ -13,7 +13,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Sheet,
   SheetBody,
-  SheetClose,
   SheetContent,
   SheetHeader,
   SheetHeaderCloseButton,
@@ -134,20 +133,13 @@ const HeaderInMobile = () => {
           />
         </div>
         <SheetContent side="start" className="w-80">
-          <SheetTitle className="sr-only">
-            {appData?.site.title || t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
-          </SheetTitle>
-          <SheetClose
-            render={
-              <IconButton
-                className="m-2 self-end"
-                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              >
-                <span aria-hidden="true" className="i-ri-close-line size-4" />
-              </IconButton>
-            }
-          />
-          <div className="flex min-h-0 flex-1">
+          <SheetHeader>
+            <SheetTitle className="sr-only">
+              {appData?.site.title || t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
+            </SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 pt-1">
             <Sidebar />
           </div>
         </SheetContent>

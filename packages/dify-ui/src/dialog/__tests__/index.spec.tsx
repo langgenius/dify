@@ -362,6 +362,121 @@ describe('Dialog wrapper', () => {
     })
   })
 
+  describe('Header', () => {
+    it('should reserve enough height for the header close button when the title is visually hidden', async () => {
+      const onBodyClick = vi.fn()
+      const screen = await render(
+        <Dialog defaultOpen>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle className="sr-only">About Dify</DialogTitle>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+            <DialogBody data-testid="dialog-body">
+              <button type="button" onClick={onBodyClick} className="h-12 w-full">
+                Top body action
+              </button>
+            </DialogBody>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'About Dify' })).toBeVisible()
+
+      const headerRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      const closeButton = screen.getByRole('button', { name: 'Close dialog' })
+      const closeRect = closeButton.element().getBoundingClientRect()
+      const bodyRect = screen.getByTestId('dialog-body').element().getBoundingClientRect()
+
+      expect(headerRect.height).toBeGreaterThanOrEqual(52)
+      expect(headerRect.height).toBeGreaterThanOrEqual(closeRect.bottom - headerRect.top)
+      expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
+      expect(headerRect.bottom).toBeLessThanOrEqual(bodyRect.top)
+
+      await closeButton.click({ position: { x: 16, y: 28 } })
+      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+      expect(onBodyClick).not.toHaveBeenCalled()
+    })
+
+    it('should keep visible single-line title height unchanged with a close button', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle>Rename app</DialogTitle>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Rename app' })).toBeVisible()
+      const withoutCloseRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+
+      await screen.rerender(
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle>Rename app</DialogTitle>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      const withCloseRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      const closeRect = screen
+        .getByRole('button', { name: 'Close dialog' })
+        .element()
+        .getBoundingClientRect()
+
+      expect(withCloseRect.height).toBe(withoutCloseRect.height)
+      expect(withCloseRect.height).toBeGreaterThan(52)
+      expect(closeRect.bottom).toBeLessThanOrEqual(withCloseRect.bottom)
+    })
+
+    it('should not reserve close-button height when the header has a visually hidden title and no close button', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle className="sr-only">About Dify</DialogTitle>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'About Dify' })).toBeVisible()
+
+      const headerRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      expect(headerRect.height).toBe(36)
+    })
+
+    it('should position the close button relative to DialogHeader rather than DialogContent', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <div className="h-10 shrink-0">Banner</div>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle>Settings</DialogTitle>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+
+      const headerRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      const closeRect = screen
+        .getByRole('button', { name: 'Close dialog' })
+        .element()
+        .getBoundingClientRect()
+
+      expect(closeRect.top).toBeGreaterThanOrEqual(headerRect.top)
+      expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
+    })
+  })
+
   describe('User flows', () => {
     it('should open from a trigger, close via DialogClose, and restore focus to the trigger', async () => {
       const screen = await render(

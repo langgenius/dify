@@ -239,7 +239,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           )}
         </div>
       </div>
-      <div className="mx-1 mb-1 grow overflow-auto rounded-b-xl bg-background-section-burn">
+      <div className="mx-1 mb-1 grow overflow-auto overscroll-contain rounded-b-xl bg-background-section-burn">
         {!isChatMode ? (
           completionMessage && (
             <div className="px-6 py-4">
@@ -303,7 +303,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           </div>
         ) : (
           <div
-            className="py-4"
+            className="overscroll-contain py-4"
             id="scrollableDiv"
             role="log"
             aria-live="off"
@@ -421,7 +421,7 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
             ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
             : t(($) => $['detail.time'], { ns: 'appLog' })}
         </SheetTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pe-1.5">
           <div className="min-w-0">
             <div
               aria-hidden="true"
@@ -450,7 +450,7 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
               </div>
             )}
           </div>
-          <div className="flex grow flex-wrap items-center justify-end gap-y-1">
+          <div className="flex min-w-0 grow flex-wrap items-center justify-end gap-y-1">
             <Suspense fallback={null}>
               {appDetail.mode !== 'advanced-chat' && modelInfo && <ModelInfo model={modelInfo} />}
             </Suspense>
