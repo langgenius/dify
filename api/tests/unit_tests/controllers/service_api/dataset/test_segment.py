@@ -1,18 +1,24 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from inspect import unwrap
+from types import SimpleNamespace
 from typing import Never
-from unittest.mock import create_autospec, patch
+from unittest.mock import Mock, create_autospec, patch
 from uuid import UUID
 
 import pytest
 from flask import Flask
+from flask.testing import FlaskClient
+from flask_login import LoginManager
 from pydantic import ValidationError
+from werkzeug.exceptions import Unauthorized
 
 from controllers.common.controller_schemas import ChildChunkCreatePayload, ChildChunkUpdatePayload
 from controllers.common.errors import ForbiddenError, NotFoundError
+from controllers.service_api import flask_admission
+from controllers.service_api.dataset import segment as service_segment_controller
 from controllers.service_api.dataset.error import InvalidActionError
 from controllers.service_api.dataset.segment import (
     ChildChunkApi,
@@ -23,6 +29,8 @@ from controllers.service_api.dataset.segment import (
     _raise_child_chunk_write_error,
     _raise_segment_error,
 )
+from enums import CloudPlan
+from enums.account import TenantAccountRole
 from fields.service_api.segment import (
     ChildChunkListQuery,
     SegmentCreateItemPayload,
@@ -30,8 +38,14 @@ from fields.service_api.segment import (
     SegmentListQuery,
     SegmentUpdatePayload,
 )
+from libs.external_api import ExternalApi
 from machinery.context import RequestContext
+from models.account import Account
+from services.entities.feature_entities import FeatureModel, KnowledgeRateLimitModel, VectorSpaceLimitationModel
 from services.errors.chunk import ChildChunkIndexingError
+from services.knowledge.admission.application import DatasetAdmissionService, DatasetApiKeyScope
+from services.knowledge.admission.limits import KnowledgeApiLimitsGateway
+from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.entities.segments import ChildChunkRecord, SegmentRecord, SegmentUpdateArgs
 from services.knowledge.segments.application import (
     ChildChunkDeleteIndexApplicationError,
@@ -53,6 +67,7 @@ from services.knowledge.segments.contracts import (
     SegmentListFilter,
     SegmentPage,
 )
+from tests.helpers.unit.model_factories import make_account
 
 _DATASET_ID = UUID("10000000-0000-0000-0000-000000000001")
 _DOCUMENT_ID = UUID("20000000-0000-0000-0000-000000000002")
@@ -212,6 +227,24 @@ def test_existing_segment_update_does_not_require_paid_segment_plan() -> None:
     assert update_policy.billing_resources == ("vector_space",)
 
 
+def test_child_chunk_admission_policies_gate_only_creation() -> None:
+    create_policy = vars(ChildChunkApi)["post"].__dataset_admission_policy__
+    update_policy = vars(DatasetChildChunkApi)["patch"].__dataset_admission_policy__
+    delete_policy = vars(DatasetChildChunkApi)["delete"].__dataset_admission_policy__
+
+    assert create_policy.rate_limit is True
+    assert create_policy.billing_resources == ("vector_space",)
+    assert create_policy.require_paid_segments is True
+
+    assert update_policy.rate_limit is True
+    assert update_policy.billing_resources == ("vector_space",)
+    assert update_policy.require_paid_segments is False
+
+    assert delete_policy.rate_limit is True
+    assert delete_policy.billing_resources == ()
+    assert delete_policy.require_paid_segments is False
+
+
 def test_delete_segment_returns_no_content(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     with app.test_request_context("/", method="DELETE"), _services(segments):
@@ -305,3 +338,253 @@ def test_child_indexing_error_is_translated_at_transport(translate: Callable[[Ex
 def test_child_delete_indexing_error_is_translated_at_transport() -> None:
     with pytest.raises(ChildChunkIndexingError, match="Delete child chunk index failed"):
         _raise_child_chunk_write_error(ChildChunkDeleteIndexApplicationError("Delete child chunk index failed"))
+
+
+@dataclass
+class _RateLimitRedisStub:
+    request_count: int = 1
+
+    def register_script(self, script: str) -> Callable[..., int]:
+        del script
+
+        def execute(*, keys: object, args: object, client: object | None = None) -> int:
+            del keys, args, client
+            return self.request_count
+
+        return execute
+
+
+@dataclass
+class _RateLimitLoggerStub:
+    events: list[tuple[str, str]] = field(default_factory=list)
+
+    def record_knowledge_rate_limit(self, tenant_id: str, subscription_plan: str) -> None:
+        self.events.append((tenant_id, subscription_plan))
+
+
+@dataclass
+class _AdmissionDatasetsStub:
+    api_enabled: bool | None = True
+
+    def get_api_enabled(self, dataset_ref: DatasetRef) -> bool | None:
+        del dataset_ref
+        return self.api_enabled
+
+
+@dataclass
+class _AdmissionKeysStub:
+    scope: DatasetApiKeyScope | None = field(
+        default_factory=lambda: DatasetApiKeyScope(dataset_ids=frozenset({str(_DATASET_ID)}), restricted=True)
+    )
+
+    def get_active_scope(self, workspace_id: str, api_key_id: str) -> DatasetApiKeyScope | None:
+        del workspace_id, api_key_id
+        return self.scope
+
+
+@dataclass
+class _AdmissionWorkspacesStub:
+    owner_id: str | None = "owner-1"
+
+    def active_owner_id(self, workspace_id: str) -> str | None:
+        del workspace_id
+        return self.owner_id
+
+
+@dataclass
+class _AccountIdentityStub:
+    account: Account
+
+    def get_account_for_workspace(self, account_id: str, workspace_id: str) -> Account | None:
+        del account_id, workspace_id
+        return self.account
+
+
+@dataclass
+class _ChildChunkServiceRoutes:
+    client: FlaskClient
+    segments: Mock
+    redis: _RateLimitRedisStub
+    keys: _AdmissionKeysStub
+    rate_limit_logs: _RateLimitLoggerStub
+    set_plan: Callable[[CloudPlan], None]
+    set_auth_error: Callable[[Exception | None], None]
+
+
+@pytest.fixture
+def child_chunk_service_routes(monkeypatch: pytest.MonkeyPatch) -> _ChildChunkServiceRoutes:
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    LoginManager(app)
+    api = ExternalApi(app)
+    api.add_resource(
+        ChildChunkApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>/child_chunks",
+    )
+    api.add_resource(
+        DatasetChildChunkApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>/child_chunks/<uuid:child_chunk_id>",
+    )
+
+    state: dict[str, object] = {
+        "plan": CloudPlan.SANDBOX,
+        "auth_error": None,
+    }
+    redis = _RateLimitRedisStub(request_count=1)
+    rate_limit_logs = _RateLimitLoggerStub()
+    keys = _AdmissionKeysStub()
+
+    def get_features(workspace_id: str) -> FeatureModel:
+        del workspace_id
+        features = FeatureModel()
+        plan = state["plan"]
+        assert isinstance(plan, CloudPlan)
+        features.billing.subscription.plan = plan
+        return features
+
+    def get_rate_limit(workspace_id: str) -> KnowledgeRateLimitModel:
+        del workspace_id
+        plan = state["plan"]
+        subscription_plan = "sandbox" if plan == CloudPlan.SANDBOX else "professional"
+        return KnowledgeRateLimitModel(enabled=True, limit=10, subscription_plan=subscription_plan)
+
+    limits = KnowledgeApiLimitsGateway(
+        redis=redis,
+        get_features=get_features,
+        get_vector_space=lambda _workspace_id: VectorSpaceLimitationModel(size=1, limit=100),
+        get_knowledge_rate_limit=get_rate_limit,
+        rate_limit_logs=rate_limit_logs,
+        subscription_limits=True,
+    )
+    admission = DatasetAdmissionService(
+        datasets=_AdmissionDatasetsStub(),
+        keys=keys,
+        workspaces=_AdmissionWorkspacesStub(),
+        limits=limits,
+    )
+    segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
+    child = _child_record()
+    segments.create_child_chunk.return_value = child
+    segments.update_child_chunk.return_value = child.model_copy(update={"content": "updated"})
+    account = make_account(account_id="owner-1", role=TenantAccountRole.OWNER)
+
+    services_stub = SimpleNamespace(
+        knowledge=SimpleNamespace(admission=admission, segments=segments),
+        accounts=SimpleNamespace(identity=_AccountIdentityStub(account=account)),
+    )
+
+    def validate_token(_scope: str) -> object:
+        auth_error = state["auth_error"]
+        if isinstance(auth_error, Exception):
+            raise auth_error
+        return SimpleNamespace(tenant_id="workspace-1", id="api-key-1")
+
+    monkeypatch.setattr(flask_admission, "validate_and_get_api_token", validate_token)
+    monkeypatch.setattr(flask_admission, "application_services", lambda: services_stub)
+    monkeypatch.setattr(service_segment_controller, "application_services", lambda: services_stub)
+
+    def set_plan(plan: CloudPlan) -> None:
+        state["plan"] = plan
+
+    def set_auth_error(error: Exception | None) -> None:
+        state["auth_error"] = error
+
+    return _ChildChunkServiceRoutes(
+        client=app.test_client(),
+        segments=segments,
+        redis=redis,
+        keys=keys,
+        rate_limit_logs=rate_limit_logs,
+        set_plan=set_plan,
+        set_auth_error=set_auth_error,
+    )
+
+
+_SERVICE_CHILD_CHUNKS_PATH = f"/datasets/{_DATASET_ID}/documents/{_DOCUMENT_ID}/segments/{_SEGMENT_ID}/child_chunks"
+_SERVICE_CHILD_CHUNK_ITEM_PATH = f"{_SERVICE_CHILD_CHUNKS_PATH}/{_CHILD_ID}"
+
+
+def test_service_api_child_chunk_delete_allows_authorized_sandbox(
+    child_chunk_service_routes: _ChildChunkServiceRoutes,
+) -> None:
+    response = child_chunk_service_routes.client.delete(
+        _SERVICE_CHILD_CHUNK_ITEM_PATH,
+        headers={"Authorization": "Bearer dataset-token"},
+    )
+
+    assert response.status_code == 204
+    child_chunk_service_routes.segments.delete_child_chunk.assert_called_once()
+
+
+def test_service_api_child_chunk_delete_preserves_auth_scope_and_rate_limit(
+    child_chunk_service_routes: _ChildChunkServiceRoutes,
+) -> None:
+    # 1. Authentication failure -> 401
+    child_chunk_service_routes.set_auth_error(Unauthorized("Invalid Authorization token."))
+    unauth_response = child_chunk_service_routes.client.delete(_SERVICE_CHILD_CHUNK_ITEM_PATH)
+    assert unauth_response.status_code == 401
+    child_chunk_service_routes.segments.delete_child_chunk.assert_not_called()
+
+    # 2. Out-of-scope dataset key -> 403
+    child_chunk_service_routes.set_auth_error(None)
+    child_chunk_service_routes.keys.scope = DatasetApiKeyScope(
+        dataset_ids=frozenset({"99999999-0000-0000-0000-000000000009"}),
+        restricted=True,
+    )
+    scope_response = child_chunk_service_routes.client.delete(
+        _SERVICE_CHILD_CHUNK_ITEM_PATH,
+        headers={"Authorization": "Bearer dataset-token"},
+    )
+    assert scope_response.status_code == 403
+    child_chunk_service_routes.segments.delete_child_chunk.assert_not_called()
+
+    # 3. Knowledge rate limit exceeded -> 403
+    child_chunk_service_routes.keys.scope = DatasetApiKeyScope(
+        dataset_ids=frozenset({str(_DATASET_ID)}),
+        restricted=True,
+    )
+    child_chunk_service_routes.redis.request_count = 11
+    rate_limit_response = child_chunk_service_routes.client.delete(
+        _SERVICE_CHILD_CHUNK_ITEM_PATH,
+        headers={"Authorization": "Bearer dataset-token"},
+    )
+    assert rate_limit_response.status_code == 403
+    assert len(child_chunk_service_routes.rate_limit_logs.events) == 1
+    child_chunk_service_routes.segments.delete_child_chunk.assert_not_called()
+
+
+def test_service_api_child_chunk_edit_allows_authorized_sandbox(
+    child_chunk_service_routes: _ChildChunkServiceRoutes,
+) -> None:
+    response = child_chunk_service_routes.client.patch(
+        _SERVICE_CHILD_CHUNK_ITEM_PATH,
+        json={"content": "updated"},
+        headers={"Authorization": "Bearer dataset-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["data"]["content"] == "updated"
+    child_chunk_service_routes.segments.update_child_chunk.assert_called_once()
+
+
+def test_service_api_child_chunk_create_blocks_sandbox_and_allows_paid_plan(
+    child_chunk_service_routes: _ChildChunkServiceRoutes,
+) -> None:
+    sandbox_response = child_chunk_service_routes.client.post(
+        _SERVICE_CHILD_CHUNKS_PATH,
+        json={"content": "new child"},
+        headers={"Authorization": "Bearer dataset-token"},
+    )
+    assert sandbox_response.status_code == 403
+    assert "upgrade to a paid plan" in sandbox_response.get_json()["message"]
+    child_chunk_service_routes.segments.create_child_chunk.assert_not_called()
+
+    child_chunk_service_routes.set_plan(CloudPlan.PROFESSIONAL)
+    paid_response = child_chunk_service_routes.client.post(
+        _SERVICE_CHILD_CHUNKS_PATH,
+        json={"content": "new child"},
+        headers={"Authorization": "Bearer dataset-token"},
+    )
+    assert paid_response.status_code == 200
+    assert paid_response.get_json()["data"]["content"] == "child"
+    child_chunk_service_routes.segments.create_child_chunk.assert_called_once()

@@ -29,6 +29,7 @@ from controllers.console.wraps import model_validate
 from domain.app_quota import ResourceKind
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
+from fields.app_fields import Tag
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
@@ -110,6 +111,9 @@ class AppRetentionCandidateResponse(ResponseModel):
     last_run_at: datetime | None = None
     updated_at: datetime
     created_at: datetime
+    created_by: str | None = None
+    author_name: str | None = None
+    tags: list[Tag] = Field(default_factory=list)
 
     @computed_field
     @property

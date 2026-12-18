@@ -106,7 +106,7 @@ from controllers.console.app.agent_config_inspector import (
     AgentConfigManifestByAgentApi,
     AgentConfigSkillFileDownloadByAgentApi,
 )
-from controllers.console.app.app import AppApiStatus, AppNameApi, AppSiteStatus
+from controllers.console.app.app import AppApi, AppApiStatus, AppNameApi, AppSiteStatus
 from controllers.console.app.audio import AgentChatMessageAudioApi, AgentChatMessageTextApi, AgentTextToSpeechVoicesApi
 from controllers.console.app.completion import (
     _BUILD_CHAT_FINALIZATION_QUERY,
@@ -345,6 +345,7 @@ def harness(
         api.add_resource(AgentCallTargetCardApi, f"{agent_targets}/<string:kind>/<uuid:target_id>/card")
         api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
+        api.add_resource(AppApi, "/apps/<uuid:app_id>")
         api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
         api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
         api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
@@ -506,6 +507,14 @@ def test_quota_disabled_agent_is_not_reported_as_missing(harness: Harness) -> No
         "code": "agent_disabled",
         "message": "Agent disabled by quota.",
         "status": HTTPStatus.FORBIDDEN,
+        "details": {
+            "id": agent_id,
+            "name": "Agent",
+            "icon_type": None,
+            "icon": None,
+            "icon_background": None,
+            "icon_url": None,
+        },
     }
 
 

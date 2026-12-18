@@ -371,6 +371,11 @@ class FeatureService:
         """Whether knowledge writes are subject to workspace subscription limits."""
         return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
 
+    @staticmethod
+    def has_annotation_subscription_limits(*, deployment_edition: DeploymentEdition | None = None) -> bool:
+        """Whether workspace annotation additions are subject to Cloud subscription limits."""
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
+
     @classmethod
     def get_knowledge_rate_limit(cls, tenant_id: str) -> feature_entities.KnowledgeRateLimitModel:
         knowledge_rate_limit = feature_entities.KnowledgeRateLimitModel()

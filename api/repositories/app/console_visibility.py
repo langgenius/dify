@@ -1,5 +1,7 @@
 """Tenant-scoped Console App reads for caller-owned sessions."""
 
+from enum import StrEnum
+
 from sqlalchemy import Select, exists, or_, select
 from sqlalchemy.orm import Session, scoped_session
 
@@ -8,7 +10,71 @@ from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.app.availability import app_quota_disabled
-from services.app.console_service import ConsoleResourceQuotaDisabledError
+from services.app.console_service import ConsoleDisabledResourceIdentity, ConsoleResourceQuotaDisabledError
+
+
+def _icon_type_value(value: str | StrEnum | None) -> str | None:
+    if isinstance(value, StrEnum):
+        return value.value
+    return value
+
+
+def _disabled_app_error(
+    session: Session | scoped_session,
+    *,
+    workspace_id: str,
+    app_id: str,
+    loaded: object,
+) -> ConsoleResourceQuotaDisabledError:
+    if isinstance(loaded, App):
+        identity = ConsoleDisabledResourceIdentity(
+            id=loaded.id,
+            name=loaded.name,
+            icon_type=_icon_type_value(loaded.icon_type),
+            icon=loaded.icon,
+            icon_background=loaded.icon_background,
+        )
+        maintainer = loaded.maintainer
+        mode = loaded.mode
+    else:
+        meta = session.execute(
+            select(App.id, App.name, App.icon_type, App.icon, App.icon_background, App.maintainer, App.mode).where(
+                App.id == app_id,
+                App.tenant_id == workspace_id,
+            )
+        ).first()
+        if meta is None:
+            return ConsoleResourceQuotaDisabledError()
+        identity = ConsoleDisabledResourceIdentity(
+            id=meta.id,
+            name=meta.name,
+            icon_type=_icon_type_value(meta.icon_type),
+            icon=meta.icon,
+            icon_background=meta.icon_background,
+        )
+        maintainer = meta.maintainer
+        mode = meta.mode
+
+    bound_agent_id: str | None = None
+    bound_agent_creator: str | None = None
+    if mode == AppMode.AGENT:
+        agent_row = session.execute(
+            select(Agent.id, Agent.created_by).where(
+                Agent.tenant_id == workspace_id,
+                or_(Agent.app_id == app_id, Agent.backing_app_id == app_id),
+                Agent.scope == AgentScope.ROSTER,
+                Agent.status != AgentStatus.ARCHIVED,
+            )
+        ).first()
+        if agent_row is not None:
+            bound_agent_id, bound_agent_creator = agent_row.id, agent_row.created_by
+
+    return ConsoleResourceQuotaDisabledError(
+        resource=identity,
+        maintainer=maintainer,
+        bound_agent_id=bound_agent_id,
+        bound_agent_creator=bound_agent_creator,
+    )
 
 
 def find_console_app(
@@ -66,5 +132,5 @@ def read_console_app_projection[T](
         return None
     item, disabled = row
     if disabled:
-        raise ConsoleResourceQuotaDisabledError()
+        raise _disabled_app_error(session, workspace_id=workspace_id, app_id=app_id, loaded=item)
     return item

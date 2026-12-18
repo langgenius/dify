@@ -3,6 +3,7 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, TypeAdapter
+from werkzeug.exceptions import Forbidden
 
 from controllers.common.errors import NotFoundError
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
@@ -18,6 +19,7 @@ from fields.annotation_fields import (
 )
 from libs.helper import dump_response
 from machinery.context import ServiceApiAccountRequestContext
+from services.annotation_command_service import AnnotationQuotaExceededError
 from services.annotation_query import AnnotationAppNotFoundError, AnnotationNotFoundError
 from services.annotation_reply_service import AnnotationReplyAction, AnnotationReplyJobNotFoundError
 
@@ -89,6 +91,7 @@ class AnnotationReplyActionApi(Resource):
             HTTPStatus.OK: "Action completed successfully",
             HTTPStatus.BAD_REQUEST: "`invalid_param` : Invalid action or app selection.",
             HTTPStatus.UNAUTHORIZED: "`unauthorized` : Invalid API credential or workspace owner unavailable.",
+            HTTPStatus.FORBIDDEN: "`forbidden` : Workspace annotation quota reached.",
             HTTPStatus.NOT_FOUND: "`not_found` : App no longer exists.",
             HTTPStatus.UNPROCESSABLE_ENTITY: "`unprocessable_entity` : Invalid annotation reply payload.",
         }
@@ -120,6 +123,8 @@ class AnnotationReplyActionApi(Resource):
                 result = service.disable(tenant_id=context.tenant_id, app_id=context.app_id)
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
+        except AnnotationQuotaExceededError as exc:
+            raise Forbidden(str(exc)) from exc
         return dump_response(AnnotationJobStatusResponse, result), HTTPStatus.OK
 
 
@@ -239,6 +244,7 @@ class AnnotationListApi(Resource):
             HTTPStatus.CREATED: "Annotation created successfully",
             HTTPStatus.BAD_REQUEST: "`invalid_param` : Invalid app selection.",
             HTTPStatus.UNAUTHORIZED: "`unauthorized` : Invalid API credential or workspace owner unavailable.",
+            HTTPStatus.FORBIDDEN: "`forbidden` : Workspace annotation quota reached.",
             HTTPStatus.NOT_FOUND: "`not_found` : App no longer exists.",
             HTTPStatus.UNPROCESSABLE_ENTITY: "`unprocessable_entity` : Invalid annotation payload.",
         }
@@ -264,6 +270,8 @@ class AnnotationListApi(Resource):
             )
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
+        except AnnotationQuotaExceededError as exc:
+            raise Forbidden(str(exc)) from exc
         return dump_response(Annotation, annotation), HTTPStatus.CREATED
 
 

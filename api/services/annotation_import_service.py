@@ -173,8 +173,9 @@ class AnnotationImportService:
             stream, min_records=self._limits.min_records, max_records=self._limits.max_records
         )
         quota = self._quota(tenant_id=tenant_id)
-        if quota is not None:
-            quota.validate(record_count=len(records))
+        if quota is not None and quota.limit > 0:
+            current_size = self._apps.count_workspace_annotations(tenant_id=tenant_id)
+            AnnotationImportQuota(limit=quota.limit, size=current_size).validate(record_count=len(records))
         job_id = str(uuid4())
         try:
             self._jobs.create(tenant_id=tenant_id, app_id=app_id, job_id=job_id, now_ms=int(time.time() * 1000))
