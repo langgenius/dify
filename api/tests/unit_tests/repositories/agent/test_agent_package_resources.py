@@ -7,7 +7,7 @@ transaction, so the records commit with the draft, and a blob whose record never
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -158,10 +158,10 @@ class _Blobs:
             raise OSError("storage unavailable")
 
 
-def _join(session: Session, blobs: _Blobs) -> None:
+def _join(session: Session, blobs: _Blobs, *files: PackageImportedToolFile | PackageImportedUploadFile) -> None:
     SessionAgentPackageResourceRecords(
         session, storage_type=StorageType.OPENDAL, delete_blob=blobs.delete
-    ).persist_resources(tenant_id=TENANT_ID, account_id=ACCOUNT_ID, files=[SKILL, GUIDE])
+    ).persist_resources(tenant_id=TENANT_ID, account_id=ACCOUNT_ID, files=files or [SKILL, GUIDE])
 
 
 def _rows(factory: sessionmaker[Session]) -> list[str]:
@@ -199,15 +199,55 @@ def test_joined_records_that_never_commit_delete_their_blobs(
     assert blobs.deleted == [SKILL.storage_key, GUIDE.storage_key]
 
 
+# Each savepoint test flushes a record first: SQLite's driver only opens the outer transaction on a write, and a
+# savepoint released outside one would commit on its own.
 def test_a_released_savepoint_is_not_a_commit(sqlite_session_factory: sessionmaker[Session]) -> None:
     blobs = _Blobs()
     with sqlite_session_factory() as session:
+        _join(session, blobs, SKILL)
+        session.flush()
         with session.begin_nested():
-            _join(session, blobs)
+            _join(session, blobs, GUIDE)
         assert blobs.deleted == []
         session.rollback()
 
+    assert _rows(sqlite_session_factory) == []
     assert blobs.deleted == [SKILL.storage_key, GUIDE.storage_key]
+
+
+def test_a_rolled_back_savepoint_deletes_its_blobs_and_the_outer_commit_keeps_the_rest(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        _join(session, blobs, SKILL)
+        session.flush()
+        savepoint = session.begin_nested()
+        _join(session, blobs, GUIDE)
+        session.flush()
+        savepoint.rollback()
+        assert blobs.deleted == [GUIDE.storage_key]
+        session.commit()
+
+    assert _rows(sqlite_session_factory) == [SKILL.id]
+    assert blobs.deleted == [GUIDE.storage_key]
+
+
+def test_a_commit_listener_that_raises_does_not_delete_committed_blobs(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    def fail(_session: Session) -> None:
+        raise RuntimeError("listener failed")
+
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        event.listen(session, "after_commit", fail)
+        _join(session, blobs)
+        with pytest.raises(RuntimeError, match="listener failed"):
+            session.commit()
+
+    assert _rows(sqlite_session_factory) == [SKILL.id, GUIDE.id]
+    assert blobs.deleted == []
 
 
 def test_a_reused_session_deletes_only_what_its_ended_transaction_left(

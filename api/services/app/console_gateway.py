@@ -67,6 +67,7 @@ from services.entities.app_entities import (
     ImportedAppPackage,
 )
 from services.entities.dsl_entities import (
+    DRAFT_FOLLOW_UP_FAILED,
     AppImportPackage,
     AppImportParams,
     CheckDependenciesResult,
@@ -533,11 +534,12 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         """Save the app's own edited package over its draft in place, in one session that commits only a save.
 
         Roster links are kept as links. A failed save is rolled back and reported in ``error``; DraftChangedError,
-        ConsoleAppNotFoundError and NoPermissionError propagate with nothing written.
+        ConsoleAppNotFoundError and NoPermissionError propagate with nothing written. Steps after the saved draft
+        that failed are reported in ``unfinished``, apart from what the app still needs connected.
         """
         prepared = self._packages.read_package(io.BytesIO(package), accept_roster_references=True)
         if prepared is None:
-            return PackageSave(error=NOT_AN_APP_PACKAGE, warnings=())
+            return PackageSave(error=NOT_AN_APP_PACKAGE, warnings=(), unfinished=())
         account = self._import_actor(context)
         with prepared, self._session_factory() as session:
             result = self._dsl_factory(session).import_app(
@@ -555,7 +557,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.commit()
         return PackageSave(
             error=result.error if result.status in _DISCARDED_IMPORT_STATUSES else None,
-            warnings=tuple(warning.message for warning in result.warnings),
+            warnings=tuple(warning.message for warning in result.warnings if warning.code != DRAFT_FOLLOW_UP_FAILED),
+            unfinished=tuple(warning.message for warning in result.warnings if warning.code == DRAFT_FOLLOW_UP_FAILED),
         )
 
     @staticmethod

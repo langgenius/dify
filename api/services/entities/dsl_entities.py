@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, TypedDict
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
 import yaml
@@ -17,7 +17,7 @@ from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportListModeMismatchError
 
 if TYPE_CHECKING:
-    from services.agent.package_store import AgentsInPlace
+    from services.agent.package_store import AgentPackageResourceStore, AgentsInPlace
 
 
 def dsl_app_mode(data: object) -> AppMode | None:
@@ -82,8 +82,12 @@ class PendingImportOwner(BaseModel):
         return tenant_id is not None and (self.tenant_id, self.account_id) == (tenant_id, account_id)
 
 
+# The code of a warning that a step after the committed draft failed; the import itself saved.
+DRAFT_FOLLOW_UP_FAILED: Final = "draft_follow_up_failed"
+
+
 class DslImportWarning(BaseModel):
-    """Portable DSL reference that could not be restored in the target workspace."""
+    """Portable DSL reference that could not be restored in the target workspace, or a step after the save failed."""
 
     code: str
     path: str
@@ -139,7 +143,11 @@ class AppImportPackage(Protocol):
     @property
     def has_resources(self) -> bool: ...
 
-    def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None: ...
+    def materialize_icons(
+        self, *, data: dict[str, Any], tenant_id: str, account_id: str, records: "AgentPackageResourceStore | None"
+    ) -> None:
+        """``records`` registers the icon uploads, in an in-place update's transaction; None commits them alone."""
+        ...
 
     def materialize_agents(
         self, *, tenant_id: str, account_id: str, in_place: "AgentsInPlace | None"

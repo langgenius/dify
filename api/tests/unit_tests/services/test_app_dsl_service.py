@@ -18,6 +18,7 @@ from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from enums import DeploymentEdition
+from events.app_event import app_draft_workflow_was_synced
 from models import Account, App, AppMode
 from models.agent import (
     Agent,
@@ -41,7 +42,7 @@ from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
 from services.entities.app_list_entities import AppListMode
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import DRAFT_FOLLOW_UP_FAILED, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
@@ -970,8 +971,21 @@ def test_chat_dsl_import_preserves_valid_feature_fields(sqlite_session: Session)
     assert persisted.text_to_speech_dict == model_config["text_to_speech"]
 
 
+def _without_draft_agent_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stubbed WorkflowService persists no draft, so the import's own Agent binding sync and draft listeners
+    have nothing to read."""
+    monkeypatch.setattr(app_draft_workflow_was_synced, "send", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowAgentPublishService.sync_agent_bindings_for_draft", lambda **_: set()
+    )
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync", lambda **_: None
+    )
+
+
 def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), get=Mock()))
+    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), execute=Mock(), commit=Mock(), get=Mock()))
+    _without_draft_agent_sync(monkeypatch)
     service = AppDslService(session=session)
     app = SimpleNamespace(
         id="app-1",
@@ -1010,7 +1024,7 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
 
 
 def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), commit=Mock(), get=Mock()))
+    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), execute=Mock(), commit=Mock(), get=Mock()))
     service = AppDslService(session=session)
     app = SimpleNamespace(
         id="app-1",
@@ -1723,6 +1737,7 @@ def _guarded_overwrite(
     service = AppDslService(session=session)
     workflow_service = _DraftWorkflowService(draft=draft)
     monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: workflow_service)
+    _without_draft_agent_sync(monkeypatch)
     app = _app(mode=AppMode.WORKFLOW)
 
     def overwrite(draft_hash: str) -> App:
@@ -1737,10 +1752,10 @@ def _guarded_overwrite(
 
 
 def test_guarded_overwrite_saves_against_the_locked_draft_it_matched(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     draft = _workflow_draft(_app(mode=AppMode.WORKFLOW))
-    _, workflow_service, overwrite = _guarded_overwrite(monkeypatch, unbound_session, draft=draft)
+    _, workflow_service, overwrite = _guarded_overwrite(monkeypatch, sqlite_session, draft=draft)
 
     overwrite(draft_token(draft))
 
@@ -1876,6 +1891,7 @@ def test_import_creation_marker_tracks_persisted_app(
         }
     )
     monkeypatch.setattr("services.app_dsl_service.WorkflowService", Mock())
+    _without_draft_agent_sync(monkeypatch)
     service = AppDslService(sqlite_session)
     if confirmed:
         pending = PendingData(
@@ -1899,6 +1915,33 @@ def test_import_creation_marker_tracks_persisted_app(
     assert sqlite_session.get(App, result.app_id) is not None
     assert "app_created" not in result.model_dump()
     assert "app_created" not in result.model_json_schema(mode="serialization")["properties"]
+
+
+def test_a_draft_listener_that_fails_after_the_commit_is_a_warning_and_the_import_completes(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("webhook sync failed")
+
+    monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: _DraftWorkflowService(draft=None))
+    _without_draft_agent_sync(monkeypatch)
+    monkeypatch.setattr(app_draft_workflow_was_synced, "send", fail)
+    data = yaml.safe_dump(
+        {
+            "version": CURRENT_APP_DSL_VERSION,
+            "kind": "app",
+            "app": {"name": "Imported", "mode": "workflow"},
+            "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+        }
+    )
+
+    result = AppDslService(sqlite_session).import_app(
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=data
+    )
+
+    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
+    assert [warning.code for warning in result.warnings] == [DRAFT_FOLLOW_UP_FAILED]
+    assert sqlite_session.get(App, result.app_id) is not None
 
 
 @pytest.mark.parametrize("mode", list(AppMode) + [None])

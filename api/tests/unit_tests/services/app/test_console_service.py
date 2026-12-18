@@ -1232,6 +1232,7 @@ def workspaces(
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", _no_plugin_dependencies)
     # Workflow event handlers reach the Flask-bound database; these tests check the imported records.
     monkeypatch.setattr("services.workflow_service.app_draft_workflow_was_synced", Signal())
+    monkeypatch.setattr("services.app_dsl_service.app_draft_workflow_was_synced", Signal())
     monkeypatch.setattr("services.workflow_service.app_published_workflow_was_updated", Signal())
     actor, source_id, target_id = str(uuid4()), str(uuid4()), str(uuid4())
     caller_app_id, tool_app_id, provider_id = str(uuid4()), str(uuid4()), str(uuid4())

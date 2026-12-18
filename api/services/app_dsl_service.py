@@ -1,7 +1,7 @@
 import json
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, cast
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -35,7 +35,7 @@ from core.workflow.llm_environment_variable import (
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from enums import DeploymentEdition
-from events.app_event import app_model_config_was_updated, app_was_created
+from events.app_event import app_draft_workflow_was_synced, app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
@@ -86,6 +86,7 @@ from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
 from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import (
+    DRAFT_FOLLOW_UP_FAILED,
     AppDslExportData,
     AppImportPackage,
     CheckDependenciesResult,
@@ -445,11 +446,15 @@ class AppDslService:
                         if target is None:
                             raise ValueError("App not found")
                         self._validate_workflow_overwrite(target, data)
-                package.materialize_icons(data=data, tenant_id=tenant_id, account_id=account.id)
-                agents, self._warnings = package.materialize_agents(
+                in_place = self._agents_in_place(saved_app, data["workflow"]) if saved_app is not None else None
+                package.materialize_icons(
+                    data=data,
                     tenant_id=tenant_id,
                     account_id=account.id,
-                    in_place=self._agents_in_place(saved_app, data["workflow"]) if saved_app is not None else None,
+                    records=in_place.records if in_place is not None else None,
+                )
+                agents, self._warnings = package.materialize_agents(
+                    tenant_id=tenant_id, account_id=account.id, in_place=in_place
                 )
                 if agents:
                     data["agent_packages"] = agents
@@ -543,8 +548,6 @@ class AppDslService:
                 saved_app=saved_app,
             )
 
-            draft_var_srv = WorkflowDraftVariableService(session=self._session)
-            draft_var_srv.delete_app_workflow_variables(app_id=app.id)
             result_status = self._status_with_warnings(status)
             return Import(
                 id=import_id,
@@ -773,6 +776,18 @@ class AppDslService:
         nodes = data.get("workflow", {}).get("graph", {}).get("nodes", [])
         if any(node.get("data", {}).get("type") in invalid_types for node in nodes):
             raise ValueError("Workflow contains node types incompatible with the target App")
+
+    def _follow_up(self, step: Callable[[], object], *, failure: str) -> None:
+        """Run one step after the draft commits.
+
+        Precondition: the draft is committed. Postcondition: a failure of ``step`` is logged and added as a
+        ``draft_follow_up_failed`` warning with ``failure`` as its message; it never fails the import.
+        """
+        try:
+            step()
+        except Exception:
+            logger.exception("A step after a committed draft import failed")
+            self._warnings.append(DslImportWarning(code=DRAFT_FOLLOW_UP_FAILED, path="workflow", message=failure))
 
     def _agents_in_place(self, saved_app: SavedApp, workflow: Mapping[str, Any]) -> AgentsInPlace:
         """What the Agents of ``workflow`` keep from ``saved_app``, with their new file records in this Session.
@@ -1015,11 +1030,11 @@ class AppDslService:
                     environment_variables=environment_variables,
                     conversation_variables=conversation_variables,
                     session=self._session,
-                    commit=not import_agent_bindings,
-                    sync_agent_bindings=not import_agent_bindings,
+                    commit=False,
+                    sync_agent_bindings=False,
                 )
+                retirement_candidates: set[str] = set()
                 if import_agent_bindings:
-                    retirement_candidates: set[str] = set()
                     if raw_agent_packages:
                         import_result = import_workflow_agent_packages(
                             store=SQLAlchemyWorkflowAgentPackageImportStore(
@@ -1050,15 +1065,30 @@ class AppDslService:
                                 account_id=account.id,
                             )
                         )
-                    WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
-                        session=self._session,
-                        draft_workflow=draft_workflow,
+                else:
+                    retirement_candidates.update(
+                        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
+                            session=self._session, draft_workflow=draft_workflow, account_id=account.id
+                        )
                     )
-                    self._session.commit()
-                    retire_unowned_workflow_agents(
-                        tenant_id=app.tenant_id,
-                        agent_ids=retirement_candidates,
-                        account_id=account.id,
+                WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
+                    session=self._session,
+                    draft_workflow=draft_workflow,
+                )
+                # Cached node values belong to the old graph; they go in the same commit as the new draft.
+                WorkflowDraftVariableService(session=self._session).delete_app_workflow_variables(app_id=app.id)
+                self._session.commit()
+                # The draft is saved: a failure from here on is a warning, not a failed import.
+                self._follow_up(
+                    lambda: retire_unowned_workflow_agents(
+                        tenant_id=app.tenant_id, agent_ids=retirement_candidates, account_id=account.id
+                    ),
+                    failure="The draft was saved, but the Agents it no longer uses could not be archived.",
+                )
+                if not import_agent_bindings:
+                    self._follow_up(
+                        lambda: app_draft_workflow_was_synced.send(app, synced_draft_workflow=draft_workflow),
+                        failure="The draft was saved, but updating its webhook triggers and tool caches failed.",
                     )
             case AppMode.CHAT | AppMode.AGENT_CHAT | AppMode.COMPLETION:
                 # Initialize model config

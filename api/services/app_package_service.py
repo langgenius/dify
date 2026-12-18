@@ -124,8 +124,14 @@ class PreparedAppPackage(PreparedPackageArchive):
     def has_resources(self) -> bool:
         return bool(self.agent_resources or self.icons)
 
-    def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None:
-        importer = _package_resource_importer(None)
+    def materialize_icons(
+        self, *, data: dict[str, Any], tenant_id: str, account_id: str, records: AgentPackageResourceStore | None
+    ) -> None:
+        """Store the package's icons and point ``data``'s image icons at their destination uploads.
+
+        ``records`` registers the icon uploads, as it does for ``materialize_agents``; None commits them on their own.
+        """
+        importer = _package_resource_importer(records)
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
         mapping = importer.materialize_icons(archive=self, icons=self.icons, tenant_id=tenant_id, account_id=account_id)

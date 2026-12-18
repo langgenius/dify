@@ -54,6 +54,7 @@ from services.entities.app_entities import (
     CopyAppParams,
 )
 from services.entities.dsl_entities import (
+    DRAFT_FOLLOW_UP_FAILED,
     AppDslExportData,
     AppImportPackage,
     AppImportParams,
@@ -1073,6 +1074,7 @@ def test_inherit_access_preserves_copy_contract(
 
 
 _NEEDS_AUTH = "Agent tool 'post' requires authorization."
+_NOT_ARCHIVED = "The draft was saved, but the Agents it no longer uses could not be archived."
 
 
 class _NoRecommendedSources:
@@ -1106,12 +1108,12 @@ def _package_saves(factory: sessionmaker[Session]) -> AppTransferGateway:
     [
         pytest.param(
             ImportStatus.COMPLETED,
-            PackageSave(error=None, warnings=(_NEEDS_AUTH,)),
+            PackageSave(error=None, warnings=(_NEEDS_AUTH,), unfinished=(_NOT_ARCHIVED,)),
             id="saved",
         ),
         pytest.param(
             ImportStatus.FAILED,
-            PackageSave(error="Skill 'research' can't be read", warnings=(_NEEDS_AUTH,)),
+            PackageSave(error="Skill 'research' can't be read", warnings=(_NEEDS_AUTH,), unfinished=(_NOT_ARCHIVED,)),
             id="failed",
         ),
     ],
@@ -1134,8 +1136,11 @@ def test_saving_a_package_imports_it_in_place_and_commits_only_a_save(
         app = dsl_service._session.get(App, app_id)
         assert app is not None
         app.name = "Saved"
-        warning = DslImportWarning(code="tool", path="agent", message=_NEEDS_AUTH)
-        return Import(id="import-1", status=status, error=expected.error or "", warnings=[warning])
+        warnings = [
+            DslImportWarning(code="tool", path="agent", message=_NEEDS_AUTH),
+            DslImportWarning(code=DRAFT_FOLLOW_UP_FAILED, path="workflow", message=_NOT_ARCHIVED),
+        ]
+        return Import(id="import-1", status=status, error=expected.error or "", warnings=warnings)
 
     monkeypatch.setattr(AppDslService, "import_app", import_app)
     with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:

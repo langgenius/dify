@@ -72,10 +72,11 @@ class AppPackageValidator(Protocol):
 @dataclass(frozen=True)
 class PackageSave:
     """What saving a package in place did. ``error`` is absent when it saved; ``warnings`` name what the saved
-    app still needs connected, such as a new tool's account."""
+    app still needs connected, such as a new tool's account; ``unfinished`` names steps after the save that failed."""
 
     error: str | None
     warnings: tuple[str, ...]
+    unfinished: tuple[str, ...]
 
 
 class AppPackageSaves(Protocol):
@@ -120,6 +121,7 @@ class FolderIssueCode(StrEnum):
     APP_UNREADABLE = ("app_unreadable", IssueSeverity.ERROR)
     SAVE_FAILED = ("save_failed", IssueSeverity.ERROR)
     NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING)
+    SAVE_UNFINISHED = ("save_unfinished", IssueSeverity.WARNING)
 
     def __new__(cls, value: str, severity: IssueSeverity) -> FolderIssueCode:
         member = str.__new__(cls, value)
@@ -244,7 +246,9 @@ class AppPackageFolderService:
         """Check ``folder`` and, when it is valid and changes something, save it over the app's draft in place.
 
         Postconditions: nothing is written unless the check is valid and has changes. A save that fails, for
-        example on a skill the import cannot read, leaves the draft as it was and adds a ``save_failed`` error.
+        example on a skill the import cannot read, leaves the draft as it was and adds a ``save_failed`` error. A
+        step after the save that fails, such as archiving Agents the draft no longer uses, keeps ``saved`` true and
+        adds a ``save_unfinished`` warning.
         When another save lands while this one runs, it is tried again up to ``_SAVE_ATTEMPTS`` times and then
         raises DraftChangedError. Raises what ``AppPackageExports`` and ``AppPackageSaves`` raise for the app.
         """
@@ -254,7 +258,8 @@ class AppPackageFolderService:
         result = self._save(context, app_id, packed.package, attempts=_SAVE_ATTEMPTS)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
         connect = [FolderIssue(FolderIssueCode.NEEDS_CONNECTING, warning, APP_FILE) for warning in result.warnings]
-        saved_check = FolderCheck(changes=check.changes, issues=[*check.issues, *failed, *connect])
+        unfinished = [FolderIssue(FolderIssueCode.SAVE_UNFINISHED, step, None) for step in result.unfinished]
+        saved_check = FolderCheck(changes=check.changes, issues=[*check.issues, *failed, *connect, *unfinished])
         return FolderImport(check=saved_check, saved=result.error is None)
 
     def _save(self, context: RequestContext, app_id: str, package: bytes, *, attempts: int) -> PackageSave:

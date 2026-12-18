@@ -22,6 +22,7 @@ from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from extensions.application_services.agent import build_workspace_skill_reader
 from graphon.variables import SecretVariable
+from graphon.variables.segments import StringSegment
 from libs.archive_writer import (
     ArchiveLimits,
     ArchiveOptions,
@@ -46,7 +47,7 @@ from models.enums import CustomizeTokenStrategy
 from models.model import IconType, Site, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_package_resources import read_package_upload_files
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -63,7 +64,7 @@ from services.app.package_folder import APP_FILE, folder_of_package, package_of_
 from services.app_dsl_service import AppDslService, Import
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
-from services.entities.dsl_entities import ImportStatus, make_app_dsl
+from services.entities.dsl_entities import DRAFT_FOLLOW_UP_FAILED, ImportStatus, make_app_dsl
 from services.errors.app import DraftChangedError
 from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -1433,7 +1434,7 @@ class TestPackageIconsCases:
             with prepared:
                 assert len(prepared.icons) == 1
                 data = yaml.safe_load(prepared.dsl)
-                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account")
+                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account", records=None)
                 destination_id = data["app"]["icon"]
                 assert destination_id != source_id
                 restored = sqlite_session.get(UploadFile, destination_id)
@@ -1491,7 +1492,7 @@ class TestPackageIconsCases:
                 assert len(prepared.icons) == 2
                 monkeypatch.setattr("services.app_package_service.storage", backend)
                 data = yaml.safe_load(prepared.dsl)
-                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account")
+                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account", records=None)
                 app_upload = sqlite_session.get_one(UploadFile, data["app"]["icon"])
                 site_upload = sqlite_session.get_one(UploadFile, data["site"]["icon"])
                 assert app_upload.id != site_upload.id
@@ -1838,11 +1839,24 @@ class TestInPlaceUpdateCases:
         assert [name for name in old_ids if old_ids[name] != new_ids[name]] == ["research"]
 
     @staticmethod
-    def test_a_save_refused_after_storing_a_skill_leaves_neither_its_blob_nor_its_record(
+    def test_a_save_refused_after_storing_files_leaves_no_blob_or_record_for_its_skill_or_icon(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from services import app_dsl_service
 
+        app = sqlite_session.get_one(App, app_id)
+        storage.files["uploads/app-icon.png"] = b"app-icon"
+        icon = make_upload_file(
+            tenant_id=app.tenant_id,
+            key="uploads/app-icon.png",
+            name="app-icon.png",
+            size=len(b"app-icon"),
+            extension="png",
+            mime_type="image/png",
+        )
+        sqlite_session.add(icon)
+        app.icon_type, app.icon = IconType.IMAGE, icon.id
+        sqlite_session.commit()
         read = app_dsl_service.read_saved_app
 
         def read_then_change_secret(session: Session, app: App) -> object:
@@ -1862,9 +1876,38 @@ class TestInPlaceUpdateCases:
         sqlite_session.rollback()
 
         assert _connections(sqlite_session, app_id)["secret variable"] == "rotated"
-        assert len(storage.saved) == 1
-        assert storage.saved[0] not in storage.files
-        assert sqlite_session.scalar(select(ToolFile.id).where(ToolFile.file_key == storage.saved[0])) is None
+        assert len(storage.saved) == 2
+        assert [key for key in storage.saved if key in storage.files] == []
+        assert sqlite_session.scalars(select(ToolFile.id).where(ToolFile.file_key.in_(storage.saved))).all() == []
+        assert sqlite_session.scalars(select(UploadFile.id).where(UploadFile.key.in_(storage.saved))).all() == []
+
+    @staticmethod
+    def test_archiving_that_fails_after_the_committed_draft_is_a_warning_and_the_edit_stays_saved(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail(**kwargs: object) -> None:
+            del kwargs
+            raise RuntimeError("archiving failed")
+
+        monkeypatch.setattr("services.app_dsl_service.retire_unowned_workflow_agents", fail)
+        sqlite_session.add(
+            WorkflowDraftVariable.new_node_variable(
+                app_id=app_id,
+                node_id="node-1",
+                name="result",
+                value=StringSegment(value="cached"),
+                node_execution_id="execution-1",
+            )
+        )
+        sqlite_session.commit()
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
+        assert [warning.code for warning in result.warnings] == [DRAFT_FOLLOW_UP_FAILED]
+        assert _soul(sqlite_session, app_id).prompt.system_prompt == "Answer in French."
+        assert sqlite_session.scalars(select(WorkflowDraftVariable.id)).all() == []
 
     @staticmethod
     @pytest.mark.usefixtures("retired")
