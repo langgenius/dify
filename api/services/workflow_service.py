@@ -1694,12 +1694,11 @@ class WorkflowService:
             _secret_environment_variable_names(draft_workflow) if is_start_node_type(node_type) else frozenset()
         )
         if secret_env_names and node_execution.outputs:
-            sanitized_outputs = dict(node_execution.outputs)
-            for secret_name in secret_env_names:
-                secret_key = f"{ENVIRONMENT_VARIABLE_NODE_ID}.{secret_name}"
-                if secret_key in sanitized_outputs:
-                    sanitized_outputs[secret_key] = encrypter.full_mask_token()
-            node_execution.outputs = sanitized_outputs
+            secret_keys = {f"{ENVIRONMENT_VARIABLE_NODE_ID}.{name}" for name in secret_env_names}
+            node_execution.outputs = {
+                key: encrypter.full_mask_token() if key in secret_keys else value
+                for key, value in node_execution.outputs.items()
+            }
 
         repository.save_synchronously(node_execution)
         # LogStore needs its terminal append in addition to the synchronous SQL caller row.
@@ -2421,15 +2420,11 @@ def _mask_secret_token_noop(*, tenant_id: str, token: str) -> str:
 
 def _secret_environment_variable_names(workflow: Workflow) -> frozenset[str]:
     """Return names of secret environment variables on ``workflow`` without decrypting ciphertexts."""
-    raw = getattr(workflow, "_environment_variables", None)
-    if isinstance(raw, str):
-        variables: Sequence[VariableBase] = load_environment_variables(
-            tenant_id=workflow.tenant_id,
-            serialized_variables=raw,
-            decrypt_token=_mask_secret_token_noop,
-        )
-    else:
-        variables = getattr(workflow, "environment_variables", ()) or ()
+    variables = load_environment_variables(
+        tenant_id=workflow.tenant_id,
+        serialized_variables=workflow._environment_variables,
+        decrypt_token=_mask_secret_token_noop,
+    )
     return frozenset(variable.name for variable in variables if isinstance(variable, SecretVariable))
 
 

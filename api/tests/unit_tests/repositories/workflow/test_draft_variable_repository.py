@@ -732,6 +732,42 @@ def test_legacy_persisted_env_secret_rows_are_masked_on_read_without_decryption(
     assert database.store.get(SCOPE, plain_row_id).value == "eu"
 
 
+def test_legacy_env_rows_mask_fail_closed_when_draft_workflow_is_missing(database: _Database) -> None:
+    row_id = database.add_node_variable(
+        StringSegment(value="maybe-secret"),
+        name="api_key",
+        node_id="env",
+        editable=False,
+    )
+
+    listed = database.store.list_node(SCOPE, "env")
+    assert len(listed) == 1
+    assert listed[0].value == encrypter.full_mask_token()
+    assert database.store.get(SCOPE, row_id).value == encrypter.full_mask_token()
+
+
+def test_stored_secret_segment_node_variable_is_masked_on_read(database: _Database) -> None:
+    offloaded_file_id = database.add_offloaded_value()
+    row_id = database.add_node_variable(
+        SecretSegment(value="secret-node-output"),
+        name="token",
+        node_id="node-1",
+        editable=False,
+        file_id=offloaded_file_id,
+    )
+
+    listed = database.store.list_node(SCOPE, "node-1")
+    assert len(listed) == 1
+    assert listed[0].value == encrypter.full_mask_token()
+    assert listed[0].is_truncated is False
+    assert listed[0].full_content is None
+
+    detail = database.store.get(SCOPE, row_id)
+    assert detail.value == encrypter.full_mask_token()
+    assert detail.is_truncated is False
+    assert detail.full_content is None
+
+
 def test_numeric_environment_variables_report_number_unless_stored_types_are_asked_for(database: _Database) -> None:
     workflow = make_workflow(
         tenant_id=SCOPE.workspace_id,

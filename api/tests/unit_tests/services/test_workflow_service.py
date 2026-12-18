@@ -3943,20 +3943,34 @@ class TestWorkflowServiceCases:
                 mock_saver_cls.return_value.save.assert_called_once()
 
         def test_run_draft_workflow_node_masks_secret_env_outputs_and_excludes_from_draft_vars(
-            self, service: WorkflowService, sqlite_engine: _workflow_service_Engine
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
         ) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
-            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
+            app = make_app(mode=AppMode.WORKFLOW)
+            account = make_account()
             node_id = "start-node"
-            draft_workflow = TestWorkflowAssociatedDataFactory.create_workflow(
-                workflow_id="wf-1",
-                tenant_id="tenant-1",
-                app_id="app-1",
+            draft_workflow = make_workflow(
+                app_id=app.id,
+                tenant_id=app.tenant_id,
                 graph={
                     "nodes": [
                         {
                             "id": node_id,
-                            "data": {"type": BuiltinNodeTypes.START, "title": "Start", "variables": []},
+                            "data": {
+                                "type": BuiltinNodeTypes.START,
+                                "title": "Start",
+                                "variables": [
+                                    {
+                                        "variable": "query",
+                                        "label": "Query",
+                                        "type": "text-input",
+                                        "required": False,
+                                    }
+                                ],
+                            },
                         }
                     ],
                     "edges": [],
@@ -3970,61 +3984,20 @@ class TestWorkflowServiceCases:
                 encrypt_secret=lambda token: f"ciphertext:{token}",
             )
 
+            def decrypt_token(*, tenant_id: str, token: str) -> str:
+                del tenant_id
+                return token.removeprefix("ciphertext:")
+
+            monkeypatch.setattr(encrypter, "decrypt_token", decrypt_token)
+
+            flask_app = Flask(__name__)
+            flask_app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
+            db.init_app(flask_app)
             with (
-                patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
-                patch("services.workflow_service.WorkflowDraftVariableService"),
-                patch("services.workflow_service.StartNodeData"),
-                patch(
-                    "services.workflow_service._rebuild_file_for_user_inputs_in_start_node",
-                    side_effect=lambda **kwargs: kwargs["user_inputs"],
-                ),
-                patch("services.workflow_service._setup_variable_pool"),
-                patch("services.workflow_service.DraftVarLoader"),
-                patch("services.workflow_service.WorkflowEntry.single_step_run") as mock_run,
-                patch.object(
-                    WorkflowRepositoryFactory,
-                    "create_workflow_node_execution_repository",
-                ) as create_node_repository,
-                patch("services.workflow_service.DraftVariableSaver") as mock_saver_cls,
-                patch("services.workflow_service.enqueue_draft_node_execution_trace") as mock_trace,
-                patch("services.workflow_service.storage"),
+                flask_app.app_context(),
+                patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
             ):
-                mock_node = MagicMock()
-                mock_node.node_type = BuiltinNodeTypes.START
-                mock_node.title = "Start Node"
-                mock_run_result = NodeRunResult(
-                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                    inputs={"query": "hello"},
-                    outputs={
-                        "env.api_key": "sk-top-secret-123",
-                        "env.region": "eu",
-                        "query": "hello",
-                    },
-                )
-                mock_event = NodeRunSucceededEvent(
-                    id=str(uuid.uuid4()),
-                    node_id=node_id,
-                    node_type=BuiltinNodeTypes.START,
-                    node_run_result=mock_run_result,
-                    start_at=naive_utc_now(),
-                )
-                mock_run.return_value = (mock_node, [mock_event])
-
-                saved_executions: list[WorkflowNodeExecution] = []
-                mock_repo = MagicMock()
-                mock_repo.save_synchronously.side_effect = lambda execution: saved_executions.append(execution)
-                create_node_repository.return_value = mock_repo
-
-                service._node_execution_service_repo = MagicMock()
-                mock_execution_record = MagicMock()
-                mock_execution_record.node_type = BuiltinNodeTypes.START
-                mock_execution_record.node_id = node_id
-                mock_execution_record.load_full_outputs.side_effect = lambda _session, _storage: dict(
-                    saved_executions[-1].outputs or {}
-                )
-                service._node_execution_service_repo.get_execution_by_id.return_value = mock_execution_record
-
-                service.run_draft_workflow_node(
+                execution = service.run_draft_workflow_node(
                     app_model=app,
                     draft_workflow=draft_workflow,
                     account=account,
@@ -4035,21 +4008,27 @@ class TestWorkflowServiceCases:
                     knowledge_retrieval=make_knowledge_retriever(),
                 )
 
-                assert len(saved_executions) == 1
-                stored_outputs = saved_executions[0].outputs or {}
-                assert stored_outputs["env.api_key"] == encrypter.full_mask_token()
-                assert stored_outputs["env.region"] == "eu"
-                assert stored_outputs["query"] == "hello"
-                assert "sk-top-secret-123" not in json.dumps(stored_outputs)
+            stored_outputs = execution.outputs_dict or {}
+            assert stored_outputs["env.api_key"] == encrypter.full_mask_token()
+            assert stored_outputs["env.region"] == "eu"
+            assert stored_outputs["query"] == "hello"
+            assert "sk-top-secret-123" not in json.dumps(stored_outputs)
 
-                saved_draft_outputs = mock_saver_cls.return_value.save.call_args.kwargs["outputs"]
-                assert "env.api_key" not in saved_draft_outputs
-                assert saved_draft_outputs["env.region"] == "eu"
-                assert saved_draft_outputs["query"] == "hello"
+            sqlite_session.expunge_all()
+            saved_vars = sqlite_session.scalars(
+                select(WorkflowDraftVariable).where(
+                    WorkflowDraftVariable.app_id == app.id,
+                    WorkflowDraftVariable.user_id == account.id,
+                )
+            ).all()
+            saved_env_names = {var.name for var in saved_vars if var.node_id == "env"}
+            assert "api_key" not in saved_env_names
+            assert "region" in saved_env_names
+            assert all("sk-top-secret-123" not in var.value for var in saved_vars)
 
-                trace_outputs = mock_trace.call_args.kwargs["outputs"]
-                assert trace_outputs["env.api_key"] == encrypter.full_mask_token()
-                assert "sk-top-secret-123" not in json.dumps(trace_outputs)
+            trace_outputs = trace.call_args.kwargs["outputs"]
+            assert trace_outputs["env.api_key"] == encrypter.full_mask_token()
+            assert "sk-top-secret-123" not in json.dumps(trace_outputs)
 
         def test_run_draft_workflow_node_should_execute_non_start_node_successfully(
             self, service: WorkflowService, sqlite_engine: _workflow_service_Engine
