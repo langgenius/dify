@@ -9,7 +9,7 @@ import type {
 } from '@/app/components/workflow/types'
 import { getInputVars } from '@/app/components/base/prompt-editor/constants'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
-import { isENV } from '../../_base/components/variable/utils'
+import { isENV } from '../../_base/components/variable/var-prefix'
 import { Type } from '../../llm/types'
 import { getHumanInputFormDependencySelectors, isOutput } from '../utils'
 

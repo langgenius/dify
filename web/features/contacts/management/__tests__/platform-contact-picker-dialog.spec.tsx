@@ -1,12 +1,14 @@
 import type { OrganizationCandidate } from '@dify/contracts/api/console/workspaces/types.gen'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { QueryClient, QueryClientProvider, useIsMutating } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { ContactsManagementProvider } from '../composition'
-import { PlatformContactPickerDialog } from '../platform-contact-picker-dialog'
+import { PlatformContactPickerDialogContent } from '../platform-contact-picker-dialog'
 import { alice, managerContext } from './fixtures/data'
 
 const api = vi.hoisted(() => ({ candidates: vi.fn(), existing: vi.fn(), add: vi.fn() }))
@@ -28,13 +30,27 @@ function setup() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   function Host() {
-    const [open, setOpen] = useState(false)
+    const [dialog] = useState(() => createDialogHandle())
+    const busy =
+      useIsMutating({
+        mutationKey: consoleQuery.workspaces.current.humanInput.v2.contacts.platform.post.key({
+          type: 'mutation',
+        }),
+      }) > 0
     return (
       <>
-        <button type="button" onClick={() => setOpen(true)}>
-          Open picker
-        </button>
-        <PlatformContactPickerDialog open={open} onOpenChange={setOpen} />
+        <DialogTrigger handle={dialog}>Open picker</DialogTrigger>
+        <Dialog
+          handle={dialog}
+          disablePointerDismissal={busy}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen && details.reason !== 'imperative-action' && busy) {
+              details.cancel()
+            }
+          }}
+        >
+          <PlatformContactPickerDialogContent onClose={() => dialog.close()} />
+        </Dialog>
       </>
     )
   }

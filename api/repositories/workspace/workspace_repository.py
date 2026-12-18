@@ -60,6 +60,22 @@ from services.workspace.member_service import WorkspaceMemberQuery
 from services.workspace.service import WorkspaceQuery, WorkspaceStore
 
 
+def active_member_query(workspace_id: str, account_id: str) -> Select[tuple[TenantAccountRole]]:
+    """Select the role only for a live account with a membership in this open workspace."""
+    return (
+        select(TenantAccountJoin.role)
+        .select_from(TenantAccountJoin)
+        .join(Account, Account.id == TenantAccountJoin.account_id)
+        .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+        .where(
+            TenantAccountJoin.tenant_id == workspace_id,
+            TenantAccountJoin.account_id == account_id,
+            Account.status == AccountStatus.ACTIVE,
+            Tenant.status == TenantStatus.NORMAL,
+        )
+    )
+
+
 class WorkspaceRepository(
     WorkspaceStore,
     WorkspaceQuery,
@@ -491,17 +507,7 @@ class WorkspaceRepository(
     def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None:
         """Return the current role only for an active account in an open workspace."""
         with self._session_factory() as session:
-            return session.scalar(
-                select(TenantAccountJoin.role)
-                .join(Account, Account.id == TenantAccountJoin.account_id)
-                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
-                .where(
-                    TenantAccountJoin.tenant_id == workspace_id,
-                    TenantAccountJoin.account_id == account_id,
-                    Account.status == AccountStatus.ACTIVE,
-                    Tenant.status == TenantStatus.NORMAL,
-                )
-            )
+            return session.scalar(active_member_query(workspace_id, account_id))
 
     def get_legacy_role(self, *, workspace_id: str, account_id: str) -> str | None:
         """Return one member's role without loading the whole workspace roster."""

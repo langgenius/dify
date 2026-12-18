@@ -1,5 +1,7 @@
 'use client'
 
+import type { InputProps } from '@langgenius/dify-ui/input'
+import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -93,7 +95,7 @@ function EnvEditorScope({
 }: {
   editable?: boolean
   scope: EnvScope
-  onChange?: (scope: EnvScope) => void
+  onChange?: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
 }) {
   const { t } = useTranslation(['agentV2'])
 
@@ -108,10 +110,10 @@ function EnvEditorScope({
   return (
     <Select<EnvScope>
       value={scope}
-      onValueChange={(nextValue) => {
+      onValueChange={(nextValue, eventDetails) => {
         if (!nextValue) return
 
-        onChange?.(nextValue)
+        onChange?.(nextValue, eventDetails)
       }}
     >
       <SelectTrigger
@@ -162,12 +164,11 @@ function EnvEditorInput({
   shouldFocus,
   value,
   onValueChange,
-}: {
+}: Pick<InputProps, 'onValueChange'> & {
   'aria-label': string
   placeholder: string
   shouldFocus?: boolean
   value: string
-  onValueChange: (value: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -204,9 +205,9 @@ function EnvEditorRow({
   editable?: boolean
   isHighlighted?: boolean
   onDelete: () => void
-  onKeyChange?: (key: string) => void
-  onScopeChange: (scope: EnvScope) => void
-  onValueChange?: (value: string) => void
+  onKeyChange?: InputProps['onValueChange']
+  onScopeChange: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
+  onValueChange?: InputProps['onValueChange']
   showScope?: boolean
 }) {
   const { t } = useTranslation(['agentV2'])
@@ -239,7 +240,7 @@ function EnvEditorRow({
             )}
             shouldFocus={autoFocusField === 'key'}
             value={variable.key}
-            onValueChange={onKeyChange ?? (() => {})}
+            onValueChange={onKeyChange}
           />
         ) : (
           <span
@@ -261,7 +262,7 @@ function EnvEditorRow({
             )}
             shouldFocus={autoFocusField === 'value'}
             value={displayedValue}
-            onValueChange={onValueChange ?? (() => {})}
+            onValueChange={onValueChange}
           />
         ) : (
           <span className="min-w-0 truncate px-3 system-xs-regular text-text-secondary">

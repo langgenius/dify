@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Pengaturan inline",
   "nodes.agent.roster.inlineSetup.type": "Hanya di simpul ini",
   "nodes.agent.roster.makeCopy": "Buat salinan",
-  "nodes.agent.roster.more": "Tindakan agen lainnya",
   "nodes.agent.roster.openPanel": "Buka detail {{name}}",
   "nodes.agent.roster.panelLabel": "Detail {{name}}",
   "nodes.agent.sessionContinuity.description": "Saat aktif, agen menyimpan riwayatnya dalam obrolan ini. Saat nonaktif, agen memulai sesi baru untuk setiap pesan pengguna.",
