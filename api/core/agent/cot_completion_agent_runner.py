@@ -1,4 +1,5 @@
 import json
+import re
 from typing import override
 
 from core.agent.cot_agent_runner import CotAgentRunner
@@ -9,6 +10,12 @@ from graphon.model_runtime.entities.message_entities import (
     UserPromptMessage,
 )
 from graphon.model_runtime.utils.encoders import jsonable_encoder
+
+
+def _replace_placeholders(template: str, replacements: dict[str, str]) -> str:
+    """Replace placeholders in a single pass so substituted values are never re-expanded."""
+    pattern = re.compile("|".join(re.escape(key) for key in replacements))
+    return pattern.sub(lambda match: replacements[match.group(0)], template)
 
 
 class CotCompletionAgentRunner(CotAgentRunner):
@@ -23,10 +30,13 @@ class CotCompletionAgentRunner(CotAgentRunner):
             raise ValueError("prompt entity is not set")
         first_prompt = prompt_entity.first_prompt
 
-        system_prompt = (
-            first_prompt.replace("{{instruction}}", self._instruction)
-            .replace("{{tools}}", json.dumps(jsonable_encoder(self._prompt_messages_tools)))
-            .replace("{{tool_names}}", ", ".join([tool.name for tool in self._prompt_messages_tools]))
+        system_prompt = _replace_placeholders(
+            first_prompt,
+            {
+                "{{instruction}}": self._instruction,
+                "{{tools}}": json.dumps(jsonable_encoder(self._prompt_messages_tools)),
+                "{{tool_names}}": ", ".join([tool.name for tool in self._prompt_messages_tools]),
+            },
         )
 
         return system_prompt
@@ -81,11 +91,15 @@ class CotCompletionAgentRunner(CotAgentRunner):
         # query messages
         query_prompt = f"Question: {self._query}"
 
-        # join all messages
-        prompt = (
-            system_prompt.replace("{{historic_messages}}", historic_prompt)
-            .replace("{{agent_scratchpad}}", assistant_prompt)
-            .replace("{{query}}", query_prompt)
+        # join all messages in a single pass so literal {{query}} / {{agent_scratchpad}}
+        # in historic answers or scratchpad output are never substituted
+        prompt = _replace_placeholders(
+            system_prompt,
+            {
+                "{{historic_messages}}": historic_prompt,
+                "{{agent_scratchpad}}": assistant_prompt,
+                "{{query}}": query_prompt,
+            },
         )
 
         return [UserPromptMessage(content=prompt)]
