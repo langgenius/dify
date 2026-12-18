@@ -598,6 +598,29 @@ describe('initialNodes', () => {
     )
   })
 
+  it('assigns stable IDs to imported edges without overwriting existing or parallel edges', () => {
+    const nodes = [createNode({ id: 'a' }), createNode({ id: 'b' })]
+    const missing = createEdge({ source: 'a', target: 'b' })
+    Reflect.deleteProperty(missing, 'id')
+    const edges = [
+      missing,
+      createEdge({ id: '', source: 'a', target: 'b' }),
+      createEdge({ id: 'a-source-b-target', source: 'a', target: 'b' }),
+      { ...missing, sourceHandle: 'false' },
+    ]
+
+    const ids = initialEdges(edges, nodes).map((edge) => edge.id)
+
+    expect(ids).toEqual([
+      'a-source-b-target-1',
+      'a-source-b-target-2',
+      'a-source-b-target',
+      'a-false-b-target',
+    ])
+    expect(initialEdges(edges, nodes).map((edge) => edge.id)).toEqual(ids)
+    expect(missing).not.toHaveProperty('id')
+  })
+
   it('should set default sourceHandle and targetHandle', () => {
     const nodes = [
       createNode({ id: 'a', data: { type: BlockEnum.Start, title: '', desc: '' } }),

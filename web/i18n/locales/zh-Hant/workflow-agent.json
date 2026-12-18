@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "內聯設定",
   "nodes.agent.roster.inlineSetup.type": "僅在此節點中",
   "nodes.agent.roster.makeCopy": "建立副本",
-  "nodes.agent.roster.more": "更多 Agent 操作",
   "nodes.agent.roster.openPanel": "開啟 {{name}} 詳情",
   "nodes.agent.roster.panelLabel": "{{name}} 詳情",
   "nodes.agent.sessionContinuity.description": "開啟時，Agent 會保留目前聊天中的歷史。關閉時，每則使用者訊息都會開啟新的工作階段。",

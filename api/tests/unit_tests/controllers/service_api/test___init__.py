@@ -1,12 +1,15 @@
 """OpenAPI JSON rendering tests for Flask-RESTX API blueprints."""
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from flask import Blueprint, Flask
+from pydantic.json_schema import JsonSchemaValue
 
+from constants.audio import AUDIO_MIME_TYPES
 from tests.unit_tests.conftest import app as app  # noqa: PLC0414
 
 
@@ -101,10 +104,10 @@ def _schema_refs(value: object) -> set[str]:
     return refs
 
 
-def _parameters_by_name(operation: dict[str, object]) -> dict[str, dict[str, object]]:
+def _parameters_by_name(operation: dict[str, object]) -> dict[str, JsonSchemaValue]:
     parameters = operation.get("parameters", [])
     assert isinstance(parameters, list)
-    result: dict[str, dict[str, object]] = {}
+    result: dict[str, JsonSchemaValue] = {}
     for parameter in parameters:
         if not isinstance(parameter, dict):
             continue
@@ -125,7 +128,7 @@ def _get_operations(payload: dict[str, object]) -> Iterator[tuple[str, dict[str,
             yield path, operation
 
 
-def _multipart_form_schema(operation: dict[str, object]) -> dict[str, object]:
+def _multipart_form_schema(operation: dict[str, object]) -> JsonSchemaValue:
     request_body = operation.get("requestBody")
     assert isinstance(request_body, dict)
     content = request_body.get("content")
@@ -137,25 +140,7 @@ def _multipart_form_schema(operation: dict[str, object]) -> dict[str, object]:
     return schema
 
 
-def _properties(schema: dict[str, object]) -> dict[str, object]:
-    properties = schema.get("properties", {})
-    assert isinstance(properties, dict)
-    return properties
-
-
-def _required(schema: dict[str, object]) -> list[object]:
-    required = schema.get("required", [])
-    assert isinstance(required, list)
-    return required
-
-
-def _parameter_schema(parameter: dict[str, object]) -> dict[str, object]:
-    schema = parameter.get("schema")
-    assert isinstance(schema, dict)
-    return schema
-
-
-def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) -> dict[str, object]:
+def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) -> JsonSchemaValue:
     request_body = operation.get("requestBody")
     assert isinstance(request_body, dict)
     content = request_body.get("content")
@@ -170,9 +155,7 @@ def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) 
         schema_name = ref.removeprefix("#/components/schemas/")
         components = payload["components"]
         assert isinstance(components, dict)
-        schemas = components["schemas"]
-        assert isinstance(schemas, dict)
-        resolved = schemas[schema_name]
+        resolved = components["schemas"][schema_name]
         assert isinstance(resolved, dict)
         return resolved
 
@@ -307,9 +290,11 @@ def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: 
     required_fields = _json_body_schema(payload, preview)["required"]
     assert isinstance(required_fields, list)
     assert "text" in required_fields
-    assert _response_content_types(preview) == set(SUPPORTED_TTS_AUDIO_MIME_TYPES)
-    for media in preview["responses"]["200"]["content"].values():
-        assert media["schema"] == {"type": "string", "format": "binary"}
+    assert _response_content_types(preview) == {*SUPPORTED_TTS_AUDIO_MIME_TYPES, "application/json"}
+    content = preview["responses"]["200"]["content"]
+    assert content["application/json"]["schema"] == {"type": "null"}
+    for media_type in SUPPORTED_TTS_AUDIO_MIME_TYPES:
+        assert content[media_type]["schema"] == {"type": "string", "format": "binary"}
     for status in ("400", "403", "404"):
         assert _response_content_types(preview, status) == {"application/json"}
 
@@ -380,7 +365,7 @@ def test_console_segment_mutation_contracts_survive_admission(openapi_json: Open
     assert {status for status in delete_operation["responses"] if status.startswith("2")} == {"204"}
     parameters = _parameters_by_name(delete_operation)
     assert parameters["segment_id"]["in"] == "query"
-    assert _parameter_schema(parameters["segment_id"])["type"] == "array"
+    assert parameters["segment_id"]["schema"]["type"] == "array"
 
 
 def test_service_document_file_routes_document_multipart_form_data(openapi_json: OpenAPIJSONLoader) -> None:
@@ -464,8 +449,8 @@ def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAP
     )
     for path, method in required_json_user_operations:
         schema = _json_body_schema(payload, paths[path][method])
-        assert _properties(schema)["user"] == USER_PROPERTY_SCHEMA
-        assert "user" in _required(schema)
+        assert schema["properties"]["user"] == USER_PROPERTY_SCHEMA
+        assert "user" in schema["required"]
 
     for path in ("/chat-messages", "/workflows/run", "/workflows/{workflow_id}/run"):
         rate_limit_description = paths[path]["post"]["responses"]["429"]["description"]
@@ -480,10 +465,8 @@ def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAP
     }
     for path, expected_behavior in task_stop_user_descriptions.items():
         schema = _json_body_schema(payload, paths[path]["post"])
-        user_property = _properties(schema)["user"]
-        assert isinstance(user_property, dict)
-        assert expected_behavior in user_property["description"]
-        assert "user" in _required(schema)
+        assert expected_behavior in schema["properties"]["user"]["description"]
+        assert "user" in schema["required"]
         assert "404" not in paths[path]["post"]["responses"]
 
     optional_json_user_operations = (
@@ -494,8 +477,8 @@ def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAP
     )
     for path, method in optional_json_user_operations:
         schema = _json_body_schema(payload, paths[path][method])
-        assert _properties(schema)["user"] == USER_PROPERTY_SCHEMA
-        assert "user" not in _required(schema)
+        assert schema["properties"]["user"] == USER_PROPERTY_SCHEMA
+        assert "user" not in schema.get("required", [])
 
     messages_params = _parameters_by_name(paths["/messages"]["get"])
     assert messages_params["user"]["in"] == "query"
@@ -515,22 +498,21 @@ def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPI
     for path in ("/files/upload", "/audio-to-text"):
         schema = _multipart_form_schema(paths[path]["post"])
         if path == "/audio-to-text":
-            assert _properties(schema)["file"] == {
-                "description": (
-                    "Audio file to transcribe. Supported MIME types: `audio/mp3`, `audio/mpga`, `audio/m4a`, "
-                    "`audio/x-m4a`, `audio/wav`, and `audio/amr`. File size limit is `30 MB`."
-                ),
-                "format": "binary",
-                "type": "string",
-            }
+            file = schema["properties"]["file"]
+            assert file["format"] == "binary"
+            assert file["type"] == "string"
+            assert {"audio/mpeg", "audio/x-wav", "audio/mp4"}.issubset(AUDIO_MIME_TYPES)
+            for description in (paths[path]["post"]["description"], file["description"]):
+                assert "30 MiB" in description
+                assert set(re.findall(r"`(audio/[^`]+)`", description)) == set(AUDIO_MIME_TYPES)
         else:
-            assert _properties(schema)["file"] == GENERIC_FILE_SCHEMA
-        assert _properties(schema)["user"] == USER_PROPERTY_SCHEMA
+            assert schema["properties"]["file"] == GENERIC_FILE_SCHEMA
+        assert schema["properties"]["user"] == USER_PROPERTY_SCHEMA
         assert schema["required"] == ["file"]
 
     pipeline_schema = _multipart_form_schema(paths["/datasets/pipeline/file-upload"]["post"])
-    assert _properties(pipeline_schema)["file"] == GENERIC_FILE_SCHEMA
-    assert _required(pipeline_schema) == ["file"]
+    assert pipeline_schema["properties"]["file"] == GENERIC_FILE_SCHEMA
+    assert pipeline_schema["required"] == ["file"]
 
 
 def test_service_openapi_documents_non_json_response_media_types(openapi_json: OpenAPIJSONLoader) -> None:
@@ -544,7 +526,10 @@ def test_service_openapi_documents_non_json_response_media_types(openapi_json: O
         "text/event-stream",
     }
     assert _response_content_types(paths["/workflow/{workflow_run_id}/events"]["get"]) == {"text/event-stream"}
-    assert _response_content_types(paths["/text-to-audio"]["post"]) == {
+    speech = paths["/text-to-audio"]["post"]
+    assert speech["responses"]["200"]["content"]["application/json"]["schema"] == {"type": "null"}
+    assert _response_content_types(speech) == {
+        "application/json",
         "audio/aac",
         "audio/flac",
         "audio/mp4",
@@ -600,13 +585,13 @@ def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLo
     paths = payload["paths"]
 
     annotation_params = _parameters_by_name(paths["/apps/annotation-reply/{action}"]["post"])
-    assert _parameter_schema(annotation_params["action"])["enum"] == ["disable", "enable"]
+    assert annotation_params["action"]["schema"]["enum"] == ["disable", "enable"]
 
     document_status_params = _parameters_by_name(paths["/datasets/{dataset_id}/documents/status/{action}"]["patch"])
-    assert _parameter_schema(document_status_params["action"])["enum"] == ["archive", "disable", "enable", "un_archive"]
+    assert document_status_params["action"]["schema"]["enum"] == ["archive", "disable", "enable", "un_archive"]
 
     metadata_params = _parameters_by_name(paths["/datasets/{dataset_id}/metadata/built-in/{action}"]["post"])
-    assert _parameter_schema(metadata_params["action"])["enum"] == ["disable", "enable"]
+    assert metadata_params["action"]["schema"]["enum"] == ["disable", "enable"]
 
 
 def test_service_openapi_documents_conditional_payload_schemas(openapi_json: OpenAPIJSONLoader) -> None:
@@ -616,17 +601,14 @@ def test_service_openapi_documents_conditional_payload_schemas(openapi_json: Ope
     paths = payload["paths"]
 
     rename_schema = _json_body_schema(payload, paths["/conversations/{conversation_id}/name"]["post"])
-    rename_branches = rename_schema["anyOf"]
-    assert isinstance(rename_branches, list)
-    auto_generate_branch, manual_name_branch = rename_branches
+    auto_generate_branch, manual_name_branch = rename_schema["anyOf"]
     assert auto_generate_branch["properties"]["auto_generate"]["enum"] == [True]
     assert auto_generate_branch["required"] == ["auto_generate"]
     assert manual_name_branch["properties"]["auto_generate"]["enum"] == [False]
     assert manual_name_branch["properties"]["name"]["pattern"] == r".*\S.*"
     assert manual_name_branch["required"] == ["name"]
-    for branch in rename_branches:
-        assert isinstance(branch, dict)
-        assert _properties(branch)["user"] == USER_PROPERTY_SCHEMA
+    for branch in rename_schema["anyOf"]:
+        assert branch["properties"]["user"] == USER_PROPERTY_SCHEMA
 
     document_update_schema = payload["components"]["schemas"]["DocumentTextUpdate"]
     with_text_branch, without_text_branch = document_update_schema["anyOf"]
@@ -807,9 +789,7 @@ def test_console_account_profile_patch_without_legacy_update_routes(openapi_json
     assert profile_patch_schema["type"] == "object"
     assert profile_patch_schema["additionalProperties"] is False
     assert "required" not in profile_patch_schema
-    name_property = _properties(profile_patch_schema)["name"]
-    assert isinstance(name_property, dict)
-    assert name_property["type"] == "string"
+    assert profile_patch_schema["properties"]["name"]["type"] == "string"
 
     for path in (
         "/account/name",

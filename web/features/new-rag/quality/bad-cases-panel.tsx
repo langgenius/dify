@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { GoldenQuestionDraft } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator } from '@langgenius/dify-ui/menu'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -17,7 +18,7 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeRetrievalTestPath } from '../routes'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
-import { GoldenQuestionDialog } from './golden-question-dialog'
+import { GoldenQuestionDialogContent } from './golden-question-dialog'
 import {
   formatQualityUpdatedAt,
   goldenQuestionPayload,
@@ -88,12 +89,16 @@ type BadCasePromotionSession = {
   value: GoldenQuestionDraft
 }
 
-function BadCasePromotionDialog({
-  onOpenChange,
+function BadCasePromotionContent({
+  onClose,
+  onPendingChange,
+  promotedGoldenQuestionIdsRef,
   session,
 }: {
-  onOpenChange: (session: BadCasePromotionSession | undefined) => void
-  session?: BadCasePromotionSession
+  onClose: () => void
+  onPendingChange: (pending: boolean) => void
+  promotedGoldenQuestionIdsRef: React.RefObject<Map<string, string>>
+  session: BadCasePromotionSession
 }) {
   const { t } = useTranslation(['dataset', 'knowledgeQuality'])
   const { space } = useKnowledgeSpace()
@@ -101,7 +106,6 @@ function BadCasePromotionDialog({
   const queryClient = useQueryClient()
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
-  const promotedGoldenQuestionIdsRef = useRef(new Map<string, string>())
   const createGoldenMutation = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.post.mutationOptions({
       meta: { errorToast: false },
@@ -121,10 +125,6 @@ function BadCasePromotionDialog({
     ),
   )
 
-  const close = () => {
-    setError(undefined)
-    onOpenChange(undefined)
-  }
   const getBadCase = (badCaseId: string) =>
     consoleClient.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.get({
       params: { bad_case_id: badCaseId, control_space_id: knowledgeSpaceId },
@@ -151,9 +151,9 @@ function BadCasePromotionDialog({
   }
 
   const submit = async (draft: GoldenQuestionDraft) => {
-    if (!session) return
     setError(undefined)
     setSubmitting(true)
+    onPendingChange(true)
     try {
       const badCase = await getBadCase(session.id)
       let goldenQuestionId = promotedGoldenQuestionIdsRef.current.get(badCase.id)
@@ -183,34 +183,22 @@ function BadCasePromotionDialog({
         throw mutationError
       }
       toast.success(t(($) => $['qualityPage.promotedToast'], { ns: 'knowledgeQuality' }))
-      close()
-    } catch (error) {
-      setError(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
+      onClose()
+    } catch (mutationError) {
+      setError(getErrorMessage(mutationError) ?? t(($) => $.unknownError, { ns: 'dataset' }))
     } finally {
       setSubmitting(false)
+      onPendingChange(false)
     }
   }
 
   return (
-    <GoldenQuestionDialog
+    <GoldenQuestionDialogContent
       error={error}
-      initialValue={
-        session?.value ?? {
-          annotation: '',
-          expectedEvidenceIds: [],
-          matchPolicy: 'all',
-          question: '',
-          tags: [],
-        }
-      }
+      initialValue={session.value}
       knowledgeSpaceId={knowledgeSpaceId}
       mode="promote"
-      open={Boolean(session)}
       pending={submitting || createGoldenMutation.isPending || deleteGoldenMutation.isPending}
-      sessionKey={session?.id}
-      onOpenChange={(open) => {
-        if (!open && !submitting) close()
-      }}
       onSubmit={submit}
     />
   )
@@ -355,7 +343,9 @@ export function BadCasesPanel() {
   const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeQuality'])
   const { space } = useKnowledgeSpace()
   const knowledgeSpaceId = space.control_space_id
-  const [promotion, setPromotion] = useState<BadCasePromotionSession>()
+  const [promotionDialog] = useState(() => createDialogHandle<BadCasePromotionSession>())
+  const promotionPendingRef = useRef(false)
+  const promotedGoldenQuestionIdsRef = useRef(new Map<string, string>())
   const badCaseQueryOptions =
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.infiniteOptions({
       input: (pageParam) => ({
@@ -374,7 +364,7 @@ export function BadCasesPanel() {
   )
 
   const openPromotion = (item: KnowledgeFsBadCaseResponse) =>
-    setPromotion({
+    promotionDialog.openWithPayload({
       id: item.id,
       value: {
         annotation: '',
@@ -466,7 +456,29 @@ export function BadCasesPanel() {
         </div>
       )}
 
-      <BadCasePromotionDialog session={promotion} onOpenChange={setPromotion} />
+      <Dialog
+        handle={promotionDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && promotionPendingRef.current)
+            details.cancel()
+        }}
+      >
+        {({ payload }) => (
+          <DialogContent className="w-140">
+            {payload && (
+              <BadCasePromotionContent
+                promotedGoldenQuestionIdsRef={promotedGoldenQuestionIdsRef}
+                session={payload}
+                onClose={() => promotionDialog.close()}
+                onPendingChange={(pending) => {
+                  promotionPendingRef.current = pending
+                }}
+              />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
     </>
   )
 }

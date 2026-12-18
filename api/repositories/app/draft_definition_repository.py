@@ -12,6 +12,7 @@ from typing import Any, override
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants import HIDDEN_VALUE
 from factories import variable_factory
 from graphon.variables import SecretVariable, VariableBase
 from graphon.variables.exc import VariableError
@@ -53,9 +54,23 @@ class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
     def replace_environment_variables(
         self, target: DraftDefinitionTarget, definitions: Sequence[VariableDefinition]
     ) -> None:
-        variables = _build(definitions, variable_factory.build_environment_variable_from_mapping)
+        """Replace all environment variables on the draft workflow.
+
+        Preconditions: ``target`` scopes the workspace, app, and editor; ``definitions`` is a
+        sequence of variable mappings (echoed masked secret tokens are normalized to
+        ``HIDDEN_VALUE`` before validation).
+        Postconditions: locks the draft row when preserving any stored secret, writes the
+        normalized variables in one transaction, preserves stored secret values/ciphertexts for
+        masked secrets, and raises ``InvalidVariableDefinitionError`` or ``AppDraftMissingError``
+        without modifying the draft on failure.
+        """
+        normalized = Workflow.normalize_environment_variable_mappings(definitions)
+        variables = _build(normalized, variable_factory.build_environment_variable_from_mapping)
         if any(not variable.id for variable in variables):
             raise InvalidVariableDefinitionError("environment variable require a unique id")
+        has_preserved_secret = any(
+            isinstance(variable, SecretVariable) and variable.value == HIDDEN_VALUE for variable in variables
+        )
         # Only secrets are encrypted, and a replacement stores exactly the submitted variables.
         encrypt_secret = (
             prepare_token_encryption(target.workspace_id)
@@ -63,7 +78,7 @@ class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
             else None
         )
         with self._session_factory.begin() as session:
-            workflow = _require_draft(session, target, for_update=False)
+            workflow = _require_draft(session, target, for_update=has_preserved_secret)
             workflow.set_environment_variables(variables, encrypt_secret=encrypt_secret)
             _mark_edited(workflow, target)
 
@@ -71,7 +86,17 @@ class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
     def patch_environment_variables(
         self, target: DraftDefinitionTarget, upserts: Sequence[VariableDefinition], deleted_ids: Sequence[str]
     ) -> None:
-        variables = _build(upserts, variable_factory.build_environment_variable_from_mapping)
+        """Upsert and delete draft environment variables by identifier in one locked transaction.
+
+        Preconditions: ``target`` scopes the workspace, app, and editor; ``upserts`` is a sequence
+        of variable mappings (echoed masked secret tokens are normalized to ``HIDDEN_VALUE``).
+        Postconditions: locks the draft row with ``SELECT ... FOR UPDATE``, merges upserts and
+        deletions while preserving untouched variables and masked secret values/ciphertexts, and
+        raises ``InvalidVariableDefinitionError`` or ``AppDraftMissingError`` without modifying
+        the draft on failure.
+        """
+        normalized = Workflow.normalize_environment_variable_mappings(upserts)
+        variables = _build(normalized, variable_factory.build_environment_variable_from_mapping)
         # The merged result may keep stored secrets, which are encrypted again with the rest.
         encrypt_secret = prepare_token_encryption(target.workspace_id)
         with self._session_factory.begin() as session:

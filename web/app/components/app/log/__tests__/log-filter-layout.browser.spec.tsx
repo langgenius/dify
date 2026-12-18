@@ -1,100 +1,64 @@
-import type { ConversationWithSummary } from '@dify/contracts/api/console/apps/types.gen'
-import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
+import { page, userEvent } from 'vite-plus/test/browser'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { TEST_APP_ID } from '@/test/console/ids'
 import { setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import Logs from '../index'
+import { conversations, logListHandlers, renderLogs } from './log-list-fixtures'
 
-// boundary: Use the shipped toolbar copy because translation keys distort control widths.
-vi.mock('react-i18next', async (importOriginal) => {
-  const original = await importOriginal<typeof import('react-i18next')>()
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: appLogCopy } = await import('@/i18n/locales/en-US/app-log.json')
-  const { default: commonCopy } = await import('@/i18n/locales/en-US/common.json')
-  const translations = Object.fromEntries(
-    Object.entries({ appLog: appLogCopy, common: commonCopy }).flatMap(([namespace, copy]) =>
-      Object.entries(copy).map(([key, value]) => [`${namespace}.${key}`, value]),
-    ),
-  )
-  const mock = createReactI18nextMock(translations)
-  return {
-    ...original,
-    ...mock,
-    useTranslation: (...args: Parameters<typeof mock.useTranslation>) => ({
-      ...mock.useTranslation(...args),
-      ready: true,
-    }),
-  }
-})
+// boundary: Render real log labels so accessible names and layout reflect the shipped copy.
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-i18next')>()),
+  ...(await import('./log-list-i18n')).createLogListI18nMock(),
+}))
 
 // boundary: Resolve the docs link without the application locale provider.
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-const appId = 'b17e6dc9-0c14-4d34-b983-d7c0b7a60211'
-const sampleConversation: ConversationWithSummary = {
-  id: 'conversation-1',
-  name: 'How do I get a refund?',
-  summary: 'How do I get a refund?',
-  from_end_user_id: 'e0c627f9-78d3-4dce-86a0-a19e245f465b',
-  from_end_user_session_id: 'user-1024',
-  from_source: 'api',
-  annotated: false,
-  status: 'normal',
-  message_count: 2,
-  created_at: 1794951000,
-  updated_at: 1794951120,
-}
-
 setupFakeApi({
   console: {
     apps: {
       byAppId: {
-        annotations: { count: { get: () => ({ count: 0 }) } },
-        chatConversations: {
+        ...logListHandlers,
+        workflowAppLogs: {
           get: () => ({
-            data: [sampleConversation],
-            total: 1,
+            data: conversations.map(({ id, created_at }) => ({ id, created_at })),
+            total: 11,
             page: 1,
             limit: 10,
-            has_more: false,
+            has_more: true,
           }),
-          identityOptions: { get: () => ({ data: [] }) },
         },
       },
     },
   },
 })
 
+it.each(['advanced-chat', 'workflow'] as const)(
+  'keeps %s rows and pagination reachable when filters wrap in a short panel',
+  async (mode) => {
+    await page.viewport(320, 256)
+    const screen = await renderLogs(TEST_APP_ID, mode)
+    const heading = screen.getByRole('heading', { level: 1, name: appLog.title })
+    await expect.element(heading).toBeVisible()
+    await expect
+      .element(screen.getByText(mode === 'workflow' ? appLog.workflowSubtitle : appLog.description))
+      .toBeVisible()
+    const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+    const secondLog = screen.getByRole('table').getByRole('button').nth(1)
+    await expect.element(secondLog).toBeInTheDocument()
+    await userEvent.wheel(heading, { delta: { y: window.innerHeight } })
+    await expect.element(secondLog).toBeInViewport({ ratio: 1 })
+    await expect.element(pagination).toBeInViewport({ ratio: 1 })
+    await userEvent.wheel(secondLog, { delta: { y: -window.innerHeight } })
+    await expect.element(heading).toBeInViewport({ ratio: 1 })
+  },
+)
+
 it('keeps toolbar filter controls and Export logs visible without overlapping', async () => {
   await page.viewport(1280, 900)
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY' },
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <div className="min-h-dvh px-8 py-6">
-          <Logs
-            appDetail={createAppDetailFixture({
-              id: appId,
-              mode: 'advanced-chat',
-              name: 'Support Assistant',
-            })}
-          />
-        </div>
-      </UrlState>
-    </ConsoleProvider>,
-  )
+  const screen = await renderLogs('b17e6dc9-0c14-4d34-b983-d7c0b7a60211')
 
   await screen.getByRole('combobox', { name: appLog['filter.period.last7days'] }).click()
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
@@ -104,7 +68,7 @@ it('keeps toolbar filter controls and Export logs visible without overlapping', 
     screen.getByRole('button', { name: /^time\.picker\.startDate/ }),
     screen.getByRole('button', { name: /^time\.picker\.endDate/ }),
     screen.getByRole('combobox', {
-      name: `${appLog['table.header.status']} ${appLog['filter.annotation.all']}`,
+      name: `${appLog['filter.annotationStatus']} ${appLog['filter.annotation.all']}`,
     }),
     screen.getByRole('combobox', { name: appLog['table.header.endUser'] }),
     screen.getByPlaceholder(common['operation.search']),
