@@ -12,8 +12,8 @@ import {
   getNodeInfoById,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
-  isSystemVar,
 } from '../_base/components/variable/utils'
+import { isSystemVar } from '../_base/components/variable/var-prefix'
 
 const i18nPrefix = 'nodes.iteration'
 
