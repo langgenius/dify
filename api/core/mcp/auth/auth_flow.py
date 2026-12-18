@@ -362,9 +362,7 @@ def discover_oauth_metadata(
         (oauth_metadata, protected_resource_metadata, scope_hint)
     """
     # Discover Protected Resource Metadata
-    prm = discover_protected_resource_metadata(
-        resource_metadata_url, server_url, protocol_version, http_get=http_get
-    )
+    prm = discover_protected_resource_metadata(resource_metadata_url, server_url, protocol_version, http_get=http_get)
 
     # Get authorization server URL from PRM or use server URL
     auth_server_url = None
@@ -372,9 +370,7 @@ def discover_oauth_metadata(
         auth_server_url = prm.authorization_servers[0]
 
     # Discover OAuth Authorization Server Metadata
-    asm = discover_oauth_authorization_server_metadata(
-        auth_server_url, server_url, protocol_version, http_get=http_get
-    )
+    asm = discover_oauth_authorization_server_metadata(auth_server_url, server_url, protocol_version, http_get=http_get)
 
     return asm, prm, scope_hint
 

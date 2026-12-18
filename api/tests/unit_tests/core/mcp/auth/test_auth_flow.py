@@ -243,9 +243,7 @@ class TestOAuthDiscovery:
         client, requests = _client_with_outcomes([httpx.Response(404)])
 
         with client:
-            supported, auth_url = check_support_resource_discovery(
-                "https://api.example.com", http_get=client.get
-            )
+            supported, auth_url = check_support_resource_discovery("https://api.example.com", http_get=client.get)
 
         assert supported is False
         assert auth_url == ""
@@ -328,9 +326,7 @@ class TestOAuthDiscovery:
         client, requests = _client_with_outcomes([httpx.Response(404)] * 10)
 
         with client:
-            oauth_metadata, prm, scope = discover_oauth_metadata(
-                "https://api.example.com", http_get=client.get
-            )
+            oauth_metadata, prm, scope = discover_oauth_metadata("https://api.example.com", http_get=client.get)
 
         assert oauth_metadata is None
         assert prm is None
@@ -978,9 +974,7 @@ class TestAuthOrchestration:
         # Success on the first candidate URL
         client, requests = _client_with_outcomes([httpx.Response(200, json=prm_payload)])
         with client:
-            result = discover_protected_resource_metadata(
-                None, "https://api.example.com", http_get=client.get
-            )
+            result = discover_protected_resource_metadata(None, "https://api.example.com", http_get=client.get)
         assert result is not None
         assert result.resource == "https://api.example.com"
         assert len(requests) == 1
@@ -989,9 +983,7 @@ class TestAuthOrchestration:
         # 404 then success: the second well-known URL is tried after the first returns 404
         client, requests = _client_with_outcomes([httpx.Response(404), httpx.Response(200, json=prm_payload)])
         with client:
-            result = discover_protected_resource_metadata(
-                None, "https://api.example.com/path", http_get=client.get
-            )
+            result = discover_protected_resource_metadata(None, "https://api.example.com/path", http_get=client.get)
         assert result is not None
         assert result.resource == "https://api.example.com"
         assert len(requests) == 2
@@ -1023,9 +1015,7 @@ class TestAuthOrchestration:
         # Success on the first candidate URL
         client, requests = _client_with_outcomes([httpx.Response(200, json=asm_payload)])
         with client:
-            result = discover_oauth_authorization_server_metadata(
-                None, "https://api.example.com", http_get=client.get
-            )
+            result = discover_oauth_authorization_server_metadata(None, "https://api.example.com", http_get=client.get)
         assert result is not None
         assert result.authorization_endpoint == "https://auth.example.com/auth"
         assert len(requests) == 1
@@ -1046,17 +1036,13 @@ class TestAuthOrchestration:
         # ValidationError: every candidate URL returns invalid metadata
         client, _ = _client_with_outcomes([httpx.Response(200, json={"invalid": "data"})] * 10)
         with client:
-            result = discover_oauth_authorization_server_metadata(
-                None, "https://api.example.com", http_get=client.get
-            )
+            result = discover_oauth_authorization_server_metadata(None, "https://api.example.com", http_get=client.get)
         assert result is None
 
         # JSONDecodeError (non-JSON 200 response)
         client, _ = _client_with_outcomes([httpx.Response(200, content=b"not JSON")] * 10)
         with client:
-            result = discover_oauth_authorization_server_metadata(
-                None, "https://api.example.com", http_get=client.get
-            )
+            result = discover_oauth_authorization_server_metadata(None, "https://api.example.com", http_get=client.get)
         assert result is None
 
     def test_get_effective_scope(self) -> None:
@@ -1134,7 +1120,9 @@ class TestAuthOrchestration:
 
     def test_check_support_resource_discovery(self) -> None:
         # Case 1: authorization_servers (plural)
-        client, requests = _client_with_outcomes([httpx.Response(200, json={"authorization_servers": ["https://auth1"]})])
+        client, requests = _client_with_outcomes(
+            [httpx.Response(200, json={"authorization_servers": ["https://auth1"]})]
+        )
         with client:
             supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is True
