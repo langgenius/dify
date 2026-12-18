@@ -1,6 +1,7 @@
 """Unit tests for MCP OAuth authentication flow."""
 
 import json
+from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -62,9 +63,10 @@ class FakeRedisStateClient:
         self.get_calls: list[str] = []
         self.delete_calls: list[str] = []
 
-    def setex(self, name: str, time: int, value: str) -> None:
+    def setex(self, name: str, time: int, value: str) -> bool:
         self.values[name] = value
         self.setex_calls.append((name, time, value))
+        return True
 
     def get(self, name: str) -> str | None:
         self.get_calls.append(name)
@@ -76,6 +78,33 @@ class FakeRedisStateClient:
             self.values.pop(key, None)
             self.delete_calls.append(key)
         return len(keys)
+
+
+def _client_with_handler(
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> tuple[httpx.Client, list[httpx.Request]]:
+    """Build an httpx client whose transport records requests and returns canned responses."""
+    requests: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return handler(request)
+
+    return httpx.Client(transport=httpx.MockTransport(_handler)), requests
+
+
+def _client_with_outcomes(
+    outcomes: list[httpx.Response | httpx.RequestError],
+) -> tuple[httpx.Client, list[httpx.Request]]:
+    pending = iter(outcomes)
+
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        outcome = next(pending)
+        if isinstance(outcome, httpx.RequestError):
+            raise outcome
+        return outcome
+
+    return _client_with_handler(_handler)
 
 
 class TestPKCEGeneration:
@@ -189,46 +218,57 @@ class TestRedisStateManagement:
 class TestOAuthDiscovery:
     """Test OAuth discovery functions."""
 
-    @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery_success(self, mock_get: MagicMock) -> None:
+    def test_check_support_resource_discovery_success(self) -> None:
         """Test successful resource discovery check."""
-        mock_response = httpx.Response(200, json={"authorization_server_url": ["https://auth.example.com"]})
-        mock_get.return_value = mock_response
+        client, requests = _client_with_outcomes(
+            [httpx.Response(200, json={"authorization_server_url": ["https://auth.example.com"]})]
+        )
 
-        supported, auth_url = check_support_resource_discovery("https://api.example.com/endpoint")
+        with client:
+            supported, auth_url = check_support_resource_discovery(
+                "https://api.example.com/endpoint", http_get=client.get
+            )
 
         assert supported is True
         assert auth_url == "https://auth.example.com"
-        mock_get.assert_called_once_with(
-            "https://api.example.com/.well-known/oauth-protected-resource",
-            headers={"MCP-Protocol-Version": LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"},
-        )
+        assert len(requests) == 1
+        request = requests[0]
+        assert request.method == "GET"
+        assert str(request.url) == "https://api.example.com/.well-known/oauth-protected-resource"
+        assert request.headers["MCP-Protocol-Version"] == LATEST_PROTOCOL_VERSION
+        assert request.headers["User-Agent"] == "Dify"
 
-    @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery_not_supported(self, mock_get: MagicMock) -> None:
+    def test_check_support_resource_discovery_not_supported(self) -> None:
         """Test resource discovery not supported."""
-        mock_response = httpx.Response(404)
-        mock_get.return_value = mock_response
+        client, requests = _client_with_outcomes([httpx.Response(404)])
 
-        supported, auth_url = check_support_resource_discovery("https://api.example.com")
+        with client:
+            supported, auth_url = check_support_resource_discovery(
+                "https://api.example.com", http_get=client.get
+            )
 
         assert supported is False
         assert auth_url == ""
+        assert len(requests) == 1
 
-    @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery_with_query_fragment(self, mock_get: MagicMock) -> None:
+    def test_check_support_resource_discovery_with_query_fragment(self) -> None:
         """Test resource discovery with query and fragment."""
-        mock_response = httpx.Response(200, json={"authorization_server_url": ["https://auth.example.com"]})
-        mock_get.return_value = mock_response
+        client, requests = _client_with_outcomes(
+            [httpx.Response(200, json={"authorization_server_url": ["https://auth.example.com"]})]
+        )
 
-        supported, auth_url = check_support_resource_discovery("https://api.example.com/path?query=1#fragment")
+        with client:
+            supported, auth_url = check_support_resource_discovery(
+                "https://api.example.com/path?query=1#fragment", http_get=client.get
+            )
 
         assert supported is True
         assert auth_url == "https://auth.example.com"
-        mock_get.assert_called_once_with(
-            "https://api.example.com/.well-known/oauth-protected-resource?query=1#fragment",
-            headers={"MCP-Protocol-Version": LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"},
-        )
+        assert len(requests) == 1
+        request = requests[0]
+        assert str(request.url) == "https://api.example.com/.well-known/oauth-protected-resource?query=1#fragment"
+        assert request.headers["MCP-Protocol-Version"] == LATEST_PROTOCOL_VERSION
+        assert request.headers["User-Agent"] == "Dify"
 
     def test_discover_oauth_metadata_with_resource_discovery(self) -> None:
         """Test OAuth metadata discovery with resource discovery support."""
@@ -283,18 +323,18 @@ class TestOAuthDiscovery:
                 mock_prm.assert_called_once()
                 mock_asm.assert_called_once()
 
-    @patch("core.helper.ssrf_proxy.get")
-    def test_discover_oauth_metadata_not_found(self, mock_get: MagicMock) -> None:
+    def test_discover_oauth_metadata_not_found(self) -> None:
         """Test OAuth metadata discovery when not found."""
-        with patch("core.mcp.auth.auth_flow.check_support_resource_discovery") as mock_check:
-            mock_check.return_value = (False, "")
+        client, requests = _client_with_outcomes([httpx.Response(404)] * 10)
 
-            mock_response = httpx.Response(404)
-            mock_get.return_value = mock_response
+        with client:
+            oauth_metadata, prm, scope = discover_oauth_metadata(
+                "https://api.example.com", http_get=client.get
+            )
 
-            oauth_metadata, prm, scope = discover_oauth_metadata("https://api.example.com")
-
-            assert oauth_metadata is None
+        assert oauth_metadata is None
+        assert prm is None
+        assert all(request.method == "GET" for request in requests)
 
 
 class TestAuthorizationFlow:
@@ -929,73 +969,94 @@ class TestAuthOrchestration:
         assert "https://api.example.com/.well-known/oauth-authorization-server/tenant" in urls
         assert "https://api.example.com/tenant/.well-known/openid-configuration" in urls
 
-    @patch("core.helper.ssrf_proxy.get")
-    def test_discover_protected_resource_metadata(self, mock_get: MagicMock) -> None:
-        # Success
-        mock_response = httpx.Response(
-            200,
-            json={
-                "resource": "https://api.example.com",
-                "authorization_servers": ["https://auth"],
-            },
-        )
-        mock_get.return_value = mock_response
-        result = discover_protected_resource_metadata(None, "https://api.example.com")
+    def test_discover_protected_resource_metadata(self) -> None:
+        prm_payload = {
+            "resource": "https://api.example.com",
+            "authorization_servers": ["https://auth"],
+        }
+
+        # Success on the first candidate URL
+        client, requests = _client_with_outcomes([httpx.Response(200, json=prm_payload)])
+        with client:
+            result = discover_protected_resource_metadata(
+                None, "https://api.example.com", http_get=client.get
+            )
         assert result is not None
         assert result.resource == "https://api.example.com"
+        assert len(requests) == 1
+        assert str(requests[0].url) == "https://api.example.com/.well-known/oauth-protected-resource"
 
-        # 404 then Success
-        res404 = httpx.Response(404)
-        mock_get.side_effect = [res404, mock_response]
-        result = discover_protected_resource_metadata(None, "https://api.example.com/path")
+        # 404 then success: the second well-known URL is tried after the first returns 404
+        client, requests = _client_with_outcomes([httpx.Response(404), httpx.Response(200, json=prm_payload)])
+        with client:
+            result = discover_protected_resource_metadata(
+                None, "https://api.example.com/path", http_get=client.get
+            )
         assert result is not None
         assert result.resource == "https://api.example.com"
+        assert len(requests) == 2
+        assert str(requests[0].url) == "https://api.example.com/.well-known/oauth-protected-resource/path"
+        assert str(requests[1].url) == "https://api.example.com/.well-known/oauth-protected-resource"
+        assert requests[0].method == "GET"
+        assert requests[0].headers["MCP-Protocol-Version"] == LATEST_PROTOCOL_VERSION
 
-        # Error handling
-        mock_get.side_effect = httpx.RequestError("Error")
-        result = discover_protected_resource_metadata(None, "https://api.example.com")
+        # RequestError: every candidate URL fails
+        client, requests = _client_with_outcomes([httpx.RequestError("Error")] * 10)
+        with client:
+            result = discover_protected_resource_metadata(None, "https://api.example.com", http_get=client.get)
+        assert result is None
+        assert len(requests) >= 1
+
+        # JSONDecodeError (non-JSON 200 response): every candidate URL fails
+        client, requests = _client_with_outcomes([httpx.Response(200, content=b"not JSON")] * 10)
+        with client:
+            result = discover_protected_resource_metadata(None, "https://api.example.com", http_get=client.get)
+        assert result is None
+
+    def test_discover_oauth_authorization_server_metadata(self) -> None:
+        asm_payload = {
+            "authorization_endpoint": "https://auth.example.com/auth",
+            "token_endpoint": "https://auth.example.com/token",
+            "response_types_supported": ["code"],
+        }
+
+        # Success on the first candidate URL
+        client, requests = _client_with_outcomes([httpx.Response(200, json=asm_payload)])
+        with client:
+            result = discover_oauth_authorization_server_metadata(
+                None, "https://api.example.com", http_get=client.get
+            )
+        assert result is not None
+        assert result.authorization_endpoint == "https://auth.example.com/auth"
+        assert len(requests) == 1
+        assert str(requests[0].url) == "https://api.example.com/.well-known/oauth-authorization-server"
+
+        # 404 on the first candidate URL, success on the second
+        client, requests = _client_with_outcomes([httpx.Response(404), httpx.Response(200, json=asm_payload)])
+        with client:
+            result = discover_oauth_authorization_server_metadata(
+                None, "https://api.example.com/tenant", http_get=client.get
+            )
+        assert result is not None
+        assert result.authorization_endpoint == "https://auth.example.com/auth"
+        assert len(requests) == 2
+        assert str(requests[0].url) == "https://api.example.com/.well-known/oauth-authorization-server"
+        assert str(requests[1].url) == "https://api.example.com/.well-known/openid-configuration"
+
+        # ValidationError: every candidate URL returns invalid metadata
+        client, _ = _client_with_outcomes([httpx.Response(200, json={"invalid": "data"})] * 10)
+        with client:
+            result = discover_oauth_authorization_server_metadata(
+                None, "https://api.example.com", http_get=client.get
+            )
         assert result is None
 
         # JSONDecodeError (non-JSON 200 response)
-        mock_get.side_effect = None
-        bad_json_response = httpx.Response(200, content=b"not JSON")
-        mock_get.return_value = bad_json_response
-        result = discover_protected_resource_metadata(None, "https://api.example.com")
-        assert result is None
-
-    @patch("core.helper.ssrf_proxy.get")
-    def test_discover_oauth_authorization_server_metadata(self, mock_get: MagicMock) -> None:
-        # Success
-        mock_response = httpx.Response(
-            200,
-            json={
-                "authorization_endpoint": "https://auth.example.com/auth",
-                "token_endpoint": "https://auth.example.com/token",
-                "response_types_supported": ["code"],
-            },
-        )
-        mock_get.return_value = mock_response
-        result = discover_oauth_authorization_server_metadata(None, "https://api.example.com")
-        assert result is not None
-        assert result.authorization_endpoint == "https://auth.example.com/auth"
-
-        # 404
-        res404 = httpx.Response(404)
-        mock_get.side_effect = [res404, mock_response]
-        result = discover_oauth_authorization_server_metadata(None, "https://api.example.com/tenant")
-        assert result is not None
-        assert result.authorization_endpoint == "https://auth.example.com/auth"
-
-        # ValidationError
-        mock_get.side_effect = None
-        mock_get.return_value = httpx.Response(200, json={"invalid": "data"})
-        result = discover_oauth_authorization_server_metadata(None, "https://api.example.com")
-        assert result is None
-
-        # JSONDecodeError (non-JSON 200 response)
-        bad_json_response = httpx.Response(200, content=b"not JSON")
-        mock_get.return_value = bad_json_response
-        result = discover_oauth_authorization_server_metadata(None, "https://api.example.com")
+        client, _ = _client_with_outcomes([httpx.Response(200, content=b"not JSON")] * 10)
+        with client:
+            result = discover_oauth_authorization_server_metadata(
+                None, "https://api.example.com", http_get=client.get
+            )
         assert result is None
 
     def test_get_effective_scope(self) -> None:
@@ -1071,48 +1132,53 @@ class TestAuthOrchestration:
         assert s == state
         assert t == tokens
 
-    @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery(self, mock_get: MagicMock) -> None:
+    def test_check_support_resource_discovery(self) -> None:
         # Case 1: authorization_servers (plural)
-        res = httpx.Response(200, json={"authorization_servers": ["https://auth1"]})
-        mock_get.return_value = res
-        supported, url = check_support_resource_discovery("https://api")
+        client, requests = _client_with_outcomes([httpx.Response(200, json={"authorization_servers": ["https://auth1"]})])
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is True
         assert url == "https://auth1"
+        assert str(requests[0].url) == "https://api/.well-known/oauth-protected-resource"
 
         # Case 2: authorization_server_url (singular alias)
-        mock_get.return_value = httpx.Response(200, json={"authorization_server_url": ["https://auth2"]})
-        supported, url = check_support_resource_discovery("https://api")
+        client, requests = _client_with_outcomes(
+            [httpx.Response(200, json={"authorization_server_url": ["https://auth2"]})]
+        )
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is True
         assert url == "https://auth2"
 
         # Case 3: Missing fields
-        mock_get.return_value = httpx.Response(200, json={"nothing": []})
-        supported, url = check_support_resource_discovery("https://api")
+        client, _ = _client_with_outcomes([httpx.Response(200, json={"nothing": []})])
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is False
 
         # Case 4: 404
-        mock_get.return_value = httpx.Response(404)
-        supported, url = check_support_resource_discovery("https://api")
+        client, _ = _client_with_outcomes([httpx.Response(404)])
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is False
 
         # Case 5: RequestError
-        mock_get.side_effect = httpx.RequestError("Error")
-        supported, url = check_support_resource_discovery("https://api")
+        client, _ = _client_with_outcomes([httpx.RequestError("Error")])
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is False
 
         # Case 6: JSONDecodeError (non-JSON 200 response)
-        mock_get.side_effect = None
-        bad_json_res = httpx.Response(200, content=b"not JSON")
-        mock_get.return_value = bad_json_res
-        supported, url = check_support_resource_discovery("https://api")
+        client, _ = _client_with_outcomes([httpx.Response(200, content=b"not JSON")])
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is False
         assert url == ""
 
         # Case 7: Empty authorization_servers array (IndexError)
-        empty_res = httpx.Response(200, json={"authorization_servers": []})
-        mock_get.return_value = empty_res
-        supported, url = check_support_resource_discovery("https://api")
+        client, _ = _client_with_outcomes([httpx.Response(200, json={"authorization_servers": []})])
+        with client:
+            supported, url = check_support_resource_discovery("https://api", http_get=client.get)
         assert supported is False
 
     def test_discover_oauth_metadata(self) -> None:
@@ -1130,7 +1196,7 @@ class TestAuthOrchestration:
                 asm, prm, hint = discover_oauth_metadata("https://api")
                 assert asm == mock_asm.return_value
                 assert prm == mock_prm.return_value
-                mock_asm.assert_called_with("https://auth", "https://api", None)
+                mock_asm.assert_called_with("https://auth", "https://api", None, http_get=None)
 
     def test_start_authorization(self) -> None:
         metadata = OAuthMetadata(

@@ -4,7 +4,8 @@ import json
 import os
 import secrets
 import urllib.parse
-from typing import Any, Protocol
+from collections.abc import Callable
+from typing import Protocol
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -33,11 +34,11 @@ OAUTH_STATE_REDIS_KEY_PREFIX = "oauth_state:"
 class _RedisStateClient(Protocol):
     """The Redis commands the OAuth state helpers need; RedisClientWrapper satisfies it."""
 
-    def setex(self, name: str, time: int, value: str) -> Any: ...
+    def setex(self, name: str, time: int, value: str) -> bool: ...
 
-    def get(self, name: str) -> Any: ...
+    def get(self, name: str) -> bytes | str | None: ...
 
-    def delete(self, *names: str | bytes) -> Any: ...
+    def delete(self, *names: str | bytes) -> int: ...
 
 
 def generate_pkce_challenge() -> tuple[str, str]:
@@ -149,15 +150,20 @@ def build_oauth_authorization_server_metadata_discovery_urls(auth_server_url: st
 
 
 def discover_protected_resource_metadata(
-    prm_url: str | None, server_url: str, protocol_version: str | None = None
+    prm_url: str | None,
+    server_url: str,
+    protocol_version: str | None = None,
+    *,
+    http_get: Callable[..., httpx.Response] | None = None,
 ) -> ProtectedResourceMetadata | None:
     """Discover OAuth 2.0 Protected Resource Metadata (RFC 9470)."""
     urls = build_protected_resource_metadata_discovery_urls(prm_url, server_url)
     headers = {"MCP-Protocol-Version": protocol_version or LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"}
+    get = ssrf_proxy.get if http_get is None else http_get
 
     for url in urls:
         try:
-            response = ssrf_proxy.get(url, headers=headers)
+            response = get(url, headers=headers)
             if response.status_code == 200:
                 return ProtectedResourceMetadata.model_validate(response.json())
             elif response.status_code == 404:
@@ -169,15 +175,20 @@ def discover_protected_resource_metadata(
 
 
 def discover_oauth_authorization_server_metadata(
-    auth_server_url: str | None, server_url: str, protocol_version: str | None = None
+    auth_server_url: str | None,
+    server_url: str,
+    protocol_version: str | None = None,
+    *,
+    http_get: Callable[..., httpx.Response] | None = None,
 ) -> OAuthMetadata | None:
     """Discover OAuth 2.0 Authorization Server Metadata (RFC 8414)."""
     urls = build_oauth_authorization_server_metadata_discovery_urls(auth_server_url, server_url)
     headers = {"MCP-Protocol-Version": protocol_version or LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"}
+    get = ssrf_proxy.get if http_get is None else http_get
 
     for url in urls:
         try:
-            response = ssrf_proxy.get(url, headers=headers)
+            response = get(url, headers=headers)
             if response.status_code == 200:
                 return OAuthMetadata.model_validate(response.json())
             elif response.status_code == 404:
@@ -293,8 +304,18 @@ def handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallb
     return full_state_data, tokens
 
 
-def check_support_resource_discovery(server_url: str) -> tuple[bool, str]:
-    """Check if the server supports OAuth 2.0 Resource Discovery."""
+def check_support_resource_discovery(
+    server_url: str,
+    *,
+    http_get: Callable[..., httpx.Response] | None = None,
+) -> tuple[bool, str]:
+    """Check if the server supports OAuth 2.0 Resource Discovery.
+
+    Args:
+        server_url: URL of the MCP server to probe.
+        http_get: Optional HTTP GET callable; defaults to ``core.helper.ssrf_proxy.get``
+            so production requests keep using the SSRF-safe client.
+    """
     b_scheme, b_netloc, _, _, b_query, b_fragment = urlparse(server_url, "", True)
     url_for_resource_discovery = f"{b_scheme}://{b_netloc}/.well-known/oauth-protected-resource"
     if b_query:
@@ -303,7 +324,8 @@ def check_support_resource_discovery(server_url: str) -> tuple[bool, str]:
         url_for_resource_discovery += f"#{b_fragment}"
     try:
         headers = {"MCP-Protocol-Version": LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"}
-        response = ssrf_proxy.get(url_for_resource_discovery, headers=headers)
+        get = ssrf_proxy.get if http_get is None else http_get
+        response = get(url_for_resource_discovery, headers=headers)
         if 200 <= response.status_code < 300:
             body = response.json()
             # Support both singular and plural forms
@@ -324,6 +346,8 @@ def discover_oauth_metadata(
     resource_metadata_url: str | None = None,
     scope_hint: str | None = None,
     protocol_version: str | None = None,
+    *,
+    http_get: Callable[..., httpx.Response] | None = None,
 ) -> tuple[OAuthMetadata | None, ProtectedResourceMetadata | None, str | None]:
     """
     Discover OAuth metadata using RFC 8414/9470 standards.
@@ -338,7 +362,9 @@ def discover_oauth_metadata(
         (oauth_metadata, protected_resource_metadata, scope_hint)
     """
     # Discover Protected Resource Metadata
-    prm = discover_protected_resource_metadata(resource_metadata_url, server_url, protocol_version)
+    prm = discover_protected_resource_metadata(
+        resource_metadata_url, server_url, protocol_version, http_get=http_get
+    )
 
     # Get authorization server URL from PRM or use server URL
     auth_server_url = None
@@ -346,7 +372,9 @@ def discover_oauth_metadata(
         auth_server_url = prm.authorization_servers[0]
 
     # Discover OAuth Authorization Server Metadata
-    asm = discover_oauth_authorization_server_metadata(auth_server_url, server_url, protocol_version)
+    asm = discover_oauth_authorization_server_metadata(
+        auth_server_url, server_url, protocol_version, http_get=http_get
+    )
 
     return asm, prm, scope_hint
 
