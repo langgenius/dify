@@ -128,21 +128,29 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
 }
 
 /**
- * A centered modal dialog surface bundled with a portal and, when the dialog is modal, a backdrop.
+ * A centered modal dialog surface bundled with a portal and backdrop.
+ * Requires a modal `Dialog` root (`modal` omitted or `true`); compose `DialogPortal` and
+ * `DialogPopup` for non-modal dialogs.
  * Renders a `<div>` element.
  */
 function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
   const { modal } = useOverlayModality()
 
+  if (!modal) {
+    throw new Error(
+      'DialogContent requires a modal Dialog. Compose DialogPortal and DialogPopup for non-modal dialogs.',
+    )
+  }
+
   return (
     <DialogPortal>
-      {modal && <DialogBackdrop {...backdropProps} />}
+      <DialogBackdrop {...backdropProps} />
       <DialogPopup
         className={(state) =>
           cn(
             'fixed top-1/2 left-1/2 flex max-h-[calc(100dvh-2rem)] w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto overscroll-none',
             modalSurfaceClassName,
-            modal && modalStackClassName,
+            modalStackClassName,
             resolveClassName(className, state),
           )
         }
