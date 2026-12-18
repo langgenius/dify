@@ -312,7 +312,6 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
@@ -335,7 +334,6 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
@@ -453,7 +451,14 @@ class TestRun:
             events.append("first-chunk")
             yield "chunk"
 
-        runner.model_instance.invoke_llm.return_value = provider_chunks()  # pyrefly: ignore[missing-attribute] - mock attribute.
+        received_request_metadata: object | None = None
+
+        def invoke_llm(*_args: object, **kwargs: object) -> Generator[str]:
+            nonlocal received_request_metadata
+            received_request_metadata = kwargs.get("request_metadata")
+            return provider_chunks()
+
+        mocker.patch.object(runner.model_instance, "invoke_llm", side_effect=invoke_llm)
         mocker.patch(
             "core.agent.cot_agent_runner.CotAgentOutputParser.handle_react_stream_output",
             side_effect=lambda chunks, _usage, **_kwargs: list(chunks),
@@ -461,7 +466,7 @@ class TestRun:
 
         results = list(runner.run(session, message, "query", {}))
         assert events == ["commit", "close", "first-chunk"]
-        assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {  # pyrefly: ignore[missing-attribute] - mock attribute.
+        assert received_request_metadata == {
             "app_id": "app",
             "app_type": CreditUsageAppType.AGENT,
             "created_by": CreditUsageCreatedBy.APP.value,
@@ -510,7 +515,6 @@ class TestRun:
         runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))  # pyrefly: ignore[method-assign] - test double.
 
         runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-        runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         list(runner.run(runner.session, message, "query", {}))
 
