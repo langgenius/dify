@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from inspect import unwrap as _generator_api_unwrap
 from typing import cast
 from unittest.mock import MagicMock
@@ -368,8 +368,11 @@ def test_workflow_generate_returns_service_result(app: Flask, monkeypatch: pytes
     method = _generator_api_unwrap(api.post)
 
     graph = _workflow_graph(node_id="node-1")
-    nodes = cast("list[dict[str, object]]", graph["nodes"])
-    nodes[0]["parentId"] = "container-1"
+    nodes = graph["nodes"]
+    assert isinstance(nodes, list)
+    first_node = nodes[0]
+    assert isinstance(first_node, dict)
+    first_node["parentId"] = "container-1"
     expected: dict[str, object] = {
         "graph": graph,
         "message": "Summarize",
@@ -809,7 +812,7 @@ def test_improve_instruction_llm_error_returns_empty(monkeypatch: pytest.MonkeyP
 def test_improve_instruction_route_returns_rewrite(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     """The route reports the rewrite with ``changed: true`` and forwards mode/language."""
     api = generator_module.WorkflowInstructionImproveApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     captured: dict[str, object] = {}
 
@@ -836,7 +839,7 @@ def test_improve_instruction_route_returns_rewrite(app: Flask, monkeypatch: pyte
 def test_improve_instruction_route_soft_fail_keeps_the_users_text(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     """A soft failure is a 200 carrying the caller's own instruction back."""
     api = generator_module.WorkflowInstructionImproveApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     monkeypatch.setattr(generator_module.LLMGenerator, "improve_workflow_instruction", lambda **_kwargs: "")
 
@@ -859,7 +862,7 @@ def test_improve_instruction_route_rejects_bad_input_without_calling_the_model(
 ) -> None:
     """The boundary guard rejects before spending an LLM round-trip."""
     api = generator_module.WorkflowInstructionImproveApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     def _must_not_run(**_kwargs: object) -> None:
         raise AssertionError("the model must not be invoked for a rejected instruction")
@@ -969,13 +972,6 @@ def test_workflow_generate_stream_rejects_empty_instruction(app: Flask, monkeypa
     assert response["errors"][0]["code"] == "EMPTY_INSTRUCTION"
 
 
-def _generator_api_missing_unwrap(func: Callable[..., object]) -> Callable[..., object]:
-    """Unwrap a decorated function to test it directly."""
-    while hasattr(func, "__wrapped__"):
-        func = cast("Callable[..., object]", func.__wrapped__)
-    return func
-
-
 def _generator_api_missing_model_config_payload() -> dict[str, object]:
     return {
         "provider": "test_provider",
@@ -987,7 +983,7 @@ def _generator_api_missing_model_config_payload() -> dict[str, object]:
 
 def test_rule_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     api = generator_module.RuleGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
@@ -1014,7 +1010,7 @@ def test_rule_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -
 
 def test_rule_code_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     api = generator_module.RuleCodeGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (QuotaExceededError("quota error"), generator_module.ProviderQuotaExceededError),
@@ -1040,7 +1036,7 @@ def test_rule_code_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPat
 
 def test_structured_output_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     api = generator_module.RuleStructuredOutputGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
@@ -1072,7 +1068,7 @@ def test_instruction_generate_exceptions(
     sqlite_session: Session,
 ) -> None:
     api = generator_module.InstructionGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
