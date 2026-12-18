@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { ReactFlowProvider, useKeyPress } from 'reactflow'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
 import { EditorResourceScope } from '../../../editor-resource/provider'
@@ -57,7 +58,7 @@ async function renderRecipients(initial?: HumanInputV2Recipient[]) {
               get: () => ({
                 id: 'workspace-1',
                 name: 'QA workspace',
-                role: 'owner',
+                role: 'editor',
                 plan: null,
                 credits: null,
               }),
@@ -65,6 +66,7 @@ async function renderRecipients(initial?: HumanInputV2Recipient[]) {
             humanInput: {
               v2: {
                 contacts: { get: () => contactApi.contacts() },
+                memberContacts: { count: { get: () => contactApi.memberContactCount() } },
                 contactOptions: {
                   get: (input) => contactApi.options({ query: input?.query ?? {} }),
                   batch: { get: (input) => contactApi.batch(input) },
@@ -77,6 +79,7 @@ async function renderRecipients(initial?: HumanInputV2Recipient[]) {
     }),
   )
   const client = createTestQueryClient()
+  seedSystemFeatures(client)
   const store = createStore()
   store.set(queryClientAtom, client)
   const observe = vi.fn()
@@ -226,13 +229,13 @@ it('returns focus to the recipient input when Escape closes contact options', as
   client.clear()
 })
 
-it('shows instructions and the workspace recipient count before selection', async () => {
+it('shows the same workspace recipient count in the picker and selected recipient', async () => {
   const { client, observe } = await renderRecipients([])
   const addContact = page.getByRole('button', {
     name: 'workflow.nodes.humanInputV2.recipients.addContact',
   })
   await expect.element(addContact).toBeVisible()
-  expect(contactApi.contacts).not.toHaveBeenCalled()
+  expect(contactApi.memberContactCount).not.toHaveBeenCalled()
   await addContact.click()
 
   const initiator = page.getByRole('gridcell', {
@@ -246,7 +249,6 @@ it('shows instructions and the workspace recipient count before selection', asyn
   await expect
     .element(workspace.getByText(/recipients.allWorkspaceContactsSubtitle.*QA workspace/))
     .toBeVisible()
-  expect(contactApi.contacts).toHaveBeenCalledTimes(1)
 
   const workspaceSource = page.getByRole('radio', {
     name: 'workflow.nodes.humanInputV2.recipients.contactSource.workspace',
@@ -257,6 +259,10 @@ it('shows instructions and the workspace recipient count before selection', asyn
   await expect.element(workspace.getByText('7')).toBeVisible()
   await workspace.click()
   expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
+  await expect.element(workspace).not.toBeInTheDocument()
+  await expect.element(page.getByText('7', { exact: true })).toBeVisible()
+  expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
+  expect(contactApi.contacts).not.toHaveBeenCalled()
   client.clear()
 })
 

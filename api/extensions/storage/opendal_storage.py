@@ -48,6 +48,17 @@ class OpenDALStorage(BaseStorage):
         logger.debug("file %s saved", filename)
 
     @override
+    def save_if_absent(self, filename: str, data: bytes) -> bool:
+        """Require OpenDAL conditional-write support; atomically preserve an existing object."""
+        try:
+            self.op.write(path=filename, bs=data, if_not_exists=True)
+        except opendal.exceptions.ConditionNotMatch:
+            return False
+        except opendal.exceptions.Error:
+            raise OSError("Storage atomic creation failed") from None
+        return True
+
+    @override
     def save_from_path(self, key: str, source: Path) -> None:
         """Copy a completed local file in chunks and finish the object before returning."""
         with source.open("rb") as input_file, self.op.open(path=key, mode="wb") as target:
@@ -55,10 +66,12 @@ class OpenDALStorage(BaseStorage):
 
     @override
     def load_once(self, filename: str) -> bytes:
-        if not self.exists(filename):
-            raise FileNotFoundError("File not found")
-
-        content: bytes = self.op.read(path=filename)
+        try:
+            content: bytes = self.op.read(path=filename)
+        except opendal.exceptions.NotFound:
+            raise FileNotFoundError("File not found") from None
+        except opendal.exceptions.Error:
+            raise OSError("Storage read failed") from None
         logger.debug("file %s loaded", filename)
         return content
 

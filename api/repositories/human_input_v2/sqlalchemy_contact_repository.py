@@ -9,17 +9,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from typing import override
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.engine import Row, RowMapping
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.human_input_v2.entities import IMBindingScope
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, NormalizedEmail, TenantId
+from core.human_input_v2.shared import (
+    AccountId,
+    ContactId,
+    DeploymentScope,
+    DirectoryScope,
+    IMBindingId,
+    NormalizedEmail,
+    TenantId,
+    WorkspaceScope,
+)
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.account import Account, AccountStatus, TenantAccountJoin
@@ -32,15 +42,16 @@ from models.human_input_v2 import (
 from models.model import UploadFile
 from repositories.account.avatar import validated_account_avatar
 from repositories.human_input_v2.contact import (
-    CandidateId,
     Contact,
     ContactError,
     ContactErrorCode,
+    ContactIMBindingRepository,
     ContactQuery,
+    ContactRepository,
     ContactType,
     ExternalContact,
     IMBinding,
-    OrganizationCandidate,
+    OrganizationContact,
     Page,
 )
 from repositories.human_input_v2.im_binding_repository import IMBindingKind
@@ -60,16 +71,18 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-class SQLAlchemyContactRepository:
-    """One concrete implementation of core and enterprise Contact ports."""
+class SQLAlchemyContactRepository(ContactRepository):
+    """Persist Contact identity, profiles and directory visibility through one caller-owned Session."""
 
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    @override
     def count_contact(self, tenant_id: TenantId, query: ContactQuery = _DEFAULT_CONTACT_QUERY) -> int:
         current_contacts = self._current_contacts_query(tenant_id, query).subquery()
         return self._session.scalar(sa.select(sa.func.count()).select_from(current_contacts)) or 0
 
+    @override
     def list_contact(
         self,
         tenant_id: TenantId,
@@ -89,10 +102,12 @@ class SQLAlchemyContactRepository:
         ).mappings()
         return Page(tuple(self._contact_from_row(row) for row in rows), page, limit)
 
+    @override
     def get_contacts_by_id(self, tenant_id: TenantId, contact_id: ContactId) -> Contact | None:
         contacts = self._get_contacts_by_distinct_ids(tenant_id, (contact_id,))
         return contacts[0] if contacts else None
 
+    @override
     def get_contact_by_account_id(self, tenant_id: TenantId, account_id: AccountId) -> Contact | None:
         current_contacts = self._current_contacts_subquery(tenant_id)
         row = (
@@ -109,6 +124,7 @@ class SQLAlchemyContactRepository:
         )
         return self._contact_from_row(row) if row is not None else None
 
+    @override
     def get_contacts_by_account_ids(
         self, tenant_id: TenantId, account_ids: Sequence[AccountId]
     ) -> Mapping[AccountId, Contact]:
@@ -130,6 +146,32 @@ class SQLAlchemyContactRepository:
         ).mappings()
         return {AccountId(row["account_id"]): self._contact_from_row(row) for row in rows}
 
+    @override
+    def get_account_contact_ids(self, account_ids: Sequence[AccountId]) -> Mapping[AccountId, ContactId | None]:
+        """Read the supplied Accounts' stable Contact IDs in one query using the caller's Session.
+
+        Each existing Account has an entry even if its identity is missing. Status and workspace
+        membership do not affect the result.
+        """
+        if not account_ids:
+            return {}
+        rows = self._session.execute(
+            sa.select(Account.id, HumanInputContactIdentity.id)
+            .outerjoin(
+                HumanInputContactIdentity,
+                sa.and_(
+                    HumanInputContactIdentity.account_id == Account.id,
+                    HumanInputContactIdentity.subject_type == ContactSubjectType.ACCOUNT,
+                ),
+            )
+            .where(Account.id.in_(account_ids))
+        )
+        return {
+            AccountId(account_id): ContactId(contact_id) if contact_id is not None else None
+            for account_id, contact_id in rows
+        }
+
+    @override
     def get_contacts_by_ids(
         self,
         tenant_id: TenantId,
@@ -137,6 +179,7 @@ class SQLAlchemyContactRepository:
     ) -> Sequence[Contact]:
         return self._get_contacts_by_distinct_ids(tenant_id, tuple(dict.fromkeys(contact_ids)))
 
+    @override
     def available(
         self,
         tenant_id: TenantId,
@@ -146,6 +189,7 @@ class SQLAlchemyContactRepository:
         available_ids = {contact.id for contact in self._get_contacts_by_distinct_ids(tenant_id, distinct_ids)}
         return {contact_id: contact_id in available_ids for contact_id in distinct_ids}
 
+    @override
     def query_contacts_by_email(
         self,
         tenant_id: TenantId,
@@ -162,6 +206,7 @@ class SQLAlchemyContactRepository:
         ).mappings()
         return tuple(self._contact_from_row(row) for row in rows)
 
+    @override
     def provision_account_backed_contact(self, account_id: AccountId) -> ContactId:
         """Idempotently allocate the globally stable Contact ID for one Account."""
 
@@ -240,6 +285,7 @@ class SQLAlchemyContactRepository:
         )
         self._session.flush()
 
+    @override
     def save_external_contact(self, tenant_id: TenantId, external_contact: ExternalContact) -> Contact:
         """Create identity/profile together or update only the existing profile."""
 
@@ -292,6 +338,7 @@ class SQLAlchemyContactRepository:
             raise RuntimeError("External Contact write did not produce a current Contact")
         return stored
 
+    @override
     def delete_external_contact(self, tenant_id: TenantId, external_contact: ExternalContact) -> None:
         profile = self._session.scalar(
             sa.select(HumanInputExternalContactProfile).where(
@@ -312,21 +359,21 @@ class SQLAlchemyContactRepository:
         self._session.delete(identity)
         self._session.flush()
 
-    def list_organization_candidates(
-        self,
-        page: int,
-        limit: int,
-        keyword: str = "",
-    ) -> Sequence[OrganizationCandidate]:
-        """Filter and page eligible candidates before validating their display avatars."""
-        if page < 1:
-            raise ValueError("page must be positive")
-        if limit < 1:
-            raise ValueError("limit must be positive")
-        candidate_page = (
-            self._organization_candidates_query(keyword)
+    @override
+    def count_organization_contacts(self, organization_scope: DirectoryScope, keyword: str) -> int:
+        """Require the list's keyword; count the same available Account-backed identities."""
+        candidates = self._organization_contacts_query(organization_scope, keyword).subquery()
+        return self._session.scalar(sa.select(sa.func.count()).select_from(candidates)) or 0
+
+    @override
+    def list_organization_contacts(
+        self, organization_scope: DirectoryScope, page: int, limit: int, keyword: str = ""
+    ) -> Sequence[OrganizationContact]:
+        """Page available Accounts in the resolved Organization before validating their display avatars."""
+        contact_page = (
+            self._organization_contacts_query(organization_scope, keyword)
             .add_columns(
-                HumanInputContactIdentity.account_id,
+                Account.id.label("account_id"),
                 HumanInputContactIdentity.created_at.label("contact_created_at"),
                 Account.created_at.label("account_created_at"),
             )
@@ -337,16 +384,46 @@ class SQLAlchemyContactRepository:
         )
         rows = self._session.execute(
             sa.select(
-                candidate_page.c.id,
+                contact_page.c.id,
                 Account.name,
                 Account.email,
                 validated_account_avatar(),
-                candidate_page.c.contact_created_at,
+                contact_page.c.contact_created_at,
+                contact_page.c.account_created_at,
             )
-            .join(Account, Account.id == candidate_page.c.account_id)
-            .order_by(candidate_page.c.account_created_at, candidate_page.c.id)
-        ).all()
-        return tuple(self._candidate_from_row(row) for row in rows)
+            .join(Account, Account.id == contact_page.c.account_id)
+            .order_by(contact_page.c.account_created_at, contact_page.c.id)
+        ).tuples()
+        return tuple(self._organization_contact(row) for row in rows)
+
+    @override
+    def get_organization_contact(
+        self, organization_scope: DirectoryScope, contact_id: ContactId, *, for_update: bool = False
+    ) -> OrganizationContact | None:
+        """Read an available Account-backed Contact; commands lock Account availability until commit."""
+        query = (
+            self._organization_contacts_query(organization_scope, "")
+            .where(HumanInputContactIdentity.id == str(contact_id))
+            .add_columns(
+                Account.name,
+                Account.email,
+                validated_account_avatar(),
+                HumanInputContactIdentity.created_at,
+                Account.created_at,
+            )
+        )
+        if for_update:
+            query = query.with_for_update()
+        row = self._session.execute(query).tuples().one_or_none()
+        return self._organization_contact(row) if row is not None else None
+
+    @staticmethod
+    def _organization_contact(row: tuple[str, str, str | None, str | None, datetime, datetime]) -> OrganizationContact:
+        """Project the selected identity, validated avatar, and distinct Contact and Account timestamps."""
+        contact_id, name, email, avatar, created_at, joined_at = row
+        return OrganizationContact(
+            ContactId(contact_id), name, email, avatar, ensure_naive_utc(created_at), ensure_naive_utc(joined_at)
+        )
 
     def get_organization_candidate_avatars(self, contact_ids: Sequence[ContactId]) -> Mapping[ContactId, str | None]:
         """Read current avatars for the requested active Organization candidates without writing.
@@ -354,25 +431,23 @@ class SQLAlchemyContactRepository:
         Unavailable identities are omitted. Available candidates without an eligible avatar map to None.
         """
         statement = (
-            self._organization_candidates_query("")
+            self._organization_contacts_query(DeploymentScope(), "")
             .where(HumanInputContactIdentity.id.in_(contact_ids))
             .add_columns(validated_account_avatar())
         )
         return {ContactId(contact_id): avatar for contact_id, avatar in self._session.execute(statement).tuples()}
 
-    def count_organization_candidates(self, keyword: str = "") -> int:
-        candidates = self._organization_candidates_query(keyword).subquery()
-        return self._session.scalar(sa.select(sa.func.count()).select_from(candidates)) or 0
-
+    @override
     def create_platform_entry(
         self,
         tenant_id: TenantId,
-        candidate_id: ContactId,
+        contact_id: ContactId,
         added_by_account_id: AccountId,
     ) -> None:
+        """Require a selected Organization Contact; persist only its target workspace visibility."""
         matched_id = self._session.scalar(
-            self._organization_candidates_query("").where(
-                HumanInputContactIdentity.id == str(candidate_id),
+            self._organization_contacts_query(DeploymentScope(), "").where(
+                HumanInputContactIdentity.id == str(contact_id),
             )
         )
         if matched_id is None:
@@ -381,7 +456,7 @@ class SQLAlchemyContactRepository:
         values = {
             "id": str(uuidv7()),
             "tenant_id": str(tenant_id),
-            "contact_id": str(candidate_id),
+            "contact_id": str(contact_id),
             "added_by_account_id": str(added_by_account_id),
             "created_at": now,
             "updated_at": now,
@@ -407,14 +482,14 @@ class SQLAlchemyContactRepository:
                 existing_id = self._session.scalar(
                     sa.select(HumanInputPlatformContactWorkspaceEntry.id).where(
                         HumanInputPlatformContactWorkspaceEntry.tenant_id == str(tenant_id),
-                        HumanInputPlatformContactWorkspaceEntry.contact_id == str(candidate_id),
+                        HumanInputPlatformContactWorkspaceEntry.contact_id == str(contact_id),
                     )
                 )
                 if existing_id is None:
                     self._session.add(
                         HumanInputPlatformContactWorkspaceEntry(
                             tenant_id=str(tenant_id),
-                            contact_id=str(candidate_id),
+                            contact_id=str(contact_id),
                             added_by_account_id=str(added_by_account_id),
                         )
                     )
@@ -422,6 +497,7 @@ class SQLAlchemyContactRepository:
         except IntegrityError as error:
             raise ContactError(ContactErrorCode.CONFLICT, "Platform Contact entry conflicted") from error
 
+    @override
     def delete_platform_entry(self, tenant_id: TenantId, contact_id: ContactId) -> None:
         self._session.execute(
             sa.delete(HumanInputPlatformContactWorkspaceEntry).where(
@@ -430,6 +506,30 @@ class SQLAlchemyContactRepository:
             )
         )
         self._session.flush()
+
+    @override
+    def retain_platform_entry_for_account(
+        self, tenant_id: TenantId, account_id: AccountId, added_by_account_id: AccountId
+    ) -> None:
+        """Keep the member's current Contact in this workspace, raising if there is no Contact to retain."""
+        contact = self.get_contact_by_account_id(tenant_id, account_id)
+        if contact is None:
+            raise ContactError(ContactErrorCode.NOT_FOUND, "Workspace member has no Contact to retain")
+        self.create_platform_entry(tenant_id, contact.id, added_by_account_id)
+
+    @override
+    def delete_platform_entry_for_account(self, tenant_id: TenantId, account_id: AccountId) -> None:
+        """Remove the Account's Platform entry in this tenant, if present, regardless of Account status."""
+        contact_id = sa.select(HumanInputContactIdentity.id).where(
+            HumanInputContactIdentity.subject_type == ContactSubjectType.ACCOUNT,
+            HumanInputContactIdentity.account_id == account_id,
+        )
+        self._session.execute(
+            sa.delete(HumanInputPlatformContactWorkspaceEntry).where(
+                HumanInputPlatformContactWorkspaceEntry.tenant_id == tenant_id,
+                HumanInputPlatformContactWorkspaceEntry.contact_id == contact_id.scalar_subquery(),
+            )
+        )
 
     def _ensure_external_avatar_owned(self, tenant_id: TenantId, avatar_file_id: str | None) -> None:
         if avatar_file_id is None:
@@ -550,8 +650,8 @@ class SQLAlchemyContactRepository:
         return sa.union_all(workspace_contacts, platform_contacts, external_contacts).subquery("current_contacts")
 
     @staticmethod
-    def _organization_candidates_query(keyword: str) -> sa.Select[tuple[str]]:
-        """Select matching active account identity IDs for listing, counting, or creating entries."""
+    def _organization_contacts_query(organization_scope: DirectoryScope, keyword: str) -> sa.Select[tuple[str]]:
+        """Select active Account-backed Contact IDs within the specified Organization."""
         statement = (
             sa.select(HumanInputContactIdentity.id)
             .join(Account, Account.id == HumanInputContactIdentity.account_id)
@@ -560,6 +660,13 @@ class SQLAlchemyContactRepository:
                 Account.status == AccountStatus.ACTIVE,
             )
         )
+        if isinstance(organization_scope, WorkspaceScope):
+            statement = statement.where(
+                sa.exists().where(
+                    TenantAccountJoin.account_id == Account.id,
+                    TenantAccountJoin.tenant_id == str(organization_scope.id),
+                )
+            )
         normalized_keyword = keyword.strip().casefold()
         if normalized_keyword:
             pattern = f"%{_escape_like(normalized_keyword)}%"
@@ -585,21 +692,8 @@ class SQLAlchemyContactRepository:
             created_at=ensure_naive_utc(created_at),
         )
 
-    @staticmethod
-    def _candidate_from_row(
-        row: Row[tuple[str, str, str, str | None, datetime]],
-    ) -> OrganizationCandidate:
-        contact_id, name, email, avatar_file_id, created_at = row
-        return OrganizationCandidate(
-            id=CandidateId(contact_id),
-            name=name,
-            email=email,
-            avatar_file_id=avatar_file_id,
-            created_at=ensure_naive_utc(created_at),
-        )
 
-
-class SQLAlchemyContactIMBindingRepository:
+class SQLAlchemyContactIMBindingRepository(ContactIMBindingRepository):
     """Contact projection over one already-resolved current IM Channel."""
 
     # TODO(QuantumGhost): channel should not be None here.
@@ -607,6 +701,24 @@ class SQLAlchemyContactIMBindingRepository:
         self._session = session
         self._channel = channel
 
+    @override
+    def get_organization_im_bindings(self, contact_ids: Sequence[ContactId]) -> Sequence[IMBinding]:
+        """Require resolved Contact IDs; return only current Channel defaults, ignoring overrides."""
+        if self._channel is None or not contact_ids:
+            return ()
+        bindings = SQLAlchemyIMBindingRepository(self._session, self._channel.id).list_all(contact_ids=contact_ids)
+        return tuple(
+            IMBinding(
+                id=binding.id,
+                scope=IMBindingScope.ORGANIZATION,
+                contact_id=binding.contact_id,
+                identity_id=binding.identity_id,
+                provider=self._channel.provider,
+            )
+            for binding in bindings
+        )
+
+    @override
     def get_im_bindings(
         self,
         tenant_id: TenantId,

@@ -89,10 +89,13 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
     ],
 )
 def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
+    """Check that each checkpoint applies all missing revisions and reaches the same head."""
     scripts = _scripts()
-    head_revision, post_merge = resolve_single_head_after_final_merge(scripts)
+    head_revision, remaining = resolve_single_head_after_final_merge(scripts)
     steps = _upgrade_steps(scripts, starting, "head")
-    assert [step.revision.revision for step in steps] == [*pending, *post_merge]
+    planned = [step.revision.revision for step in steps]
+    assert [revision for revision in planned if revision not in remaining] == pending
+    assert sorted(planned) == sorted([*pending, *remaining])
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
     for step in steps:

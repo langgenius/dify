@@ -27,6 +27,7 @@ When Enterprise RBAC is disabled, RBAC read and assignment surfaces SHALL projec
 - **GIVEN** RBAC is disabled
 - **WHEN** effective permissions or batch resource permissions are queried for a workspace member versus a non-member
 - **THEN** the member receives the built-in capabilities for their legacy role across workspace and access-controlled resource scopes, while non-members receive empty permission sets
+- **AND** only owners and administrators receive workspace permissions to view and manage the contact directory and manage notification channels
 
 ### Requirement: Manage custom workspace RBAC roles and permission catalogs
 
