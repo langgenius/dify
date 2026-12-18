@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
+from flask_restx import Resource
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
@@ -259,7 +260,7 @@ def test_default_process_rule_does_not_require_dataset_permission(app: Flask, do
 def test_endpoints_pass_request_context_and_map_application_errors(
     app: Flask,
     documents: MagicMock,
-    resource: type[object],
+    resource: type[Resource],
     verb: Callable[..., object],
     operation: Callable[[MagicMock], MagicMock],
     kwargs: dict[str, object],
@@ -347,7 +348,7 @@ def test_invalid_metadata_fails_before_application_call(app: Flask, documents: M
 )
 @pytest.mark.usefixtures("documents")
 def test_no_content_mutations_return_empty_204(
-    app: Flask, resource: type[object], verb: Callable[..., object], kwargs: dict[str, object]
+    app: Flask, resource: type[Resource], verb: Callable[..., object], kwargs: dict[str, object]
 ) -> None:
     with app.test_request_context("/?document_id=" + str(DOC)):
         result = unwrap(verb)(resource(), request_context=CONTEXT, dataset_id=DS, **kwargs)
@@ -375,7 +376,7 @@ def test_no_content_mutations_return_empty_204(
 def test_success_mutations_return_success_response(
     app: Flask,
     documents: MagicMock,
-    resource: type[object],
+    resource: type[Resource],
     verb: Callable[..., object],
     operation: Callable[[MagicMock], MagicMock],
     kwargs: dict[str, object],
@@ -388,7 +389,7 @@ def test_success_mutations_return_success_response(
 
 @pytest.mark.parametrize("resource", [DatasetInitApi, DatasetDocumentListApi])
 def test_creation_serializes_materialized_dataset_and_documents(
-    app: Flask, documents: MagicMock, resource: type[object]
+    app: Flask, documents: MagicMock, resource: type[DatasetInitApi | DatasetDocumentListApi]
 ) -> None:
     operation = documents.initialize_dataset if resource is DatasetInitApi else documents.create_documents
     operation.return_value = {
@@ -405,7 +406,7 @@ def test_creation_serializes_materialized_dataset_and_documents(
         "batch": "batch-1",
     }
     with app.test_request_context("/", json={"indexing_technique": "economy"}):
-        response = unwrap(resource.post)(  # pyrefly: ignore[missing-attribute]
+        response = unwrap(resource.post)(
             resource(), request_context=CONTEXT, **({} if resource is DatasetInitApi else {"dataset_id": DS})
         )
     assert response["dataset"]["created_at"] == 1704067200
@@ -416,7 +417,7 @@ def test_creation_serializes_materialized_dataset_and_documents(
 
 @pytest.mark.parametrize("resource", [DocumentIndexingStatusApi, DocumentBatchIndexingStatusApi])
 def test_indexing_status_keeps_timestamps_counts_and_error_fields(
-    app: Flask, documents: MagicMock, resource: type[object]
+    app: Flask, documents: MagicMock, resource: type[DocumentIndexingStatusApi | DocumentBatchIndexingStatusApi]
 ) -> None:
     value = {
         "id": str(DOC),
@@ -442,7 +443,7 @@ def test_indexing_status_keeps_timestamps_counts_and_error_fields(
     operation = documents.get_batch_indexing_status if batch else documents.get_indexing_status
     operation.return_value = {"data": [value]} if batch else value
     with app.test_request_context("/"):
-        response = unwrap(resource.get)(  # pyrefly: ignore[missing-attribute]
+        response = unwrap(resource.get)(
             resource(),
             request_context=CONTEXT,
             dataset_id=DS,
