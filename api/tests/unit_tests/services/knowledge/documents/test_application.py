@@ -914,6 +914,44 @@ def test_text_creation_uploads_source_before_persisting_document_settings() -> N
     assert config.data_source.file_ids == ("upload-1",)
 
 
+def test_text_creation_inherits_dataset_indexing_technique_when_omitted() -> None:
+    access = RecordingAccess()
+    service, documents, _ = _recording_service(
+        RecordingDocumentOperations(),
+        RecordingDocumentUploads(),
+        access,
+    )
+
+    service.create_by_text(
+        CONTEXT,
+        dataset_id="dataset-1",
+        name="Guide",
+        text="Contents",
+        settings={},
+    )
+
+    assert documents.creations[0][1].indexing_technique == "economy"
+
+
+def test_explicit_indexing_technique_overrides_dataset_default_for_text() -> None:
+    access = RecordingAccess()
+    service, documents, _ = _recording_service(
+        RecordingDocumentOperations(),
+        RecordingDocumentUploads(),
+        access,
+    )
+
+    service.create_by_text(
+        CONTEXT,
+        dataset_id="dataset-1",
+        name="Guide",
+        text="Contents",
+        settings={"indexing_technique": "high_quality"},
+    )
+
+    assert documents.creations[0][1].indexing_technique == "high_quality"
+
+
 def test_text_update_treats_an_empty_string_as_replacement_content() -> None:
     access = RecordingAccess()
     operations = RecordingDocumentOperations()
