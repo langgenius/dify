@@ -1,9 +1,10 @@
 from collections.abc import Generator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import timedelta
 from queue import Queue
 from threading import Thread
 from types import SimpleNamespace, TracebackType
+from typing import Self
 from unittest.mock import MagicMock, Mock, patch
 
 import httpx
@@ -20,12 +21,15 @@ from core.mcp.session.client_session import ClientSession
 from core.mcp.types import (
     CallToolResult,
     ErrorData,
+    Implementation,
+    InitializeResult,
     JSONRPCError,
     JSONRPCMessage,
     JSONRPCRequest,
     JSONRPCResponse,
     ListToolsRequest,
     ListToolsResult,
+    ServerCapabilities,
     SessionMessage,
     TextContent,
     Tool,
@@ -34,6 +38,144 @@ from core.mcp.types import (
 from tests.helpers.unit.core.mcp.fixtures import make_provider
 
 """Unit tests for MCP client."""
+
+
+class _FakeStreamsContext:
+    """A transport context manager that records its entry and exit."""
+
+    def __init__(
+        self,
+        streams: tuple[object, ...],
+        events: list[str] | None = None,
+        enter_event: str | None = None,
+        exit_event: str | None = None,
+    ) -> None:
+        self._streams = streams
+        self._events = events
+        self._enter_event = enter_event
+        self._exit_event = exit_event
+        self.exited = False
+
+    def __enter__(self) -> tuple[object, ...]:
+        if self._events is not None and self._enter_event is not None:
+            self._events.append(self._enter_event)
+        return self._streams
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.exited = True
+        if self._events is not None and self._exit_event is not None:
+            self._events.append(self._exit_event)
+
+
+class _FakeTransportFactory:
+    """A scripted transport factory implementing the MCP transport boundary."""
+
+    def __init__(
+        self,
+        streams: tuple[object, ...] = (),
+        *,
+        error: Exception | None = None,
+        events: list[str] | None = None,
+        enter_event: str | None = None,
+        exit_event: str | None = None,
+    ) -> None:
+        self.calls: list[dict[str, object]] = []
+        self.contexts: list[_FakeStreamsContext] = []
+        self._streams = streams
+        self._error = error
+        self._events = events
+        self._enter_event = enter_event
+        self._exit_event = exit_event
+
+    def __call__(
+        self,
+        url: str,
+        headers: dict[str, object] | None = None,
+        timeout: object = None,
+        sse_read_timeout: object = None,
+    ) -> AbstractContextManager[object]:
+        self.calls.append({"url": url, "headers": headers, "timeout": timeout, "sse_read_timeout": sse_read_timeout})
+        if self._error is not None:
+            raise self._error
+        context = _FakeStreamsContext(self._streams, self._events, self._enter_event, self._exit_event)
+        self.contexts.append(context)
+        return context
+
+
+class _FakeSession:
+    """A connected MCP session fake implementing the MCPClient session boundary."""
+
+    def __init__(
+        self,
+        read_stream: Queue[object],
+        write_stream: Queue[object],
+        *,
+        events: list[str] | None = None,
+        init_error: Exception | None = None,
+    ) -> None:
+        self.read_stream = read_stream
+        self.write_stream = write_stream
+        self._events = events
+        self._init_error = init_error
+        self.initialize_calls = 0
+        self.exit_count = 0
+        self.tools: list[Tool] = []
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.exit_count += 1
+        if self._events is not None:
+            self._events.append("session_closed")
+
+    def initialize(self) -> InitializeResult:
+        self.initialize_calls += 1
+        if self._init_error is not None:
+            raise self._init_error
+        return InitializeResult(
+            protocolVersion="2024-11-05",
+            capabilities=ServerCapabilities(),
+            serverInfo=Implementation(name="fake", version="1.0"),
+        )
+
+    def list_tools(self, cursor: str | None = None) -> ListToolsResult:
+        return ListToolsResult(tools=self.tools)
+
+    def call_tool(self, name: str, arguments: dict[str, object] | None = None) -> CallToolResult:
+        return CallToolResult(content=[])
+
+
+class _FakeSessionFactory:
+    """Creates scripted fake sessions and records the streams it receives."""
+
+    def __init__(
+        self,
+        *,
+        init_errors: list[Exception | None] | None = None,
+        events: list[str] | None = None,
+    ) -> None:
+        self.calls: list[tuple[Queue[object], Queue[object]]] = []
+        self.sessions: list[_FakeSession] = []
+        self._init_errors = list(init_errors) if init_errors else []
+        self._events = events
+
+    def __call__(self, read_stream: Queue[object], write_stream: Queue[object]) -> _FakeSession:
+        self.calls.append((read_stream, write_stream))
+        init_error = self._init_errors.pop(0) if self._init_errors else None
+        session = _FakeSession(read_stream, write_stream, events=self._events, init_error=init_error)
+        self.sessions.append(session)
+        return session
 
 
 class TestMCPClient:
@@ -116,170 +258,108 @@ class TestMCPClient:
             "Authorization": "Bearer {{request.headers.X-Custom-Auth}}",
         }
 
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_with_mcp_url(self, mock_client_session: MagicMock, mock_streamable_client: MagicMock) -> None:
+    def test_initialize_with_mcp_url(self) -> None:
         """Test initialization with MCP URL."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
+
+        client = MCPClient(
+            server_url="http://test.example.com/mcp",
+            streamable_transport=transport,
+            session_factory=sessions,
         )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/mcp")
         client._initialize()
 
-        # Verify streamable client was called
-        mock_streamable_client.assert_called_once_with(
-            url="http://test.example.com/mcp",
-            headers={},
-            timeout=None,
-            sse_read_timeout=None,
-        )
+        assert transport.calls == [
+            {"url": "http://test.example.com/mcp", "headers": {}, "timeout": None, "sse_read_timeout": None}
+        ]
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
+        assert client._session is sessions.sessions[0]
 
-        # Verify session was created
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-        assert client._session == mock_session
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_with_sse_url(self, mock_client_session: MagicMock, mock_sse_client: MagicMock) -> None:
+    def test_initialize_with_sse_url(self) -> None:
         """Test initialization with SSE URL."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_sse_client.return_value.__enter__.return_value = (mock_read_stream, mock_write_stream)
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream))
+        sessions = _FakeSessionFactory()
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/sse")
+        client = MCPClient(server_url="http://test.example.com/sse", sse_transport=transport, session_factory=sessions)
         client._initialize()
 
-        # Verify SSE client was called
-        mock_sse_client.assert_called_once_with(
-            url="http://test.example.com/sse",
-            headers={},
-            timeout=None,
-            sse_read_timeout=None,
-        )
+        assert transport.calls == [
+            {"url": "http://test.example.com/sse", "headers": {}, "timeout": None, "sse_read_timeout": None}
+        ]
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
+        assert client._session is sessions.sessions[0]
 
-        # Verify session was created
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-        assert client._session == mock_session
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_with_unknown_method_fallback_to_sse(
-        self, mock_client_session: MagicMock, mock_streamable_client: MagicMock, mock_sse_client: MagicMock
-    ) -> None:
+    def test_initialize_with_unknown_method_fallback_to_sse(self) -> None:
         """Test initialization with unknown method falls back to SSE."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_sse_client.return_value.__enter__.return_value = (mock_read_stream, mock_write_stream)
+        read_stream = Mock()
+        write_stream = Mock()
+        sse_transport = _FakeTransportFactory((read_stream, write_stream))
+        streamable_transport = _FakeTransportFactory()
+        sessions = _FakeSessionFactory()
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
-        client._initialize()
-
-        # Verify SSE client was tried
-        mock_sse_client.assert_called_once()
-        mock_streamable_client.assert_not_called()
-
-        # Verify session was created
-        assert client._session == mock_session
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_fallback_from_sse_to_mcp(
-        self, mock_client_session: MagicMock, mock_streamable_client: MagicMock, mock_sse_client: MagicMock
-    ) -> None:
-        """Test initialization falls back from SSE to MCP on connection error."""
-        # Setup SSE to fail
-        mock_sse_client.side_effect = MCPConnectionError("SSE connection failed")
-
-        # Setup MCP to succeed
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
         )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
         client._initialize()
 
-        # Verify both were tried
-        mock_sse_client.assert_called_once()
-        mock_streamable_client.assert_called_once()
+        assert len(sse_transport.calls) == 1
+        assert streamable_transport.calls == []
+        assert client._session is sessions.sessions[0]
 
-        # Verify session was created with MCP
-        assert client._session == mock_session
+    def test_initialize_fallback_from_sse_to_mcp(self) -> None:
+        """Test initialization falls back from SSE to MCP on connection error."""
+        read_stream = Mock()
+        write_stream = Mock()
+        sse_transport = _FakeTransportFactory(error=MCPConnectionError("SSE connection failed"))
+        streamable_transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
 
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_fallback_closes_partial_sse_connection(
-        self, mock_client_session: MagicMock, mock_streamable_client: MagicMock, mock_sse_client: MagicMock
-    ) -> None:
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
+        )
+        client._initialize()
+
+        assert len(sse_transport.calls) == 1
+        assert len(streamable_transport.calls) == 1
+        assert client._session is sessions.sessions[0]
+
+    def test_initialize_fallback_closes_partial_sse_connection(self) -> None:
         """A failed SSE handshake is closed before streamable HTTP fallback starts."""
         events: list[str] = []
+        sse_transport = _FakeTransportFactory((Mock(), Mock()), events=events, exit_event="sse_closed")
+        streamable_transport = _FakeTransportFactory((Mock(), Mock(), Mock()), events=events, enter_event="mcp_opened")
+        sessions = _FakeSessionFactory(init_errors=[MCPConnectionError("SSE handshake failed")], events=events)
 
-        sse_context = MagicMock()
-        sse_context.__enter__.return_value = (Mock(), Mock())
-        sse_context.__exit__.side_effect = lambda *_args: events.append("sse_closed")
-        mock_sse_client.return_value = sse_context
-
-        mcp_context = MagicMock()
-        mcp_context.__enter__.side_effect = lambda *_args: events.append("mcp_opened") or (Mock(), Mock(), Mock())
-        mock_streamable_client.return_value = mcp_context
-
-        failed_session_context = MagicMock()
-        failed_session = Mock()
-        failed_session.initialize.side_effect = MCPConnectionError("SSE handshake failed")
-        failed_session_context.__enter__.return_value = failed_session
-        failed_session_context.__exit__.side_effect = lambda *_args: events.append("session_closed")
-
-        live_session_context = MagicMock()
-        live_session = Mock()
-        live_session_context.__enter__.return_value = live_session
-        mock_client_session.side_effect = [failed_session_context, live_session_context]
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
+        )
         client._initialize()
 
         assert events[:3] == ["session_closed", "sse_closed", "mcp_opened"]
-        failed_session_context.__exit__.assert_called_once()
-        sse_context.__exit__.assert_called_once()
-        assert client._session is live_session
+        assert sessions.sessions[0].exit_count == 1
+        assert sse_transport.contexts[0].exited
+        assert client._session is sessions.sessions[-1]
 
     @patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect")
     @patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
     def test_initialize_fallback_from_sse_transport_error_to_mcp(
         self,
-        mock_client_session: MagicMock,
-        mock_streamable_client: MagicMock,
         mock_http_client: MagicMock,
         mock_sse_connect: MagicMock,
     ) -> None:
@@ -291,23 +371,20 @@ class TestMCPClient:
         """
         mock_sse_connect.side_effect = httpx.ConnectError("[Errno 111] Connection refused")
 
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
+        read_stream = Mock()
+        write_stream = Mock()
+        streamable_transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
+
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
         )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
         client._initialize()
 
-        mock_streamable_client.assert_called_once()
-        assert client._session == mock_session
+        assert len(streamable_transport.calls) == 1
+        assert client._session is sessions.sessions[-1]
 
     @patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect")
     @patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client")
@@ -328,48 +405,29 @@ class TestMCPClient:
 
         assert "Connection refused" in str(exc_info.value)
 
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_connect_server_mcp(self, mock_client_session: MagicMock, mock_streamable_client: MagicMock) -> None:
+    def test_connect_server_mcp(self) -> None:
         """Test connect_server with MCP method."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
-        )
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
+        client = MCPClient(server_url="http://test.example.com", session_factory=sessions)
+        client.connect_server(transport, "mcp")
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
 
-        client = MCPClient(server_url="http://test.example.com")
-        client.connect_server(mock_streamable_client, "mcp")
-
-        # Verify correct streams were passed
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_connect_server_sse(self, mock_client_session: MagicMock, mock_sse_client: MagicMock) -> None:
+    def test_connect_server_sse(self) -> None:
         """Test connect_server with SSE method."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_sse_client.return_value.__enter__.return_value = (mock_read_stream, mock_write_stream)
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream))
+        sessions = _FakeSessionFactory()
+        client = MCPClient(server_url="http://test.example.com", session_factory=sessions)
+        client.connect_server(transport, "sse")
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com")
-        client.connect_server(mock_sse_client, "sse")
-
-        # Verify correct streams were passed
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
 
     def test_context_manager_enter(self) -> None:
         """Test context manager enter."""
@@ -484,37 +542,31 @@ class TestMCPClient:
         assert client._session is None
         assert not client._initialized
 
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_full_context_manager_flow(self, mock_client_session: MagicMock, mock_streamable_client: MagicMock) -> None:
+    def test_full_context_manager_flow(self) -> None:
         """Test full context manager flow."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
-        )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
         expected_tools = [Tool(name="test-tool", description="Test", inputSchema={})]
-        mock_session.list_tools.return_value = ListToolsResult(tools=expected_tools)
 
-        with MCPClient(server_url="http://test.example.com/mcp") as client:
+        with MCPClient(
+            server_url="http://test.example.com/mcp",
+            streamable_transport=transport,
+            session_factory=sessions,
+        ) as client:
             assert client._initialized is True
-            assert client._session == mock_session
+            assert client._session is sessions.sessions[0]
 
-            # Test tool operations
+            client._session.tools = expected_tools
             tools = client.list_tools()
             assert tools == expected_tools
 
         # After exit, should be cleaned up
         assert not client._initialized
         assert client._session is None
+        assert transport.contexts[0].exited
+        assert sessions.sessions[0].exit_count == 1
 
     def test_headers_passed_to_clients(self) -> None:
         """Test that headers are properly passed to underlying clients."""
@@ -522,37 +574,27 @@ class TestMCPClient:
             "Authorization": "Bearer test-token",
             "X-Custom-Header": "test-value",
         }
+        transport = _FakeTransportFactory((Mock(), Mock(), Mock()))
+        sessions = _FakeSessionFactory()
 
-        with patch("core.mcp.mcp_client.streamablehttp_client") as mock_streamable_client:
-            with patch("core.mcp.mcp_client.ClientSession") as mock_client_session:
-                # Setup mocks
-                mock_read_stream = Mock()
-                mock_write_stream = Mock()
-                mock_client_context = Mock()
-                mock_streamable_client.return_value.__enter__.return_value = (
-                    mock_read_stream,
-                    mock_write_stream,
-                    mock_client_context,
-                )
+        client = MCPClient(
+            server_url="http://test.example.com/mcp",
+            headers=custom_headers,
+            timeout=30.0,
+            sse_read_timeout=60.0,
+            streamable_transport=transport,
+            session_factory=sessions,
+        )
+        client._initialize()
 
-                mock_session = Mock()
-                mock_client_session.return_value.__enter__.return_value = mock_session
-
-                client = MCPClient(
-                    server_url="http://test.example.com/mcp",
-                    headers=custom_headers,
-                    timeout=30.0,
-                    sse_read_timeout=60.0,
-                )
-                client._initialize()
-
-                # Verify headers were passed
-                mock_streamable_client.assert_called_once_with(
-                    url="http://test.example.com/mcp",
-                    headers=custom_headers,
-                    timeout=30.0,
-                    sse_read_timeout=60.0,
-                )
+        assert transport.calls == [
+            {
+                "url": "http://test.example.com/mcp",
+                "headers": custom_headers,
+                "timeout": 30.0,
+                "sse_read_timeout": 60.0,
+            }
+        ]
 
 
 class TestMCPClientWithAuthRetry:
@@ -957,7 +999,7 @@ def test_later_page_auth_error_restarts_clean_inventory(monkeypatch: pytest.Monk
         ),
     ):
         old_session = client._session
-        assert old_session is not None
+        assert isinstance(old_session, ClientSession)
         client._initialized = True
         client._exit_stack.callback(lambda: cleanup.append("closed"))
 
