@@ -528,8 +528,17 @@ def refresh_authorization(
     metadata: OAuthMetadata | None,
     client_information: OAuthClientInformation,
     refresh_token: str,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthTokens:
-    """Exchange a refresh token for an updated access token."""
+    """Exchange a refresh token for an updated access token.
+
+    Preconditions: If metadata lists supported grants, it includes refresh_token.
+    Postconditions: Successful responses are parsed as OAuthTokens; the default HTTP client
+    remains the SSRF-safe proxy. Tests may inject a transport-backed client.
+    Raises: ValueError for unsupported grants or unsuccessful responses, and
+    MCPRefreshTokenError when the SSRF proxy exhausts retries.
+    """
     grant_type = MCPSupportGrantType.REFRESH_TOKEN.value
 
     if metadata:
@@ -547,8 +556,9 @@ def refresh_authorization(
 
     if client_information.client_secret:
         params["client_secret"] = client_information.client_secret
+    post = ssrf_proxy.post if http_post is None else http_post
     try:
-        response = ssrf_proxy.post(token_url, data=params)
+        response = post(token_url, data=params)
     except ssrf_proxy.MaxRetriesExceededError as e:
         raise MCPRefreshTokenError(e) from e
     if not response.is_success:

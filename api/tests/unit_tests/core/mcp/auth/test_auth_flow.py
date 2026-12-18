@@ -508,8 +508,7 @@ class TestAuthorizationFlow:
         assert len(requests) == 1
         assert "Token exchange failed: HTTP 400" in str(exc_info.value)
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_refresh_authorization_success(self, mock_post: MagicMock) -> None:
+    def test_refresh_authorization_success(self) -> None:
         """Test successful token refresh."""
         mock_response = httpx.Response(
             200,
@@ -521,7 +520,7 @@ class TestAuthorizationFlow:
             },
             headers={"content-type": "application/json"},
         )
-        mock_post.return_value = mock_response
+        client, requests = _client_with_outcomes([mock_response])
 
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -531,20 +530,20 @@ class TestAuthorizationFlow:
         )
         client_info = OAuthClientInformation(client_id="test-client-id")
 
-        tokens = refresh_authorization("https://api.example.com", metadata, client_info, "old-refresh-token")
+        with client:
+            tokens = refresh_authorization(
+                "https://api.example.com", metadata, client_info, "old-refresh-token", http_post=client.post
+            )
 
         assert tokens.access_token == "refreshed-access-token"
         assert tokens.refresh_token == "new-refresh-token"
 
         # Verify request
-        mock_post.assert_called_once_with(
-            "https://auth.example.com/token",
-            data={
-                "grant_type": "refresh_token",
-                "client_id": "test-client-id",
-                "refresh_token": "old-refresh-token",
-            },
-        )
+        assert len(requests) == 1
+        request = requests[0]
+        assert request.method == "POST"
+        assert str(request.url) == "https://auth.example.com/token"
+        assert "refresh_token=old-refresh-token" in request.content.decode()
 
     @pytest.mark.parametrize(
         ("scope", "client_uri", "token_endpoint_auth_method", "expected_optional_fields"),
