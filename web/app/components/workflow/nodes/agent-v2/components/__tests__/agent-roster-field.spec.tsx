@@ -4,19 +4,20 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { AgentPreviewHeader } from '@/features/agent-v2/agent-editor/preview/header'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'
 import { AgentRosterField } from '../agent-roster-field'
 import { InlineAgentConfigureDialogContent } from '../inline-agent-configure-dialog'
 
 function renderDetailRoster(permissionKeys = ['agent.acl.edit'], role = 'Shared roster agent') {
   const onMakeCopy = vi.fn()
-  const agent = {
+  const agent = createAgentFixture({
     id: 'roster-agent-1',
     name: 'Roster Agent',
     permission_keys: permissionKeys,
     role,
     description: 'Agent description',
-  }
+  })
 
   function Harness() {
     const portalContainerRef = useRef<HTMLDivElement>(null)
@@ -47,12 +48,7 @@ describe('AgentRosterField and agent surfaces', () => {
       const [inlineHandle] = useState(() => createDialogHandle())
       return (
         <>
-          <AgentRosterField
-            agent={{ id: 'inline-agent', name: 'Inline Agent' }}
-            isInlineSetup
-            panelHandle={inlineHandle}
-            onChange={vi.fn()}
-          />
+          <AgentRosterField isInlineSetup panelHandle={inlineHandle} onChange={vi.fn()} />
           <Dialog handle={inlineHandle} disablePointerDismissal>
             <InlineAgentConfigureDialogContent agentName="Inline Agent">
               <AgentPreviewHeader
@@ -95,12 +91,7 @@ describe('AgentRosterField and agent surfaces', () => {
       const [inlineHandle] = useState(() => createDialogHandle())
       return (
         <>
-          <AgentRosterField
-            agent={{ id: 'inline-agent', name: 'Inline Agent' }}
-            isInlineSetup
-            panelHandle={inlineHandle}
-            onChange={vi.fn()}
-          />
+          <AgentRosterField isInlineSetup panelHandle={inlineHandle} onChange={vi.fn()} />
           <Dialog handle={inlineHandle} disablePointerDismissal>
             <InlineAgentConfigureDialogContent agentName="Inline Agent" />
           </Dialog>

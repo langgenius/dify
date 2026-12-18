@@ -1,6 +1,7 @@
+import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { DialogPopupProps, DialogPortalProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
-import type { AgentRosterDisplayData } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -19,11 +20,11 @@ import { EditInConsoleLink } from './edit-in-console-link'
 import { InlineAgentLoading } from './inline-agent-loading'
 
 export type AgentRosterDetailDialogContentProps = Omit<DialogPopupProps, 'children'> & {
-  agent: AgentRosterDisplayData
+  agent: AgentAppDetailWithSite
   children?: ReactNode
   container: DialogPortalProps['container']
-  isCopyPending?: boolean
-  onMakeCopy?: () => void
+  isCopyPending?: ButtonProps['loading']
+  onMakeCopy?: ButtonProps['onClick']
 }
 
 export function AgentRosterDetailDialogContent({
@@ -61,11 +62,7 @@ export function AgentRosterDetailDialogContent({
           <header className="flex h-27 shrink-0 flex-col gap-3 border-b border-divider-subtle bg-components-panel-bg py-3 ps-3 pe-4">
             <div className="flex min-w-0 items-start justify-between">
               <div className="flex h-10 min-w-0 flex-1 items-center gap-2 px-0.5 py-0.5">
-                <AppIcon
-                  size="medium"
-                  className="size-9"
-                  icon={{ ...agent, icon_url: agent.icon }}
-                />
+                <AppIcon size="medium" className="size-9" icon={agent} />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
                   <div className="flex min-w-0 items-center gap-1">
                     <DialogTitle className="sr-only">{agent.name}</DialogTitle>

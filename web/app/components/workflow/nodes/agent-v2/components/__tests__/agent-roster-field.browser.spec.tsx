@@ -3,13 +3,14 @@ import { Suspense, use, useRef, useState } from 'react'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'
 import { AgentRosterField } from '../agent-roster-field'
 
 it('keeps Agent settings and detail dialog controls visible while content loads and returns focus on close', async () => {
   const { promise, resolve } = createDeferred<string>()
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
-  const agent = { id: 'roster-agent', name: 'Roster Agent' }
+  const agent = createAgentFixture({ id: 'roster-agent', name: 'Roster Agent' })
 
   function Details() {
     return <p>{use(promise)}</p>

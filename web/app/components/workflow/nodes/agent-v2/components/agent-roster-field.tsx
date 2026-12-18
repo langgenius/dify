@@ -1,7 +1,7 @@
+import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { DialogTriggerProps } from '@langgenius/dify-ui/dialog'
-import type { AgentRosterDisplayData } from '../types'
-import type { AgentRosterNodeData } from '@/app/components/workflow/block-selector/types'
-import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -9,6 +9,8 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { WorkflowAgentSelectorContent } from '@/app/components/workflow/block-selector/workflow-agent-selector'
+
+type SelectorContentProps = ComponentProps<typeof WorkflowAgentSelectorContent>
 
 function InlineSetupAvatar() {
   return (
@@ -25,29 +27,35 @@ function AgentCardIdentity({
   agent,
   isInlineSetup,
 }: {
-  agent: AgentRosterDisplayData
+  agent?: AgentAppDetailWithSite
   isInlineSetup: boolean
 }) {
   const { t } = useTranslation(['workflowAgent'])
 
+  if (isInlineSetup) {
+    return (
+      <>
+        <InlineSetupAvatar />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
+          <span className="truncate system-sm-medium text-text-secondary">
+            {t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })}
+          </span>
+          <span className="truncate system-xs-regular text-text-tertiary">
+            {t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' })}
+          </span>
+        </span>
+      </>
+    )
+  }
+
+  if (!agent) return null
+
   return (
     <>
-      {isInlineSetup ? (
-        <InlineSetupAvatar />
-      ) : (
-        <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
-      )}
+      <AppIcon size="small" icon={agent} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-        <span className="truncate system-sm-medium text-text-secondary">
-          {isInlineSetup
-            ? t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
-            : agent.name}
-        </span>
-        <span className="truncate system-xs-regular text-text-tertiary">
-          {isInlineSetup
-            ? t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' })
-            : agent.role}
-        </span>
+        <span className="truncate system-sm-medium text-text-secondary">{agent.name}</span>
+        <span className="truncate system-xs-regular text-text-tertiary">{agent.role}</span>
       </span>
     </>
   )
@@ -65,6 +73,22 @@ function AgentCardLoading() {
   )
 }
 
+export type AgentRosterFieldProps = {
+  agent?: AgentAppDetailWithSite
+  agentId?: string
+  canOpenPanel?: boolean
+  errorMessage?: string
+  isLoading?: boolean
+  isInlineSetup?: boolean
+  isRetrying?: ButtonProps['loading']
+  isPending?: ButtonProps['loading']
+  panelHandle?: DialogTriggerProps['handle']
+  onChange: SelectorContentProps['onSelect']
+  onSelectExternal?: SelectorContentProps['onSelectExternal']
+  onRetry?: ButtonProps['onClick']
+  onStartFromScratch?: SelectorContentProps['onStartFromScratch']
+}
+
 export function AgentRosterField({
   agent,
   agentId,
@@ -79,21 +103,7 @@ export function AgentRosterField({
   onSelectExternal,
   onRetry,
   onStartFromScratch,
-}: {
-  agent?: AgentRosterDisplayData
-  agentId?: string
-  canOpenPanel?: boolean
-  errorMessage?: string
-  isLoading?: boolean
-  isInlineSetup?: boolean
-  isRetrying?: boolean
-  isPending?: boolean
-  panelHandle?: DialogTriggerProps['handle']
-  onChange: (agent: AgentRosterNodeData) => void
-  onSelectExternal?: (agent: ExternalAgentWorkflowPreviewAgent) => void
-  onRetry?: () => void
-  onStartFromScratch?: () => void
-}) {
+}: AgentRosterFieldProps) {
   const { t } = useTranslation(['common', 'workflow', 'workflowAgent', 'agentRoster'])
   const labelId = useId()
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -163,7 +173,7 @@ export function AgentRosterField({
             </Button>
           )}
         </div>
-      ) : agent ? (
+      ) : isInlineSetup || agent ? (
         canOpenPanel ? (
           <DialogTrigger
             handle={panelHandle}

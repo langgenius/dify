@@ -139,20 +139,11 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     resource.kind === 'app' || resource.kind === 'snippet' ? resource : null
   const canSaveInlineToRoster = isInlineAgentReady && !!inlineAgent && !!inlineAgentResource
   const inlineComposerStateForPanel = inlineAgentQuery.data
-  const displayedAgent =
-    rosterAgentQuery.data ??
-    (isInlineAgent
-      ? {
-          id: inlineAgentId ?? id,
-          name:
-            inlineAgent?.name ||
-            t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' }),
-          description: inlineAgent?.description,
-          role: t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' }),
-        }
-      : undefined)
-  const isRosterDetailOpen = isRosterAgentPanelOpen && !isInlineAgent && !!displayedAgent
-  const isInlineDialogOpen = isInlineAgentPanelOpen && !!displayedAgent
+  const rosterAgent = rosterAgentQuery.data
+  const inlineAgentName =
+    inlineAgent?.name || t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
+  const isRosterDetailOpen = isRosterAgentPanelOpen && !isInlineAgent && !!rosterAgent
+  const isInlineDialogOpen = isInlineAgentPanelOpen
 
   useEffect(() => {
     inputsRef.current = inputs
@@ -594,9 +585,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     <div ref={drawerPortalContainerRef} className="relative pt-2">
       <div className="divide-y divide-divider-subtle">
         <AgentRosterField
-          agent={
-            isInlineAgentWaitingForCreation || isInlineAgentLoadError ? undefined : displayedAgent
-          }
+          agent={!isInlineAgent ? rosterAgent : undefined}
           agentId={rosterAgentId ?? inlineAgentId ?? (isInlineAgentPending ? id : undefined)}
           canOpenPanel={!isInlineAgentWaitingForCreation}
           errorMessage={
@@ -604,7 +593,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
               ? t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' })
               : undefined
           }
-          isInlineSetup={isInlineAgent}
+          isInlineSetup={isInlineAgentCreated || isInlineAgentPending}
           isLoading={isInlineAgentLoading}
           isPending={isAgentBindingPending}
           isRetrying={isInlineAgentLoadError && inlineAgentQuery.isFetching}
@@ -656,9 +645,9 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         disablePointerDismissal
         onOpenChange={setIsRosterAgentPanelOpen}
       >
-        {!isInlineAgent && displayedAgent && (
+        {!isInlineAgent && rosterAgent && (
           <AgentRosterDetailDialogContent
-            agent={displayedAgent}
+            agent={rosterAgent}
             container={drawerPortalContainerRef}
             isCopyPending={isCopyingFromRoster}
             onMakeCopy={rosterAgentId ? handleMakeRosterCopy : undefined}
@@ -673,7 +662,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         disablePointerDismissal
         onOpenChange={handleInlineAgentPanelOpenChange}
       >
-        <InlineAgentConfigureDialogContent agentName={displayedAgent?.name ?? ''}>
+        <InlineAgentConfigureDialogContent agentName={inlineAgentName}>
           <WorkflowInlineAgentEditor
             metadataFilter={WorkflowAgentMetadataFilter}
             agentId={inlineAgentId ?? undefined}
