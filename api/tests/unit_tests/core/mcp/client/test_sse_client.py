@@ -597,19 +597,6 @@ class TestWaitForEndpoint:
         with pytest.raises(ValueError, match="malicious endpoint"):
             transport._wait_for_endpoint(status_queue)
 
-    def test_raises_on_unknown_status_type(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        status_queue: queue.Queue[object] = queue.Queue()
-
-        # Put an object that is neither _StatusReady nor _StatusError
-        unexpected_status: object = "unexpected_value"
-        status_queue.put(unexpected_status)
-
-        with pytest.raises(ValueError, match="failed to get endpoint URL"):
-            transport._wait_for_endpoint(status_queue)
-
 
 class TestSSEClientRuntimeError:
     """Test sse_client context manager handles RuntimeError on close()."""

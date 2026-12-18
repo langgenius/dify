@@ -41,7 +41,7 @@ type StatusQueue = queue.Queue[_StatusReady | _StatusError]
 class _StatusQueueReader(Protocol):
     """Expose read-only queue access to endpoint-status consumers."""
 
-    def get(self, block: bool = True, timeout: float | None = None) -> object: ...
+    def get(self, block: bool = True, timeout: float | None = None) -> _StatusReady | _StatusError: ...
 
 
 class SSETransport:
@@ -204,7 +204,7 @@ class SSETransport:
         """Wait for and validate the endpoint status.
 
         Args:
-            status_queue: Read-only queue that may yield any object.
+            status_queue: Read-only queue that yields endpoint status.
 
         Returns:
             The endpoint URL.
