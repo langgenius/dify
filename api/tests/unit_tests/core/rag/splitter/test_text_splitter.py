@@ -131,6 +131,8 @@ import logging
 import string
 import sys
 import types
+from collections.abc import Set as AbstractSet
+from typing import Literal
 from unittest.mock import Mock, patch
 
 import pytest
@@ -717,7 +719,12 @@ class TestTokenTextSplitter:
         """Cover TokenTextSplitter __init__ else-path and split_text logic."""
 
         class _FakeEncoding:
-            def encode(self, text: str, allowed_special: object = None, disallowed_special: object = None) -> list[int]:
+            def encode(
+                self,
+                text: str,
+                allowed_special: Literal["all"] | AbstractSet[str] = frozenset(),
+                disallowed_special: Literal["all"] | AbstractSet[str] = "all",
+            ) -> list[int]:
                 return [ord(c) for c in text]
 
             def decode(self, token_ids: list[int]) -> str:
@@ -735,7 +742,12 @@ class TestTokenTextSplitter:
         """Cover TokenTextSplitter model_name init branch."""
 
         class _FakeEncoding:
-            def encode(self, text: str, allowed_special: object = None, disallowed_special: object = None) -> list[int]:
+            def encode(
+                self,
+                text: str,
+                allowed_special: Literal["all"] | AbstractSet[str] = frozenset(),
+                disallowed_special: Literal["all"] | AbstractSet[str] = "all",
+            ) -> list[int]:
                 return [ord(c) for c in text]
 
             def decode(self, token_ids: list[int]) -> str:
