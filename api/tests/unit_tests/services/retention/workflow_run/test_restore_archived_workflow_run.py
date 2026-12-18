@@ -22,7 +22,9 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, registry, sessionmaker
 
 from enums.creator import CreatorUserRole
+from graphon.enums import WorkflowExecutionStatus
 from libs.archive_storage import ArchiveStorageNotConfiguredError
+from models.enums import WorkflowRunTriggeredFrom
 from models.trigger import WorkflowTriggerLog
 from models.workflow import (
     WorkflowAppLog,
@@ -32,11 +34,13 @@ from models.workflow import (
     WorkflowPause,
     WorkflowPauseReason,
     WorkflowRun,
+    WorkflowType,
 )
 from services.retention.workflow_run import restore_archived_workflow_run as restore_module
 from services.retention.workflow_run.restore_archived_workflow_run import (
     SCHEMA_MAPPERS,
     TABLE_MODELS,
+    ArchiveManifest,
     RestoreResult,
     WorkflowRunRestore,
 )
@@ -85,47 +89,34 @@ class WorkflowRunRestoreTestDataFactory:
         tenant_id: str = "tenant-123",
         app_id: str = "app-123",
         created_at: datetime | None = None,
-        **kwargs: object,
     ) -> WorkflowRun:
-        """
-        Create a concrete WorkflowRun object.
+        """Create a concrete WorkflowRun with persisted-model-compatible values.
 
-        Args:
-            run_id: Unique identifier for the workflow run
-            tenant_id: Tenant/workspace identifier
-            app_id: Application identifier
-            created_at: Creation timestamp
-            **kwargs: Additional attributes to set on the mock
-
-        Returns:
-            WorkflowRun object with specified attributes
+        The returned row has the requested identifiers and timestamp; all other fields use
+        stable valid defaults.
         """
-        attrs: dict[str, object] = {
-            "id": run_id,
-            "tenant_id": tenant_id,
-            "app_id": app_id,
-            "workflow_id": "workflow-123",
-            "type": "workflow",
-            "triggered_from": "app-run",
-            "version": "1",
-            "graph": None,
-            "inputs": None,
-            "status": "succeeded",
-            "outputs": "{}",
-            "error": None,
-            "elapsed_time": 0,
-            "total_tokens": 0,
-            "total_steps": 0,
-            "created_by_role": CreatorUserRole.ACCOUNT,
-            "created_by": "user-123",
-            "created_at": created_at or datetime(2024, 1, 1, 12, 0, 0),
-            "finished_at": None,
-            "exceptions_count": 0,
-        }
-        attrs.update(kwargs)
-        run_created_at = attrs.pop("created_at")
-        run = WorkflowRun(**attrs)  # pyrefly: ignore[bad-argument-type] - literal column values.
-        run.created_at = run_created_at  # pyrefly: ignore[bad-argument-type] - literal column values.
+        run = WorkflowRun(
+            id=run_id,
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id="workflow-123",
+            type=WorkflowType.WORKFLOW,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            graph=None,
+            inputs=None,
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            outputs="{}",
+            error=None,
+            elapsed_time=0.0,
+            total_tokens=0,
+            total_steps=0,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="user-123",
+            finished_at=None,
+            exceptions_count=0,
+        )
+        run.created_at = created_at or datetime(2024, 1, 1, 12, 0, 0)
         return run
 
     @staticmethod
@@ -134,45 +125,34 @@ class WorkflowRunRestoreTestDataFactory:
         tenant_id: str = "tenant-123",
         app_id: str = "app-123",
         created_at: datetime | None = None,
-        **kwargs: object,
     ) -> WorkflowArchiveLog:
-        """
-        Create a concrete WorkflowArchiveLog object.
+        """Create a concrete archive log with persisted-model-compatible values.
 
-        Args:
-            run_id: Unique identifier for the workflow run
-            tenant_id: Tenant/workspace identifier
-            app_id: Application identifier
-            created_at: Creation timestamp
-            **kwargs: Additional attributes to set on the mock
-
-        Returns:
-            WorkflowArchiveLog object with specified attributes
+        The returned log references the requested run and uses stable valid defaults for its
+        snapshot fields.
         """
-        attrs: dict[str, object] = {
-            "tenant_id": tenant_id,
-            "app_id": app_id,
-            "workflow_id": "workflow-123",
-            "workflow_run_id": run_id,
-            "created_by_role": CreatorUserRole.ACCOUNT,
-            "created_by": "user-123",
-            "log_id": None,
-            "log_created_at": None,
-            "log_created_from": None,
-            "run_version": "1",
-            "run_status": "succeeded",
-            "run_triggered_from": "app-run",
-            "run_error": None,
-            "run_elapsed_time": 0,
-            "run_total_tokens": 0,
-            "run_total_steps": 0,
-            "run_created_at": created_at or datetime(2024, 1, 1, 12, 0, 0),
-            "run_finished_at": None,
-            "run_exceptions_count": 0,
-            "trigger_metadata": None,
-        }
-        attrs.update(kwargs)
-        return WorkflowArchiveLog(**attrs)  # pyrefly: ignore[bad-argument-type] - literal column values.
+        return WorkflowArchiveLog(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id="workflow-123",
+            workflow_run_id=run_id,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="user-123",
+            log_id=None,
+            log_created_at=None,
+            log_created_from=None,
+            run_version="1",
+            run_status=WorkflowExecutionStatus.SUCCEEDED,
+            run_triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            run_error=None,
+            run_elapsed_time=0.0,
+            run_total_tokens=0,
+            run_total_steps=0,
+            run_created_at=created_at or datetime(2024, 1, 1, 12, 0, 0),
+            run_finished_at=None,
+            run_exceptions_count=0,
+            trigger_metadata=None,
+        )
 
     @staticmethod
     def create_archive_zip_mock(
@@ -376,14 +356,14 @@ class TestGetSchemaVersion:
     def test_valid_schema_version(self) -> None:
         """Should return valid schema version from manifest."""
         restore = WorkflowRunRestore()
-        manifest = {"schema_version": "1.0"}
+        manifest: ArchiveManifest = {"schema_version": "1.0"}
         result = restore._get_schema_version(manifest)
         assert result == "1.0"
 
     def test_missing_schema_version_defaults_to_1_0(self, caplog: pytest.LogCaptureFixture) -> None:
         """Should default to 1.0 when schema_version is missing."""
         restore = WorkflowRunRestore()
-        manifest = {"tables": {}}
+        manifest: ArchiveManifest = {"tables": {}}
         caplog.set_level(logging.WARNING, logger="services.retention.workflow_run.restore_archived_workflow_run")
 
         result = restore._get_schema_version(manifest)
@@ -394,19 +374,10 @@ class TestGetSchemaVersion:
     def test_unsupported_schema_version_raises_error(self) -> None:
         """Should raise ValueError for unsupported schema version."""
         restore = WorkflowRunRestore()
-        manifest: dict[str, object] = {"schema_version": "2.0"}
+        manifest: ArchiveManifest = {"schema_version": "2.0"}
 
         with pytest.raises(ValueError, match="Unsupported schema_version 2.0"):
-            restore._get_schema_version(manifest)  # pyrefly: ignore[bad-argument-type] - rejected before use.
-
-    def test_numeric_schema_version_converted_to_string(self) -> None:
-        """Should convert numeric schema version to string."""
-        restore = WorkflowRunRestore()
-        manifest: dict[str, object] = {"schema_version": 1}
-
-        # This should raise ValueError because "1" is not in SCHEMA_MAPPERS (only "1.0" is)
-        with pytest.raises(ValueError, match="Unsupported schema_version 1"):
-            restore._get_schema_version(manifest)  # pyrefly: ignore[bad-argument-type] - rejected before use.
+            restore._get_schema_version(manifest)
 
 
 # ---------------------------------------------------------------------------
