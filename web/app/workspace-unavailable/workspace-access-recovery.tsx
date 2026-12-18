@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@langgenius/dify-ui/button'
-import { Select, SelectTrigger } from '@langgenius/dify-ui/select'
+import { Select, SelectIcon, SelectTrigger } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -120,9 +120,15 @@ export function WorkspaceAccessRecovery() {
               size="lg"
               disabled={!canSwitchWorkspace || switching}
               aria-labelledby={switchLabelId}
-              className="w-fit bg-components-button-tertiary-bg ps-4 pe-2 system-md-medium text-components-button-tertiary-text data-placeholder:text-components-button-tertiary-text"
+              className="w-fit gap-0 bg-components-button-tertiary-bg ps-4 pe-2 system-md-medium text-components-button-tertiary-text data-placeholder:text-components-button-tertiary-text"
             >
               <span id={switchLabelId}>{t(($) => $['workspaceUnavailable.switchWorkspace'])}</span>
+              <SelectIcon>
+                <span
+                  aria-hidden
+                  className="i-ri-arrow-down-s-line size-5 text-components-button-tertiary-text forced-colors:text-inherit"
+                />
+              </SelectIcon>
             </SelectTrigger>
             <WorkplaceSelectorContent
               workspaces={[...workspaces].sort(
