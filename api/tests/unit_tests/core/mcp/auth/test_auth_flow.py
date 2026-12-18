@@ -53,6 +53,31 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> MCPProviderEntity:
     return make_provider(credentials={})
 
 
+class FakeRedisStateClient:
+    """In-memory stand-in for the Redis operations used by the OAuth state helpers."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.setex_calls: list[tuple[str, int, str]] = []
+        self.get_calls: list[str] = []
+        self.delete_calls: list[str] = []
+
+    def setex(self, name: str, time: int, value: str) -> None:
+        self.values[name] = value
+        self.setex_calls.append((name, time, value))
+
+    def get(self, name: str) -> str | None:
+        self.get_calls.append(name)
+        return self.values.get(name)
+
+    def delete(self, *names: str | bytes) -> int:
+        keys = [name.decode("utf-8") if isinstance(name, bytes) else name for name in names]
+        for key in keys:
+            self.values.pop(key, None)
+            self.delete_calls.append(key)
+        return len(keys)
+
+
 class TestPKCEGeneration:
     """Test PKCE challenge generation."""
 
@@ -86,9 +111,9 @@ class TestPKCEGeneration:
 class TestRedisStateManagement:
     """Test Redis state management functions."""
 
-    @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_create_secure_redis_state(self, mock_redis: MagicMock) -> None:
+    def test_create_secure_redis_state(self) -> None:
         """Test creating secure Redis state."""
+        redis = FakeRedisStateClient()
         state_data = OAuthCallbackState(
             provider_id="test-provider",
             tenant_id="test-tenant",
@@ -99,21 +124,21 @@ class TestRedisStateManagement:
             redirect_uri="https://redirect.example.com",
         )
 
-        state_key = _create_secure_redis_state(state_data)
+        state_key = _create_secure_redis_state(state_data, redis)
 
         # Verify state key format
         assert len(state_key) > 20  # Should be a secure random token
 
         # Verify Redis call
-        mock_redis.setex.assert_called_once()
-        call_args = mock_redis.setex.call_args
-        assert call_args[0][0].startswith(OAUTH_STATE_REDIS_KEY_PREFIX)
-        assert call_args[0][1] == OAUTH_STATE_EXPIRY_SECONDS
-        assert state_data.model_dump_json() in call_args[0][2]
+        assert len(redis.setex_calls) == 1
+        call_args = redis.setex_calls[0]
+        assert call_args[0].startswith(OAUTH_STATE_REDIS_KEY_PREFIX)
+        assert call_args[1] == OAUTH_STATE_EXPIRY_SECONDS
+        assert state_data.model_dump_json() in call_args[2]
 
-    @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_retrieve_redis_state_success(self, mock_redis: MagicMock) -> None:
+    def test_retrieve_redis_state_success(self) -> None:
         """Test retrieving state from Redis."""
+        redis = FakeRedisStateClient()
         state_data = OAuthCallbackState(
             provider_id="test-provider",
             tenant_id="test-tenant",
@@ -123,9 +148,9 @@ class TestRedisStateManagement:
             code_verifier="test-verifier",
             redirect_uri="https://redirect.example.com",
         )
-        mock_redis.get.return_value = state_data.model_dump_json()
+        redis.values[f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-state-key"] = state_data.model_dump_json()
 
-        result = _retrieve_redis_state("test-state-key")
+        result = _retrieve_redis_state("test-state-key", redis)
 
         # Verify result
         assert result.provider_id == "test-provider"
@@ -133,32 +158,32 @@ class TestRedisStateManagement:
         assert result.server_url == "https://example.com"
 
         # Verify Redis calls
-        mock_redis.get.assert_called_once_with(f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-state-key")
-        mock_redis.delete.assert_called_once_with(f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-state-key")
+        assert redis.get_calls == [f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-state-key"]
+        assert redis.delete_calls == [f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-state-key"]
 
-    @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_retrieve_redis_state_not_found(self, mock_redis: MagicMock) -> None:
+    def test_retrieve_redis_state_not_found(self) -> None:
         """Test retrieving non-existent state from Redis."""
-        mock_redis.get.return_value = None
+        redis = FakeRedisStateClient()
 
         with pytest.raises(ValueError, match="State parameter has expired or does not exist") as exc_info:
-            _retrieve_redis_state("nonexistent-key")
+            _retrieve_redis_state("nonexistent-key", redis)
 
         assert "State parameter has expired or does not exist" in str(exc_info.value)
 
-    @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_retrieve_redis_state_invalid_json(self, mock_redis: MagicMock) -> None:
+    def test_retrieve_redis_state_invalid_json(self) -> None:
         """Test retrieving invalid JSON state from Redis."""
-        mock_redis.get.return_value = '{"invalid": json}'
+        redis = FakeRedisStateClient()
+        redis_key = f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-key"
+        redis.values[redis_key] = '{"invalid": json}'
 
         with pytest.raises(
             ValueError, match="Invalid state parameter: 1 validation error for OAuthCallbackState"
         ) as exc_info:
-            _retrieve_redis_state("test-key")
+            _retrieve_redis_state("test-key", redis)
 
         assert "Invalid state parameter" in str(exc_info.value)
         # State should still be deleted
-        mock_redis.delete.assert_called_once()
+        assert redis.delete_calls == [redis_key]
 
 
 class TestOAuthDiscovery:
@@ -995,8 +1020,8 @@ class TestAuthOrchestration:
         # 4. Client configured
         assert get_effective_scope(None, None, None, "client") == "client"
 
-    @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_redis_state_management(self, mock_redis: MagicMock) -> None:
+    def test_redis_state_management(self) -> None:
+        redis = FakeRedisStateClient()
         state_data = OAuthCallbackState(
             provider_id="p1",
             tenant_id="t1",
@@ -1008,25 +1033,23 @@ class TestAuthOrchestration:
         )
 
         # Create
-        state_key = _create_secure_redis_state(state_data)
+        state_key = _create_secure_redis_state(state_data, redis)
         assert state_key
-        mock_redis.setex.assert_called_once()
+        assert len(redis.setex_calls) == 1
 
         # Retrieve Success
-        mock_redis.get.return_value = state_data.model_dump_json()
-        retrieved = _retrieve_redis_state(state_key)
+        retrieved = _retrieve_redis_state(state_key, redis)
         assert retrieved.provider_id == "p1"
-        mock_redis.delete.assert_called_once()
+        assert len(redis.delete_calls) == 1
 
         # Retrieve Failure - Not found
-        mock_redis.get.return_value = None
         with pytest.raises(ValueError, match="expired or does not exist"):
-            _retrieve_redis_state("absent")
+            _retrieve_redis_state("absent", redis)
 
         # Retrieve Failure - Invalid JSON
-        mock_redis.get.return_value = "invalid"
+        redis.values[f"{OAUTH_STATE_REDIS_KEY_PREFIX}invalid"] = "invalid"
         with pytest.raises(ValueError, match="Invalid state parameter"):
-            _retrieve_redis_state("invalid")
+            _retrieve_redis_state("invalid", redis)
 
     @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
     @patch("core.mcp.auth.auth_flow.exchange_authorization")

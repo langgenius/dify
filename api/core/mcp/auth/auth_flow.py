@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import urllib.parse
+from typing import Any, Protocol
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -27,6 +28,16 @@ from extensions.ext_redis import redis_client
 
 OAUTH_STATE_EXPIRY_SECONDS = 5 * 60  # 5 minutes expiry
 OAUTH_STATE_REDIS_KEY_PREFIX = "oauth_state:"
+
+
+class _RedisStateClient(Protocol):
+    """The Redis commands the OAuth state helpers need; RedisClientWrapper satisfies it."""
+
+    def setex(self, name: str, time: int, value: str) -> Any: ...
+
+    def get(self, name: str) -> Any: ...
+
+    def delete(self, *names: str | bytes) -> Any: ...
 
 
 def generate_pkce_challenge() -> tuple[str, str]:
@@ -204,30 +215,52 @@ def get_effective_scope(
     return client_scope
 
 
-def _create_secure_redis_state(state_data: OAuthCallbackState) -> str:
-    """Create a secure state parameter by storing state data in Redis and returning a random state key."""
+def _create_secure_redis_state(
+    state_data: OAuthCallbackState,
+    redis: _RedisStateClient | None = None,
+) -> str:
+    """Create a secure state parameter by storing state data in Redis and returning a random state key.
+
+    Precondition: `state_data` is a validated callback state and `redis` is a state
+    store implementing `_RedisStateClient`; `None` selects the application Redis client.
+    Postcondition: the returned random key maps to the serialized state with the OAuth
+    state expiry in the selected store, and no other key is touched.
+    """
+    state_client = redis if redis is not None else redis_client
     # Generate a secure random state key
     state_key = secrets.token_urlsafe(32)
 
     # Store the state data in Redis with expiration
     redis_key = f"{OAUTH_STATE_REDIS_KEY_PREFIX}{state_key}"
-    redis_client.setex(redis_key, OAUTH_STATE_EXPIRY_SECONDS, state_data.model_dump_json())
+    state_client.setex(redis_key, OAUTH_STATE_EXPIRY_SECONDS, state_data.model_dump_json())
 
     return state_key
 
 
-def _retrieve_redis_state(state_key: str) -> OAuthCallbackState:
-    """Retrieve and decode OAuth state data from Redis using the state key, then delete it."""
+def _retrieve_redis_state(
+    state_key: str,
+    redis: _RedisStateClient | None = None,
+) -> OAuthCallbackState:
+    """Retrieve and decode OAuth state data from Redis using the state key, then delete it.
+
+    Precondition: `state_key` is the key portion issued by `_create_secure_redis_state`
+    and `redis` is a state store implementing `_RedisStateClient`; `None` selects
+    the application Redis client.
+    Postcondition: on success the decoded state is returned and the key no longer exists
+    in the store. When the key is absent or the payload fails validation, ValueError is
+    raised; a present key is deleted before the payload is validated.
+    """
+    state_client = redis if redis is not None else redis_client
     redis_key = f"{OAUTH_STATE_REDIS_KEY_PREFIX}{state_key}"
 
     # Get state data from Redis
-    state_data = redis_client.get(redis_key)
+    state_data = state_client.get(redis_key)
 
     if not state_data:
         raise ValueError("State parameter has expired or does not exist")
 
     # Delete the state data from Redis immediately after retrieval to prevent reuse
-    redis_client.delete(redis_key)
+    state_client.delete(redis_key)
 
     try:
         # Parse and validate the state data
