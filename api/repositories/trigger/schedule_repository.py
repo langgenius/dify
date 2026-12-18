@@ -4,6 +4,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import starmap
 
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -20,25 +21,29 @@ from services.account_errors import AccountNotFoundError
 from services.trigger.schedule_store import ClaimedSchedules, ScheduleExecution, TriggerSchedule
 
 
-def _runnable_schedule() -> ColumnElement[bool]:
-    """Match an available owner and an enabled trigger, both at claim time and on delivery."""
+def _schedule_owner() -> ColumnElement[bool]:
+    """Join a plan to its own App, never to another tenant's App."""
+    return (App.id == WorkflowSchedulePlan.app_id) & (App.tenant_id == WorkflowSchedulePlan.tenant_id)
+
+
+def _enabled_trigger() -> ColumnElement[bool]:
+    """Match an enabled schedule trigger for the plan independently of App availability."""
     return (
         select(AppTrigger.id)
-        .join(App, (App.id == AppTrigger.app_id) & (App.tenant_id == AppTrigger.tenant_id))
         .where(
             AppTrigger.tenant_id == WorkflowSchedulePlan.tenant_id,
             AppTrigger.app_id == WorkflowSchedulePlan.app_id,
             AppTrigger.node_id == WorkflowSchedulePlan.node_id,
             AppTrigger.trigger_type == AppTriggerType.TRIGGER_SCHEDULE,
             AppTrigger.status == AppTriggerStatus.ENABLED,
-            App.status == AppStatus.NORMAL,
         )
         .correlate(WorkflowSchedulePlan)
         .exists()
     )
 
 
-def _record(plan: WorkflowSchedulePlan) -> TriggerSchedule:
+def _record(plan: WorkflowSchedulePlan, app_available: bool) -> TriggerSchedule:
+    """Detach a plan with its owner's availability at the time of the query."""
     return TriggerSchedule(
         id=plan.id,
         tenant_id=plan.tenant_id,
@@ -47,19 +52,22 @@ def _record(plan: WorkflowSchedulePlan) -> TriggerSchedule:
         cron_expression=plan.cron_expression,
         timezone=plan.timezone,
         next_run_at=plan.next_run_at,
+        app_available=app_available,
     )
 
 
 @dataclass
 class _ClaimedSchedules:
-    _plans: Sequence[WorkflowSchedulePlan]
+    _plans: Sequence[tuple[WorkflowSchedulePlan, bool]]
 
     @property
     def schedules(self) -> tuple[TriggerSchedule, ...]:
-        return tuple(_record(plan) for plan in self._plans)
+        """Detach the locked plans with their owners' availability."""
+        return tuple(starmap(_record, self._plans))
 
     def advance(self, next_run_times: Mapping[str, datetime]) -> None:
-        for plan in self._plans:
+        """Stage one UTC advancement per claimed plan; missing IDs abort the batch."""
+        for plan, _ in self._plans:
             plan.next_run_at = ensure_naive_utc(next_run_times[plan.id])
 
 
@@ -110,7 +118,9 @@ class TriggerScheduleRepository:
 
     @contextmanager
     def claim_due(self, *, now: datetime, limit: int) -> Generator[ClaimedSchedules]:
-        """Hold SKIP LOCKED claims until next-run updates and broker publication finish.
+        """Claim up to limit due plans with enabled triggers, including those on quota-disabled Apps.
+
+        Lock only the schedule plans until next-run updates and broker publication finish.
 
         Broker I/O intentionally remains inside this bounded transaction: releasing
         these locks first would let another poller publish the same due schedules.
@@ -118,16 +128,18 @@ class TriggerScheduleRepository:
         accepting the batch followed by a failed SQL commit can cause redelivery.
         """
         with self._session_factory.begin() as session:
-            plans = session.scalars(
-                select(WorkflowSchedulePlan)
+            statement = (
+                select(WorkflowSchedulePlan, App.status == AppStatus.NORMAL)
+                .join(App, _schedule_owner())
                 .where(
                     WorkflowSchedulePlan.next_run_at <= ensure_naive_utc(now),
-                    _runnable_schedule(),
+                    _enabled_trigger(),
                 )
                 .order_by(WorkflowSchedulePlan.next_run_at.asc())
-                .with_for_update(skip_locked=True)
+                .with_for_update(of=WorkflowSchedulePlan, skip_locked=True)
                 .limit(limit)
-            ).all()
+            )
+            plans = session.execute(statement).tuples().all()
             # EXISTS preserves the owner chain and avoids duplicate publication
             # when legacy app_triggers contains more than one matching row.
             yield _ClaimedSchedules(plans)
@@ -139,12 +151,14 @@ class TriggerScheduleRepository:
         """
         with self._session_factory() as session:
             row = session.execute(
-                select(WorkflowSchedulePlan, _runnable_schedule()).where(WorkflowSchedulePlan.id == schedule_id)
+                select(WorkflowSchedulePlan, App.status == AppStatus.NORMAL, _enabled_trigger())
+                .outerjoin(App, _schedule_owner())
+                .where(WorkflowSchedulePlan.id == schedule_id)
             ).one_or_none()
             if row is None:
                 raise ScheduleNotFoundError(f"Schedule {schedule_id} not found")
-            schedule, runnable = row
-            if not runnable:
+            schedule, app_available, enabled = row
+            if not app_available or not enabled:
                 return None
             membership = session.scalar(
                 select(TenantAccountJoin)
@@ -160,4 +174,4 @@ class TriggerScheduleRepository:
             account_id = session.scalar(select(Account.id).where(Account.id == membership.account_id))
             if account_id is None:
                 raise AccountNotFoundError(f"Account not found: {membership.account_id}")
-            return ScheduleExecution(schedule=_record(schedule), account_id=account_id)
+            return ScheduleExecution(schedule=_record(schedule, app_available), account_id=account_id)

@@ -184,7 +184,7 @@ class TriggerScheduleService:
         self._max_dispatch_per_tick = max_dispatch_per_tick
 
     def poll(self) -> int:
-        """Claim due schedules, advance them, and return the number dispatched.
+        """Advance all due enabled schedules, publishing and counting only those with available Apps.
 
         Each batch is published before its claim transaction commits; publication
         failures propagate and roll back that batch's schedule updates.
@@ -192,16 +192,19 @@ class TriggerScheduleService:
         total_dispatched = 0
         has_more = True
         while has_more:
-            with self._schedules.claim_due(now=self._now(), limit=self._batch_size) as claimed:
+            now = self._now()
+            with self._schedules.claim_due(now=now, limit=self._batch_size) as claimed:
                 schedules = claimed.schedules
+                dispatch_ids = tuple(schedule.id for schedule in schedules if schedule.app_available)
                 if schedules:
                     next_run_times = {
-                        schedule.id: calculate_next_run_at(schedule.cron_expression, schedule.timezone, self._now())
+                        schedule.id: calculate_next_run_at(schedule.cron_expression, schedule.timezone, now)
                         for schedule in schedules
                     }
                     claimed.advance(next_run_times)
-                    self._publish(tuple(schedule.id for schedule in schedules))
-            total_dispatched += len(schedules)
+                if dispatch_ids:
+                    self._publish(dispatch_ids)
+            total_dispatched += len(dispatch_ids)
             limit_reached = 0 < self._max_dispatch_per_tick <= total_dispatched
             if limit_reached:
                 logger.warning(

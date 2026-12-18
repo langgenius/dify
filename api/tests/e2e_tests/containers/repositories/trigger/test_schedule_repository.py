@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import ensure_naive_utc
 from models.enums import AppTriggerStatus, AppTriggerType
+from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.trigger.schedule_repository import TriggerScheduleRepository
 from tests.helpers.db_containers import skip_on_mysql
@@ -30,6 +31,14 @@ def test_concurrent_claims_skip_locked_plans_and_rollback_releases_them(db_sessi
     for plan in plans:
         db_session_with_containers.add_all(
             [
+                App(
+                    id=plan.app_id,
+                    tenant_id=plan.tenant_id,
+                    mode=AppMode.WORKFLOW,
+                    name="Scheduled workflow",
+                    enable_api=True,
+                    enable_site=True,
+                ),
                 plan,
                 AppTrigger(
                     tenant_id=plan.tenant_id,

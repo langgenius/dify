@@ -353,6 +353,8 @@ silently does not happen; an unbounded fan-out or leaked result connection exhau
 
 - `api/AGENTS.md` › "Celery tasks that may be retried or redelivered must keep side effects
   idempotent and log affected resource identifiers."
+- `f312d1cb74a` feat(api): block access to quota-disabled apps (SNP-1306) (#48143) — filtering
+  out disabled apps stopped their schedule clocks, leaving stale runs due after restoration.
 - `06b8640c4ae` fix(api): discard index entries of documents deleted during indexing (#44364).
 - `c96e4e80360` fix(api): register dataset tasks dispatched through lazy imports in the worker
   (#47585); `43dd5d371c1` fix(api): register trigger executor tasks at Celery startup (#46592).

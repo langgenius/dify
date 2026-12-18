@@ -38,7 +38,7 @@ Publishing a workflow app SHALL extract the first schedule trigger node in the p
 
 ### Requirement: Poll due schedules with non-blocking claims and circuit-breaking
 
-The schedule poller SHALL claim only due schedule plans whose published trigger is `enabled`, using non-blocking claims so concurrent pollers do not queue duplicates while a claim is open. Each claimed plan SHALL advance its next run time and enqueue one run, rolling back on queueing failure; a post-enqueue commit failure also rolls back and may redeliver on the next poll. A positive per-tick cap SHALL stop polling at the first batch boundary at or after that cap.
+The poller SHALL use non-blocking claims for due plans with `enabled` triggers, preventing duplicate claims. It SHALL advance each claimed plan but queue a run only if the app is available. Queueing or commit failure rolls back advancement; a post-enqueue commit failure can cause redelivery. A positive dispatch cap SHALL stop polling at the first batch boundary at or above the cap.
 
 #### Scenario: Disabled or rate-limited schedules are not claimed
 
@@ -59,9 +59,26 @@ The schedule poller SHALL claim only due schedule plans whose published trigger 
 - **WHEN** the schedule poller runs one tick
 - **THEN** it stops after dispatching the 100-schedule batch (the first batch boundary at or after the cap) and defers the remaining 50 to the next tick
 
+### Requirement: Keep enabled schedules advancing during quota disablement
+
+When a due schedule is polled while its app is quota-disabled, the poller SHALL advance it to the next scheduled time without queueing work or consuming quota. Restoration SHALL preserve the schedule and trigger switch. A poll that finds an available app SHALL handle delays normally.
+
+#### Scenario: Restoration skips missed occurrences without changing the schedule
+
+- **GIVEN** a daily 09:00 schedule whose app is disabled by quota at 08:00 and restored at 11:00 in the configured timezone
+- **WHEN** the schedule is polled during disablement and again at 11:00
+- **THEN** neither poll queues work or consumes quota, and restoration preserves the cron expression, timezone and trigger switch
+- **AND** if the trigger is enabled, the next day's 09:00 occurrence queues one run; a manually disabled trigger stays disabled
+
+#### Scenario: A delayed poll still runs an eligible occurrence
+
+- **GIVEN** an enabled schedule whose app stayed available
+- **WHEN** the next poll is late
+- **THEN** one run is queued despite the delay
+
 ### Requirement: Execute scheduled workflow runs as workspace owner or admin
 
-Scheduled execution SHALL resolve an actor from the workspace's `owner` (preferring `owner` over `admin`), failing if either the schedule plan or workspace actor is missing. Before dispatching the workflow with empty inputs, it SHALL reserve trigger quota; if quota is exhausted, it SHALL mark enabled triggers in the workspace as rate-limited and exit without dispatching or failing. Dispatch failure SHALL refund quota and raise an execution failure without automatic retry.
+Scheduled execution SHALL skip unavailable apps and disabled or rate-limited triggers before reserving quota. It SHALL resolve the workspace owner or an admin fallback, failing on a missing plan or actor. It SHALL reserve trigger quota before dispatch with empty inputs. Exhaustion rate-limits enabled workspace triggers and skips dispatch without error. Dispatch failure refunds quota and fails without automatic retry.
 
 #### Scenario: Quota exhaustion skips schedule execution and marks workspace rate-limited
 

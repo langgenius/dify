@@ -125,6 +125,7 @@ def _service(
     dispatch: _Dispatch,
     *,
     publish: Callable[[Sequence[str]], None] = publish_schedules,
+    now: Callable[[], datetime] = lambda: _NOW,
     batch_size: int = 2,
     limit: int = 0,
 ) -> TriggerScheduleService:
@@ -136,7 +137,7 @@ def _service(
         mark_rate_limited=AppTriggerService(
             triggers=SQLAlchemyAppTriggerRepository(session_factory=sessions)
         ).mark_tenant_triggers_rate_limited,
-        now=lambda: _NOW,
+        now=now,
         batch_size=batch_size,
         max_dispatch_per_tick=limit,
     )
@@ -196,7 +197,10 @@ def test_publication_updates_existing_plan_removes_missing_and_preserves_other_o
         assert session.get(WorkflowSchedulePlan, foreign.id) is not None
 
 
-@pytest.mark.parametrize("mismatch", ["tenant_id", "app_id", "node_id", "type", "disabled", "not_due", "no_time"])
+@pytest.mark.parametrize(
+    "mismatch",
+    ["tenant_id", "app_id", "node_id", "type", "disabled", "not_due", "no_time", "missing_app", "foreign_app"],
+)
 def test_due_claim_requires_complete_owner_chain_and_enabled_due_schedule(
     sqlite_session_factory: sessionmaker[Session],
     repository: TriggerScheduleRepository,
@@ -216,12 +220,18 @@ def test_due_claim_requires_complete_owner_chain_and_enabled_due_schedule(
             trigger.trigger_type = AppTriggerType.TRIGGER_PLUGIN
         elif mismatch == "disabled":
             trigger.status = AppTriggerStatus.DISABLED
+        elif mismatch == "missing_app":
+            session.delete(session.get_one(App, decoy.app_id))
+        elif mismatch == "foreign_app":
+            session.get_one(App, decoy.app_id).tenant_id = str(uuid4())
         elif mismatch == "not_due":
             session.get_one(WorkflowSchedulePlan, decoy.id).next_run_at = ensure_naive_utc(_NOW + timedelta(hours=1))
         else:
             session.get_one(WorkflowSchedulePlan, decoy.id).next_run_at = None
     with repository.claim_due(now=_NOW, limit=10) as claimed:
         assert [schedule.id for schedule in claimed.schedules] == [valid.id]
+    if mismatch not in {"not_due", "no_time"}:
+        assert repository.get_for_execution(decoy.id) is None
 
 
 def test_poll_publishes_real_celery_tasks_and_advances_batch(
@@ -413,30 +423,67 @@ def test_execution_failure_preserves_quota_and_status_policy(
     )
 
 
+# spec: trigger-schedules/restoration-skips-missed-occurrences-without-changing-the-schedule
 @pytest.mark.parametrize("enabled", [True, False])
-def test_disabled_app_is_not_claimed_and_queued_tick_does_not_charge(
+def test_quota_restoration_skips_missed_runs_and_preserves_trigger_state(
     sqlite_session_factory: sessionmaker[Session],
     repository: TriggerScheduleRepository,
     billing: _Billing,
     enabled: bool,
 ) -> None:
+    # London leaves daylight saving time overnight: 09:00 moves from 08:00 to 09:00 UTC.
+    missed = _NOW
+    tomorrow = datetime(2026, 10, 25, 9, tzinfo=UTC)
+    now = missed - timedelta(hours=1)
     plan = _plan(sqlite_session_factory, enabled=enabled)
     with sqlite_session_factory.begin() as session:
+        stored = session.get_one(WorkflowSchedulePlan, plan.id)
+        stored.cron_expression = "0 9 * * *"
+        stored.timezone = "Europe/London"
+        stored.next_run_at = ensure_naive_utc(missed)
+        owner = Account(name="Owner", email=f"{uuid4()}@example.com")
+        session.add(owner)
+        session.flush()
+        session.add(TenantAccountJoin(tenant_id=plan.tenant_id, account_id=owner.id, role=TenantAccountRole.OWNER))
         session.get_one(App, plan.app_id).status = AppStatus.DISABLED
-    with repository.claim_due(now=_NOW, limit=1) as claimed:
-        assert not claimed.schedules
+
     dispatch = _Dispatch()
+    published: list[Sequence[str]] = []
+    service = _service(sqlite_session_factory, repository, dispatch, now=lambda: now, publish=published.append)
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
-        _service(sqlite_session_factory, repository, dispatch).execute(plan.id)
-    assert dispatch.calls == []
-    assert billing.requests == []
-    with sqlite_session_factory.begin() as session:
+        assert service.poll() == 0
+        now = missed
+        assert service.poll() == 0
+        assert published == []
+        with sqlite_session_factory() as session:
+            stored = session.get_one(WorkflowSchedulePlan, plan.id)
+            assert stored.next_run_at == ensure_naive_utc(tomorrow if enabled else missed)
+        service.execute(plan.id)  # Already queued before disablement.
+        assert dispatch.calls == []
+        assert billing.requests == []
+
+        now = missed + timedelta(hours=2)
+        with sqlite_session_factory.begin() as session:
+            session.get_one(App, plan.app_id).status = AppStatus.NORMAL
+        assert service.poll() == 0
+        assert published == []
+        assert billing.requests == []
+
+        now = tomorrow
+        assert service.poll() == int(enabled)
+        assert service.poll() == 0
+        assert published == ([(plan.id,)] if enabled else [])
+        if enabled:
+            service.execute(plan.id)
+        assert len(dispatch.calls) == int(enabled)
+        assert [path for path, _ in billing.requests] == (["/quota/reserve", "/quota/commit"] if enabled else [])
+    with sqlite_session_factory() as session:
+        stored = session.get_one(WorkflowSchedulePlan, plan.id)
+        assert stored.cron_expression == "0 9 * * *"
+        assert stored.timezone == "Europe/London"
         assert session.scalar(select(AppTrigger.status)) == (
             AppTriggerStatus.ENABLED if enabled else AppTriggerStatus.DISABLED
         )
-        session.get_one(App, plan.app_id).status = AppStatus.NORMAL
-    with repository.claim_due(now=_NOW, limit=1) as claimed:
-        assert [schedule.id for schedule in claimed.schedules] == ([plan.id] if enabled else [])
     if not enabled:
         assert repository.get_for_execution(plan.id) is None
 
@@ -452,13 +499,24 @@ def test_missing_schedule_or_membership_returns_precise_error(
         repository.get_for_execution(plan.id)
 
 
-def test_tick_limit_stops_after_current_batch_and_duplicate_trigger_rows_do_not_duplicate_claims(
+# spec: trigger-schedules/a-delayed-poll-still-runs-an-eligible-occurrence
+# spec: trigger-schedules/per-tick-dispatch-limit-bounds-polling
+@pytest.mark.parametrize(("missed_count", "expected_dispatches"), [(0, 2), (1, 1), (2, 2)])
+def test_tick_limit_counts_only_published_schedules_and_duplicate_triggers_do_not_duplicate_claims(
     sqlite_session_factory: sessionmaker[Session],
     repository: TriggerScheduleRepository,
+    missed_count: int,
+    expected_dispatches: int,
 ) -> None:
     plans = [_plan(sqlite_session_factory) for _ in range(3)]
+    missed = [_plan(sqlite_session_factory) for _ in range(missed_count)]
     with sqlite_session_factory.begin() as session:
+        # Earlier disabled Apps can fill part or all of a batch before an active App delayed by two hours.
+        for plan in missed:
+            session.get_one(WorkflowSchedulePlan, plan.id).next_run_at = ensure_naive_utc(_NOW - timedelta(days=2))
+            session.get_one(App, plan.app_id).status = AppStatus.DISABLED
         first = plans[0]
+        session.get_one(WorkflowSchedulePlan, first.id).next_run_at = ensure_naive_utc(_NOW - timedelta(hours=2))
         session.add(
             AppTrigger(
                 tenant_id=first.tenant_id,
@@ -480,16 +538,19 @@ def test_tick_limit_stops_after_current_batch_and_duplicate_trigger_rows_do_not_
                 SimpleQueue(connection.channel(), "schedule_executor") as queue,
             ):
                 queue.clear()
-                assert _service(sqlite_session_factory, repository, _Dispatch(), limit=1).poll() == 2
-                messages = [queue.get(block=False) for _ in range(2)]
-                assert len({message.payload[0][0] for message in messages}) == 2
+                assert _service(sqlite_session_factory, repository, _Dispatch(), limit=1).poll() == expected_dispatches
+                messages = [queue.get(block=False) for _ in range(expected_dispatches)]
+                dispatched = {message.payload[0][0] for message in messages}
+                assert len(dispatched) == expected_dispatches
+                assert first.id in dispatched
+                assert dispatched <= {plan.id for plan in plans}
                 for message in messages:
                     message.ack()
                 assert queue.qsize() == 0
         finally:
             previous.set_current()
     with repository.claim_due(now=_NOW, limit=10) as claimed:
-        assert len(claimed.schedules) == 1
+        assert len(claimed.schedules) == len(plans) - expected_dispatches
 
 
 def test_owner_membership_without_account_does_not_fall_back_to_admin(

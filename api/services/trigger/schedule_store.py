@@ -11,6 +11,8 @@ from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig
 
 @dataclass(frozen=True, slots=True)
 class TriggerSchedule:
+    """App availability gates dispatch, not advancement of an enabled schedule."""
+
     id: str
     tenant_id: str
     app_id: str
@@ -18,6 +20,7 @@ class TriggerSchedule:
     cron_expression: str
     timezone: str
     next_run_at: datetime | None
+    app_available: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +43,13 @@ class ClaimedSchedules(Protocol):
 
 
 class TriggerScheduleStore(Protocol):
-    def claim_due(self, *, now: datetime, limit: int) -> AbstractContextManager[ClaimedSchedules]: ...
+    def claim_due(self, *, now: datetime, limit: int) -> AbstractContextManager[ClaimedSchedules]:
+        """Lock due plans with enabled triggers, skipping concurrent claims.
+
+        Include quota-disabled Apps so their schedules can advance without dispatch.
+        Hold claims through publication and roll back advancement on failure.
+        """
+        ...
 
     def get_for_execution(self, schedule_id: str) -> ScheduleExecution | None:
         """Resolve the current runnable schedule; None skips a tick whose App is no longer available."""
