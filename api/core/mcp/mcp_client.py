@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, ExitStack
 from types import TracebackType
 from typing import Any
@@ -28,20 +28,29 @@ class MCPClient:
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
         sse_read_timeout: float | None = None,
+        header_context: Mapping[str, str] | None = None,
     ):
         self.server_url = server_url
         self.headers = headers.copy() if headers else {}
         self.timeout = timeout
         self.sse_read_timeout = sse_read_timeout
+        # Headers of the original caller when this client is built outside a Flask request
+        # context (Agent inner tool invocations). Lower-cased so lookups are case-insensitive.
+        self.header_context = (
+            {name.lower(): value for name, value in header_context.items()} if header_context else None
+        )
 
-        # Substitute placeholders with incoming request headers if in a request context
-        if has_request_context() and self.headers:
+        # Substitute placeholders with the caller's headers: the forwarded context when there is
+        # one, otherwise the headers of the request currently in flight.
+        if self.headers and (self.header_context is not None or has_request_context()):
             pattern = re.compile(r"\{\{\s*request\.headers?\.(.+?)\s*\}\}", re.IGNORECASE)
             for key, value in list(self.headers.items()):
                 if isinstance(value, str):
 
                     def replace_func(match):
                         header_name = match.group(1)
+                        if self.header_context is not None:
+                            return self.header_context.get(header_name.lower(), "")
                         return request.headers.get(header_name, "")
 
                     self.headers[key] = pattern.sub(replace_func, value)

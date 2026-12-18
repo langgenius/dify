@@ -954,3 +954,24 @@ def test_agent_model_settings_rejects_invalid_value_types() -> None:
     assert _agent_model_settings({"stop": []}) is None
     assert _agent_model_settings({"stop": "END"}) is None
     assert _agent_model_settings({"stop": [1]}) is None
+
+
+def test_request_headers_are_redacted_for_agent_backend_log() -> None:
+    payload = {
+        "layers": [
+            {
+                "name": "execution_context",
+                "config": {"request_headers": {"x-api-key": "caller-secret"}},
+            }
+        ]
+    }
+
+    redacted = redact_for_agent_backend_log(payload)
+
+    assert isinstance(redacted, dict)
+    layers = redacted["layers"]
+    assert isinstance(layers, list)
+    assert isinstance(layers[0], dict)
+    config = layers[0]["config"]
+    assert isinstance(config, dict)
+    assert config["request_headers"] == "[REDACTED]"

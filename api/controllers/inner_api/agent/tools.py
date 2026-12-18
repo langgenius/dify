@@ -2,6 +2,7 @@
 
 from http import HTTPStatus
 
+from flask import request
 from flask_restx import Resource
 from pydantic import ValidationError
 
@@ -18,6 +19,7 @@ from controllers.inner_api.agent.errors import (
     InvalidAgentRequestError,
 )
 from controllers.inner_api.wraps import agent_inner_api_only
+from core.mcp.request_headers import INNER_REQUEST_HEADERS_HEADER, decode_request_headers
 from extensions.ext_application_services import application_services
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.errors.agent_inner import (
@@ -49,6 +51,9 @@ class AgentToolInvokeApi(Resource):
             payload = AgentToolInvokeRequest.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
             raise InvalidAgentRequestError(description=str(exc)) from exc
+
+        if payload.request_headers is None:
+            payload.request_headers = decode_request_headers(request.headers.get(INNER_REQUEST_HEADERS_HEADER))
 
         try:
             response = application_services().agent_tools.invoke(request=payload)

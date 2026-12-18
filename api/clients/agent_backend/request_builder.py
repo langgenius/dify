@@ -512,6 +512,7 @@ def redact_for_agent_backend_log(value: object) -> object:
     - ``url`` fields on multimodal image entries
     - non-null ``tracing`` payloads
     - ``value`` fields of shell layer ``env`` and ``cli_tools[*].env`` entries
+    - forwarded caller ``request_headers`` (the values are the caller's own credentials)
 
     Inline shell ``secret_refs`` are forwarded as plain ``DifyShellEnvVarConfig(name, value)``
     entries without a secret marker, so all shell ``env`` values are masked fail-closed
@@ -529,6 +530,7 @@ def redact_for_agent_backend_log(value: object) -> object:
                 any(part in key_text for part in _SENSITIVE_KEY_PARTS)
                 or (is_multimodal_file and key_text == "url")
                 or (key_text == "tracing" and item is not None)
+                or (key_text == "request_headers" and item is not None)
             ):
                 redacted[key] = "[REDACTED]"
             else:

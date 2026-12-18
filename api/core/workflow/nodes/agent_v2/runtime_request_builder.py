@@ -54,6 +54,7 @@ from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMI
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
 from core.helper.encrypter import decrypt_token
+from core.mcp.request_headers import current_request_headers
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
@@ -325,6 +326,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                     agent_mode=self._agent_backend_agent_mode(context.dify_context.invoke_from),
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     trace_id=context.dify_context.trace_session_id,
+                    request_headers=current_request_headers(),
                     tracing=(
                         tracing_hooks.prepare_workflow_agent(
                             context, get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID)

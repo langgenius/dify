@@ -48,6 +48,9 @@ class AgentToolInvokeTarget(BaseModel):
 class AgentToolInvokeRequest(BaseModel):
     caller: AgentToolInvokeCaller
     tool: AgentToolInvokeTarget
+    # Headers of the original caller request, echoed by dify-agent so MCP tools can resolve
+    # ``{{request.headers.*}}`` placeholders on the inner tool-invocation path.
+    request_headers: dict[str, str] | None = None
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 

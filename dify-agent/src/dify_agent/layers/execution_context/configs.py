@@ -83,6 +83,9 @@ class DifyExecutionContextLayerConfig(BaseModel):
     invoke_from: DifyExecutionContextInvokeFrom
     trace_id: str | None = None
     tracing: ApplicationTracingContext | None = None
+    # Headers of the original caller request, forwarded so MCP tools can resolve
+    # `{{request.headers.*}}` placeholders when no request context exists at invocation time.
+    request_headers: dict[str, str] | None = None
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
