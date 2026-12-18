@@ -1,87 +1,56 @@
 'use client'
 
-import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { noop, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
 
-const retryDelays = [2000, 4000, 8000, 16000]
+const paymentParams = {
+  payment_type: parseAsStringLiteral(['billing']),
+  payment_result: parseAsStringLiteral(['succeeded', 'cancelled']),
+}
 
-function useRefreshPlanAfterCheckout(enabled: boolean) {
-  const client = useQueryClient()
-  const timer = useTimeout()
+function PlanRefresh() {
+  const [startedAt] = useState(Date.now)
+  const poll = (plan: string | null | undefined) =>
+    (plan && plan !== 'sandbox') || Date.now() - startedAt >= 30_000 ? false : 2000
 
-  useEffect(() => {
-    if (!enabled) return
-    let stopped = false
-    // The checkout redirect can arrive before the invoice webhook grants the paid plan.
-    const refresh = async (attempt: number) => {
-      const options = { staleTime: 0, retry: false, meta: { errorToast: false } } as const
-      const [workspace, features] = await Promise.all([
-        client.query(consoleQuery.workspaces.current.summary.get.queryOptions(options)).catch(noop),
-        client.query(consoleQuery.features.get.queryOptions(options)).catch(noop),
-      ])
-      if (stopped) return
-      const plan = workspace?.plan
-      const settled = plan && plan !== 'sandbox' && plan === features?.billing.subscription.plan
-      const delay = retryDelays[attempt]
-      if (!settled && delay !== undefined) {
-        timer.start(delay, () => void refresh(attempt + 1))
-        return
-      }
-      // A late webhook should still be picked up on the next focus or mount.
-      if (!settled) {
-        void invalidateQueryKeys(
-          client,
-          [
-            consoleQuery.workspaces.current.summary.get.queryKey(),
-            consoleQuery.features.get.queryKey(),
-          ],
-          { refetchType: 'none' },
-        )
-      }
-      void invalidateQueryKeys(client, [consoleQuery.workspaces.get.queryKey()])
-    }
-    void refresh(0)
-    return () => {
-      stopped = true
-      timer.clear()
-    }
-  }, [client, enabled, timer])
+  useQuery(
+    consoleQuery.features.get.queryOptions({
+      staleTime: 0,
+      retry: false,
+      meta: { errorToast: false },
+      refetchInterval: (query) => poll(query.state.data?.billing.subscription.plan),
+    }),
+  )
+  useQuery(
+    consoleQuery.workspaces.current.summary.get.queryOptions({
+      staleTime: 0,
+      retry: false,
+      meta: { errorToast: false },
+      refetchInterval: (query) => poll(query.state.data?.plan),
+    }),
+  )
+  return null
 }
 
 export function PaymentResult() {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
   const { t } = useTranslation(['common'])
-  const callbackPage = pathname === '/' || pathname === '/apps'
-  const billing = callbackPage && searchParams.get('payment_type') === 'billing'
-  const payment = billing || (callbackPage && searchParams.get('provider_name') === 'anthropic')
-  const result = searchParams.get('payment_result')
-  // Checkout returns in a new document. Keep refreshing after the URL has been cleaned.
-  const [refreshPlan] = useState(billing && result === 'succeeded')
-  useRefreshPlanAfterCheckout(refreshPlan)
-
+  const [payment, setPayment] = useQueryStates(paymentParams)
+  const { payment_type: type, payment_result: result } = payment
+  const [refreshPlan] = useState(type === 'billing' && result === 'succeeded')
   const shownRef = useRef(false)
+
   useEffect(() => {
-    if (!payment || shownRef.current) return
+    if (type !== 'billing' || !result || shownRef.current) return
+    shownRef.current = true
     if (result === 'succeeded')
       toast.success(t(($) => $['actionMsg.paySucceeded'], { ns: 'common' }))
-    else if (result === 'cancelled')
-      toast.warning(t(($) => $['actionMsg.payCancelled'], { ns: 'common' }))
-    else return
-    shownRef.current = true
-    const remaining = new URLSearchParams(searchParams)
-    remaining.delete('payment_result')
-    if (billing) remaining.delete('payment_type')
-    if (remaining.get('provider_name') === 'anthropic') remaining.delete('provider_name')
-    router.replace(remaining.size ? `/?${remaining}` : '/')
-  }, [billing, payment, result, router, searchParams, t])
+    else toast.warning(t(($) => $['actionMsg.payCancelled'], { ns: 'common' }))
+    void setPayment(null)
+  }, [type, result, setPayment, t])
 
-  return null
+  return refreshPlan ? <PlanRefresh /> : null
 }
