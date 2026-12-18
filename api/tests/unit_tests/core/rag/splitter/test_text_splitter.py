@@ -154,7 +154,7 @@ from core.rag.splitter.text_splitter import (
 
 
 @pytest.fixture
-def sample_text():
+def sample_text() -> str:
     """Provide sample text for testing."""
     return """This is the first paragraph. It contains multiple sentences.
 
@@ -164,19 +164,19 @@ This is the third paragraph with more content."""
 
 
 @pytest.fixture
-def long_text():
+def long_text() -> str:
     """Provide long text for testing chunking."""
     return " ".join([f"Sentence number {i}." for i in range(100)])
 
 
 @pytest.fixture
-def multilingual_text():
+def multilingual_text() -> str:
     """Provide multilingual text for testing."""
     return "This is English. 这是中文。日本語です。한국어입니다。"
 
 
 @pytest.fixture
-def code_text():
+def code_text() -> str:
     """Provide code snippet for testing."""
     return """def hello_world():
     print("Hello, World!")
@@ -189,7 +189,7 @@ def another_function():
 
 
 @pytest.fixture
-def markdown_text():
+def markdown_text() -> str:
     """
     Provide markdown formatted text for testing.
 
@@ -213,7 +213,7 @@ More detailed content here.
 Another section with different content.
 
 ```python
-def example():
+def example() -> str:
     return "code"
 ```
 
@@ -221,7 +221,7 @@ Final paragraph."""
 
 
 @pytest.fixture
-def html_text():
+def html_text() -> str:
     """
     Provide HTML formatted text for testing.
 
@@ -239,7 +239,7 @@ def html_text():
 
 
 @pytest.fixture
-def json_text():
+def json_text() -> str:
     """
     Provide JSON formatted text for testing.
 
@@ -260,7 +260,7 @@ def json_text():
 
 
 @pytest.fixture
-def technical_text():
+def technical_text() -> str:
     """
     Provide technical documentation text.
 
@@ -302,7 +302,7 @@ class TestSplitTextWithRegex:
     and handles special regex characters properly.
     """
 
-    def test_split_with_separator_keep(self):
+    def test_split_with_separator_keep(self) -> None:
         """
         Test splitting text with separator kept.
 
@@ -315,19 +315,19 @@ class TestSplitTextWithRegex:
         # Each line should keep its newline character
         assert result == ["Hello\n", "World\n", "Test"]
 
-    def test_split_with_separator_no_keep(self):
+    def test_split_with_separator_no_keep(self) -> None:
         """Test splitting text without keeping separator."""
         text = "Hello\nWorld\nTest"
         result = _split_text_with_regex(text, "\n", keep_separator=False)
         assert result == ["Hello", "World", "Test"]
 
-    def test_split_empty_separator(self):
+    def test_split_empty_separator(self) -> None:
         """Test splitting with empty separator (character by character)."""
         text = "ABC"
         result = _split_text_with_regex(text, "", keep_separator=False)
         assert result == ["A", "B", "C"]
 
-    def test_split_filters_empty_strings(self):
+    def test_split_filters_empty_strings(self) -> None:
         """Test that empty strings and newlines are filtered out."""
         text = "Hello\n\nWorld"
         result = _split_text_with_regex(text, "\n", keep_separator=False)
@@ -335,7 +335,7 @@ class TestSplitTextWithRegex:
         assert "" not in result
         assert result == ["Hello", "World"]
 
-    def test_split_with_special_regex_chars(self):
+    def test_split_with_special_regex_chars(self) -> None:
         """Test splitting with special regex characters in separator."""
         text = "Hello.World.Test"
         result = _split_text_with_regex(text, ".", keep_separator=False)
@@ -348,7 +348,7 @@ class TestSplitTextWithRegex:
 class TestSplitTextOnTokens:
     """Test the split_text_on_tokens function."""
 
-    def test_basic_token_splitting(self):
+    def test_basic_token_splitting(self) -> None:
         """Test basic token-based splitting."""
 
         # Mock tokenizer
@@ -367,7 +367,7 @@ class TestSplitTextOnTokens:
         assert len(result) > 1
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_token_splitting_with_overlap(self):
+    def test_token_splitting_with_overlap(self) -> None:
         """Test that overlap is correctly applied in token splitting."""
 
         def mock_encode(text: str) -> list[int]:
@@ -384,7 +384,7 @@ class TestSplitTextOnTokens:
         # Verify we get multiple chunks
         assert len(result) >= 2
 
-    def test_token_splitting_short_text(self):
+    def test_token_splitting_short_text(self) -> None:
         """Test token splitting with text shorter than chunk size."""
 
         def mock_encode(text: str) -> list[int]:
@@ -418,7 +418,7 @@ class TestRecursiveCharacterTextSplitter:
     used splitter for general text processing.
     """
 
-    def test_initialization(self):
+    def test_initialization(self) -> None:
         """
         Test splitter initialization with default parameters.
 
@@ -431,18 +431,18 @@ class TestRecursiveCharacterTextSplitter:
         # Default separators: paragraph, line, space, character
         assert splitter._separators == ["\n\n", "\n", " ", ""]
 
-    def test_initialization_custom_separators(self):
+    def test_initialization_custom_separators(self) -> None:
         """Test splitter initialization with custom separators."""
         custom_separators = ["\n\n\n", "\n\n", "\n", " "]
         splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=10, separators=custom_separators)
         assert splitter._separators == custom_separators
 
-    def test_chunk_overlap_validation(self):
+    def test_chunk_overlap_validation(self) -> None:
         """Test that chunk overlap cannot exceed chunk size."""
         with pytest.raises(ValueError, match="larger chunk overlap"):
             RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=150)
 
-    def test_split_by_paragraph(self, sample_text):
+    def test_split_by_paragraph(self, sample_text: str) -> None:
         """Test splitting text by paragraphs."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=10)
         result = splitter.split_text(sample_text)
@@ -452,7 +452,7 @@ class TestRecursiveCharacterTextSplitter:
         # Verify chunks respect size limit (with some tolerance for overlap)
         assert all(len(chunk) <= 150 for chunk in result)
 
-    def test_split_by_newline(self):
+    def test_split_by_newline(self) -> None:
         """Test splitting by newline when paragraphs are too large."""
         text = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5"
         splitter = RecursiveCharacterTextSplitter(chunk_size=20, chunk_overlap=5)
@@ -461,7 +461,7 @@ class TestRecursiveCharacterTextSplitter:
         assert len(result) > 0
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_split_by_space(self):
+    def test_split_by_space(self) -> None:
         """Test splitting by space when lines are too large."""
         text = "word1 word2 word3 word4 word5 word6 word7 word8"
         splitter = RecursiveCharacterTextSplitter(chunk_size=15, chunk_overlap=3)
@@ -470,7 +470,7 @@ class TestRecursiveCharacterTextSplitter:
         assert len(result) > 1
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_split_by_character(self):
+    def test_split_by_character(self) -> None:
         """Test splitting by character when words are too large."""
         text = "verylongwordthatcannotbesplit"
         splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=2)
@@ -479,7 +479,7 @@ class TestRecursiveCharacterTextSplitter:
         assert len(result) > 1
         assert all(len(chunk) <= 12 for chunk in result)  # Allow for overlap
 
-    def test_keep_separator_true(self):
+    def test_keep_separator_true(self) -> None:
         """Test that separators are kept when keep_separator=True."""
         text = "Para1\n\nPara2\n\nPara3"
         splitter = RecursiveCharacterTextSplitter(chunk_size=50, chunk_overlap=5, keep_separator=True)
@@ -490,7 +490,7 @@ class TestRecursiveCharacterTextSplitter:
         assert "Para1" in combined
         assert "Para2" in combined
 
-    def test_keep_separator_false(self):
+    def test_keep_separator_false(self) -> None:
         """Test that separators are removed when keep_separator=False."""
         text = "Para1\n\nPara2\n\nPara3"
         splitter = RecursiveCharacterTextSplitter(chunk_size=50, chunk_overlap=5, keep_separator=False)
@@ -502,7 +502,7 @@ class TestRecursiveCharacterTextSplitter:
         assert "Para1" in combined
         assert "Para2" in combined
 
-    def test_overlap_handling(self):
+    def test_overlap_handling(self) -> None:
         """
         Test that chunk overlap is correctly handled.
 
@@ -524,20 +524,20 @@ class TestRecursiveCharacterTextSplitter:
             assert len(result[i]) > 0
             assert len(result[i + 1]) > 0
 
-    def test_empty_text(self):
+    def test_empty_text(self) -> None:
         """Test splitting empty text."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=10)
         result = splitter.split_text("")
         assert result == []
 
-    def test_single_word(self):
+    def test_single_word(self) -> None:
         """Test splitting single word."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=10)
         result = splitter.split_text("Hello")
         assert len(result) == 1
         assert result[0] == "Hello"
 
-    def test_create_documents(self):
+    def test_create_documents(self) -> None:
         """Test creating documents from texts."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=50, chunk_overlap=5)
         texts = ["Text 1 with some content", "Text 2 with more content"]
@@ -550,7 +550,7 @@ class TestRecursiveCharacterTextSplitter:
         assert all(hasattr(doc, "page_content") for doc in documents)
         assert all(hasattr(doc, "metadata") for doc in documents)
 
-    def test_create_documents_with_start_index(self):
+    def test_create_documents_with_start_index(self) -> None:
         """Test creating documents with start_index in metadata."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=20, chunk_overlap=5, add_start_index=True)
         texts = ["This is a longer text that will be split into chunks"]
@@ -563,7 +563,7 @@ class TestRecursiveCharacterTextSplitter:
         if documents:
             assert documents[0].metadata.get("start_index") == 0
 
-    def test_split_documents(self):
+    def test_split_documents(self) -> None:
         """Test splitting existing documents."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=30, chunk_overlap=5)
         docs = [
@@ -578,7 +578,7 @@ class TestRecursiveCharacterTextSplitter:
         # Verify metadata is preserved
         assert any(doc.metadata.get("id") == 1 for doc in result)
 
-    def test_transform_documents(self):
+    def test_transform_documents(self) -> None:
         """Test transform_documents interface."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=30, chunk_overlap=5)
         docs = [Document(page_content="Document to transform", metadata={"key": "value"})]
@@ -588,7 +588,7 @@ class TestRecursiveCharacterTextSplitter:
         assert len(result) > 0
         assert all(isinstance(doc, Document) for doc in result)
 
-    def test_long_text_splitting(self, long_text):
+    def test_long_text_splitting(self, long_text: str) -> None:
         """Test splitting very long text."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=20)
         result = splitter.split_text(long_text)
@@ -598,7 +598,7 @@ class TestRecursiveCharacterTextSplitter:
         # Verify all chunks are within reasonable size
         assert all(len(chunk) <= 150 for chunk in result)
 
-    def test_code_splitting(self, code_text):
+    def test_code_splitting(self, code_text: str) -> None:
         """Test splitting code with proper structure preservation."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=80, chunk_overlap=10)
         result = splitter.split_text(code_text)
@@ -612,14 +612,14 @@ class TestRecursiveCharacterTextSplitter:
 class TestTextSplitterBasePaths:
     """Target uncovered base TextSplitter paths."""
 
-    def test_from_huggingface_tokenizer_success_path(self):
+    def test_from_huggingface_tokenizer_success_path(self) -> None:
         """Cover from_huggingface_tokenizer success branch with mocked transformers."""
 
         class _FakePreTrainedTokenizerBase:
             pass
 
         class _FakeTokenizer(_FakePreTrainedTokenizerBase):
-            def encode(self, text: str):
+            def encode(self, text: str) -> list[int]:
                 return [ord(c) for c in text]
 
         fake_transformers = types.SimpleNamespace(PreTrainedTokenizerBase=_FakePreTrainedTokenizerBase)
@@ -633,19 +633,19 @@ class TestTextSplitterBasePaths:
         chunks = splitter.split_text("abcdef")
         assert chunks
 
-    def test_from_huggingface_tokenizer_import_error(self):
+    def test_from_huggingface_tokenizer_import_error(self) -> None:
         """Cover from_huggingface_tokenizer import-error branch."""
         with patch.dict(sys.modules, {"transformers": None}):
             with pytest.raises(ValueError, match="Could not import transformers"):
                 RecursiveCharacterTextSplitter.from_huggingface_tokenizer(tokenizer=object(), chunk_size=5)
 
-    def test_atransform_documents_raises_not_implemented(self):
+    def test_atransform_documents_raises_not_implemented(self) -> None:
         """Cover atransform_documents NotImplemented branch."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=20, chunk_overlap=5)
         with pytest.raises(NotImplementedError):
             asyncio.run(splitter.atransform_documents([Document(page_content="x", metadata={})]))
 
-    def test_merge_splits_logs_warning_for_oversized_total(self, caplog: pytest.LogCaptureFixture):
+    def test_merge_splits_logs_warning_for_oversized_total(self, caplog: pytest.LogCaptureFixture) -> None:
         """Cover logger.warning path in _merge_splits."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=5, chunk_overlap=1)
         with caplog.at_level(logging.WARNING, logger="core.rag.splitter.text_splitter"):
@@ -663,7 +663,7 @@ class TestTokenTextSplitter:
     """Test TokenTextSplitter functionality."""
 
     @pytest.mark.skipif(True, reason="Requires tiktoken library which may not be installed")
-    def test_initialization_with_encoding(self):
+    def test_initialization_with_encoding(self) -> None:
         """Test TokenTextSplitter initialization with encoding name."""
         try:
             splitter = TokenTextSplitter(encoding_name="gpt2", chunk_size=100, chunk_overlap=10)
@@ -673,7 +673,7 @@ class TestTokenTextSplitter:
             pytest.skip("tiktoken not installed")
 
     @pytest.mark.skipif(True, reason="Requires tiktoken library which may not be installed")
-    def test_initialization_with_model(self):
+    def test_initialization_with_model(self) -> None:
         """Test TokenTextSplitter initialization with model name."""
         try:
             splitter = TokenTextSplitter(model_name="gpt-3.5-turbo", chunk_size=100, chunk_overlap=10)
@@ -681,7 +681,7 @@ class TestTokenTextSplitter:
         except ImportError:
             pytest.skip("tiktoken not installed")
 
-    def test_initialization_without_tiktoken(self):
+    def test_initialization_without_tiktoken(self) -> None:
         """Test that proper error is raised when tiktoken is not installed."""
         with patch("core.rag.splitter.text_splitter.TokenTextSplitter.__init__") as mock_init:
             mock_init.side_effect = ImportError("Could not import tiktoken")
@@ -689,7 +689,7 @@ class TestTokenTextSplitter:
                 TokenTextSplitter(chunk_size=100)
 
     @pytest.mark.skipif(True, reason="Requires tiktoken library which may not be installed")
-    def test_split_text_by_tokens(self, sample_text):
+    def test_split_text_by_tokens(self, sample_text: str) -> None:
         """Test splitting text by token count."""
         try:
             splitter = TokenTextSplitter(encoding_name="gpt2", chunk_size=50, chunk_overlap=10)
@@ -701,7 +701,7 @@ class TestTokenTextSplitter:
             pytest.skip("tiktoken not installed")
 
     @pytest.mark.skipif(True, reason="Requires tiktoken library which may not be installed")
-    def test_token_overlap(self):
+    def test_token_overlap(self) -> None:
         """Test that token overlap works correctly."""
         try:
             splitter = TokenTextSplitter(encoding_name="gpt2", chunk_size=20, chunk_overlap=5)
@@ -712,11 +712,11 @@ class TestTokenTextSplitter:
         except ImportError:
             pytest.skip("tiktoken not installed")
 
-    def test_initialization_and_split_with_mocked_tiktoken_encoding(self):
+    def test_initialization_and_split_with_mocked_tiktoken_encoding(self) -> None:
         """Cover TokenTextSplitter __init__ else-path and split_text logic."""
 
         class _FakeEncoding:
-            def encode(self, text: str, allowed_special=None, disallowed_special=None):
+            def encode(self, text: str, allowed_special: object = None, disallowed_special: object = None) -> list[int]:
                 return [ord(c) for c in text]
 
             def decode(self, token_ids: list[int]) -> str:
@@ -730,11 +730,11 @@ class TestTokenTextSplitter:
         assert result
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_initialization_with_model_name_uses_encoding_for_model(self):
+    def test_initialization_with_model_name_uses_encoding_for_model(self) -> None:
         """Cover TokenTextSplitter model_name init branch."""
 
         class _FakeEncoding:
-            def encode(self, text: str, allowed_special=None, disallowed_special=None):
+            def encode(self, text: str, allowed_special: object = None, disallowed_special: object = None) -> list[int]:
                 return [ord(c) for c in text]
 
             def decode(self, token_ids: list[int]) -> str:
@@ -759,7 +759,7 @@ class TestTokenTextSplitter:
 class TestEnhanceRecursiveCharacterTextSplitter:
     """Test EnhanceRecursiveCharacterTextSplitter functionality."""
 
-    def test_from_encoder_without_model(self):
+    def test_from_encoder_without_model(self) -> None:
         """Test creating splitter from encoder without embedding model."""
         splitter = EnhanceRecursiveCharacterTextSplitter.from_encoder(
             embedding_model_instance=None, chunk_size=100, chunk_overlap=10
@@ -768,7 +768,7 @@ class TestEnhanceRecursiveCharacterTextSplitter:
         assert splitter._chunk_size == 100
         assert splitter._chunk_overlap == 10
 
-    def test_from_encoder_with_mock_model(self):
+    def test_from_encoder_with_mock_model(self) -> None:
         """Test creating splitter from encoder with mock embedding model."""
         mock_model = Mock()
         mock_model.get_text_embedding_num_tokens = Mock(return_value=[10, 20, 30])
@@ -780,7 +780,7 @@ class TestEnhanceRecursiveCharacterTextSplitter:
         assert splitter._chunk_size == 100
         assert splitter._chunk_overlap == 10
 
-    def test_split_text_basic(self, sample_text):
+    def test_split_text_basic(self, sample_text: str) -> None:
         """Test basic text splitting with EnhanceRecursiveCharacterTextSplitter."""
         splitter = EnhanceRecursiveCharacterTextSplitter.from_encoder(
             embedding_model_instance=None, chunk_size=100, chunk_overlap=10
@@ -791,7 +791,7 @@ class TestEnhanceRecursiveCharacterTextSplitter:
         assert len(result) > 0
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_character_encoder_length_function(self):
+    def test_character_encoder_length_function(self) -> None:
         """Test that character encoder correctly counts characters."""
         splitter = EnhanceRecursiveCharacterTextSplitter.from_encoder(
             embedding_model_instance=None, chunk_size=50, chunk_overlap=5
@@ -804,7 +804,7 @@ class TestEnhanceRecursiveCharacterTextSplitter:
         assert len(result) >= 2
 
     @pytest.mark.parametrize("use_model", [False, True])
-    def test_from_encoder_uses_character_lengths(self, use_model):
+    def test_from_encoder_uses_character_lengths(self, use_model: bool) -> None:
         """Chunk limits count Unicode characters without invoking tokenization."""
         mock_model = Mock()
         splitter = EnhanceRecursiveCharacterTextSplitter.from_encoder(
@@ -818,7 +818,7 @@ class TestEnhanceRecursiveCharacterTextSplitter:
         assert splitter.split_text("") == []
         mock_model.get_text_embedding_num_tokens.assert_not_called()
 
-    def test_character_fallback_preserves_single_newlines(self):
+    def test_character_fallback_preserves_single_newlines(self) -> None:
         text = "\n".join(f"SKU{i:04d}" for i in range(20))
         splitter = EnhanceRecursiveCharacterTextSplitter.from_encoder(
             embedding_model_instance=None,
@@ -840,7 +840,7 @@ class TestEnhanceRecursiveCharacterTextSplitter:
 class TestFixedRecursiveCharacterTextSplitter:
     """Test FixedRecursiveCharacterTextSplitter functionality."""
 
-    def test_initialization_with_fixed_separator(self):
+    def test_initialization_with_fixed_separator(self) -> None:
         """Test initialization with fixed separator."""
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n\n", chunk_size=100, chunk_overlap=10)
 
@@ -848,7 +848,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert splitter._chunk_size == 100
         assert splitter._chunk_overlap == 10
 
-    def test_split_by_fixed_separator(self):
+    def test_split_by_fixed_separator(self) -> None:
         """Test splitting by fixed separator first."""
         text = "Part 1\n\nPart 2\n\nPart 3"
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n\n", chunk_size=100, chunk_overlap=10)
@@ -858,7 +858,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert len(result) >= 3
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_recursive_split_when_chunk_too_large(self):
+    def test_recursive_split_when_chunk_too_large(self) -> None:
         """Test recursive splitting when chunks exceed size limit."""
         # Create text with large chunks separated by fixed separator
         large_chunk = " ".join([f"word{i}" for i in range(50)])
@@ -871,7 +871,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         # Should split into more than 2 chunks due to size limit
         assert len(result) > 2
 
-    def test_custom_separators(self):
+    def test_custom_separators(self) -> None:
         """Test with custom separator list."""
         text = "Sentence 1. Sentence 2. Sentence 3."
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -886,7 +886,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert len(result) > 0
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_no_fixed_separator(self):
+    def test_no_fixed_separator(self) -> None:
         """Test behavior when no fixed separator is provided."""
         text = "This is a test text without fixed separator"
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="", chunk_size=20, chunk_overlap=5)
@@ -895,7 +895,7 @@ class TestFixedRecursiveCharacterTextSplitter:
 
         assert len(result) > 0
 
-    def test_chinese_separator(self):
+    def test_chinese_separator(self) -> None:
         """Test with Chinese period separator."""
         text = "这是第一句。这是第二句。这是第三句。"
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="。", chunk_size=50, chunk_overlap=5)
@@ -906,7 +906,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert all(isinstance(chunk, str) for chunk in result)
         assert result == ["这是第一句", "这是第二句", "这是第三句", ""]
 
-    def test_space_separator_handling(self):
+    def test_space_separator_handling(self) -> None:
         """Test special handling of space separator."""
         text = "word1  word2   word3    word4"  # Multiple spaces
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -921,7 +921,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert "word1" in combined
         assert "word2" in combined
 
-    def test_preserves_spaces_when_recursively_splitting_long_paragraph(self):
+    def test_preserves_spaces_when_recursively_splitting_long_paragraph(self) -> None:
         """Ensure recursive space splitting preserves word boundaries."""
         text = "여름철에는 항상 기상상황에 주목하며 주변 사람들과 함께 정보를 공유합니다."
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -936,7 +936,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert len(result) > 1
         assert " ".join(result) == text
 
-    def test_character_level_splitting(self):
+    def test_character_level_splitting(self) -> None:
         """Test character-level splitting when no separator works."""
         text = "verylongwordwithoutspaces"
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -950,7 +950,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         for chunk in result:
             assert len(chunk) <= 12  # chunk_size + some tolerance for overlap
 
-    def test_character_fallback_preserves_single_newlines(self):
+    def test_character_fallback_preserves_single_newlines(self) -> None:
         text = "\n".join(f"SKU{i:04d}" for i in range(20))
         splitter = FixedRecursiveCharacterTextSplitter(
             separators=["\n\n", "。", ". ", " ", ""],
@@ -962,7 +962,7 @@ class TestFixedRecursiveCharacterTextSplitter:
 
         assert chunks[0] == "SKU0000\nSKU0001\nSKU0002\nSKU0003\nSKU0004\nSKU0005\nSK"
 
-    def test_overlap_in_character_splitting(self):
+    def test_overlap_in_character_splitting(self) -> None:
         """Test that overlap is correctly applied in character-level splitting."""
         text = string.ascii_uppercase
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -978,7 +978,7 @@ class TestFixedRecursiveCharacterTextSplitter:
             assert len(result[i]) > 0
             assert len(result[i + 1]) > 0
 
-    def test_metadata_preservation_in_documents(self):
+    def test_metadata_preservation_in_documents(self) -> None:
         """Test that metadata is preserved when splitting documents."""
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n\n", chunk_size=50, chunk_overlap=5)
 
@@ -997,7 +997,7 @@ class TestFixedRecursiveCharacterTextSplitter:
             assert doc.metadata.get("source") == "test.txt"
             assert doc.metadata.get("page") == 1
 
-    def test_empty_text_handling(self):
+    def test_empty_text_handling(self) -> None:
         """Test handling of empty text."""
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n\n", chunk_size=100, chunk_overlap=10)
 
@@ -1007,7 +1007,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert isinstance(result, list)
         assert len(result) <= 1
 
-    def test_single_chunk_text(self):
+    def test_single_chunk_text(self) -> None:
         """Test text that fits in a single chunk."""
         text = "Short text"
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n\n", chunk_size=100, chunk_overlap=10)
@@ -1017,7 +1017,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert len(result) == 1
         assert result[0] == text
 
-    def test_newline_filtering(self):
+    def test_newline_filtering(self) -> None:
         """Test that newlines are properly filtered in splits."""
         text = "Line 1\nLine 2\n\nLine 3"
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -1029,14 +1029,14 @@ class TestFixedRecursiveCharacterTextSplitter:
         # Verify no empty chunks
         assert all(len(chunk) > 0 for chunk in result)
 
-    def test_double_slash_n(self):
+    def test_double_slash_n(self) -> None:
         data = "chunk 1\n\nsubchunk 1.\nsubchunk 2.\n\n---\n\nchunk 2\n\nsubchunk 1\nsubchunk 2."
         separator = "\\n\\n---\\n\\n"
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator=separator)
         chunks = splitter.split_text(data)
         assert chunks == ["chunk 1\n\nsubchunk 1.\nsubchunk 2.", "chunk 2\n\nsubchunk 1\nsubchunk 2."]
 
-    def test_recursive_split_keep_separator_and_recursive_fallback(self):
+    def test_recursive_split_keep_separator_and_recursive_fallback(self) -> None:
         """Cover keep-separator split branch and recursive _split_text fallback."""
         text = "short." + ("x" * 60)
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -1053,7 +1053,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert any("short." in chunk for chunk in chunks)
         assert any(len(chunk) <= 12 for chunk in chunks)
 
-    def test_recursive_split_newline_separator_filtering(self):
+    def test_recursive_split_newline_separator_filtering(self) -> None:
         """Cover newline-specific empty filtering branch."""
         text = "line1\n\nline2\n\nline3"
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -1072,7 +1072,7 @@ class TestFixedRecursiveCharacterTextSplitter:
         assert "line2" in "".join(chunks)
         assert "line3" in "".join(chunks)
 
-    def test_recursive_split_without_new_separator_appends_long_chunk(self):
+    def test_recursive_split_without_new_separator_appends_long_chunk(self) -> None:
         """Cover branch where no further separators exist and long split is appended directly."""
         text = "aa\n" + ("b" * 40)
         splitter = FixedRecursiveCharacterTextSplitter(
@@ -1102,7 +1102,7 @@ class TestMetadataPreservation:
     each chunk. All chunks derived from a document should inherit its metadata.
     """
 
-    def test_recursive_splitter_metadata(self):
+    def test_recursive_splitter_metadata(self) -> None:
         """
         Test metadata preservation with RecursiveCharacterTextSplitter.
 
@@ -1123,7 +1123,7 @@ class TestMetadataPreservation:
             assert doc.metadata.get("date") == "2024-01-01"
             assert doc.metadata.get("tags") == ["test"]
 
-    def test_enhance_splitter_metadata(self):
+    def test_enhance_splitter_metadata(self) -> None:
         """Test metadata preservation with EnhanceRecursiveCharacterTextSplitter."""
         splitter = EnhanceRecursiveCharacterTextSplitter.from_encoder(
             embedding_model_instance=None, chunk_size=30, chunk_overlap=5
@@ -1142,7 +1142,7 @@ class TestMetadataPreservation:
             assert doc.metadata.get("id") == 123
             assert doc.metadata.get("category") == "test"
 
-    def test_fixed_splitter_metadata(self):
+    def test_fixed_splitter_metadata(self) -> None:
         """Test metadata preservation with FixedRecursiveCharacterTextSplitter."""
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n", chunk_size=30, chunk_overlap=5)
 
@@ -1159,7 +1159,7 @@ class TestMetadataPreservation:
             assert doc.metadata.get("version") == "1.0"
             assert doc.metadata.get("status") == "active"
 
-    def test_metadata_with_start_index(self):
+    def test_metadata_with_start_index(self) -> None:
         """Test that start_index is added to metadata when requested."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=20, chunk_overlap=5, add_start_index=True)
 
@@ -1184,7 +1184,7 @@ class TestMetadataPreservation:
 class TestEdgeCases:
     """Test edge cases and boundary conditions."""
 
-    def test_chunk_size_equals_text_length(self):
+    def test_chunk_size_equals_text_length(self) -> None:
         """Test when chunk size equals text length."""
         text = "Exact size text"
         splitter = RecursiveCharacterTextSplitter(chunk_size=len(text), chunk_overlap=0)
@@ -1194,7 +1194,7 @@ class TestEdgeCases:
         assert len(result) == 1
         assert result[0] == text
 
-    def test_very_small_chunk_size(self):
+    def test_very_small_chunk_size(self) -> None:
         """Test with very small chunk size."""
         text = "Test text"
         splitter = RecursiveCharacterTextSplitter(chunk_size=3, chunk_overlap=1)
@@ -1204,7 +1204,7 @@ class TestEdgeCases:
         assert len(result) > 1
         assert all(len(chunk) <= 5 for chunk in result)  # Allow for overlap
 
-    def test_zero_overlap(self):
+    def test_zero_overlap(self) -> None:
         """Test splitting with zero overlap."""
         text = "Word1 Word2 Word3 Word4"
         splitter = RecursiveCharacterTextSplitter(chunk_size=12, chunk_overlap=0)
@@ -1217,7 +1217,7 @@ class TestEdgeCases:
         # Should be close to original length (accounting for separators)
         assert combined_length >= len(text) - 10
 
-    def test_unicode_text(self):
+    def test_unicode_text(self) -> None:
         """Test splitting text with unicode characters."""
         text = "Hello 世界 🌍 مرحبا"
         splitter = RecursiveCharacterTextSplitter(chunk_size=20, chunk_overlap=3)
@@ -1229,7 +1229,7 @@ class TestEdgeCases:
         combined = " ".join(result)
         assert "世界" in combined or "世" in combined
 
-    def test_only_separators(self):
+    def test_only_separators(self) -> None:
         """Test text containing only separators."""
         text = "\n\n\n\n"
         splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=2)
@@ -1239,7 +1239,7 @@ class TestEdgeCases:
         # Should return empty list or handle gracefully
         assert isinstance(result, list)
 
-    def test_mixed_separators(self):
+    def test_mixed_separators(self) -> None:
         """Test text with mixed separator types."""
         text = "Para1\n\nPara2\nLine\n\n\nPara3"
         splitter = RecursiveCharacterTextSplitter(chunk_size=50, chunk_overlap=5)
@@ -1252,7 +1252,7 @@ class TestEdgeCases:
         assert "Para2" in combined
         assert "Para3" in combined
 
-    def test_whitespace_only_text(self):
+    def test_whitespace_only_text(self) -> None:
         """Test text containing only whitespace."""
         text = "     "
         splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=2)
@@ -1262,7 +1262,7 @@ class TestEdgeCases:
         # Should handle whitespace-only text
         assert isinstance(result, list)
 
-    def test_single_character_text(self):
+    def test_single_character_text(self) -> None:
         """Test splitting single character."""
         text = "A"
         splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=2)
@@ -1272,7 +1272,7 @@ class TestEdgeCases:
         assert len(result) == 1
         assert result[0] == "A"
 
-    def test_multiple_documents_different_sizes(self):
+    def test_multiple_documents_different_sizes(self) -> None:
         """Test splitting multiple documents of different sizes."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=30, chunk_overlap=5)
 
@@ -1304,7 +1304,7 @@ class TestEdgeCases:
 class TestIntegrationScenarios:
     """Test realistic integration scenarios."""
 
-    def test_document_processing_pipeline(self):
+    def test_document_processing_pipeline(self) -> None:
         """Test complete document processing pipeline."""
         # Simulate a document processing workflow
         splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=20, add_start_index=True)
@@ -1331,7 +1331,7 @@ class TestIntegrationScenarios:
         assert all("source" in doc.metadata for doc in split_docs)
         assert all("author" in doc.metadata for doc in split_docs)
 
-    def test_multilingual_document_splitting(self, multilingual_text):
+    def test_multilingual_document_splitting(self, multilingual_text: str) -> None:
         """Test splitting multilingual documents."""
         splitter = RecursiveCharacterTextSplitter(chunk_size=30, chunk_overlap=5)
 
@@ -1342,7 +1342,7 @@ class TestIntegrationScenarios:
         combined = " ".join(result)
         assert "English" in combined or "Eng" in combined
 
-    def test_code_documentation_splitting(self, code_text):
+    def test_code_documentation_splitting(self, code_text: str) -> None:
         """Test splitting code documentation."""
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\n\n", chunk_size=100, chunk_overlap=10)
 
@@ -1353,7 +1353,7 @@ class TestIntegrationScenarios:
         combined = "\n".join(result)
         assert "def" in combined
 
-    def test_large_document_chunking(self):
+    def test_large_document_chunking(self) -> None:
         """Test chunking of large documents."""
         # Create a large document
         large_text = "\n\n".join([f"Paragraph {i} with some content." for i in range(100)])
@@ -1366,7 +1366,7 @@ class TestIntegrationScenarios:
         assert len(result) > 10
         assert all(len(chunk) <= 250 for chunk in result)  # Allow some tolerance
 
-    def test_semantic_chunking_simulation(self):
+    def test_semantic_chunking_simulation(self) -> None:
         """Test semantic-like chunking by using paragraph separators."""
         text = """Introduction paragraph.
 
@@ -1393,7 +1393,7 @@ Additional notes and references."""
 class TestPerformanceAndLimits:
     """Test performance characteristics and limits."""
 
-    def test_max_chunk_size_warning(self):
+    def test_max_chunk_size_warning(self) -> None:
         """Test that warning is logged for chunks exceeding size."""
         # Create text with a very long word
         long_word = "a" * 200
@@ -1410,7 +1410,7 @@ class TestPerformanceAndLimits:
         combined = "".join(result)
         assert "a" * 100 in combined  # At least part of the long word is preserved
 
-    def test_many_small_chunks(self):
+    def test_many_small_chunks(self) -> None:
         """Test creating many small chunks."""
         text = " ".join([f"w{i}" for i in range(1000)])
         splitter = RecursiveCharacterTextSplitter(chunk_size=20, chunk_overlap=5)
@@ -1421,7 +1421,7 @@ class TestPerformanceAndLimits:
         assert len(result) > 50
         assert all(isinstance(chunk, str) for chunk in result)
 
-    def test_deeply_nested_splitting(self):
+    def test_deeply_nested_splitting(self) -> None:
         """
         Test that recursive splitting works for deeply nested cases.
 
@@ -1457,7 +1457,7 @@ class TestAdvancedSplittingScenarios:
     formatting, and boundary conditions.
     """
 
-    def test_markdown_document_splitting(self, markdown_text):
+    def test_markdown_document_splitting(self, markdown_text: str) -> None:
         """
         Test splitting of markdown formatted documents.
 
@@ -1480,7 +1480,7 @@ class TestAdvancedSplittingScenarios:
         # Each chunk should be within size limits
         assert all(len(chunk) <= 200 for chunk in result)
 
-    def test_html_content_splitting(self, html_text):
+    def test_html_content_splitting(self, html_text: str) -> None:
         """
         Test splitting of HTML formatted content.
 
@@ -1497,7 +1497,7 @@ class TestAdvancedSplittingScenarios:
         combined = "".join(result)
         assert "paragraph" in combined.lower() or "para" in combined.lower()
 
-    def test_json_structure_splitting(self, json_text):
+    def test_json_structure_splitting(self, json_text: str) -> None:
         """
         Test splitting of JSON formatted data.
 
@@ -1514,7 +1514,7 @@ class TestAdvancedSplittingScenarios:
         combined = "".join(result)
         assert "name" in combined or "content" in combined
 
-    def test_technical_documentation_splitting(self, technical_text):
+    def test_technical_documentation_splitting(self, technical_text: str) -> None:
         """
         Test splitting of technical documentation.
 
@@ -1532,7 +1532,7 @@ class TestAdvancedSplittingScenarios:
         assert "API" in combined or "api" in combined.lower()
         assert "Parameters" in combined or "Error" in combined
 
-    def test_mixed_content_types(self):
+    def test_mixed_content_types(self) -> None:
         """
         Test splitting document with mixed content types.
 
@@ -1565,7 +1565,7 @@ Conclusion paragraph with final thoughts."""
         assert "API" in combined or "api" in combined.lower()
         assert "Point" in combined or "point" in combined
 
-    def test_bullet_points_and_lists(self):
+    def test_bullet_points_and_lists(self) -> None:
         """
         Test splitting of text with bullet points and lists.
 
@@ -1595,7 +1595,7 @@ Additional Information:
         combined = "\n".join(result)
         assert "Feature" in combined or "feature" in combined
 
-    def test_quoted_text_handling(self):
+    def test_quoted_text_handling(self) -> None:
         """
         Test handling of quoted text and dialogue.
 
@@ -1621,7 +1621,7 @@ The discussion continued with more detailed points."""
         combined = " ".join(result)
         assert "said" in combined or "responded" in combined
 
-    def test_table_like_content(self):
+    def test_table_like_content(self) -> None:
         """
         Test splitting of table-like formatted content.
 
@@ -1648,7 +1648,7 @@ Notes: All prices include tax."""
         combined = "\n".join(result)
         assert "Product" in combined or "Price" in combined
 
-    def test_urls_and_links_preservation(self):
+    def test_urls_and_links_preservation(self) -> None:
         """
         Test that URLs and links are preserved during splitting.
 
@@ -1678,7 +1678,7 @@ Contact us at support@example.com for help."""
         combined = " ".join(result)
         assert "http" in combined or "example.com" in combined
 
-    def test_email_content_splitting(self):
+    def test_email_content_splitting(self) -> None:
         """
         Test splitting of email-like content.
 
@@ -1728,7 +1728,7 @@ class TestSplitterConfiguration:
     to ensure splitters behave correctly under various settings.
     """
 
-    def test_custom_length_function(self):
+    def test_custom_length_function(self) -> None:
         """
         Test using a custom length function.
 
@@ -1756,7 +1756,7 @@ class TestSplitterConfiguration:
             word_count = len(chunk.split())
             assert word_count <= 15  # Allow some tolerance
 
-    def test_different_separator_orders(self):
+    def test_different_separator_orders(self) -> None:
         """
         Test different orderings of separators.
 
@@ -1784,7 +1784,7 @@ class TestSplitterConfiguration:
         assert isinstance(result1, list)
         assert isinstance(result2, list)
 
-    def test_extreme_overlap_ratios(self):
+    def test_extreme_overlap_ratios(self) -> None:
         """
         Test splitters with extreme overlap ratios.
 
@@ -1807,7 +1807,7 @@ class TestSplitterConfiguration:
         # Large overlap should create more chunks
         assert len(result_large) >= len(result_small)
 
-    def test_add_start_index_accuracy(self):
+    def test_add_start_index_accuracy(self) -> None:
         """
         Test that start_index metadata is accurately calculated.
 
@@ -1826,7 +1826,7 @@ class TestSplitterConfiguration:
                 # The chunk should actually appear at that index
                 assert text[start_idx : start_idx + len(doc.page_content)] == doc.page_content
 
-    def test_separator_regex_patterns(self):
+    def test_separator_regex_patterns(self) -> None:
         """
         Test using regex patterns as separators.
 
@@ -1862,7 +1862,7 @@ class TestErrorHandlingAndRobustness:
     and error conditions.
     """
 
-    def test_none_text_handling(self):
+    def test_none_text_handling(self) -> None:
         """
         Test handling of None as input.
 
@@ -1872,14 +1872,14 @@ class TestErrorHandlingAndRobustness:
 
         # Should handle None without crashing
         try:
-            result = splitter.split_text(None)
+            result = splitter.split_text(None)  # pyrefly: ignore[bad-argument-type] - deliberate invalid-input test.
             # If it doesn't raise an error, result should be empty or handle gracefully
             assert result is not None
         except (TypeError, AttributeError):
             # It's acceptable to raise a type error for None input
             pass
 
-    def test_very_large_chunk_size(self):
+    def test_very_large_chunk_size(self) -> None:
         """
         Test splitter with chunk size larger than any reasonable text.
 
@@ -1894,7 +1894,7 @@ class TestErrorHandlingAndRobustness:
         assert len(result) == 1
         assert result[0] == text
 
-    def test_chunk_size_one(self):
+    def test_chunk_size_one(self) -> None:
         """
         Test splitter with minimum chunk size of 1.
 
@@ -1913,7 +1913,7 @@ class TestErrorHandlingAndRobustness:
         assert "B" in combined
         assert "C" in combined
 
-    def test_special_unicode_characters(self):
+    def test_special_unicode_characters(self) -> None:
         """
         Test handling of special unicode characters.
 
@@ -1931,7 +1931,7 @@ class TestErrorHandlingAndRobustness:
         assert "Hello" in combined
         assert "World" in combined
 
-    def test_control_characters(self):
+    def test_control_characters(self) -> None:
         """
         Test handling of control characters.
 
@@ -1949,7 +1949,7 @@ class TestErrorHandlingAndRobustness:
         assert "Line1" in combined
         assert "Line2" in combined
 
-    def test_repeated_separators(self):
+    def test_repeated_separators(self) -> None:
         """
         Test text with many repeated separators.
 
@@ -1965,7 +1965,7 @@ class TestErrorHandlingAndRobustness:
         # Should not have empty chunks
         assert all(len(chunk.strip()) > 0 for chunk in result)
 
-    def test_documents_with_empty_metadata(self):
+    def test_documents_with_empty_metadata(self) -> None:
         """
         Test splitting documents with empty metadata.
 
@@ -1984,7 +1984,7 @@ class TestErrorHandlingAndRobustness:
         for doc in result:
             assert isinstance(doc.metadata, dict)
 
-    def test_empty_separator_list(self):
+    def test_empty_separator_list(self) -> None:
         """
         Test splitter with empty separator list.
 
@@ -2016,7 +2016,7 @@ class TestPerformanceCharacteristics:
     large-scale operations appropriately.
     """
 
-    def test_consistent_chunk_sizes(self):
+    def test_consistent_chunk_sizes(self) -> None:
         """
         Test that chunk sizes are relatively consistent.
 
@@ -2035,7 +2035,7 @@ class TestPerformanceCharacteristics:
             # Average should be reasonably close to target
             assert 50 <= avg_size <= 150
 
-    def test_minimal_information_loss(self):
+    def test_minimal_information_loss(self) -> None:
         """
         Test that splitting and rejoining preserves information.
 
@@ -2055,7 +2055,7 @@ class TestPerformanceCharacteristics:
         assert "fox" in combined
         assert "dog" in combined
 
-    def test_deterministic_splitting(self):
+    def test_deterministic_splitting(self) -> None:
         """
         Test that splitting is deterministic.
 
@@ -2073,7 +2073,7 @@ class TestPerformanceCharacteristics:
         assert result1 == result2
         assert result2 == result3
 
-    def test_chunk_count_estimation(self):
+    def test_chunk_count_estimation(self) -> None:
         """
         Test that chunk count is reasonable for given text length.
 
@@ -2111,25 +2111,25 @@ class TestSplitTextWithRegexParametrized:
             pytest.param("a\nb", "", False, ["a", "\n", "b"], id="empty-separator-keeps-newlines"),
         ],
     )
-    def test_split_text_with_regex(self, text: str, separator: str, keep_separator: bool, expected: list[str]):
+    def test_split_text_with_regex(self, text: str, separator: str, keep_separator: bool, expected: list[str]) -> None:
         assert _split_text_with_regex(text, separator, keep_separator) == expected
 
 
-def test_text_splitter_rejects_overlap_larger_than_chunk_size():
+def test_text_splitter_rejects_overlap_larger_than_chunk_size() -> None:
     with pytest.raises(ValueError, match="larger chunk overlap"):
         RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=20)
 
 
 class TestRecursiveCharacterTextSplitterCoreCases:
-    def test_split_text_keeps_short_text_intact(self):
+    def test_split_text_keeps_short_text_intact(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=0)
         assert splitter.split_text("aaa\n\nbbb") == ["aaa\n\nbbb"]
 
-    def test_split_text_at_paragraph_separator(self):
+    def test_split_text_at_paragraph_separator(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
         assert splitter.split_text("alpha\n\nbeta") == ["alpha", "beta"]
 
-    def test_split_text_recurses_to_word_level(self):
+    def test_split_text_recurses_to_word_level(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
         assert splitter.split_text("short text with several words inside") == [
             "short",
@@ -2140,20 +2140,20 @@ class TestRecursiveCharacterTextSplitterCoreCases:
             "inside",
         ]
 
-    def test_split_text_word_separator_with_explicit_separators(self):
+    def test_split_text_word_separator_with_explicit_separators(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=4, chunk_overlap=0, separators=[" "])
         assert splitter.split_text("aaaa bbbb cccc dddd") == ["aaaa ", "bbbb ", "cccc ", "dddd"]
 
-    def test_split_text_chunk_overlap_produces_shared_words(self):
+    def test_split_text_chunk_overlap_produces_shared_words(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=5, chunk_overlap=3, separators=[" "])
         assert splitter.split_text("a b c d e f") == ["a b", "b c", "c d", "d e f"]
 
-    def test_oversized_chunk_without_separator_is_kept_whole(self):
+    def test_oversized_chunk_without_separator_is_kept_whole(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0, separators=[" "])
         chunks = splitter.split_text("toolongword short")
         assert chunks == ["toolongword ", "short"]
 
-    def test_split_documents_preserves_metadata(self):
+    def test_split_documents_preserves_metadata(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
         documents = [
             Document(page_content="alpha\n\nbeta", metadata={"source": "a"}),
@@ -2168,7 +2168,7 @@ class TestRecursiveCharacterTextSplitterCoreCases:
 
 
 class TestCreateDocuments:
-    def test_metadata_is_mapped_per_text(self):
+    def test_metadata_is_mapped_per_text(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
         docs = splitter.create_documents(["p1 p2", "p3"], [{"source": "x"}, {"source": "y"}])
         assert [(doc.page_content, doc.metadata) for doc in docs] == [
@@ -2176,7 +2176,7 @@ class TestCreateDocuments:
             ("p3", {"source": "y"}),
         ]
 
-    def test_add_start_index_records_chunk_offsets(self):
+    def test_add_start_index_records_chunk_offsets(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0, add_start_index=True)
         docs = splitter.create_documents(["alpha beta gamma"])
         assert [(doc.page_content, doc.metadata["start_index"]) for doc in docs] == [
@@ -2185,7 +2185,7 @@ class TestCreateDocuments:
             ("gamma", 11),
         ]
 
-    def test_metadata_is_deep_copied_between_chunks(self):
+    def test_metadata_is_deep_copied_between_chunks(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0)
         docs = splitter.create_documents(["alpha beta gamma"], [{"k": "v"}])
         assert len(docs) == 3
@@ -2193,16 +2193,16 @@ class TestCreateDocuments:
         assert [doc.metadata["k"] for doc in docs] == ["changed", "v", "v"]
 
 
-def test_split_text_on_tokens_windows_with_overlap():
+def test_split_text_on_tokens_windows_with_overlap() -> None:
     tokenizer = Tokenizer(
         chunk_overlap=2,
         tokens_per_chunk=4,
-        decode="".join,
-        encode=lambda text: list(text),
+        decode=lambda token_ids: "".join(chr(token_id) for token_id in token_ids),
+        encode=lambda text: [ord(char) for char in text],
     )
     assert split_text_on_tokens(text="abcdefgh", tokenizer=tokenizer) == ["abcd", "cdef", "efgh", "gh"]
 
 
-def test_text_splitter_is_abstract():
+def test_text_splitter_is_abstract() -> None:
     with pytest.raises(TypeError):
-        TextSplitter()
+        TextSplitter()  # pyrefly: ignore[bad-instantiation] - verify abstract class cannot be instantiated.
