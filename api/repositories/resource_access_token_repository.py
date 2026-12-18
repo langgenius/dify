@@ -7,9 +7,9 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
-from constants.resource_access_token import TOKEN_PREFIX, ResourceAccessTokenResourceType
+from constants.resource_access_token import TOKEN_PREFIX, ResourceAccessTokenManagedBy, ResourceAccessTokenResourceType
 from libs.datetime_utils import naive_utc_now
-from models.account import Tenant, TenantStatus
+from models.account import Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset
 from models.model import App
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
@@ -36,10 +36,49 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
     def create(
         self, tenant_id: str, created_by: str, name: str, resources: tuple[ResourceAccessTokenResource, ...]
     ) -> ResourceAccessTokenCreateResult:
+        """Issue an ordinary token for an admitted workspace member."""
+        return self._create(
+            tenant_id, created_by, name, resources, ResourceAccessTokenManagedBy.USER, verify_creator=False
+        )
+
+    @override
+    def create_for_enterprise(
+        self,
+        tenant_id: str,
+        created_by: str | None,
+        name: str,
+        resources: tuple[ResourceAccessTokenResource, ...],
+        managed_by: ResourceAccessTokenManagedBy,
+    ) -> ResourceAccessTokenCreateResult:
+        """Issue an EE token only after verifying any caller-supplied creator."""
+        return self._create(tenant_id, created_by, name, resources, managed_by, verify_creator=True)
+
+    def _create(
+        self,
+        tenant_id: str,
+        created_by: str | None,
+        name: str,
+        resources: tuple[ResourceAccessTokenResource, ...],
+        managed_by: ResourceAccessTokenManagedBy,
+        *,
+        verify_creator: bool,
+    ) -> ResourceAccessTokenCreateResult:
+        """Persist token and locked bindings together or roll back on invalid membership or resources."""
         with self._session_factory.begin() as session:
-            self._lock_resources_for_binding(session, tenant_id, resources)
+            if verify_creator and created_by is not None:
+                member = session.scalar(
+                    select(TenantAccountJoin.id)
+                    .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.account_id == created_by)
+                    .with_for_update()
+                )
+                if member is None:
+                    raise ResourceAccessTokenNotFoundError("Creator is not a member of the workspace.")
+            self._lock_resources_for_binding(
+                session, tenant_id, resources, require_api=managed_by == ResourceAccessTokenManagedBy.USER
+            )
             token = ResourceAccessToken(
                 tenant_id=tenant_id,
+                managed_by=managed_by,
                 name=name,
                 created_by=created_by,
                 token=self._generate_token(session),
@@ -75,7 +114,10 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                     Dataset,
                     (Dataset.id == ResourceAccessTokenRelation.dataset_id) & (Dataset.tenant_id == tenant_id),
                 )
-                .where(ResourceAccessToken.tenant_id == tenant_id)
+                .where(
+                    ResourceAccessToken.tenant_id == tenant_id,
+                    ResourceAccessToken.managed_by == ResourceAccessTokenManagedBy.USER,
+                )
             )
             if keyword:
                 token_query = token_query.where(self._keyword_filter(keyword))
@@ -107,7 +149,10 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                     Dataset,
                     (Dataset.id == ResourceAccessTokenRelation.dataset_id) & (Dataset.tenant_id == tenant_id),
                 )
-                .where(ResourceAccessToken.tenant_id == tenant_id)
+                .where(
+                    ResourceAccessToken.tenant_id == tenant_id,
+                    ResourceAccessToken.managed_by == ResourceAccessTokenManagedBy.USER,
+                )
             )
             if keyword:
                 count_query = count_query.where(self._keyword_filter(keyword))
@@ -135,7 +180,7 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 # Resource deletion takes the parent row before any token row.
                 # Keep the same order here so validation and relation writes are
                 # protected by the parent lifecycle lock.
-                self._lock_resources_for_binding(session, tenant_id, resources)
+                self._lock_resources_for_binding(session, tenant_id, resources, require_api=True)
             token = self._get_token(session, tenant_id, token_id)
             token.name = name
             if resources is not None:
@@ -169,14 +214,41 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
             session.delete(token)
 
     @override
-    def access_by_secret(self, token: str) -> ResourceAccessTokenAccess:
+    def delete_appdeploy(self, tenant_id: str, token_id: str) -> None:
+        """Lock and revoke only this tenant's AppDeploy token, if still present."""
+        with self._session_factory.begin() as session:
+            token = session.scalar(
+                select(ResourceAccessToken)
+                .where(
+                    ResourceAccessToken.id == token_id,
+                    ResourceAccessToken.tenant_id == tenant_id,
+                    ResourceAccessToken.managed_by == ResourceAccessTokenManagedBy.APPDEPLOY,
+                )
+                .with_for_update()
+            )
+            if token is not None:
+                session.execute(
+                    delete(ResourceAccessTokenRelation).where(ResourceAccessTokenRelation.token_id == token.id)
+                )
+                session.delete(token)
+
+    @override
+    def appdeploy_access(self, token: str) -> ResourceAccessTokenAccess:
+        """Resolve only an AppDeploy secret, rejecting all other credentials."""
         with self._session_factory() as session:
-            return self._access(session, ResourceAccessToken.token == token)
+            return self._access(session, ResourceAccessToken.token == token, ResourceAccessTokenManagedBy.APPDEPLOY)
+
+    @override
+    def access_by_secret(self, token: str) -> ResourceAccessTokenAccess:
+        """Resolve an ordinary secret or reject it as invalid."""
+        with self._session_factory() as session:
+            return self._access(session, ResourceAccessToken.token == token, ResourceAccessTokenManagedBy.USER)
 
     @override
     def access_by_id(self, token_id: str) -> ResourceAccessTokenAccess:
+        """Recheck ordinary token ownership by ID during OpenAPI admission."""
         with self._session_factory() as session:
-            return self._access(session, ResourceAccessToken.id == token_id)
+            return self._access(session, ResourceAccessToken.id == token_id, ResourceAccessTokenManagedBy.USER)
 
     @override
     def record_usage(self, tenant_id: str, token_id: str) -> None:
@@ -192,9 +264,14 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
 
     @staticmethod
     def _get_token(session: Session, tenant_id: str, token_id: str) -> ResourceAccessToken:
+        """Lock an ordinary console token; report managed credentials as missing."""
         token = session.scalar(
             select(ResourceAccessToken)
-            .where(ResourceAccessToken.id == token_id, ResourceAccessToken.tenant_id == tenant_id)
+            .where(
+                ResourceAccessToken.id == token_id,
+                ResourceAccessToken.tenant_id == tenant_id,
+                ResourceAccessToken.managed_by == ResourceAccessTokenManagedBy.USER,
+            )
             .with_for_update()
         )
         if token is None:
@@ -220,12 +297,12 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
 
     @classmethod
     def _lock_resources_for_binding(
-        cls, session: Session, tenant_id: str, resources: tuple[ResourceAccessTokenResource, ...]
+        cls, session: Session, tenant_id: str, resources: tuple[ResourceAccessTokenResource, ...], *, require_api: bool
     ) -> None:
         """Lock resource parents in one stable order before locking a token."""
 
         for resource in sorted(resources, key=lambda item: (item.type.value, item.id)):
-            resource_enabled = cls._lock_resource_parent(session, tenant_id, resource)
+            resource_enabled = cls._lock_resource_parent(session, tenant_id, resource, require_api=require_api)
             if resource.type == ResourceAccessTokenResourceType.APP:
                 if resource_enabled is None:
                     raise ResourceAccessTokenNotFoundError("App not found.")
@@ -238,16 +315,19 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                     raise ResourceAccessTokenForbiddenError("Knowledge base API access is not enabled.")
 
     @staticmethod
-    def _lock_resource_parent(session: Session, tenant_id: str, resource: ResourceAccessTokenResource) -> bool | None:
+    def _lock_resource_parent(
+        session: Session, tenant_id: str, resource: ResourceAccessTokenResource, *, require_api: bool = True
+    ) -> bool | None:
+        """Lock a tenant parent, returning None if absent. Only AppDeploy ignores the public API switch."""
         if resource.type == ResourceAccessTokenResourceType.APP:
             query = select(App.status, App.enable_api).where(App.id == resource.id, App.tenant_id == tenant_id)
             row = session.execute(query.with_for_update().execution_options(populate_existing=True)).one_or_none()
             if row is None:
                 return None
             app_status, enable_api = row
-            return bool(app_status == "normal" and enable_api)
+            return bool(app_status == "normal" and (not require_api or enable_api))
         dataset = lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=resource.id)
-        return bool(dataset.enable_api) if dataset is not None else None
+        return bool(not require_api or dataset.enable_api) if dataset is not None else None
 
     @staticmethod
     def _generate_token(session: Session) -> str:
@@ -295,7 +375,9 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
         )
 
     @classmethod
-    def _access(cls, session: Session, token_filter: ColumnElement[bool]) -> ResourceAccessTokenAccess:
+    def _access(
+        cls, session: Session, token_filter: ColumnElement[bool], managed_by: ResourceAccessTokenManagedBy
+    ) -> ResourceAccessTokenAccess:
         """Read the token, bindings, and parent state from one database snapshot."""
 
         rows = session.execute(
@@ -323,7 +405,7 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 (Dataset.id == ResourceAccessTokenRelation.dataset_id)
                 & (Dataset.tenant_id == ResourceAccessToken.tenant_id),
             )
-            .where(token_filter)
+            .where(token_filter, ResourceAccessToken.managed_by == managed_by)
             .order_by(ResourceAccessTokenRelation.id)
         ).all()
         if not rows:

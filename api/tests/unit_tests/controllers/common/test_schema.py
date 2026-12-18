@@ -513,6 +513,9 @@ EXPECTED_ENTERPRISE_OPERATION_IDS = {
     "enterprise_app_dsl_export",
     "enterprise_app_dsl_import",
     "enterprise_app_list",
+    "enterprise_create_access_token",
+    "enterprise_delete_access_token",
+    "enterprise_knowledge_retrieve",
     "enterprise_mint_file_grant",
     "enterprise_runtime_credentials_resolve",
     "join_enterprise_workspace_member",
@@ -677,6 +680,14 @@ class TestSchemaCasesInnerApi:
 
         assert len(operation_ids) == len(set(operation_ids))
         assert set(operation_ids) == EXPECTED_ENTERPRISE_OPERATION_IDS
+
+    @staticmethod
+    def test_enterprise_knowledge_contract(inner_spec: Json) -> None:
+        enterprise = _operation(inner_spec, "/enterprise/knowledge/retrieve", "post")
+        plugin = _operation(inner_spec, "/knowledge/retrieve", "post")
+        assert enterprise["security"] == [{"InnerApiKey": [], "AppDeployBearer": []}]
+        assert enterprise["requestBody"] == plugin["requestBody"]
+        assert _at(enterprise, "responses", "200") == _at(plugin, "responses", "200")
 
     @staticmethod
     def test_enterprise_mail_documents_simple_message_response(inner_spec: Json) -> None:
