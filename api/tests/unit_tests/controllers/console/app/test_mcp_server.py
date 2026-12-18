@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Conflict, Forbidden, NotFound, UnprocessableEntity
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -21,9 +22,11 @@ from controllers.console.app.mcp_server import (
     AppMCPServerResponse,
 )
 from controllers.console.wraps import RBACPermission
+from extensions.ext_application_services import ApplicationServices
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
+from models.model import App
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
@@ -32,7 +35,7 @@ from services.app.mcp_server_service import (
     AppMCPServerStatus,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account
+from tests.helpers.unit.model_factories import make_account, make_app
 
 """App MCP Server routes retain their role and RBAC policy under unified admission."""
 
@@ -372,3 +375,93 @@ class TestMcpServerResponseCases:
         assert route_map["AppMCPServerController"] == ("/apps/<uuid:app_id>/server",)
         assert route_map["AppMCPServerRefreshController"] == ("/apps/<uuid:app_id>/server/refresh",)
         assert not hasattr(module.AppMCPServerRefreshController, "get")
+
+
+class TestMcpServerDescriptionCases:
+    @staticmethod
+    @pytest.fixture
+    def configured_app(
+        sqlite_session: Session,
+        application_service_graph: ApplicationServices,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> App:
+        app_model = make_app(
+            app_id=str(_MCP_SERVER_RESPONSE_APP_ID),
+            tenant_id=CONTEXT.active_workspace_id,
+            description="App description",
+        )
+        sqlite_session.add(app_model)
+        sqlite_session.commit()
+        monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
+        return app_model
+
+    @staticmethod
+    @pytest.mark.parametrize("method", ["POST", "PUT"])
+    @pytest.mark.parametrize("description", ["a" * 256, "a" * 1024, "中" * 256, "中" * 1024])
+    def test_accepts_long_description_without_truncation(
+        app: Flask, configured_app: App, application_service_graph: ApplicationServices, method: str, description: str
+    ) -> None:
+        body: dict[str, object] = {"description": description, "parameters": dict[str, object]()}
+        servers = application_service_graph.app_mcp_servers
+        if method == "PUT":
+            created = servers.create(CONTEXT, configured_app.id, description="Original", parameters={})
+            body["id"] = created.id
+        handler = module.AppMCPServerController.post if method == "POST" else module.AppMCPServerController.put
+        with app.test_request_context(method=method, json=body):
+            response = unwrap(handler)(None, CONTEXT, UUID(configured_app.id))
+        if method == "POST":
+            response, status = response
+            assert status == 201
+        assert response["description"] == description
+        persisted = servers.get(CONTEXT, configured_app.id)
+        assert persisted is not None
+        assert persisted.description == description
+
+    @staticmethod
+    @pytest.mark.parametrize("method", ["POST", "PUT"])
+    @pytest.mark.parametrize("description", ["a" * 1025, "中" * 1025])
+    def test_rejects_oversized_description_with_clear_error_and_no_write(
+        app: Flask, configured_app: App, application_service_graph: ApplicationServices, method: str, description: str
+    ) -> None:
+        body: dict[str, object] = {"description": description, "parameters": dict[str, object]()}
+        servers = application_service_graph.app_mcp_servers
+        original = servers.get(CONTEXT, configured_app.id)
+        if method == "PUT":
+            original = servers.create(CONTEXT, configured_app.id, description="Original", parameters={})
+            body["id"] = original.id
+        handler = module.AppMCPServerController.post if method == "POST" else module.AppMCPServerController.put
+        with app.test_request_context(method=method, json=body), pytest.raises(UnprocessableEntity) as error:
+            unwrap(handler)(None, CONTEXT, UUID(configured_app.id))
+        assert error.value.code == 422
+        message = error.value.description
+        assert message is not None
+        assert "description" in message
+        assert "at most 1024 characters" in message
+        assert description not in message
+        assert servers.get(CONTEXT, configured_app.id) == original
+
+    @staticmethod
+    @pytest.mark.parametrize("method", ["POST", "PUT"])
+    @pytest.mark.parametrize("description", [None, ""])
+    def test_inherited_description_cannot_bypass_the_limit(
+        app: Flask,
+        configured_app: App,
+        application_service_graph: ApplicationServices,
+        sqlite_session: Session,
+        method: str,
+        description: str | None,
+    ) -> None:
+        body: dict[str, object] = {"description": description, "parameters": dict[str, object]()}
+        servers = application_service_graph.app_mcp_servers
+        original = servers.get(CONTEXT, configured_app.id)
+        if method == "PUT":
+            original = servers.create(CONTEXT, configured_app.id, description="Original", parameters={})
+            body["id"] = original.id
+        configured_app.description = "中" * 1025
+        sqlite_session.commit()
+        handler = module.AppMCPServerController.post if method == "POST" else module.AppMCPServerController.put
+        with app.test_request_context(method=method, json=body), pytest.raises(UnprocessableEntity) as error:
+            unwrap(handler)(None, CONTEXT, UUID(configured_app.id))
+        assert error.value.code == 422
+        assert error.value.description == "MCP server description must be at most 1024 characters."
+        assert servers.get(CONTEXT, configured_app.id) == original

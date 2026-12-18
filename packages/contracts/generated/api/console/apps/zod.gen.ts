@@ -956,7 +956,7 @@ export const zRedirectUrlResponse = z.object({
  * MCPServerCreatePayload
  */
 export const zMcpServerCreatePayload = z.object({
-  description: z.string().nullish(),
+  description: z.string().max(1024).nullish(),
   parameters: z.record(z.string(), z.unknown()),
 })
 
@@ -2501,7 +2501,7 @@ export const zAppMcpServerResponse = z.object({
  * MCPServerUpdatePayload
  */
 export const zMcpServerUpdatePayload = z.object({
-  description: z.string().nullish(),
+  description: z.string().max(1024).nullish(),
   id: z.uuid(),
   parameters: z.record(z.string(), z.unknown()),
   status: zAppMcpServerStatus.nullish(),

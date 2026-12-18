@@ -2094,7 +2094,7 @@ class AppMCPServer(TypeBase):
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(sa.Text, nullable=False)
     server_code: Mapped[str] = mapped_column(String(255), nullable=False)
     # The repository maps the stored value to the application-owned publication status.
     status: Mapped[str] = mapped_column(String(255), nullable=False, server_default=sa.text("'normal'"))

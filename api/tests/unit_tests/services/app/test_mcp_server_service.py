@@ -9,6 +9,7 @@ from machinery.context import RequestContext
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
+    AppMCPServerDescriptionTooLongError,
     AppMCPServerDraft,
     AppMCPServerNotFoundError,
     AppMCPServerRecord,
@@ -102,6 +103,51 @@ def test_create_mirrors_app_and_starts_active(
         name="App name", description=expected, parameters={"k": "v"}, status=AppMCPServerStatus.ACTIVE
     )
     assert store.writes == [expected_draft]
+
+
+@pytest.mark.parametrize("description", [None, "", "中" * 1024])
+def test_create_accepts_description_at_limit(
+    service: AppMCPServerService, store: InMemoryStore, description: str | None
+) -> None:
+    store.app = PublishedApp(name="App name", description="中" * 1024)
+    created = service.create(CONTEXT, APP_ID, description=description, parameters={})
+    assert created.description == "中" * 1024
+
+
+@pytest.mark.parametrize("description", [None, "", "中" * 1025])
+def test_create_rejects_oversized_supplied_or_inherited_description(
+    service: AppMCPServerService, store: InMemoryStore, description: str | None
+) -> None:
+    store.app = PublishedApp(name="App name", description="中" * 1025)
+    with pytest.raises(AppMCPServerDescriptionTooLongError, match="at most 1024 characters"):
+        service.create(CONTEXT, APP_ID, description=description, parameters={})
+    assert store.server is None
+    assert store.writes == []
+
+
+@pytest.mark.parametrize("description", [None, "", "中" * 1025])
+def test_update_rejects_oversized_supplied_or_inherited_description_without_writing(
+    service: AppMCPServerService, store: InMemoryStore, description: str | None
+) -> None:
+    created = service.create(CONTEXT, APP_ID, description="Original", parameters={})
+    store.app = PublishedApp(name="App name", description="中" * 1025)
+    with pytest.raises(AppMCPServerDescriptionTooLongError, match="at most 1024 characters"):
+        service.update(CONTEXT, APP_ID, server_id=created.id, description=description, parameters={}, status=None)
+    assert store.server == created
+    assert len(store.writes) == 1
+
+
+@pytest.mark.parametrize("operation", ["create", "update"])
+def test_supplied_description_overrides_oversized_app_description(
+    service: AppMCPServerService, store: InMemoryStore, operation: str
+) -> None:
+    store.app = PublishedApp(name="App name", description="中" * 1025)
+    created = service.create(CONTEXT, APP_ID, description="Own description", parameters={})
+    if operation == "update":
+        created = service.update(
+            CONTEXT, APP_ID, server_id=created.id, description="Own description", parameters={}, status=None
+        )
+    assert created.description == "Own description"
 
 
 def test_create_rejects_second_server(service: AppMCPServerService, store: InMemoryStore) -> None:
