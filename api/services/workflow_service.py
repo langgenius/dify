@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from pydantic import TypeAdapter
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -20,6 +21,7 @@ from core.app.file_access import DatabaseFileAccessController
 from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
+from core.workflow.graph_config import WorkflowGraphConfigDict
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     adapt_human_input_node_data_for_graph,
@@ -214,17 +216,40 @@ _file_access_controller = DatabaseFileAccessController()
 __all__ = ["DraftWorkflowDeletionError", "WorkflowInUseError", "WorkflowService"]
 
 
+def _send_draft_workflow_synced_event(app_model: App, workflow: Workflow) -> None:
+    """Dispatch the synchronized draft event.
+
+    Precondition: `app_model` and `workflow` identify the synchronized draft.
+    Postcondition: registered receivers receive the app sender and draft payload; receiver errors propagate.
+    """
+    app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=workflow)
+
+
 class WorkflowService:
     """
     Workflow Service
     """
 
-    def __init__(self, session_maker: sessionmaker | None = None):
-        """Initialize WorkflowService with repository dependencies."""
+    def __init__(
+        self,
+        session_maker: sessionmaker | None = None,
+        *,
+        draft_workflow_synced_callback: Callable[[App, Workflow], None] | None = None,
+    ):
+        """Initialize WorkflowService with repository and event dependencies.
+
+        Precondition: an injected callback accepts the app sender and synchronized draft.
+        Postcondition: repository and event dependencies are ready; the default callback dispatches the global signal.
+        """
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
         self._node_execution_service_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             session_maker
+        )
+        self._draft_workflow_synced_callback = (
+            draft_workflow_synced_callback
+            if draft_workflow_synced_callback is not None
+            else _send_draft_workflow_synced_event
         )
 
     def get_node_last_run(self, app_model: App, workflow: Workflow, node_id: str) -> WorkflowNodeExecutionModel | None:
@@ -461,7 +486,7 @@ class WorkflowService:
         self,
         *,
         app_model: App,
-        graph: dict[str, Any],
+        graph: Mapping[str, object],
         features: dict[str, Any],
         unique_hash: str | None,
         account: Account,
@@ -491,9 +516,14 @@ class WorkflowService:
         External Agent permission RPCs run before either the creation lease or
         the draft row lock; binding synchronization stays in the save transaction.
 
+        The raw graph mapping is validated once against `WorkflowGraphConfigDict` before side effects, and all
+        subsequent graph operations use that typed value.
+
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
+        :raises pydantic.ValidationError: The graph does not satisfy the typed workflow graph contract.
         """
+        workflow_graph_config: WorkflowGraphConfigDict = TypeAdapter(WorkflowGraphConfigDict).validate_python(graph)
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
 
@@ -503,7 +533,7 @@ class WorkflowService:
             from services.enterprise.rbac_service import RBACService
             from services.external_agents.workflow_portability import iter_external_nodes
 
-            for _node_id, data in iter_external_nodes(graph):
+            for _node_id, data in iter_external_nodes(workflow_graph_config):
                 binding = data.get("agent_binding") or {}
                 identifier = binding.get("agent_id") if isinstance(binding, Mapping) else None
                 if identifier and not RBACService.CheckAccess.check(
@@ -542,7 +572,7 @@ class WorkflowService:
                 self.validate_features_structure(app_model=app_model, features=features)
 
             # validate graph structure
-            self.validate_graph_structure(graph=graph)
+            self.validate_graph_structure(graph=workflow_graph_config)
 
             # create draft workflow if not found
             if not workflow:
@@ -560,7 +590,7 @@ class WorkflowService:
                     app_id=app_model.id,
                     type=WorkflowType.from_app_mode(app_model.mode),
                     version=Workflow.VERSION_DRAFT,
-                    graph=json.dumps(graph),
+                    graph=json.dumps(workflow_graph_config),
                     _features=json.dumps(features),
                     created_by=account.id,
                     _environment_variables=initial_environment_variables,
@@ -569,7 +599,7 @@ class WorkflowService:
                 session.add(workflow)
             # update draft workflow if found
             else:
-                workflow.graph = json.dumps(graph)
+                workflow.graph = json.dumps(workflow_graph_config)
                 workflow.updated_by = account.id
                 workflow.updated_at = naive_utc_now()
                 if not graph_only:
@@ -615,7 +645,7 @@ class WorkflowService:
                 agent_ids=retirement_candidates,
                 account_id=account.id,
             )
-            app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=workflow)
+            self._draft_workflow_synced_callback(app_model, workflow)
 
         # return draft workflow
         return workflow
@@ -744,7 +774,7 @@ class WorkflowService:
             agent_ids=retirement_candidates,
             account_id=account.id,
         )
-        app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=draft_workflow)
+        self._draft_workflow_synced_callback(app_model, draft_workflow)
 
         return draft_workflow
 

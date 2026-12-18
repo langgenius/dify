@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
+from pydantic import TypeAdapter
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine as _workflow_agent_preview_identity_Engine
 from sqlalchemy import event, func, select, update
@@ -90,6 +91,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
+from core.workflow.graph_config import WorkflowGraphConfigDict
 from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
@@ -324,7 +326,9 @@ def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
         seed_session.add_all([app, draft])
 
     service = WorkflowService(sqlite_session_factory)
-    latest_graph: dict[str, object] = {"nodes": [{"id": "latest", "data": {"type": "start"}}], "edges": []}
+    latest_graph: WorkflowGraphConfigDict = TypeAdapter(WorkflowGraphConfigDict).validate_python(
+        TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+    )
     with sqlite_session_factory() as stale_session:
         cached_draft = stale_session.get(Workflow, draft.id)
         assert cached_draft is not None
@@ -909,8 +913,8 @@ class TestWorkflowServiceCases:
             commits = []
 
             @event.listens_for(sqlite_session, "do_orm_execute")
-            def capture_statement(execute_state: object) -> None:
-                statements.append(execute_state.statement)  # pyrefly: ignore[missing-attribute] - SQLAlchemy event state.
+            def capture_statement(execute_state: ORMExecuteState) -> None:
+                statements.append(execute_state.statement)
 
             @event.listens_for(sqlite_session, "before_commit")
             def capture_commit(_session) -> None:
@@ -1032,28 +1036,37 @@ class TestWorkflowServiceCases:
             first_node_data = _node_data(updated_nodes[0])
             first_node_data["title"] = "Updated graph"
 
-            with patch("services.workflow_service.app_draft_workflow_was_synced"):
-                result = workflow_service.sync_draft_workflow(
-                    app_model=app,
-                    graph=updated_graph,
-                    features={"file_upload": {"enabled": False}},
-                    unique_hash=unique_hash,
-                    account=account,
-                    environment_variables=[
-                        StringVariable(id="env-old", name="region", value="old", selector=["env", "region"])
-                    ],
-                    conversation_variables=[
-                        StringVariable(
-                            id="conversation-old",
-                            name="topic",
-                            value="old",
-                            selector=["conversation", "topic"],
-                        )
-                    ],
-                    session=sqlite_session,
-                    graph_only=True,
-                )
+            synced_events: list[tuple[object, Workflow]] = []
 
+            def capture_draft_workflow_synced_event(sender: object, synced_draft_workflow: Workflow) -> None:
+                """Capture the service callback for this regression test."""
+                synced_events.append((sender, synced_draft_workflow))
+
+            workflow_service = WorkflowService(
+                draft_workflow_synced_callback=capture_draft_workflow_synced_event
+            )
+            result = workflow_service.sync_draft_workflow(
+                app_model=app,
+                graph=updated_graph,
+                features={"file_upload": {"enabled": False}},
+                unique_hash=unique_hash,
+                account=account,
+                environment_variables=[
+                    StringVariable(id="env-old", name="region", value="old", selector=["env", "region"])
+                ],
+                conversation_variables=[
+                    StringVariable(
+                        id="conversation-old",
+                        name="topic",
+                        value="old",
+                        selector=["conversation", "topic"],
+                    )
+                ],
+                session=sqlite_session,
+                graph_only=True,
+            )
+
+            assert synced_events == [(app, result)]
             sqlite_session.refresh(workflow)
             assert result is workflow
             assert workflow.graph_dict == updated_graph
@@ -1080,18 +1093,24 @@ class TestWorkflowServiceCases:
                 )
             ]
 
-            with patch("services.workflow_service.app_draft_workflow_was_synced"):
-                workflow = workflow_service.sync_draft_workflow(
-                    app_model=app,
-                    graph=graph,
-                    features=features,
-                    unique_hash=None,
-                    account=account,
-                    environment_variables=environment_variables,
-                    conversation_variables=conversation_variables,
-                    session=sqlite_session,
-                    graph_only=True,
-                )
+            def ignore_draft_workflow_synced_event(_sender: object, _workflow: Workflow) -> None:
+                """Keep this behavior test isolated from global signal receivers."""
+                return None
+
+            workflow_service = WorkflowService(
+                draft_workflow_synced_callback=ignore_draft_workflow_synced_event
+            )
+            workflow = workflow_service.sync_draft_workflow(
+                app_model=app,
+                graph=graph,
+                features=features,
+                unique_hash=None,
+                account=account,
+                environment_variables=environment_variables,
+                conversation_variables=conversation_variables,
+                session=sqlite_session,
+                graph_only=True,
+            )
 
             assert workflow.graph_dict == graph
             assert workflow.features_dict == features
@@ -1476,8 +1495,8 @@ class TestWorkflowServiceCases:
             statements = []
 
             @event.listens_for(sqlite_session, "do_orm_execute")
-            def capture_statement(execute_state: object) -> None:
-                statements.append(execute_state.statement)  # pyrefly: ignore[missing-attribute] - SQLAlchemy event state.
+            def capture_statement(execute_state: ORMExecuteState) -> None:
+                statements.append(execute_state.statement)
 
             workflow_service.patch_draft_workflow_environment_variables(
                 app_model=app,
