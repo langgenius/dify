@@ -1,3 +1,4 @@
+import { Dialog, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { renderFeature } from '@/app/components/base/features/new-feature-panel/__tests__/feature-browser-test-env'
@@ -94,9 +95,15 @@ it('marks the cached annotation list and export stale after adding from the answ
   expect(queryClient.getQueryState(exportKey)?.isInvalidated).toBe(true)
 })
 
-it('offers the workspace owner an upgrade at the annotation limit and restores trigger focus', async () => {
+it('dims the conversation behind the nested annotation limit dialog and restores trigger focus', async () => {
   const { screen } = await renderFeature(
-    <Answer />,
+    <Dialog defaultOpen modal={false}>
+      <DialogPortal>
+        <DialogPopup aria-label="Conversation details">
+          <Answer />
+        </DialogPopup>
+      </DialogPortal>
+    </Dialog>,
     {},
     {
       systemFeatures: { deployment_edition: 'CLOUD' },
@@ -104,7 +111,18 @@ it('offers the workspace owner an upgrade at the annotation limit and restores t
       features: { annotation_quota_limit: { size: 100, limit: 100 } },
     },
   )
-  const trigger = screen.getByRole('button', { name: 'Add annotation' })
+  const colorProbe = document.createElement('div')
+  colorProbe.style.backgroundColor = 'var(--color-background-overlay)'
+  document.body.append(colorProbe)
+  const backdropColor = getComputedStyle(colorProbe).backgroundColor
+  colorProbe.remove()
+  const cornerBackground = () =>
+    getComputedStyle(document.elementFromPoint(4, 4) ?? document.documentElement).backgroundColor
+  expect(backdropColor).not.toBe('rgba(0, 0, 0, 0)')
+  expect(cornerBackground()).not.toBe(backdropColor)
+
+  const conversation = screen.getByRole('dialog', { name: 'Conversation details' })
+  const trigger = conversation.getByRole('button', { name: 'Add annotation' })
   await trigger.click()
   const dialog = screen.getByRole('dialog', { name: 'Annotation limit reached' })
   await expect
@@ -113,8 +131,10 @@ it('offers the workspace owner an upgrade at the annotation limit and restores t
       'This workspace has reached the annotation limit for its current plan. Upgrade to add more annotations.',
     )
   await expect.element(dialog.getByRole('button', { name: 'Upgrade plan' })).toBeEnabled()
+  await expect.poll(cornerBackground, { timeout: 1500 }).toBe(backdropColor)
   expect(fake.console.apps.byAppId.annotations.post).not.toHaveBeenCalled()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
+  await expect.poll(cornerBackground).not.toBe(backdropColor)
   await expect.element(trigger).toHaveFocus()
 })
