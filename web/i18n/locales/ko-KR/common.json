@@ -260,7 +260,7 @@
   "promptEditor.history.modal.edit": "대화 역할 이름 편집",
   "promptEditor.history.modal.title": "예시",
   "promptEditor.history.modal.user": "안녕하세요",
-  "promptEditor.placeholder": "여기에 프롬프트 단어를 입력하세요. 변수를 삽입하려면 \"{{\"를 입력하고, 프롬프트 컨텐츠 블록을 삽입하려면 \"/\"를 입력하세요.",
+  "promptEditor.placeholder": "여기에 프롬프트 단어를 입력하세요. 변수를 삽입하려면 \"{\"를 입력하고, 프롬프트 컨텐츠 블록을 삽입하려면 \"/\"를 입력하세요.",
   "promptEditor.query.item.title": "쿼리",
   "promptEditor.requestURL.item.title": "요청 URL",
   "promptEditor.variable.modal.add": "새로운 변수",
