@@ -1,18 +1,19 @@
 'use client'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { AgentConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogPopup,
-  DialogPortal,
-  DialogTitle,
-  DialogTrigger,
-} from '@langgenius/dify-ui/dialog'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
 import {
   Slider,
   SliderControl,
@@ -38,27 +39,24 @@ const maxIterationsMin = 1
 
 export function AgentSettingDialog({ disabled, onSave, ...props }: Props) {
   const { t } = useTranslation(['appDebug'])
-  const actionsRef = useRef<DialogActions>(null)
+  const actionsRef = useRef<SheetActions>(null)
 
   return (
-    <Dialog actionsRef={actionsRef}>
-      <DialogTrigger render={<Button className="me-2 shrink-0" disabled={disabled} />}>
+    <Sheet actionsRef={actionsRef}>
+      <SheetTrigger render={<Button className="me-2 shrink-0" disabled={disabled} />}>
         <span aria-hidden className="i-ri-settings-2-line size-4 text-text-tertiary" />
         {t(($) => $['agent.setting.name'])}
-      </DialogTrigger>
-      <DialogPortal>
-        <DialogBackdrop />
-        <DialogPopup className="fixed inset-e-2 top-2 bottom-2 flex w-160 max-w-[calc(100vw-1rem)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl">
-          <AgentSettingsForm
-            {...props}
-            onSave={(payload) => {
-              onSave(payload)
-              actionsRef.current?.close()
-            }}
-          />
-        </DialogPopup>
-      </DialogPortal>
-    </Dialog>
+      </SheetTrigger>
+      <SheetContent className="w-160">
+        <AgentSettingsForm
+          {...props}
+          onSave={(payload) => {
+            onSave(payload)
+            actionsRef.current?.close()
+          }}
+        />
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -86,36 +84,19 @@ function AgentSettingsForm({
 
   return (
     <form
-      className="flex min-h-0 flex-1 flex-col"
+      className="contents"
       onSubmit={(event) => {
         event.preventDefault()
         handleSave()
       }}
     >
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
-        <DialogTitle>{t(($) => $['agent.setting.name'], { ns: 'appDebug' })}</DialogTitle>
-        <DialogClose
-          render={
-            <IconButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              size="sm"
-              className="static z-auto size-6 shrink-0 rounded-2xl"
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
-          }
-        />
-      </div>
-      {/* Body */}
-      <div
-        className="grow overflow-y-auto border-b border-divider-regular p-6 pt-5 pb-17"
-        style={{
-          borderBottom: 'rgba(0, 0, 0, 0.05)',
-        }}
-      >
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['agent.setting.name'], { ns: 'appDebug' })}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <SheetBody className="space-y-4">
         {/* Agent Mode */}
         <ItemPanel
-          className="mb-4"
           icon={
             <span
               aria-hidden
@@ -133,11 +114,10 @@ function AgentSettingsForm({
         </ItemPanel>
 
         <ItemPanel
-          className="mb-4"
           icon={
             <span
               aria-hidden
-              className="i-custom-vender-solid-education-unblur h-4 w-4 text-[#FB6514]"
+              className="i-custom-vender-solid-education-unblur size-4 text-[#FB6514]"
             />
           }
           name={maximumIterationsLabel}
@@ -205,15 +185,15 @@ function AgentSettingsForm({
             </div>
           </div>
         )}
-      </div>
-      <div className="sticky bottom-0 z-5 flex w-full justify-end border-t border-divider-regular bg-background-section-burn px-6 py-4">
-        <DialogClose render={<Button className="me-2" />}>
+      </SheetBody>
+      <SheetFooter>
+        <SheetClose render={<Button />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </DialogClose>
+        </SheetClose>
         <Button type="submit" variant="primary">
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
-      </div>
+      </SheetFooter>
     </form>
   )
 }
