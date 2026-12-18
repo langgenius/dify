@@ -49,10 +49,13 @@ def _build_fake_clickzetta_module() -> FakeModule:
 
 @pytest.fixture
 def clickzetta_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load the provider with a fake client and restore its pool singleton at teardown."""
     monkeypatch.setitem(sys.modules, "clickzetta", _build_fake_clickzetta_module())
     import dify_vdb_clickzetta.clickzetta_vector as module
 
-    return importlib.reload(module)
+    provider = importlib.reload(module)
+    monkeypatch.setattr(provider.ClickzettaConnectionPool, "_instance", None)
+    return provider
 
 
 def _config(module: ModuleType) -> Any:
@@ -254,7 +257,6 @@ def test_factory_initializes_clickzetta_vector(clickzetta_module: ModuleType, mo
 def test_connection_pool_singleton_and_config_key(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clickzetta_module.ClickzettaConnectionPool._instance = None
     monkeypatch.setattr(clickzetta_module.ClickzettaConnectionPool, "_start_cleanup_thread", MagicMock())
 
     pool_1 = clickzetta_module.ClickzettaConnectionPool.get_instance()
