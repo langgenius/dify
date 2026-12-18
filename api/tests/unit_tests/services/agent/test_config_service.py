@@ -85,9 +85,28 @@ class _PromptTarget(TypedDict, closed=True):
     config_version_kind: AgentConfigVersionKind
 
 
-def _soul(**updates: object) -> AgentSoulConfig:
+def _soul(
+    *,
+    prompt: dict[str, object] | None = None,
+    config_note: str | None = None,
+    config_files: list[dict[str, object] | AgentConfigFileRefConfig] | None = None,
+    config_skills: list[dict[str, object] | AgentConfigSkillRefConfig] | None = None,
+    env: dict[str, object] | None = None,
+    model: dict[str, object] | None = None,
+) -> AgentSoulConfig:
     payload = AgentSoulConfig().model_dump(mode="json")
-    payload.update(updates)
+    if prompt is not None:
+        payload["prompt"] = prompt
+    if config_note is not None:
+        payload["config_note"] = config_note
+    if config_files is not None:
+        payload["config_files"] = config_files
+    if config_skills is not None:
+        payload["config_skills"] = config_skills
+    if env is not None:
+        payload["env"] = env
+    if model is not None:
+        payload["model"] = model
     return AgentSoulConfig.model_validate(payload)
 
 
