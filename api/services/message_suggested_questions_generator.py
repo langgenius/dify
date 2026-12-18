@@ -19,7 +19,7 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
-from graphon.model_runtime.entities.model_entities import ModelType, ParameterType
+from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType, ParameterType
 from libs.datetime_utils import measure_time
 from services.message_suggested_questions_parser import SuggestedQuestionsAfterAnswerOutputParser
 from services.tracing.scopes import UNCORRELATED, TraceScopes
@@ -44,7 +44,11 @@ class PreparedSuggestedQuestionsModel:
 
 
 def _default_suggested_questions_model_parameters(model_instance: ModelInstance) -> dict[str, object]:
-    """Build a low-latency parameter set for the workspace default model."""
+    """Tune the workspace default model using its schema, falling back to base sampling on lookup failure.
+
+    Explicit thinking switches can be disabled. A customizable provider may advertise
+    effort choices for multiple backends, so leave optional effort to the selected endpoint.
+    """
     parameters: dict[str, object] = {
         "max_tokens": _SUGGESTED_QUESTIONS_MAX_TOKENS,
         "temperature": 0.0,
@@ -66,12 +70,19 @@ def _default_suggested_questions_model_parameters(model_instance: ModelInstance)
             parameters["thinking"] = "disabled"
             return parameters
 
-    reasoning_effort_rule = parameter_rules.get("reasoning_effort")
-    if reasoning_effort_rule is not None:
-        for effort in _LOW_REASONING_EFFORTS:
-            if effort in reasoning_effort_rule.options:
-                parameters["reasoning_effort"] = effort
-                break
+    enable_thinking = parameter_rules.get("enable_thinking")
+    if enable_thinking is not None and enable_thinking.type == ParameterType.BOOLEAN:
+        parameters["enable_thinking"] = False
+        return parameters
+
+    effort = parameter_rules.get("reasoning_effort")
+    if effort is None:
+        return parameters
+    if model_schema.fetch_from == FetchFrom.CUSTOMIZABLE_MODEL and (not effort.required or effort.default is not None):
+        return parameters
+    low_effort = next((value for value in _LOW_REASONING_EFFORTS if value in effort.options), None)
+    if low_effort is not None:
+        parameters["reasoning_effort"] = low_effort
 
     return parameters
 
