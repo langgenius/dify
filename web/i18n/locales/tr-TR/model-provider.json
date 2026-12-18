@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Sağlayıcı tarafından yönetilen",
   "modelProvider.quotaIncluded": "dahil",
   "modelProvider.quotaLabel": "YAPAY ZEKA KREDİLERİ",
+  "modelProvider.quotaLowBalance": "Düşük bakiye",
   "modelProvider.quotaRemaining": "kalan kredi",
   "modelProvider.quotaTrial": "Deneme",
   "modelProvider.ranOutDate": "{{date}} tarihinde tükendi",

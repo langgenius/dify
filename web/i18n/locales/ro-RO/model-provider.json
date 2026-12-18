@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Gestionat de furnizor",
   "modelProvider.quotaIncluded": "incluse",
   "modelProvider.quotaLabel": "CREDITE AI",
+  "modelProvider.quotaLowBalance": "Sold scăzut",
   "modelProvider.quotaRemaining": "credite rămase",
   "modelProvider.quotaTrial": "Perioadă de probă",
   "modelProvider.ranOutDate": "Epuizat la {{date}}",

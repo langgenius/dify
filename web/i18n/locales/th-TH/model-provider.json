@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "จัดการผู้ให้บริการ",
   "modelProvider.quotaIncluded": "รวมในแผน",
   "modelProvider.quotaLabel": "เครดิต AI",
+  "modelProvider.quotaLowBalance": "เครดิตเหลือน้อย",
   "modelProvider.quotaRemaining": "เครดิตคงเหลือ",
   "modelProvider.quotaTrial": "ทดลองใช้",
   "modelProvider.ranOutDate": "หมดเมื่อ {{date}}",

@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Під управлінням провайдера",
   "modelProvider.quotaIncluded": "включено",
   "modelProvider.quotaLabel": "AI-КРЕДИТИ",
+  "modelProvider.quotaLowBalance": "Низький залишок",
   "modelProvider.quotaRemaining": "кредитів залишилося",
   "modelProvider.quotaTrial": "Пробний період",
   "modelProvider.ranOutDate": "Вичерпано {{date}}",

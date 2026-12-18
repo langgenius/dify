@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "مدیریت شده توسط ارائه‌دهنده",
   "modelProvider.quotaIncluded": "در طرح",
   "modelProvider.quotaLabel": "اعتبار هوش مصنوعی",
+  "modelProvider.quotaLowBalance": "موجودی کم",
   "modelProvider.quotaRemaining": "اعتبار باقی‌مانده",
   "modelProvider.quotaTrial": "آزمایشی",
   "modelProvider.ranOutDate": "در {{date}} تمام شد",

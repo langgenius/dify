@@ -13,7 +13,7 @@ import {
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import {
@@ -28,6 +28,7 @@ import LicenseBadge from '@/app/components/header/license-badge'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { getCreditBalanceStatus } from '@/features/model-credits/status'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
@@ -91,6 +92,7 @@ function WorkspaceCardTrigger({
   name,
   status,
   credits,
+  creditBalanceStatus,
   showCloudBilling,
   showPlanAction,
   planActionLabel,
@@ -101,6 +103,7 @@ function WorkspaceCardTrigger({
   name: string
   status: ReactNode
   credits: number | null
+  creditBalanceStatus: ReturnType<typeof getCreditBalanceStatus>
   showCloudBilling: boolean
   showPlanAction: boolean
   planActionLabel: string
@@ -108,7 +111,8 @@ function WorkspaceCardTrigger({
   onPrefetchWorkspaces: () => void
   onPlanClick: () => void
 }) {
-  const { t } = useTranslation(['common', 'navigation'])
+  const { t } = useTranslation(['common', 'modelProvider', 'navigation'])
+  const creditBalanceStatusId = useId()
   const creditsUnit = t(($) => $['mainNav.workspace.creditsUnit'], { ns: 'navigation' })
   const openMenuLabel = t(($) => $['mainNav.workspace.openMenu'], { ns: 'navigation' })
   const isUnlimited = credits === -1
@@ -148,16 +152,45 @@ function WorkspaceCardTrigger({
       {showCloudBilling && (
         <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
           {credits !== null && (
-            <Link
-              href={creditsHref}
-              className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
-            >
-              <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
-              <WorkspaceCreditsLabel
-                credits={formattedCredits}
-                unit={isUnlimited ? undefined : creditsUnit}
-              />
-            </Link>
+            <>
+              <Link
+                href={creditsHref}
+                aria-describedby={creditBalanceStatus ? creditBalanceStatusId : undefined}
+                className={cn(
+                  'flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start -outline-offset-2 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid',
+                  !creditBalanceStatus && 'text-text-tertiary hover:text-text-secondary',
+                  creditBalanceStatus === 'low' && 'text-text-warning',
+                  creditBalanceStatus === 'exhausted' && 'text-text-destructive',
+                )}
+              >
+                <span
+                  className={cn(
+                    'size-3 shrink-0',
+                    creditBalanceStatus
+                      ? 'i-custom-vender-line-alertsAndFeedback-warning'
+                      : 'i-custom-vender-main-nav-credits',
+                  )}
+                  aria-hidden
+                />
+                <WorkspaceCreditsLabel
+                  credits={formattedCredits}
+                  unit={isUnlimited ? undefined : creditsUnit}
+                />
+              </Link>
+              {creditBalanceStatus && (
+                <span id={creditBalanceStatusId} className="sr-only">
+                  {t(
+                    ($) =>
+                      $[
+                        creditBalanceStatus === 'low'
+                          ? 'modelProvider.quotaLowBalance'
+                          : 'modelProvider.card.quotaExhausted'
+                      ],
+                    { ns: 'modelProvider' },
+                  )}
+                </span>
+              )}
+            </>
           )}
           {showPlanAction && (
             <button
@@ -279,6 +312,23 @@ export function WorkspaceCard() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const isCloudEdition = deploymentEdition === 'CLOUD'
+  const workspacePlan = currentWorkspace?.plan ?? null
+  const hasBillingPlan = workspacePlan !== null
+  const showCloudBilling = isCloudEdition && hasBillingPlan
+  const summaryCredits = currentWorkspace?.credits ?? null
+  const canLoadCreditPool = showCloudBilling && summaryCredits !== null && summaryCredits >= 0
+  const { data: queriedCreditPool } = useQuery(
+    consoleQuery.workspaces.current.modelProviders.credits.get.queryOptions({
+      enabled: canLoadCreditPool,
+    }),
+  )
+  const creditPool = canLoadCreditPool ? queriedCreditPool : undefined
+  const detailedCredits = creditPool?.is_unlimited ? -1 : creditPool?.remaining_credits
+  const credits = detailedCredits ?? summaryCredits
+  const creditBalanceStatus = getCreditBalanceStatus(
+    credits,
+    detailedCredits == null ? undefined : creditPool?.quota_limit,
+  )
   const prefetchWorkspaces = () => {
     void queryClient.query(workspacesQueryOptions).catch(noop)
   }
@@ -289,9 +339,6 @@ export function WorkspaceCard() {
     )
   }
 
-  const workspacePlan = currentWorkspace.plan
-  const hasBillingPlan = workspacePlan !== null
-  const showCloudBilling = isCloudEdition && hasBillingPlan
   const showPlanAction = showCloudBilling
   const isFreePlan = workspacePlan === 'sandbox'
   const planActionLabel = t(
@@ -325,7 +372,8 @@ export function WorkspaceCard() {
         <WorkspaceCardTrigger
           name={currentWorkspace.name}
           status={renderWorkspaceStatus()}
-          credits={currentWorkspace.credits}
+          credits={credits}
+          creditBalanceStatus={creditBalanceStatus}
           showCloudBilling={showCloudBilling}
           showPlanAction={showPlanAction}
           planActionLabel={planActionLabel}

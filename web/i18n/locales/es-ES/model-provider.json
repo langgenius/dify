@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Gestionado por el proveedor",
   "modelProvider.quotaIncluded": "incluidos",
   "modelProvider.quotaLabel": "CRÉDITOS DE IA",
+  "modelProvider.quotaLowBalance": "Saldo bajo",
   "modelProvider.quotaRemaining": "créditos restantes",
   "modelProvider.quotaTrial": "Prueba",
   "modelProvider.ranOutDate": "Agotado el {{date}}",

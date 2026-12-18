@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "مدار من قبل المزود",
   "modelProvider.quotaIncluded": "ضمن الخطة",
   "modelProvider.quotaLabel": "أرصدة الذكاء الاصطناعي",
+  "modelProvider.quotaLowBalance": "الرصيد منخفض",
   "modelProvider.quotaRemaining": "رصيد متبقٍ",
   "modelProvider.quotaTrial": "التجربة",
   "modelProvider.ranOutDate": "نفد في {{date}}",

@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Provider managed",
   "modelProvider.quotaIncluded": "inbegrepen",
   "modelProvider.quotaLabel": "AI-CREDITS",
+  "modelProvider.quotaLowBalance": "Laag saldo",
   "modelProvider.quotaRemaining": "credits resterend",
   "modelProvider.quotaTrial": "Proef",
   "modelProvider.ranOutDate": "Opgebruikt op {{date}}",

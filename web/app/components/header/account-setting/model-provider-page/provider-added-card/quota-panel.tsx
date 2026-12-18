@@ -18,6 +18,7 @@ import {
   fetchMarketplacePluginByIdentifier,
   fetchMarketplacePluginDetail,
 } from '@/features/marketplace/lookups'
+import { getCreditBalanceStatus } from '@/features/model-credits/status'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
@@ -34,6 +35,19 @@ type MarketplacePluginToInstall = {
   manifest: PluginManifestInMarket
   uniqueIdentifier: string
 }
+
+const balanceIndicators = {
+  low: {
+    label: 'modelProvider.quotaLowBalance',
+    textColor: 'text-text-warning',
+    meterTone: 'warning',
+  },
+  exhausted: {
+    label: 'modelProvider.card.quotaExhausted',
+    textColor: 'text-text-destructive',
+    meterTone: 'error',
+  },
+} as const
 
 const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
@@ -158,9 +172,12 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
           limit: creditPool.quota_limit,
         }
       : null
-  const exhausted = quota?.remaining === 0
+  const balanceStatus = creditPool?.is_unlimited
+    ? undefined
+    : getCreditBalanceStatus(creditPool?.remaining_credits, creditPool?.quota_limit)
+  const balanceIndicator = balanceStatus ? balanceIndicators[balanceStatus] : undefined
   const isTrial = creditPool?.pool_type === 'trial'
-  const exhaustedAt = isTrial && exhausted ? creditPool?.exhausted_at : null
+  const exhaustedAt = isTrial && balanceStatus === 'exhausted' ? creditPool.exhausted_at : null
   const resetAt = creditPool?.pool_type === 'paid' ? creditPool.next_credit_reset_date : null
   const schedule = exhaustedAt
     ? t(($) => $['modelProvider.ranOutDate'], {
@@ -195,6 +212,20 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
               {tipText}
             </InfotipContent>
           </Infotip>
+          {balanceIndicator && (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 system-xs-medium',
+                balanceIndicator.textColor,
+              )}
+            >
+              <span
+                aria-hidden
+                className="i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0"
+              />
+              {t(($) => $[balanceIndicator.label], { ns: 'modelProvider' })}
+            </span>
+          )}
           {(schedule || isTrial) && (
             <span aria-hidden className="h-3 w-px shrink-0 bg-effects-icon-border" />
           )}
@@ -275,7 +306,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
               {t(($) => $['modelProvider.quotaRemaining'], { ns: 'modelProvider' })}
             </p>
             <p className="flex flex-wrap items-baseline gap-x-1 text-text-tertiary">
-              <span className="text-text-primary">
+              <span className={balanceIndicator?.textColor ?? 'text-text-primary'}>
                 <span>{quota.used}</span>{' '}
                 {t(($) => $['modelProvider.used'], { ns: 'modelProvider' })}
               </span>
@@ -294,8 +325,8 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
             >
               <MeterTrack className="h-1.5 rounded-sm bg-background-body">
                 <MeterIndicator
-                  tone={exhausted ? 'error' : 'neutral'}
-                  className={cn('rounded-sm', !exhausted && 'bg-state-accent-solid')}
+                  tone={balanceIndicator?.meterTone}
+                  className={cn('rounded-sm', !balanceIndicator && 'bg-state-accent-solid')}
                 />
               </MeterTrack>
             </Meter>

@@ -26,6 +26,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.credits.get': () => new Promise(() => {}),
       'workspaces.current.summary.get': () => new Promise(() => {}),
       'workspaces.get': mockFetchWorkspaces,
       'workspaces.switch.post': mockSwitchWorkspace,

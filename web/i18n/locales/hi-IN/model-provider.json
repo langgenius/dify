@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "प्रदाता प्रबंधित",
   "modelProvider.quotaIncluded": "शामिल",
   "modelProvider.quotaLabel": "AI क्रेडिट",
+  "modelProvider.quotaLowBalance": "क्रेडिट कम हैं",
   "modelProvider.quotaRemaining": "क्रेडिट शेष",
   "modelProvider.quotaTrial": "परीक्षण",
   "modelProvider.ranOutDate": "{{date}} को समाप्त",

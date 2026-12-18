@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "プロバイダ管理",
   "modelProvider.quotaIncluded": "付与",
   "modelProvider.quotaLabel": "AI クレジット",
+  "modelProvider.quotaLowBalance": "残りわずか",
   "modelProvider.quotaRemaining": "クレジット残り",
   "modelProvider.quotaTrial": "試用版",
   "modelProvider.ranOutDate": "{{date}}に使い切りました",

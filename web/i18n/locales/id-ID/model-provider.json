@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Penyedia dikelola",
   "modelProvider.quotaIncluded": "termasuk",
   "modelProvider.quotaLabel": "KREDIT AI",
+  "modelProvider.quotaLowBalance": "Saldo menipis",
   "modelProvider.quotaRemaining": "kredit tersisa",
   "modelProvider.quotaTrial": "Uji coba",
   "modelProvider.ranOutDate": "Habis pada {{date}}",

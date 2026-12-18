@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Zarządzany przez dostawcę",
   "modelProvider.quotaIncluded": "w pakiecie",
   "modelProvider.quotaLabel": "KREDYTY AI",
+  "modelProvider.quotaLowBalance": "Niskie saldo",
   "modelProvider.quotaRemaining": "pozostałych kredytów",
   "modelProvider.quotaTrial": "Wersja próbna",
   "modelProvider.ranOutDate": "Wyczerpano {{date}}",

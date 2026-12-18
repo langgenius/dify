@@ -118,6 +118,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.credits.get': () => new Promise(() => {}),
       'workspaces.switch.post': mockSwitchWorkspace,
       'onboarding.stepByStepTour.state.get': async () => mockStepByStepTour.state,
       'onboarding.stepByStepTour.state.patch': (input) => mockStepByStepTour.patchState(input),

@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Nhà cung cấp được quản lý",
   "modelProvider.quotaIncluded": "được bao gồm",
   "modelProvider.quotaLabel": "TÍN DỤNG AI",
+  "modelProvider.quotaLowBalance": "Số dư thấp",
   "modelProvider.quotaRemaining": "tín dụng còn lại",
   "modelProvider.quotaTrial": "Dùng thử",
   "modelProvider.ranOutDate": "Hết vào {{date}}",

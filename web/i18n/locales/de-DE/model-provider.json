@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "Vom Anbieter verwaltet",
   "modelProvider.quotaIncluded": "enthalten",
   "modelProvider.quotaLabel": "KI-CREDITS",
+  "modelProvider.quotaLowBalance": "Geringes Guthaben",
   "modelProvider.quotaRemaining": "Guthaben verbleibend",
   "modelProvider.quotaTrial": "Test",
   "modelProvider.ranOutDate": "Aufgebraucht am {{date}}",

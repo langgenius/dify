@@ -5803,6 +5803,7 @@ export default interface Resources {
     'modelProvider.providerManaged': 'Provider managed'
     'modelProvider.quotaIncluded': 'included'
     'modelProvider.quotaLabel': 'AI CREDITS'
+    'modelProvider.quotaLowBalance': 'Low balance'
     'modelProvider.quotaRemaining': 'credits remaining'
     'modelProvider.quotaTrial': 'Trial'
     'modelProvider.ranOutDate': 'Ran out on {{date}}'

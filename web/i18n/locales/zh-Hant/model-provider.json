@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "提供者管理",
   "modelProvider.quotaIncluded": "方案額度",
   "modelProvider.quotaLabel": "AI 額度",
+  "modelProvider.quotaLowBalance": "餘額偏低",
   "modelProvider.quotaRemaining": "剩餘額度",
   "modelProvider.quotaTrial": "試用",
   "modelProvider.ranOutDate": "{{date}}用盡",

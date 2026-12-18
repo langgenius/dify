@@ -89,6 +89,7 @@
   "modelProvider.providerManaged": "제공자 관리",
   "modelProvider.quotaIncluded": "포함",
   "modelProvider.quotaLabel": "AI 크레딧",
+  "modelProvider.quotaLowBalance": "남은 크레딧이 적음",
   "modelProvider.quotaRemaining": "크레딧 남음",
   "modelProvider.quotaTrial": "체험판",
   "modelProvider.ranOutDate": "{{date}}에 소진됨",
