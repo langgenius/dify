@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from weaviate.classes.data import DataObject
 from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, FilterReturn, MetadataQuery
+from weaviate.collections.classes.batch import DeleteManyReturn
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateQueryError
 
 from configs import dify_config
@@ -134,14 +135,30 @@ class WeaviateConfig(BaseModel):
         return values
 
 
+class _ClientFactory(Protocol):
+    """Open an SDK connection on a cache miss."""
+
+    def __call__(self) -> weaviate.WeaviateClient: ...
+
+
+class _CollectionCache(Protocol):
+    """Lock and cache collection setup across indexing workers."""
+
+    def lock(self, name: str, *, timeout: int) -> contextlib.AbstractContextManager: ...
+
+    def get(self, name: str) -> bytes | None: ...
+
+    def set(self, name: str, value: int, *, ex: int) -> bool | None: ...
+
+
 class _DeleteData(Protocol):
     """The collection operations needed to clean up fresh and legacy objects."""
 
-    def delete_by_id(self, uuid: str, /) -> object:
+    def delete_by_id(self, uuid: str, /) -> bool:
         """Delete one UUID, reporting failures through SDK exceptions."""
         ...
 
-    def delete_many(self, *, where: FilterReturn) -> object:
+    def delete_many(self, *, where: FilterReturn) -> DeleteManyReturn[None]:
         """Delete objects matching the filter, reporting failures through SDK exceptions."""
         ...
 
@@ -189,15 +206,12 @@ class WeaviateVector(BaseVector):
             attributes: List of metadata attributes to store
         """
         super().__init__(collection_name)
-        self._client = self._init_client(config)
+        self._client = self._init_client(lambda: self._connect(config))
         self._attributes = attributes
 
-    def _init_client(self, config: WeaviateConfig) -> weaviate.WeaviateClient:
-        """
-        Initializes and returns a connected Weaviate client.
-
-        Configures both HTTP and gRPC connections with proper authentication.
-        """
+    @staticmethod
+    def _init_client(connect: _ClientFactory) -> weaviate.WeaviateClient:
+        """Reuse the ready client or initialize it once under the shared lock."""
         global _weaviate_client
         if _weaviate_client and _weaviate_client.is_ready():
             return _weaviate_client
@@ -206,39 +220,7 @@ class WeaviateVector(BaseVector):
             if _weaviate_client and _weaviate_client.is_ready():
                 return _weaviate_client
 
-            p = urlparse(config.endpoint)
-            host = p.hostname or config.endpoint.replace("https://", "").replace("http://", "")
-            http_secure = p.scheme == "https"
-            http_port = p.port or (443 if http_secure else 80)
-
-            # Parse gRPC configuration
-            if config.grpc_endpoint:
-                # Urls without scheme won't be parsed correctly in some python versions,
-                # see https://bugs.python.org/issue27657
-                grpc_endpoint_with_scheme = (
-                    config.grpc_endpoint if "://" in config.grpc_endpoint else f"grpc://{config.grpc_endpoint}"
-                )
-                grpc_p = urlparse(grpc_endpoint_with_scheme)
-                grpc_host = grpc_p.hostname or "localhost"
-                grpc_port = grpc_p.port or (443 if grpc_p.scheme == "grpcs" else 50051)
-                grpc_secure = grpc_p.scheme == "grpcs"
-            else:
-                # Infer from HTTP endpoint as fallback
-                grpc_host = host
-                grpc_secure = http_secure
-                grpc_port = 443 if grpc_secure else 50051
-
-            client = weaviate.connect_to_custom(
-                http_host=host,
-                http_port=http_port,
-                http_secure=http_secure,
-                grpc_host=grpc_host,
-                grpc_port=grpc_port,
-                grpc_secure=grpc_secure,
-                auth_credentials=Auth.api_key(config.api_key) if config.api_key else None,
-                skip_init_checks=True,  # Skip PyPI version check to avoid unnecessary HTTP requests
-            )
-
+            client = connect()
             # Tag outgoing requests so Weaviate can attribute traffic to Dify in its telemetry.
             _register_integration(client)
 
@@ -247,6 +229,42 @@ class WeaviateVector(BaseVector):
 
             _weaviate_client = client
             return client
+
+    @staticmethod
+    def _connect(config: WeaviateConfig) -> weaviate.WeaviateClient:
+        """Open the configured HTTP and gRPC connections with the SDK."""
+        p = urlparse(config.endpoint)
+        host = p.hostname or config.endpoint.replace("https://", "").replace("http://", "")
+        http_secure = p.scheme == "https"
+        http_port = p.port or (443 if http_secure else 80)
+
+        # Parse gRPC configuration
+        if config.grpc_endpoint:
+            # Urls without scheme won't be parsed correctly in some python versions,
+            # see https://bugs.python.org/issue27657
+            grpc_endpoint_with_scheme = (
+                config.grpc_endpoint if "://" in config.grpc_endpoint else f"grpc://{config.grpc_endpoint}"
+            )
+            grpc_p = urlparse(grpc_endpoint_with_scheme)
+            grpc_host = grpc_p.hostname or "localhost"
+            grpc_port = grpc_p.port or (443 if grpc_p.scheme == "grpcs" else 50051)
+            grpc_secure = grpc_p.scheme == "grpcs"
+        else:
+            # Infer from HTTP endpoint as fallback
+            grpc_host = host
+            grpc_secure = http_secure
+            grpc_port = 443 if grpc_secure else 50051
+
+        return weaviate.connect_to_custom(
+            http_host=host,
+            http_port=http_port,
+            http_secure=http_secure,
+            grpc_host=grpc_host,
+            grpc_port=grpc_port,
+            grpc_secure=grpc_secure,
+            auth_credentials=Auth.api_key(config.api_key) if config.api_key else None,
+            skip_init_checks=True,  # Skip PyPI version check to avoid unnecessary HTTP requests
+        )
 
     @override
     def get_type(self) -> str:
@@ -284,16 +302,18 @@ class WeaviateVector(BaseVector):
         self._create_collection()
         self.add_texts(texts, embeddings)
 
-    def _create_collection(self):
+    def _create_collection(self, cache: _CollectionCache | None = None) -> None:
         """
         Creates the Weaviate collection with required schema if it doesn't exist.
 
         Uses Redis locking to prevent concurrent creation attempts.
         """
+        if cache is None:
+            cache = redis_client
         lock_name = f"vector_indexing_lock_{self._collection_name}"
-        with redis_client.lock(lock_name, timeout=20):
+        with cache.lock(lock_name, timeout=20):
             cache_key = f"vector_indexing_{self._collection_name}"
-            if redis_client.get(cache_key):
+            if cache.get(cache_key):
                 return
 
             try:
@@ -322,7 +342,7 @@ class WeaviateVector(BaseVector):
                     )
 
                 self._ensure_properties()
-                redis_client.set(cache_key, 1, ex=3600)
+                cache.set(cache_key, 1, ex=3600)
             except Exception:
                 logger.exception("Error creating collection %s", self._collection_name)
                 raise

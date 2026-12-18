@@ -1,6 +1,7 @@
 import dataclasses
 import datetime
 import json
+import threading
 import unittest
 from collections.abc import Generator
 from types import SimpleNamespace
@@ -19,7 +20,10 @@ from dify_vdb_weaviate.weaviate_vector import (
     _register_integration,
 )
 from sqlalchemy.orm import Session
+from weaviate import WeaviateClient
 from weaviate.classes.query import Filter, FilterReturn
+from weaviate.collections.classes.batch import DeleteManyReturn
+from weaviate.connect import ConnectionParams
 from weaviate.exceptions import UnexpectedStatusCodeError
 
 from core.rag.models.document import Document
@@ -132,17 +136,19 @@ class _CollectionData:
     direct_error: int = 404
     filter_error: int | None = None
 
-    def delete_by_id(self, uuid: str) -> None:
+    def delete_by_id(self, uuid: str) -> bool:
         """Remove an existing ID or return the configured SDK error for a missing object."""
         if uuid not in self.ids:
             raise UnexpectedStatusCodeError("delete by id", httpx.Response(self.direct_error))
         self.ids.remove(uuid)
+        return True
 
-    def delete_many(self, *, where: FilterReturn) -> None:
+    def delete_many(self, *, where: FilterReturn) -> DeleteManyReturn[None]:
         """Record the filter even when the server rejects the metadata delete."""
         self.filters.append(where)
         if self.filter_error is not None:
             raise UnexpectedStatusCodeError("delete by filter", httpx.Response(self.filter_error))
+        return DeleteManyReturn(failed=0, matches=0, objects=None, successful=0)
 
 
 class TestDeleteByIdsBackwardCompatible:
@@ -311,6 +317,36 @@ Focuses on verifying that doc_type is properly handled in:
 """
 
 
+class _OfflineClient(WeaviateClient):
+    """An unconnected SDK client that can become ready at the locked recheck."""
+
+    def __init__(self, *, ready_only_under_lock: bool = False) -> None:
+        super().__init__(connection_params=ConnectionParams.from_url("http://localhost:8080", grpc_port=50051))
+        self.ready_only_under_lock = ready_only_under_lock
+
+    @override
+    def is_ready(self) -> bool:
+        return not self.ready_only_under_lock or weaviate_vector_module._weaviate_client_lock.locked()
+
+
+@dataclasses.dataclass
+class _CollectionCache:
+    """Keep the value and expiration together so a cache refresh is observable."""
+
+    entries: dict[str, tuple[bytes, int]]
+
+    def lock(self, name: str, *, timeout: int) -> threading.Lock:
+        return threading.Lock()
+
+    def get(self, name: str) -> bytes | None:
+        entry = self.entries.get(name)
+        return entry[0] if entry else None
+
+    def set(self, name: str, value: int, *, ex: int) -> bool:
+        self.entries[name] = (str(value).encode(), ex)
+        return True
+
+
 class TestWeaviateVector(unittest.TestCase):
     """Tests for WeaviateVector class with focus on doc_type metadata handling."""
 
@@ -354,27 +390,19 @@ class TestWeaviateVector(unittest.TestCase):
         mock_client.close.assert_called_once()
         mock_debug.assert_called_once()
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate.connect_to_custom")
-    def test_init_client_reuses_cached_client_without_reconnect(self, mock_connect):
-        cached_client = MagicMock()
-        cached_client.is_ready.return_value = True
-        weaviate_vector_module._weaviate_client = cached_client
+    def test_init_client_reuses_cached_client_without_reconnect(self) -> None:
+        cached = WeaviateVector._init_client(_OfflineClient)
 
         wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
-        assert wv._client is cached_client
-        mock_connect.assert_not_called()
+        assert wv._client is cached
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate.connect_to_custom")
-    def test_init_client_reuses_cached_client_after_lock_recheck(self, mock_connect):
-        cached_client = MagicMock()
-        cached_client.is_ready.side_effect = [False, True]
-        weaviate_vector_module._weaviate_client = cached_client
+    def test_init_client_reuses_cached_client_after_lock_recheck(self) -> None:
+        cached = WeaviateVector._init_client(lambda: _OfflineClient(ready_only_under_lock=True))
 
         wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
-        assert wv._client is cached_client
-        mock_connect.assert_not_called()
+        assert wv._client is cached
 
     @patch("dify_vdb_weaviate.weaviate_vector.Auth.api_key", return_value="auth-token")
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate.connect_to_custom")
@@ -512,22 +540,16 @@ class TestWeaviateVector(unittest.TestCase):
             f"doc_type should be in collection schema properties, got: {property_names}"
         )
 
-    @patch("dify_vdb_weaviate.weaviate_vector.redis_client")
-    def test_create_collection_returns_early_when_cache_key_exists(self, mock_redis):
-        mock_lock = MagicMock()
-        mock_lock.__enter__ = MagicMock()
-        mock_lock.__exit__ = MagicMock()
-        mock_redis.lock.return_value = mock_lock
-        mock_redis.get.return_value = 1
+    def test_create_collection_returns_early_when_cache_key_exists(self) -> None:
+        WeaviateVector._init_client(_OfflineClient)
+        wv = WeaviateVector(self.collection_name, self.config, self.attributes)
+        key = f"vector_indexing_{self.collection_name}"
+        cache = _CollectionCache({key: (b"1", 120)})
 
-        wv, client = self._create_weaviate_vector()
-        wv._ensure_properties = MagicMock()
+        # A cache hit must work even when the database is offline.
+        wv._create_collection(cache)
 
-        wv._create_collection()
-
-        client.collections.exists.assert_not_called()
-        wv._ensure_properties.assert_not_called()
-        mock_redis.set.assert_not_called()
+        assert cache.entries == {key: (b"1", 120)}
 
     @patch("dify_vdb_weaviate.weaviate_vector.redis_client")
     def test_create_collection_logs_and_reraises_errors(self, mock_redis):
