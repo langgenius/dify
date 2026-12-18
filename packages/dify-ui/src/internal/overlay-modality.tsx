@@ -18,7 +18,7 @@ type OverlayModalityProviderProps = {
 
 function OverlayModalityProvider({ modal, children }: OverlayModalityProviderProps) {
   const parent = React.use(OverlayModalityContext)
-  const isModal = (modal ?? true) === true
+  const isModal = modal !== false && modal !== 'trap-focus'
   const nestedInNonModal = parent !== null && !parent.modal
   const value = React.useMemo(
     () => ({ modal: isModal, nestedInNonModal }),
