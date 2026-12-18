@@ -1,19 +1,20 @@
-import type { ReactNode } from 'react'
+import type { CompletedDrawerProps } from './drawer'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
 import { CompletedDrawer } from './drawer'
 
-type DocumentDetailDrawerProps = {
-  open: boolean
-  onClose?: () => void
+type DocumentDetailDrawerProps = Pick<
+  CompletedDrawerProps,
+  'children' | 'modal' | 'onOpenChangeComplete' | 'open'
+> & {
+  onClose?: CompletedDrawerProps['onClose']
   fullScreen: boolean
-  modal?: boolean
-  children: ReactNode
 }
 
 export function DocumentDetailDrawer({
   open,
   onClose = noop,
+  onOpenChangeComplete,
   fullScreen,
   children,
   modal = false,
@@ -22,6 +23,7 @@ export function DocumentDetailDrawer({
     <CompletedDrawer
       open={open}
       onClose={onClose}
+      onOpenChangeComplete={onOpenChangeComplete}
       panelClassName={cn(
         fullScreen
           ? 'w-full data-[swipe-direction=left]:w-full data-[swipe-direction=right]:w-full'

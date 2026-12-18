@@ -12,12 +12,12 @@ from controllers.common.fields import SimpleResultResponse
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import WorkflowToolCreatePayload, WorkflowToolResponse, WorkflowToolSetPayload
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workflow_tools import WorkflowToolApi, WorkflowToolsApi
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
-from libs.oauth_bearer import AuthContext
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -43,7 +43,7 @@ def _context(session: Session) -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"workspace_id": "ws"})
+    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws")
     ctx._caller = make_account(interface_language="en-US")
     return ctx

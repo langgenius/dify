@@ -180,6 +180,11 @@ afterEach(async () => {
   await act(async () => cleanup())
 })
 
+it('names the drawer after the provider', () => {
+  renderDetail(builtin)
+  expect(screen.getByRole('dialog', { name: 'Time' })).toBeInTheDocument()
+})
+
 it('shows builtin actions when their request completes without offering unnecessary authorization', async () => {
   const response = createDeferred<Awaited<ReturnType<typeof api.builtinTools>>>()
   api.builtinTools.mockReturnValue(response.promise)

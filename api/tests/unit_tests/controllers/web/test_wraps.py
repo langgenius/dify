@@ -12,7 +12,7 @@ from flask.testing import FlaskClient
 from pytest_mock import MockerFixture
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, object_session, sessionmaker
 from werkzeug.exceptions import NotFound, Unauthorized
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
@@ -53,7 +53,6 @@ class AdmissionHarness:
     client: FlaskClient
     services: ApplicationServices
     issue: MagicMock
-    auth_calls: tuple[MagicMock, ...]
     mode_lookup: MagicMock
     login_verify: MagicMock
     session_verify: MagicMock
@@ -129,10 +128,6 @@ def _harness(
     monkeypatch.setattr(access, "_webapp_auth_enabled", False)
     mode_lookup = mocker.spy(access._policy, "get_access_mode")
     auth = base_services.web_passport._auth
-    auth_calls = (
-        mocker.spy(auth, "is_webapp_auth_enabled"),
-        mocker.spy(auth, "get_app_auth_type"),
-    )
     tokens = PassportTokenGateway(passport=PassportService())
     issue = mocker.patch.object(PassportService, "issue", return_value="new-passport")
     mocker.patch.object(
@@ -199,7 +194,6 @@ def _harness(
         monkeypatch.setattr(module, "application_services", lambda: services)
     monkeypatch.setattr(wraps, "extract_webapp_passport", lambda *_: "old-passport")
     monkeypatch.setattr(login, "extract_webapp_passport", lambda *_: "old-passport")
-    monkeypatch.setattr(wraps.SystemFeatureService, "is_webapp_auth_enabled", lambda: False)
     apply_config_overrides(
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -214,7 +208,6 @@ def _harness(
         client=flask.test_client(),
         services=services,
         issue=issue,
-        auth_calls=auth_calls,
         mode_lookup=mode_lookup,
         login_verify=login_verify,
         session_verify=session_verify,
@@ -268,7 +261,6 @@ class TestPublicAppAdmissionCases:
         assert response.headers["Content-Type"] == "application/json"
         assert response.headers["Cache-Control"] == "no-store"
         assert all(call.call_count == 0 for call in h.metadata_calls)
-        assert all(call.call_count == 0 for call in h.auth_calls)
         h.mode_lookup.assert_not_called()
         h.issue.assert_not_called()
         h.login_verify.assert_not_called()
@@ -488,14 +480,9 @@ class TestWrapsCases:
         app.extensions["application_services"] = replace(application_service_graph, web_identity=web_identities())
         with (
             mock.patch.object(wraps, "extract_webapp_passport", return_value="jwt-token"),
-            mock.patch.object(wraps, "PassportService") as mock_passport_service,
-            mock.patch.object(
-                wraps.SystemFeatureService,
-                "is_webapp_auth_enabled",
-                return_value=False,
-            ),
+            mock.patch.object(PassportService, "verify") as mock_passport_service,
         ):
-            mock_passport_service.return_value.verify.return_value = {
+            mock_passport_service.return_value = {
                 "sub": "Web API Passport",
                 "app_code": "app-code",
                 "app_id": app_model.id,
@@ -505,6 +492,10 @@ class TestWrapsCases:
             with app.test_request_context("/", headers={"X-App-Code": "app-code"}):
                 result_app, result_end_user = wraps.decode_jwt_token()
 
+        assert isinstance(result_app, _wraps_App)
+        assert isinstance(result_end_user, _wraps_EndUser)
+        assert object_session(result_app) is None
+        assert object_session(result_end_user) is None
         assert result_app.id == app_model.id
         assert result_end_user.id == end_user.id
 
@@ -579,10 +570,9 @@ class TestWrapsCases:
         app.extensions["application_services"] = replace(application_service_graph, web_identity=web_identities())
         with (
             mock.patch.object(wraps, "extract_webapp_passport", return_value="fixture-passport"),
-            mock.patch.object(wraps, "PassportService") as passport,
-            mock.patch.object(wraps.SystemFeatureService, "is_webapp_auth_enabled", return_value=False),
+            mock.patch.object(PassportService, "verify") as passport,
         ):
-            passport.return_value.verify.return_value = {
+            passport.return_value = {
                 "sub": "Web API Passport",
                 "app_code": None if missing == "code" else "fixture-code",
                 "app_id": app_id,
@@ -612,10 +602,9 @@ class TestWrapsCases:
         assert calls == (["view"] if missing == "resource" else [])
 
     @staticmethod
-    @pytest.mark.usefixtures("app_query_services")
     @pytest.mark.parametrize("token", [None, "expired-token"])
     def test_web_auth_rejects_unknown_app_code_with_http_not_found(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, token: str | None
+        app: Flask, monkeypatch: pytest.MonkeyPatch, token: str | None, application_service_graph: ApplicationServices
     ) -> None:
         from controllers.web import wraps
         from libs.external_api import ExternalApi
@@ -627,9 +616,10 @@ class TestWrapsCases:
         def reject_token(_self: object, _token: str) -> None:
             raise Unauthorized("Authentication has expired.")
 
-        monkeypatch.setattr(wraps.SystemFeatureService, "is_webapp_auth_enabled", staticmethod(lambda: True))
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+        monkeypatch.setattr(application_service_graph.webapp_access, "_webapp_auth_enabled", True)
         monkeypatch.setattr(wraps, "extract_webapp_passport", lambda _code, _request: token)
-        monkeypatch.setattr(wraps.PassportService, "verify", reject_token)
+        monkeypatch.setattr(PassportService, "verify", reject_token)
         api = ExternalApi(app)
         api.add_resource(ProtectedApi, "/protected")
         response = app.test_client().get("/protected", headers={"X-App-Code": "does-not-exist"})

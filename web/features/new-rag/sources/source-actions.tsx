@@ -1,17 +1,6 @@
 'use client'
 
-import type { SourceAction, SourceEditValues } from './source-list-model'
 import type { Source } from './source-models'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -22,17 +11,11 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { getErrorMessage } from '@/utils/error-message'
-import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { useKnowledgeSpacePermission } from '../space/context'
-import { SourceEditDialog } from './source-edit-dialog'
 import { createIdempotencyKey, getOpenableSourceUri } from './source-list-model'
 import {
   initialSourceWorkflowId,
@@ -43,30 +26,26 @@ import {
   sourceWorkflowFromApi,
   sourceWorkflowIsActive,
 } from './source-models'
-import {
-  acceptSourceSnapshotAtom,
-  removeSourceFromListAtom,
-  sourcesKnowledgeSpaceIdAtom,
-} from './state'
+import { acceptSourceSnapshotAtom, sourcesKnowledgeSpaceIdAtom } from './state'
+import { useSourceMutationRunner } from './use-source-mutation-runner'
 
 export function SourceActions({
   ensureModelSetupReady,
+  onEdit,
+  onRemove,
   source,
 }: {
   ensureModelSetupReady: () => Promise<boolean>
+  onEdit?: () => void
+  onRemove?: () => void
   source: Source
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeSources'])
   const { t: tCommon } = useTranslation(['common'])
-  const { t: tError } = useTranslation(['knowledgeErrors'])
-  const queryClient = useQueryClient()
   const knowledgeSpaceId = useAtomValue(sourcesKnowledgeSpaceIdAtom)
   const acceptSourceSnapshot = useSetAtom(acceptSourceSnapshotAtom)
-  const removeSourceFromList = useSetAtom(removeSourceFromListAtom)
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
-  const [pendingAction, setPendingAction] = useState<SourceAction>()
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [removeDialogOpen, setRemoveDialogOpen] = useState(false)
+  const { pendingAction, runAction } = useSourceMutationRunner()
   const syncWorkflow = source.syncWorkflow
   const displayStatus = sourceDisplayStatus(source)
   const initializing = displayStatus === 'initializing'
@@ -89,55 +68,6 @@ export function SourceActions({
   const { mutateAsync: requestSourcePatch } = useMutation(
     spaceApi.sources.bySourceId.patch.mutationOptions(noErrorToast),
   )
-  const { mutateAsync: requestSourceDelete } = useMutation(
-    spaceApi.sources.bySourceId.delete.mutationOptions(noErrorToast),
-  )
-
-  const runAction = async <Result,>(
-    action: SourceAction,
-    mutation: () => Promise<Result>,
-    onAccepted?: (result: Result) => void,
-    beforeAction?: () => Promise<boolean>,
-  ) => {
-    if (pendingAction) return false
-    setPendingAction(action)
-    try {
-      if (beforeAction && !(await beforeAction())) return false
-      let result: Result
-      try {
-        result = await mutation()
-      } catch (error) {
-        const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-        toast.error(
-          messageKey
-            ? tError(($) => $[messageKey])
-            : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
-        )
-        try {
-          await invalidateQueryKeys(queryClient, [
-            consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          ])
-        } catch {
-          return false
-        }
-        return false
-      }
-      onAccepted?.(result)
-
-      try {
-        await invalidateQueryKeys(
-          queryClient,
-          [consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key()],
-          { throwOnError: true },
-        )
-      } catch {
-        // The accepted mutation is already reflected by the feature graph.
-      }
-      return true
-    } finally {
-      setPendingAction(undefined)
-    }
-  }
 
   const applyAcceptedWorkflow = (workflow: Parameters<typeof sourceWorkflowFromApi>[0]) => {
     const run = sourceWorkflowFromApi(workflow)
@@ -203,35 +133,6 @@ export function SourceActions({
       },
     )
 
-  const editSource = (values: SourceEditValues) =>
-    runAction(
-      'edit',
-      async () =>
-        sourceFromApi(
-          await requestSourcePatch({
-            body: values,
-            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-          }),
-          { useResponseStatus: true },
-        ),
-      acceptSourceSnapshot,
-    )
-
-  const removeSource = () =>
-    runAction(
-      'remove',
-      async () => {
-        if (source.version === undefined) throw new Error('Source version is required')
-        return requestSourceDelete({
-          body: { expectedRevision: source.version },
-          headers: { 'Idempotency-Key': createIdempotencyKey() },
-          params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-          query: { documents: 'keep' },
-        })
-      },
-      () => removeSourceFromList(source.id),
-    )
-
   if (!canEdit && !canRemove && !canSync && !canToggle && !sourceUri) return null
 
   return (
@@ -239,7 +140,7 @@ export function SourceActions({
       {canSync && displayStatus === 'error' && (
         <Button
           className="@min-[768px]/knowledge-content:hidden @min-[1280px]/knowledge-content:inline-flex"
-          size="small"
+          size="sm"
           variant="secondary"
           loading={pendingAction === 'sync'}
           disabled={pendingAction !== undefined && pendingAction !== 'sync'}
@@ -290,11 +191,8 @@ export function SourceActions({
               {t(($) => $.openSource)}
             </MenuLinkItem>
           )}
-          {canEdit && (
-            <MenuItem
-              onClick={() => setEditDialogOpen(true)}
-              className="mb-px h-7 gap-2 px-2 system-sm-medium"
-            >
+          {canEdit && onEdit && (
+            <MenuItem onClick={onEdit} className="mb-px h-7 gap-2 px-2 system-sm-medium">
               <span aria-hidden className="i-ri-edit-line size-4" />
               {tCommon(($) => $['operation.edit'])}
             </MenuItem>
@@ -318,13 +216,13 @@ export function SourceActions({
                 : t(($) => $.disableSource)}
             </MenuItem>
           )}
-          {canRemove && (
+          {canRemove && onRemove && (
             <>
               {(canEdit || canSync || canToggle || sourceUri) && (
                 <MenuSeparator className="my-px" />
               )}
               <MenuItem
-                onClick={() => setRemoveDialogOpen(true)}
+                onClick={onRemove}
                 variant="destructive"
                 className="h-7 gap-2 px-2 system-sm-medium"
               >
@@ -335,40 +233,6 @@ export function SourceActions({
           )}
         </MenuContent>
       </Menu>
-      <SourceEditDialog
-        controlSpaceId={knowledgeSpaceId}
-        onEdit={editSource}
-        onOpenChange={setEditDialogOpen}
-        open={editDialogOpen}
-        pending={pendingAction === 'edit'}
-        source={source}
-      />
-      <AlertDialog open={removeDialogOpen} onOpenChange={setRemoveDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tCommon(($) => $['operation.deleteConfirmTitle'])}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {tCommon(($) => $['operation.confirmAction'])}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton variant="secondary">
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              tone="destructive"
-              loading={pendingAction === 'remove'}
-              onClick={() =>
-                void removeSource().then((removed) => {
-                  if (removed) setRemoveDialogOpen(false)
-                })
-              }
-            >
-              {t(($) => $.removeSource, { ns: 'knowledgeSources' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import type { DialogPopupProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
+import type { DialogPopupProps, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { StepByStepTourTaskId, StepByStepTourTaskView } from './types'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -32,9 +32,7 @@ function useTourChecklistContext() {
   return context
 }
 
-type TourChecklistProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type TourChecklistProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   children: ReactNode
 }
 
@@ -51,13 +49,14 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
     <Dialog
       modal={false}
       open={open}
-      onOpenChange={(nextOpen, { event, reason }) => {
+      onOpenChange={(nextOpen, details) => {
         if (nextOpen) {
-          onOpenChange(true)
+          onOpenChange(true, details)
           return
         }
         // Only the checklist's own keyboard exits minimize it: Escape from inside it or its
         // trigger, and Tab past it through a focus guard. Outside presses keep it open.
+        const { event, reason } = details
         const target = event.target instanceof Element ? event.target : null
         const escapedFromChecklist =
           reason === 'escape-key' &&
@@ -66,7 +65,11 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
           )
         const tabbedOut =
           reason === 'focus-out' && Boolean(target?.hasAttribute('data-base-ui-focus-guard'))
-        if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) onOpenChange(false)
+        if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) {
+          onOpenChange(false, details)
+          return
+        }
+        details.cancel()
       }}
     >
       <TourChecklistContext value={contextValue}>{children}</TourChecklistContext>
@@ -171,7 +174,7 @@ export function TourChecklistBody({
             <>
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className="h-6 px-1.5 text-text-tertiary"
                 onClick={onSkip}
               >
@@ -251,7 +254,7 @@ function TourCompletionPrompt({
         ref={closeButtonRef}
         aria-describedby={`${titleId} ${descriptionId}`}
         variant="secondary"
-        size="medium"
+        size="md"
         className="mt-4 min-w-20"
         onClick={onDismiss}
       >
@@ -364,7 +367,7 @@ function TourTaskRow({
               <div className="mt-2 flex items-center gap-1 pb-1">
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   className="min-w-20.75"
                   disabled={disabled}
                   onClick={() => onStartTask(task.id)}

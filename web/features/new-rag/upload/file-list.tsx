@@ -5,10 +5,11 @@ import type { DocumentUploadIssue } from './policy'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fileScanFailureMessage } from '@/features/file-scan/scan-failure'
-import { LocalFilePreview } from './local-file-preview'
+import { LocalFilePreviewContent } from './local-file-preview'
 import { canPreviewLocalFile } from './local-file-preview-policy'
 import { documentUploadFileExtension, documentUploadIssue } from './policy'
 
@@ -69,8 +70,7 @@ export function DocumentUploadFileList({
   const { i18n, t } = useTranslation(['knowledgeSpace', 'knowledgeCreate'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tFileScan } = useTranslation(['fileScan'])
-  const [previewFile, setPreviewFile] = useState<File>()
-  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewDialog] = useState(() => createDialogHandle<File>())
 
   return (
     <>
@@ -148,17 +148,19 @@ export function DocumentUploadFileList({
                     !issue &&
                     !scanFailure &&
                     canPreviewLocalFile(item.file) && (
-                      <Button
-                        className="shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
-                        size="small"
-                        type="button"
-                        onClick={() => {
-                          setPreviewFile(item.file)
-                          setPreviewOpen(true)
-                        }}
-                      >
-                        {t(($) => $.preview)}
-                      </Button>
+                      <DialogTrigger
+                        handle={previewDialog}
+                        payload={item.file}
+                        render={
+                          <Button
+                            className="shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
+                            size="sm"
+                            type="button"
+                          >
+                            {t(($) => $.preview)}
+                          </Button>
+                        }
+                      />
                     )
                   )}
                   {(issue || scanFailure) && (
@@ -201,7 +203,7 @@ export function DocumentUploadFileList({
                       })}
                       className="shrink-0"
                       disabled={disabled}
-                      size="small"
+                      size="sm"
                       type="button"
                       onClick={() => onRetry(item)}
                     >
@@ -214,7 +216,9 @@ export function DocumentUploadFileList({
           )
         })}
       </ul>
-      <LocalFilePreview file={previewFile} open={previewOpen} onOpenChange={setPreviewOpen} />
+      <Dialog handle={previewDialog}>
+        {({ payload }) => payload && <LocalFilePreviewContent file={payload} />}
+      </Dialog>
     </>
   )
 }

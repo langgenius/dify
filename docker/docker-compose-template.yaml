@@ -57,6 +57,9 @@ x-shared-api-config: &shared-api-config
       required: false
     - path: ./envs/infrastructure/milvus-standalone.env
       required: false
+    - &knowledge-fs-tenant-binding
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}.binding.env
+      required: false
     - path: ./envs/core-services/api.env
       required: false
     - path: ./envs/core-services/urls.env
@@ -173,11 +176,22 @@ x-knowledge-fs-celery-worker: &knowledge-fs-celery-worker
       required: false
     - path: ./envs/core-services/urls.env
       required: false
+    - *knowledge-fs-tenant-binding
+    - &knowledge-fs-vector-overrides
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}/${VECTOR_STORE-weaviate}.env
+      required: false
     - ./.env
+    - &knowledge-fs-vector-defaults
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}/${VECTOR_STORE-weaviate}.defaults
+      required: false
+    - &knowledge-fs-vector-client
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}.client.defaults
+      required: false
     - ./envs/core-services/api-worker.defaults
     - ./envs/core-services/urls.defaults
     - ./envs/core-services/worker.defaults
   environment: &knowledge-fs-celery-environment
+    VECTOR_STORE: ${VECTOR_STORE-weaviate}
     MODE: worker
     MIGRATION_ENABLED: "false"
     CELERY_WORKER_POOL: prefork
@@ -337,6 +351,9 @@ services:
       - collaboration
     environment:
       MODE: api
+      KNOWLEDGE_TIDB_BINDING_KEY: ""
+      KNOWLEDGE_TIDB_REDIS_URL: ""
+      KNOWLEDGE_TIDB_REDIS_PREFIX: ""
     # Resolve websocket settings after loading the shared/API service files.
     entrypoint:
       - /bin/bash
@@ -703,7 +720,13 @@ services:
     env_file:
       - path: ./envs/core-services/knowledge-fs.env
         required: false
+      # TiDB clients receive only the binding settings. Cloud management keys stay in Dify.
+      - *knowledge-fs-tenant-binding
+      - *knowledge-fs-vector-overrides
+      - *knowledge-fs-vector-defaults
+      - *knowledge-fs-vector-client
     environment:
+      VECTOR_STORE: ${VECTOR_STORE-weaviate}
       DIFY_ROOT_KNOWLEDGE_BACKGROUND_EXECUTION_OVERRIDE: ${KNOWLEDGE_BACKGROUND_EXECUTION-}
       DIFY_ROOT_KNOWLEDGE_DOCUMENT_MATERIALIZATION_MAX_CONCURRENCY_OVERRIDE: ${KNOWLEDGE_DOCUMENT_MATERIALIZATION_MAX_CONCURRENCY-}
       # Canonical values stay in the service env/image. These whitelisted proxies let an explicitly
@@ -914,6 +937,8 @@ services:
         required: false
       - ./envs/vectorstores/weaviate.defaults
     image: cr.weaviate.io/semitechnologies/weaviate:1.39.13
+    # The bundled GSE tokenizer resolves its Chinese dictionaries relative to this directory.
+    working_dir: /go/pkg/mod
     profiles:
       - weaviate
     restart: always

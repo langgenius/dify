@@ -3,6 +3,7 @@
 import { Drawer as BaseDrawer } from '@base-ui/react/drawer'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
+import { backdropPositionClassName } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
@@ -64,7 +65,8 @@ function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {
     <BaseDrawer.Backdrop
       className={(state) =>
         cn(
-          'absolute inset-0 bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
+          backdropPositionClassName,
+          'bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
           'transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none',
           resolveClassName(className, state),
         )

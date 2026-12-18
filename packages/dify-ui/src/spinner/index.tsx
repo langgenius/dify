@@ -9,20 +9,20 @@ import { cn } from '../cn'
 const spinnerVariants = cva('inline-flex shrink-0 text-text-accent', {
   variants: {
     size: {
-      small: 'size-3',
-      medium: 'size-4',
-      large: 'size-5',
+      sm: 'size-3',
+      md: 'size-4',
+      lg: 'size-5',
     },
   },
-  defaultVariants: { size: 'medium' },
+  defaultVariants: { size: 'md' },
 })
 
 type SpinnerAppearanceProps = {
   /**
    * The size of the spinner.
-   * @default 'medium'
+   * @default 'md'
    */
-  size?: 'small' | 'medium' | 'large'
+  size?: 'sm' | 'md' | 'lg'
   /**
    * CSS class applied to the element.
    */
@@ -39,7 +39,7 @@ type SpinnerProps = SpinnerAppearanceProps &
  * A decorative loading spinner graphic hidden from assistive technology.
  * Renders an `<svg>` element.
  */
-function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
+function SpinnerIcon({ size = 'md', className }: SpinnerIconProps) {
   return (
     <svg
       aria-hidden="true"
@@ -63,7 +63,7 @@ function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
  *
  * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
  */
-function Spinner({ size = 'medium', className, ...props }: SpinnerProps) {
+function Spinner({ size = 'md', className, ...props }: SpinnerProps) {
   return (
     <BaseProgress.Root
       {...props}

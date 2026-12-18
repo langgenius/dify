@@ -169,7 +169,7 @@ const PluginItem = ({
                   plugin.latest_version !== plugin.version && (
                     <StatusDot
                       status="error"
-                      size="small"
+                      size="sm"
                       className="absolute -inset-e-0.5 -top-0.5"
                     />
                   )}

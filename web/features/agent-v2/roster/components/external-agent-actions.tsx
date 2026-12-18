@@ -219,7 +219,7 @@ function EditAgentInfo({
                   )}
             </AlertTitle>
             {getHttpErrorStatus(error) === 409 && (
-              <Button variant="secondary" size="small" onClick={onReload}>
+              <Button variant="secondary" size="sm" onClick={onReload}>
                 {t(($) => $['external.api.loadLatest'])}
               </Button>
             )}
@@ -252,12 +252,12 @@ function EditAgentInfoLoader({
   onReset: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const detail = useQuery(
-    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+  const detail = useQuery({
+    ...consoleQuery.externalAgents.byAgentId.get.queryOptions({
       input: { params: { agent_id: agentId } },
     }),
-  )
-  const [reload, setReload] = useState(0)
+    refetchOnWindowFocus: false,
+  })
   const activeRef = useRef(false)
   useEffect(() => {
     activeRef.current = true
@@ -274,7 +274,7 @@ function EditAgentInfoLoader({
             <AlertActions>
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 loading={detail.isFetching}
                 onClick={() => void detail.refetch()}
               >
@@ -290,17 +290,14 @@ function EditAgentInfoLoader({
   }
   return (
     <EditAgentInfo
-      key={reload}
+      key={detail.data.asset.metadata_revision}
       asset={detail.data.asset}
       pending={pending}
       error={error}
       onSubmit={onSubmit}
       onReload={() => {
         void detail.refetch().then((result) => {
-          if (activeRef.current && result.data && !result.error) {
-            onReset()
-            setReload((current) => current + 1)
-          }
+          if (activeRef.current && result.data && !result.error) onReset()
         })
       }}
     />
@@ -432,7 +429,7 @@ function ExternalAgentConfirmationSession({
                 <AlertActions>
                   <Button
                     variant="secondary"
-                    size="small"
+                    size="sm"
                     loading={references.isFetching}
                     onClick={() => void references.refetch()}
                   >
@@ -481,12 +478,12 @@ function ExternalAgentConfirmationSession({
         )}
       </AlertDialogBody>
       <AlertDialogFooter spacing={deleting ? 'compact' : 'default'}>
-        <AlertDialogCancelButton disabled={pending} variant="secondary" size="large">
+        <AlertDialogCancelButton disabled={pending} variant="secondary" size="lg">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
         <Button
           variant="primary"
-          size="large"
+          size="lg"
           tone={deleting ? 'destructive' : undefined}
           loading={pending}
           disabled={deleting && (!references.data || references.isFetching || references.isError)}
@@ -503,7 +500,7 @@ function ExternalAgentConfirmationSession({
           <span>{t(($) => $['external.deleteDialog.pauseInstead'])}</span>
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             disabled={pending}
             className="h-auto p-0 system-xs-regular text-text-accent"
             onClick={() => onPauseInstead()}

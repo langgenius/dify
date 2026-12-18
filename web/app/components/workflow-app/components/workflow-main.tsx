@@ -684,7 +684,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
                       </span>
                       {joinFailure !== 'session_unavailable' && (
                         <Button
-                          size="small"
+                          size="sm"
                           variant="secondary"
                           onClick={() => window.location.reload()}
                         >
