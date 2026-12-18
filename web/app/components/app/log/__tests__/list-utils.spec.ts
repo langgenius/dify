@@ -97,6 +97,44 @@ describe('log list utils', () => {
     )
   })
 
+  it('should preserve message file name, MIME type and size for inline preview', () => {
+    const items = getFormattedChatList(
+      [
+        createMessage({
+          id: 'message-files',
+          inputs: { query: 'hello' },
+          query: 'hello',
+          answer: 'world',
+          message_files: [
+            {
+              belongs_to: 'user',
+              id: 'file-video',
+              filename: 'clip.mp4',
+              mime_type: 'video/mp4',
+              size: 4096,
+              transfer_method: 'local_file',
+              type: 'video',
+              url: 'https://example.com/clip.mp4',
+            },
+          ],
+        }),
+      ],
+      'conversation-1',
+      'UTC',
+      'YYYY-MM-DD',
+    )
+
+    expect(items[0]?.message_files).toEqual([
+      expect.objectContaining({
+        name: 'clip.mp4',
+        type: 'video/mp4',
+        size: 4096,
+        supportFileType: 'video',
+        url: 'https://example.com/clip.mp4',
+      }),
+    ])
+  })
+
   it('should preserve feedback and annotation hit history when formatting chat items', () => {
     const items = getFormattedChatList(
       [
