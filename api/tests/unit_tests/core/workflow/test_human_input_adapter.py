@@ -552,3 +552,22 @@ def test_adapt_node_data_for_graph_drops_variable_tool_inputs_without_a_variable
         "note": {"type": "mixed", "value": ""},
         "timezone": {"type": "constant", "value": "UTC"},
     }
+
+
+def test_adapt_node_data_for_graph_drops_null_tool_inputs() -> None:
+    normalized = adapt_node_data_for_graph(
+        {
+            "type": BuiltinNodeTypes.TOOL,
+            "tool_configurations": {
+                "user_agent": "Mozilla/5.0",
+                "generate_summary": None,
+            },
+            "tool_parameters": {
+                "query": None,
+                "note": {"type": "mixed", "value": ""},
+            },
+        }
+    )
+
+    assert normalized["tool_configurations"] == {"user_agent": "Mozilla/5.0"}
+    assert normalized["tool_parameters"] == {"note": {"type": "mixed", "value": ""}}
