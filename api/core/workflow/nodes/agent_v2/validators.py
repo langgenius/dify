@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.agent.workflow_references import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
@@ -16,9 +16,7 @@ from domain.workflow.agent_node import iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from models.agent import (
     Agent,
-    AgentConfigSnapshot,
     AgentKind,
-    AgentScope,
     AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
@@ -33,6 +31,11 @@ from models.agent_config_entities import (
 from models.external_agent import ExternalAgentHead
 from models.model import UploadFile
 from models.workflow import Workflow
+from repositories.workflow.agent_bindings import (
+    load_binding_agent_souls,
+    load_binding_snapshot_ids,
+    load_workflow_agent_bindings,
+)
 from services.agent.knowledge_datasets import list_missing_tenant_knowledge_dataset_ids
 from services.external_agents.workflow_runtime import ExternalGraphBinding, ExternalNodeJob, is_external_node
 
@@ -41,6 +44,18 @@ from .entities import DifyAgentNodeData
 
 class WorkflowAgentNodeValidationError(ValueError):
     """Raised when a Workflow Agent v2 node cannot be executed or published."""
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedWorkflowAgentNode:
+    """One node's job and the exact Agent configuration checked in this validation pass."""
+
+    tenant_id: str
+    node_id: str
+    agent_id: str
+    snapshot_id: str
+    agent_soul: AgentSoulConfig
+    node_job: WorkflowNodeJobConfig
 
 
 class WorkflowAgentNodeValidator:
@@ -86,8 +101,9 @@ class WorkflowAgentNodeValidator:
         )
 
     @classmethod
-    def validate_published_workflow(cls, *, session: Session, workflow: Workflow) -> None:
-        cls._validate_workflow(
+    def validate_published_workflow(cls, *, session: Session, workflow: Workflow) -> list[ValidatedWorkflowAgentNode]:
+        """Validate the admitted draft or raise before returning any native nodes for Composer checks."""
+        return cls._validate_workflow(
             session=session,
             workflow=workflow,
             require_binding=True,
@@ -104,21 +120,29 @@ class WorkflowAgentNodeValidator:
         require_binding: bool,
         require_agent_model: bool,
         validate_previous_node_topology: bool,
-    ) -> None:
+    ) -> list[ValidatedWorkflowAgentNode]:
+        """Check the supplied graph in order, allowing unbound nodes only in drafts.
+
+        Return validated native jobs in the caller's transaction without changing
+        bindings. A validation failure aborts the pass before Composer checks.
+        """
         graph = parse_workflow_graph(workflow.graph_dict)
         topology = _WorkflowGraphTopology.from_graph(graph) if validate_previous_node_topology else None
         cls._validate_external_nodes(
             session=session, workflow=workflow, require_binding=require_binding, topology=topology
         )
-        for node_id, node_data in cls.iter_agent_v2_nodes(graph):
+        nodes = list(cls.iter_agent_v2_nodes(graph))
+        bindings = load_workflow_agent_bindings(
+            session, workflow=workflow, node_ids={node_id for node_id, _ in nodes}, refresh=False
+        )
+        snapshot_ids = load_binding_snapshot_ids(session, tenant_id=workflow.tenant_id, bindings=bindings.values())
+        agent_souls = load_binding_agent_souls(
+            session, tenant_id=workflow.tenant_id, bindings=bindings, snapshot_ids=snapshot_ids
+        )
+        validated: list[ValidatedWorkflowAgentNode] = []
+        for node_id, node_data in nodes:
             cls._validate_node_schema(node_id=node_id, node_data=node_data)
-            binding = cls._find_binding(
-                session=session,
-                tenant_id=workflow.tenant_id,
-                app_id=workflow.app_id,
-                workflow_id=workflow.id,
-                node_id=node_id,
-            )
+            binding = bindings.get(node_id)
             if binding is None:
                 if require_binding:
                     raise WorkflowAgentNodeValidationError(
@@ -133,16 +157,21 @@ class WorkflowAgentNodeValidator:
                 raise WorkflowAgentNodeValidationError(
                     "Output routes do not support the node-level default-value error strategy."
                 )
-            cls.validate_binding(
-                session=session,
-                binding=binding,
-                topology=topology,
-                require_agent_model=require_agent_model,
+            validated.append(
+                cls._validate_binding(
+                    session=session,
+                    binding=binding,
+                    snapshot_ids=snapshot_ids,
+                    agent_souls=agent_souls,
+                    topology=topology,
+                    require_agent_model=require_agent_model,
+                )
             )
 
         if require_binding:
             for node_id, node_data in cls.iter_tool_nodes(graph):
                 cls._validate_tool_node_agentic_mode(node_id=node_id, node_data=node_data)
+        return validated
 
     @classmethod
     def _validate_external_nodes(
@@ -210,30 +239,22 @@ class WorkflowAgentNodeValidator:
                             )
 
     @classmethod
-    def validate_binding(
+    def _validate_binding(
         cls,
         *,
         session: Session,
         binding: WorkflowAgentNodeBinding,
-        topology: _WorkflowGraphTopology | None = None,
-        require_agent_model: bool = True,
-    ) -> None:
-        """Validate binding ownership, publication state, Agent Soul, and node-job references."""
+        snapshot_ids: Mapping[str, str | None],
+        agent_souls: Mapping[tuple[str, str], AgentSoulConfig],
+        topology: _WorkflowGraphTopology | None,
+        require_agent_model: bool,
+    ) -> ValidatedWorkflowAgentNode:
+        """Check one binding against this graph's batch and return its job or raise a node-specific error."""
 
         if binding.agent_id is None:
             raise WorkflowAgentNodeValidationError(f"Workflow Agent node {binding.node_id} is missing agent binding.")
 
-        agent_stmt = select(Agent).where(
-            Agent.tenant_id == binding.tenant_id,
-            Agent.id == binding.agent_id,
-        )
-        if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
-            agent_stmt = agent_stmt.where(
-                Agent.scope == AgentScope.ROSTER,
-                workflow_callable_active_snapshot_filter(),
-            )
-        agent = session.scalar(agent_stmt.limit(1))
-        if agent is None or agent.status == AgentStatus.ARCHIVED:
+        if binding.node_id not in snapshot_ids:
             availability = (
                 "an unavailable or unpublished roster agent"
                 if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
@@ -241,31 +262,18 @@ class WorkflowAgentNodeValidator:
             )
             raise WorkflowAgentNodeValidationError(f"Workflow Agent node {binding.node_id} references {availability}.")
 
-        snapshot_id = (
-            agent.active_config_snapshot_id
-            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-            else binding.current_snapshot_id
-        )
+        snapshot_id = snapshot_ids[binding.node_id]
         if snapshot_id is None:
             raise WorkflowAgentNodeValidationError(
                 f"Workflow Agent node {binding.node_id} is missing config snapshot binding."
             )
 
-        snapshot = session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == binding.tenant_id,
-                AgentConfigSnapshot.agent_id == agent.id,
-                AgentConfigSnapshot.id == snapshot_id,
-            )
-            .limit(1)
-        )
-        if snapshot is None:
+        agent_soul = agent_souls.get((binding.agent_id, snapshot_id))
+        if agent_soul is None:
             raise WorkflowAgentNodeValidationError(
                 f"Workflow Agent node {binding.node_id} references a missing config snapshot."
             )
 
-        agent_soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
         if require_agent_model and agent_soul.model is None:
             raise WorkflowAgentNodeValidationError(
                 f"Workflow Agent node {binding.node_id} requires Agent Soul model config."
@@ -277,6 +285,14 @@ class WorkflowAgentNodeValidator:
         if require_agent_model:
             node_job.output_routes.validate_for_execution()
         cls.validate_node_job(session=session, binding=binding, node_job=node_job, topology=topology)
+        return ValidatedWorkflowAgentNode(
+            tenant_id=binding.tenant_id,
+            node_id=binding.node_id,
+            agent_id=binding.agent_id,
+            snapshot_id=snapshot_id,
+            agent_soul=agent_soul,
+            node_job=node_job,
+        )
 
     @classmethod
     def validate_node_job(
