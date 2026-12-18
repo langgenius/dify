@@ -1,10 +1,20 @@
 """Resource access use cases shared by apps, datasets and agents."""
 
+import logging
 from collections.abc import Sequence
 
 from machinery.context import RequestContext
 from services.rbac import contracts as dto
-from services.rbac.ports import AccessInitializer, RBACMembers, ResourceAccessClients, ResourceMaintainers
+from services.rbac.ports import (
+    AccessInitializer,
+    AutoIncludePolicySettings,
+    PoliciesGateway,
+    RBACMembers,
+    ResourceAccessClients,
+    ResourceMaintainers,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class ResourceAccessService:
@@ -16,8 +26,12 @@ class ResourceAccessService:
         apps: ResourceMaintainers,
         datasets: ResourceMaintainers,
         initializer: AccessInitializer,
+        policies: PoliciesGateway,
+        settings: AutoIncludePolicySettings,
     ) -> None:
         self._clients = clients
+        self._policies = policies
+        self._settings = settings
         self._members = members
         self._apps = apps
         self._datasets = datasets
@@ -63,9 +77,48 @@ class ResourceAccessService:
     def whitelist_config(
         self, context: RequestContext, kind: dto.RBACResourceType, resource_id: str, *, language: str | None
     ) -> dto.ResourceWhitelistConfig:
-        return self._clients.resource(kind).whitelist_config(
+        result = self._clients.resource(kind).whitelist_config(
             context.active_workspace_id, context.account_id, resource_id, language=language
         )
+        result.automatic_include_access_policy_name = self._auto_include_policy_name(context, kind, language=language)
+        return result
+
+    def _auto_include_policy_name(
+        self, context: RequestContext, kind: dto.RBACResourceType, *, language: str | None
+    ) -> str | None:
+        """Return the display name of the configured auto-include policy for the confirmation dialog.
+
+        ``None`` means the default policy applies or the configured key cannot be resolved; the
+        client then shows wording without a policy name. Lookup failures never fail the request.
+        """
+        policy_key = self._settings.auto_include_policy_key(kind)
+        if policy_key is None:
+            return None
+
+        page_number = total_pages = 1
+        try:
+            while page_number <= total_pages:
+                policies = self._policies.list(
+                    context.active_workspace_id,
+                    context.account_id,
+                    resource_type=kind,
+                    options=dto.ListOption(page_number=page_number),
+                    language=language,
+                )
+                for policy in policies.data:
+                    if policy.policy_key == policy_key:
+                        return policy.name
+                total_pages = policies.pagination.total_pages if policies.pagination else page_number
+                page_number += 1
+        except Exception:
+            logger.warning(
+                "Failed to look up auto-include RBAC policy name: tenant_id=%s resource_type=%s policy_key=%s",
+                context.active_workspace_id,
+                kind,
+                policy_key,
+                exc_info=True,
+            )
+        return None
 
     def user_access_policies(
         self,

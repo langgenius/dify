@@ -274,6 +274,9 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
           isLoadingRules={isLoadingDatasetAccessRules}
           isLoadingUserAccessSettings={isLoadingDatasetUserAccessSettings || isLoadingEmptyPage}
           automaticIncludeWorkspaceMembers={automaticIncludeWorkspaceMembers}
+          automaticIncludeAccessPolicyName={
+            datasetResourceWhitelistConfig?.automatic_include_access_policy_name
+          }
           isUpdatingAutomaticIncludeWorkspaceMembers={
             isUpdatingDatasetAutomaticIncludeWorkspaceMembers
           }
