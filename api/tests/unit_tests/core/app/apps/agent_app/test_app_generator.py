@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import inspect
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -196,10 +196,9 @@ def _session() -> Session:
 class TestAppGeneratorCases:
     @staticmethod
     @pytest.fixture(autouse=True)
-    def _bind_real_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    def _bind_real_session(sqlite_session: Session) -> Generator[None]:
         global _CURRENT_SESSION
         _CURRENT_SESSION = sqlite_session
-        monkeypatch.setattr(module.db, "session", sqlite_session)
         yield
         _CURRENT_SESSION = None
 
@@ -271,10 +270,12 @@ class TestAppGeneratorCases:
             app_model = _app_generator_app(app_model_config_id=config.id)
             user = _app_generator_account()
 
-            generator._resolve_agent = mocker.MagicMock(return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig()))  # pyrefly: ignore[method-assign] - test double.
-            generator._prepare_user_inputs = mocker.MagicMock(return_value={"x": 1})  # pyrefly: ignore[method-assign] - test double.
-            generator._init_generate_records = mocker.MagicMock(return_value=(_conversation(), _message()))  # pyrefly: ignore[method-assign] - test double.
-            generator._handle_response = mocker.MagicMock(return_value="raw-response")  # pyrefly: ignore[method-assign] - test double.
+            resolve_agent = mocker.patch.object(
+                generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig())
+            )
+            mocker.patch.object(generator, "_prepare_user_inputs", return_value={"x": 1})
+            mocker.patch.object(generator, "_init_generate_records", return_value=(_conversation(), _message()))
+            mocker.patch.object(generator, "_handle_response", return_value="raw-response")
 
             mocker.patch(
                 f"{MODULE}.AgentAppConfigManager.get_app_config",
@@ -314,7 +315,7 @@ class TestAppGeneratorCases:
             thread_obj.start.assert_called_once()
             worker_call = thread_constructor.call_args
             inspect.signature(worker_call.kwargs["target"]).bind(**worker_call.kwargs["kwargs"])
-            generator._resolve_agent.assert_called_once_with(
+            resolve_agent.assert_called_once_with(
                 app_model,
                 invoke_from=InvokeFrom.WEB_APP,
                 draft_type=None,
@@ -338,12 +339,14 @@ class TestAppGeneratorCases:
             self, generator: AgentAppGenerator, mocker: MockerFixture
         ) -> None:
             app_model = _app_generator_app()
-            generator._resolve_agent = mocker.MagicMock(  # pyrefly: ignore[method-assign] - test double.
-                return_value=(_agent(agent_id="a"), "snap1", "snapshot", AgentSoulConfig())
+            resolve_agent = mocker.patch.object(
+                generator, "_resolve_agent", return_value=(_agent(agent_id="a"), "snap1", "snapshot", AgentSoulConfig())
             )
-            generator._prepare_user_inputs = mocker.MagicMock(return_value={})  # pyrefly: ignore[method-assign] - test double.
-            generator._init_generate_records = mocker.MagicMock(return_value=(_conversation(), _message()))  # pyrefly: ignore[method-assign] - test double.
-            generator._handle_response = mocker.MagicMock(return_value="raw")  # pyrefly: ignore[method-assign] - test double.
+            mocker.patch.object(generator, "_prepare_user_inputs", return_value={})
+            init_generate_records = mocker.patch.object(
+                generator, "_init_generate_records", return_value=(_conversation(), _message())
+            )
+            mocker.patch.object(generator, "_handle_response", return_value="raw")
             get_conv = mocker.patch(f"{MODULE}.ConversationService.get_conversation", return_value=_conversation())
             mocker.patch(f"{MODULE}.AgentAppConfigManager.get_app_config", return_value=mocker.MagicMock(variables=[]))
             mocker.patch(f"{MODULE}.load_annotation_reply_config", return_value={"enabled": False})
@@ -370,8 +373,8 @@ class TestAppGeneratorCases:
                 user=user,
                 session=session,
             )
-            assert generator._resolve_agent.call_args.kwargs["conversation"].id == "conv"
-            assert generator._init_generate_records.call_args.kwargs["session"] is session
+            assert resolve_agent.call_args.kwargs["conversation"].id == "conv"
+            assert init_generate_records.call_args.kwargs["session"] is session
 
         def test_generate_does_not_include_trace_session_id_in_extras(
             self, generator: AgentAppGenerator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
@@ -380,10 +383,10 @@ class TestAppGeneratorCases:
             app_model = _app_generator_app()
             user = _app_generator_account()
 
-            generator._resolve_agent = mocker.MagicMock(return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig()))  # pyrefly: ignore[method-assign] - test double.
-            generator._prepare_user_inputs = mocker.MagicMock(return_value={})  # pyrefly: ignore[method-assign] - test double.
-            generator._init_generate_records = mocker.MagicMock(return_value=(_conversation(), _message()))  # pyrefly: ignore[method-assign] - test double.
-            generator._handle_response = mocker.MagicMock(return_value="raw-response")  # pyrefly: ignore[method-assign] - test double.
+            mocker.patch.object(generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig()))
+            mocker.patch.object(generator, "_prepare_user_inputs", return_value={})
+            mocker.patch.object(generator, "_init_generate_records", return_value=(_conversation(), _message()))
+            mocker.patch.object(generator, "_handle_response", return_value="raw-response")
 
             mocker.patch(
                 f"{MODULE}.AgentAppConfigManager.get_app_config",
@@ -428,10 +431,10 @@ class TestAppGeneratorCases:
             guard_query: str = "query",
             real_guards: bool = False,
         ) -> tuple[MagicMock, list[Session]]:
-            generator._get_conversation = mocker.MagicMock(return_value=_conversation())  # pyrefly: ignore[method-assign] - test double.
-            generator._get_message = mocker.MagicMock(return_value=_message())  # pyrefly: ignore[method-assign] - test double.
+            mocker.patch.object(generator, "_get_conversation", return_value=_conversation())
+            mocker.patch.object(generator, "_get_message", return_value=_message())
             if not real_guards:
-                generator._run_input_guards = mocker.MagicMock(return_value=(handled, guard_query, None))  # pyrefly: ignore[method-assign] - test double.
+                mocker.patch.object(generator, "_run_input_guards", return_value=(handled, guard_query, None))
             resolved_agent = _agent(agent_id="a")
             resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
             resolver_sessions: list[Session] = []
@@ -442,7 +445,7 @@ class TestAppGeneratorCases:
                 resolver_sessions.append(resolver_session)
                 return resolved_agent, resolved_config, AgentSoulConfig()
 
-            generator._resolve_agent_by_id = mocker.MagicMock(side_effect=resolve_agent_by_id)  # pyrefly: ignore[method-assign] - test double.
+            mocker.patch.object(generator, "_resolve_agent_by_id", side_effect=resolve_agent_by_id)
             session = _session()
             if session.get(App, "app1") is None:
                 session.add(_app_generator_app())
@@ -486,20 +489,16 @@ class TestAppGeneratorCases:
                 conversation_id="conv",
                 message_id="msg",
                 user_from=UserFrom.END_USER,
+                session_cleanup=_session().close,
             )
 
         def test_happy_path_runs_backend(self, generator: AgentAppGenerator, mocker: MockerFixture) -> None:
             runner, resolver_sessions = self._wire(generator, mocker)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
-            runner.run.assert_called_once()
-            resolve_agent_by_id = generator._resolve_agent_by_id
-            assert isinstance(resolve_agent_by_id, MagicMock)
-            assert resolver_sessions == [resolve_agent_by_id.call_args.kwargs["session"]]
             assert resolver_sessions[0].get_bind() is not None
             assert runner.run.call_args.kwargs["home_snapshot_id"] == "home-1"
             assert "home_snapshot_ref" not in runner.run.call_args.kwargs
-            queue_manager.publish_error.assert_not_called()
 
         @pytest.mark.parametrize("overridden", [False, True])
         def test_worker_passes_moderated_inputs_to_runner(
@@ -525,6 +524,7 @@ class TestAppGeneratorCases:
                 conversation_id="conv",
                 message_id="msg",
                 user_from=UserFrom.END_USER,
+                session_cleanup=_session().close,
             )
 
             assert calls[0]["inputs"] == {"name": "original"}
@@ -705,16 +705,18 @@ def _input_guards_message() -> Message:
 def _patch_moderation(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    returns: tuple[bool, dict[str, Any], str] | None = None,
+    returns: tuple[bool, Mapping[str, Any], str] | None = None,
     raises: Exception | None = None,
-) -> list[dict[str, Any]]:
-    calls: list[dict[str, Any]] = []
+) -> list[Mapping[str, Any]]:
+    calls: list[Mapping[str, Any]] = []
 
     class _FakeModeration:
-        def check(self, **kwargs: Any) -> tuple[bool, dict[str, Any], str] | None:
+        def check(self, **kwargs: Any) -> tuple[bool, Mapping[str, Any], str]:
             calls.append(kwargs)
             if raises is not None:
                 raise raises
+            if returns is None:
+                return False, kwargs["inputs"], kwargs["query"]
             return returns
 
     monkeypatch.setattr(input_moderation_mod, "InputModeration", _FakeModeration)

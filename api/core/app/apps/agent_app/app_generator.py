@@ -14,7 +14,7 @@ import contextvars
 import logging
 import threading
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import Any, Literal
 
 from flask import Flask, current_app
@@ -72,6 +72,15 @@ from repositories.agent.agent_workspace_repository import AgentWorkspaceReposito
 from services.conversation_service import ConversationService
 
 logger = logging.getLogger(__name__)
+
+
+def _close_worker_session() -> None:
+    """Close the scoped SQLAlchemy session owned by the current worker context.
+
+    Preconditions: the preserved Flask application context is active.
+    Postconditions: the current worker-scoped session is closed.
+    """
+    db.session.close()
 
 
 class AgentAppGenerator(MessageBasedAppGenerator):
@@ -206,6 +215,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 "conversation_id": conversation.id,
                 "message_id": message.id,
                 "user_from": UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
+                "session_cleanup": _close_worker_session,
             },
         )
         worker_thread.start()
@@ -229,7 +239,15 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         conversation_id: str,
         message_id: str,
         user_from: UserFrom,
+        session_cleanup: Callable[[], None],
     ) -> None:
+        """Run the background generation and release its scoped session.
+
+        Preconditions: identifiers and worker entities are valid, and session_cleanup closes
+        the session scoped to this worker context.
+        Postconditions: generation results or errors are published; session_cleanup is called
+        once when the worker exits.
+        """
         from libs.flask_utils import preserve_flask_contexts
 
         with preserve_flask_contexts(flask_app, context_vars=context):
@@ -334,7 +352,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 logger.exception("Unknown Error in Agent App generate worker")
                 queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
             finally:
-                db.session.close()
+                session_cleanup()
 
     @staticmethod
     def _require_query(args: Mapping[str, Any]) -> str:
