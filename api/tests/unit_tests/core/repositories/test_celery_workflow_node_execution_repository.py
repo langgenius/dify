@@ -398,11 +398,15 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                 app_id="test-app",
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
             )
-            repo._sql_repository.save_synchronously = Mock()  # pyrefly: ignore[method-assign] - test double.
-
             repo.save_synchronously(sample_workflow_node_execution)
 
-            repo._sql_repository.save_synchronously.assert_called_once_with(sample_workflow_node_execution)
+            with sqlite_session_factory() as observer:
+                stored = observer.get(
+                    _celery_workflow_node_execution_repository_WorkflowNodeExecutionModel,
+                    sample_workflow_node_execution.id,
+                )
+                assert stored is not None
+                assert stored.id == sample_workflow_node_execution.id
             assert repo._execution_cache[sample_workflow_node_execution.id] is sample_workflow_node_execution
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
