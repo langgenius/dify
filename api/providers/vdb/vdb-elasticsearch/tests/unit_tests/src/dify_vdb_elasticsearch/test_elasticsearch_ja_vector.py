@@ -1,143 +1,103 @@
-import importlib
 import json
-import sys
-from collections.abc import Iterator
-from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING, NamedTuple
-from unittest.mock import MagicMock, patch
 
 import pytest
-from elasticsearch import NotFoundError
+from dify_vdb_elasticsearch.elasticsearch_ja_vector import ElasticSearchJaVector, ElasticSearchJaVectorFactory
+from dify_vdb_elasticsearch.elasticsearch_vector import ElasticSearchConfig
+from flask import Flask
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
+from core.rag.datasource.vdb.vector_factory import _LazyEmbeddings
+from core.rag.datasource.vdb.vector_type import VectorType
 from models.dataset import Dataset
-
-if TYPE_CHECKING:
-    from dify_vdb_elasticsearch.elasticsearch_ja_vector import ElasticSearchJaVector
-
-
-class JaCollection(NamedTuple):
-    """Pair the real vector with the index calls recorded by the fake client."""
-
-    vector: "ElasticSearchJaVector"
-    exists: MagicMock
-    create: MagicMock
-
-
-def _build_fake_elasticsearch_modules() -> dict[str, FakeModule]:
-    elasticsearch = FakeModule("elasticsearch")
-
-    class ConnectionError(Exception):
-        pass
-
-    class Elasticsearch:
-        def __init__(self, **kwargs: object) -> None:
-            self.kwargs = kwargs
-            self.ping = MagicMock(return_value=True)
-            self.info = MagicMock(return_value={"version": {"number": "8.12.0"}})
-            self.indices = SimpleNamespace(
-                refresh=MagicMock(), delete=MagicMock(), exists=MagicMock(return_value=False), create=MagicMock()
-            )
-
-    elasticsearch.Elasticsearch = Elasticsearch
-    elasticsearch.ConnectionError = ConnectionError
-    elasticsearch.__dict__["NotFoundError"] = NotFoundError
-    return {"elasticsearch": elasticsearch}
+from tests.helpers.unit.elasticsearch_ja import CollectionCacheFake, InMemoryElasticsearch
 
 
 @pytest.fixture
-def elasticsearch_ja_module(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
-    import dify_vdb_elasticsearch.elasticsearch_ja_vector as ja_module
-    import dify_vdb_elasticsearch.elasticsearch_vector as base_module
-
-    try:
-        with monkeypatch.context() as module_patch:
-            for name, fake_module in _build_fake_elasticsearch_modules().items():
-                module_patch.setitem(sys.modules, name, fake_module)
-            importlib.reload(base_module)
-            yield importlib.reload(ja_module)
-    finally:
-        importlib.reload(base_module)
-        importlib.reload(ja_module)
+def search() -> InMemoryElasticsearch:
+    """Isolate each test's Elasticsearch indices."""
+    return InMemoryElasticsearch()
 
 
 @pytest.fixture
-def ja_collection(elasticsearch_ja_module: ModuleType) -> JaCollection:
-    """Build a Japanese vector with the fixture client and a mixed-case index name."""
-    config = elasticsearch_ja_module.ElasticSearchConfig(
-        host="localhost", port=9200, username="elastic", password="secret"
-    )
-    vector = elasticsearch_ja_module.ElasticSearchJaVector(index_name="Test", config=config, attributes=[])
-    indices = vector._client.indices
-    return JaCollection(vector, indices.exists, indices.create)
+def cache() -> CollectionCacheFake:
+    """Start with an empty cache and a deterministic clock."""
+    return CollectionCacheFake()
 
 
-@pytest.mark.usefixtures("setup_mock_redis")
-def test_create_collection_cache_hit(elasticsearch_ja_module: ModuleType, ja_collection: JaCollection) -> None:
-    elasticsearch_ja_module.redis_client.get.return_value = 1
-
-    ja_collection.vector.create_collection([[0.1, 0.2]], [{}])
-
-    ja_collection.exists.assert_not_called()
-    ja_collection.create.assert_not_called()
-    elasticsearch_ja_module.redis_client.set.assert_not_called()
+@pytest.fixture
+def ja_vector(search: InMemoryElasticsearch, cache: CollectionCacheFake) -> ElasticSearchJaVector:
+    """Build a real vector with a mixed-case name and offline dependencies."""
+    config = ElasticSearchConfig(host="localhost", port=9200, username="elastic", password="secret")
+    return ElasticSearchJaVector(index_name="Test", config=config, attributes=[], client_factory=search, cache=cache)
 
 
-@pytest.mark.usefixtures("setup_mock_redis")
-def test_create_collection_creates_missing_index(
-    elasticsearch_ja_module: ModuleType, ja_collection: JaCollection
+def test_create_collection_cache_hit_works_offline(
+    ja_vector: ElasticSearchJaVector, search: InMemoryElasticsearch, cache: CollectionCacheFake
 ) -> None:
-    ja_collection.vector.create_collection([[0.1, 0.2, 0.3]], [{}])
+    cache.set("vector_indexing_test", 1, ex=30)
+    search.available = False
 
-    ja_collection.create.assert_called_once()
-    kwargs = ja_collection.create.call_args.kwargs
-    assert kwargs["index"] == "test"
-    assert kwargs["mappings"]["properties"][elasticsearch_ja_module.Field.VECTOR]["dims"] == 3
-    elasticsearch_ja_module.redis_client.set.assert_called_once_with("vector_indexing_test", 1, ex=3600)
+    ja_vector.create_collection([[0.1, 0.2]], [{}])
+
+    assert not search.dimensions
+    assert cache.get("vector_indexing_test") == 1
+    cache.now += 30
+    assert cache.get("vector_indexing_test") is None
 
 
-@pytest.mark.usefixtures("setup_mock_redis")
-def test_create_collection_caches_existing_index(
-    elasticsearch_ja_module: ModuleType, ja_collection: JaCollection
+@pytest.mark.parametrize("existing_dimension", [None, 8], ids=["create-missing", "preserve-existing"])
+def test_create_collection_caches_index_for_one_hour(
+    ja_vector: ElasticSearchJaVector,
+    search: InMemoryElasticsearch,
+    cache: CollectionCacheFake,
+    existing_dimension: int | None,
 ) -> None:
-    ja_collection.exists.return_value = True
+    if existing_dimension is not None:
+        search.dimensions["test"] = existing_dimension
 
-    ja_collection.vector.create_collection([[0.1, 0.2]], [{}])
+    ja_vector.create_collection([[0.1, 0.2, 0.3]], [{}])
 
-    ja_collection.exists.assert_called_once_with(index="test")
-    ja_collection.create.assert_not_called()
-    elasticsearch_ja_module.redis_client.set.assert_called_once_with("vector_indexing_test", 1, ex=3600)
+    assert search.dimensions == {"test": 3 if existing_dimension is None else existing_dimension}
+    assert cache.get("vector_indexing_test") == 1
+    cache.now += 3599
+    assert cache.get("vector_indexing_test") == 1
+    cache.now += 1
+    assert cache.get("vector_indexing_test") is None
 
 
-def test_ja_factory_uses_existing_or_generated_collection(
-    elasticsearch_ja_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+def test_failed_lookup_leaves_collection_uncached(
+    ja_vector: ElasticSearchJaVector, search: InMemoryElasticsearch, cache: CollectionCacheFake
 ) -> None:
-    factory = elasticsearch_ja_module.ElasticSearchJaVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
-    )
-    dataset_without_index = Dataset(id="dataset-2")
+    search.available = False
+    with pytest.raises(ConnectionError):
+        ja_vector.create_collection([[0.1, 0.2]], [{}])
 
-    monkeypatch.setattr(elasticsearch_ja_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
-    monkeypatch.setattr(
-        elasticsearch_ja_module,
-        "current_app",
-        SimpleNamespace(
-            config={
-                "ELASTICSEARCH_HOST": "localhost",
-                "ELASTICSEARCH_PORT": 9200,
-                "ELASTICSEARCH_USERNAME": "elastic",
-                "ELASTICSEARCH_PASSWORD": "secret",
-            }
-        ),
-    )
+    assert cache.get("vector_indexing_test") is None
+    assert not search.dimensions
 
-    with patch.object(elasticsearch_ja_module, "ElasticSearchJaVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
 
-    assert result_1 == "vector"
-    assert result_2 == "vector"
-    assert vector_cls.call_args_list[0].kwargs["index_name"] == "EXISTING_COLLECTION"
-    assert vector_cls.call_args_list[1].kwargs["index_name"] == "AUTO_COLLECTION"
-    assert dataset_without_index.index_struct is not None
+def test_cache_expiry_is_relative_to_the_last_write(cache: CollectionCacheFake) -> None:
+    cache.set("index", 1, ex=10)
+    cache.now += 5
+    cache.set("index", 2, ex=10)
+    cache.now += 5
+    assert cache.get("index") == 2
+    cache.now += 5
+    assert cache.get("index") is None
+
+
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "generated"])
+def test_ja_factory_uses_existing_or_generated_collection(search: InMemoryElasticsearch, existing: bool) -> None:
+    app = Flask(__name__)
+    app.config.update(ELASTICSEARCH_USERNAME="elastic", ELASTICSEARCH_PASSWORD="secret")
+    factory = ElasticSearchJaVectorFactory(client_factory=search)
+    dataset = Dataset(id="dataset-1")
+    name = "EXISTING_COLLECTION" if existing else Dataset.gen_collection_name_by_id(dataset.id)
+    expected = factory.gen_index_struct_dict(VectorType.ELASTICSEARCH_JA, name)
+    if existing:
+        dataset.index_struct = json.dumps(expected)
+
+    with app.app_context():
+        vector = factory.init_vector(dataset, attributes=[], embeddings=_LazyEmbeddings(dataset), session=None)
+
+    assert vector.collection_name == name.lower()
+    assert dataset.index_struct_dict == expected
