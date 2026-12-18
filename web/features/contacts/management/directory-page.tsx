@@ -13,12 +13,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import {
   ScrollArea,
@@ -37,6 +39,7 @@ import { Spinner } from '@langgenius/dify-ui/spinner'
 import {
   skipToken,
   useInfiniteQuery,
+  useIsMutating,
   useMutation,
   useQueries,
   useQuery,
@@ -55,9 +58,81 @@ import { getContactChannelLabel } from './channel-utils'
 import { useContactsFeatureContext } from './composition-context'
 import { ContactAvatar } from './contact-avatar'
 import { ContactDetailsPanel } from './contact-details-panel'
-import { ExternalContactDialog } from './external-contact-dialog'
-import { PlatformContactPickerDialog } from './platform-contact-picker-dialog'
+import { ExternalContactDialogContent } from './external-contact-dialog'
+import { PlatformContactPickerDialogContent } from './platform-contact-picker-dialog'
 import { formatContactRelativeTime } from './relative-time'
+
+type RemovalTarget = {
+  contactIds: string[]
+  contactName?: string
+}
+
+function RemoveContactsConfirm({
+  canManage,
+  onRemoved,
+  target,
+}: {
+  canManage: boolean
+  onRemoved: (removedIds: string[]) => void
+  target: RemovalTarget
+}) {
+  const { t } = useTranslation(['contacts'])
+  const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
+  const removeContacts = useMutation(
+    consoleQuery.workspaces.current.humanInput.v2.contacts.remove.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+
+  function confirmRemoval() {
+    if (!target.contactIds.length || !canManage || removeContacts.isPending) return
+    removeContacts.mutate(
+      { body: { contact_ids: target.contactIds } },
+      { onSuccess: (result) => onRemoved(result.removed_contact_ids) },
+    )
+  }
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {target.contactName
+            ? t(($) => $['directory.removalSingleTitle'], { name: target.contactName })
+            : t(($) => $['directory.removalCountTitle'], { count: target.contactIds.length })}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {target.contactName
+            ? t(($) => $['directory.removalSingleDescription'], { name: target.contactName })
+            : t(($) => $['directory.removalDescription'])}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {removeContacts.isError && (
+        <AlertDialogBody>
+          <p role="alert" className="system-sm-regular text-text-destructive">
+            {describeRequestError(
+              removeContacts.error,
+              t(
+                ($) =>
+                  $[
+                    target.contactName ? 'directory.removalSingleFailed' : 'directory.removalFailed'
+                  ],
+              ),
+            )}
+          </p>
+        </AlertDialogBody>
+      )}
+      <AlertDialogFooter>
+        <AlertDialogCancelButton disabled={removeContacts.isPending}>
+          {tCommon(($) => $['operation.cancel'])}
+        </AlertDialogCancelButton>
+        <AlertDialogConfirmButton loading={removeContacts.isPending} onClick={confirmRemoval}>
+          {t(($) => $['directory.removeSelected'])}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
+  )
+}
 
 const contactKindFilters = ['all', 'workspace', 'platform', 'external'] as const
 const searchParser = parseAsString.withDefault('')
@@ -212,14 +287,10 @@ export function ContactsDirectoryPage() {
     browsing.contact_kind === 'platform' && context.imCentrallyManaged === false
   const kind = platformFilterUnavailable ? 'all' : browsing.contact_kind
   const [contactId, setContactId] = useQueryState('contact_id', contactIdParser)
-  const [externalDialogOpen, setExternalDialogOpen] = useState(false)
-  const [editingContact, setEditingContact] = useState<ContactView | null>(null)
-  const [platformDialogOpen, setPlatformDialogOpen] = useState(false)
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([])
-  const [removalTargetIds, setRemovalTargetIds] = useState<string[]>([])
-  const [removalOpen, setRemovalOpen] = useState(false)
-  const [removalContactName, setRemovalContactName] = useState<string>()
-  const [removalError, setRemovalError] = useState(false)
+  const [externalDialog] = useState(() => createDialogHandle<ContactView | undefined>())
+  const [platformDialog] = useState(() => createDialogHandle())
+  const [removalDialog] = useState(() => createAlertDialogHandle<RemovalTarget>())
   const pageHeadingId = useId()
   const detailsPanelId = useId()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -227,6 +298,7 @@ export function ContactsDirectoryPage() {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const rowTriggersRef = useRef(new Map<string, HTMLButtonElement>())
   const selectedContactIdRef = useRef<string | null>(null)
+  const removedContactIdsRef = useRef<string[] | null>(null)
   const api = consoleQuery.workspaces.current.humanInput.v2.contacts
   const directoryQuery = useInfiniteQuery(
     api.get.infiniteOptions({
@@ -290,9 +362,14 @@ export function ContactsDirectoryPage() {
     platform: counts[1]?.data,
     external: counts[2]?.data,
   }
-  const removeContacts = useMutation(
-    api.remove.post.mutationOptions({ meta: { errorToast: false } }),
-  )
+  const isRemoving = useIsMutating({ mutationKey: api.remove.post.key({ type: 'mutation' }) }) > 0
+  const externalContactBusy =
+    useIsMutating({ mutationKey: api.external.post.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: api.external.byContactId.patch.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: consoleQuery.files.upload.post.key({ type: 'mutation' }) }) >
+    0
+  const platformPickerBusy =
+    useIsMutating({ mutationKey: api.platform.post.key({ type: 'mutation' }) }) > 0
   const fetchNextPage = directoryQuery.fetchNextPage
   const filters = contactKindFilters.filter(
     (filter) => filter !== 'platform' || context.imCentrallyManaged,
@@ -324,20 +401,13 @@ export function ContactsDirectoryPage() {
     return trigger?.isConnected ? trigger : searchRef.current
   }
 
-  function openCreateContact() {
-    setEditingContact(null)
-    setExternalDialogOpen(true)
-  }
-
   function updateSearch(value: string) {
     setSelectedContactIds([])
-    setRemovalError(false)
     void setBrowsing({ contact_search: value || null })
   }
 
   function updateKind(value: ContactTypeFilter) {
     setSelectedContactIds([])
-    setRemovalError(false)
     void setBrowsing({
       contact_kind: value === 'all' ? null : value,
     })
@@ -360,33 +430,11 @@ export function ContactsDirectoryPage() {
 
   function clearFilters() {
     setSelectedContactIds([])
-    setRemovalError(false)
     void setBrowsing({ contact_kind: null, contact_search: null })
   }
 
   function handleSelectedContactsChange(nextIds: string[]) {
-    setRemovalError(false)
     setSelectedContactIds(nextIds)
-  }
-
-  async function confirmRemoval() {
-    if (
-      !removalTargetIds?.length ||
-      !context.permissions.canManageContacts ||
-      removeContacts.isPending
-    )
-      return
-    setRemovalError(false)
-    try {
-      const result = await removeContacts.mutateAsync({ body: { contact_ids: removalTargetIds } })
-      setSelectedContactIds((current) =>
-        current.filter((id) => !result.removed_contact_ids.includes(id)),
-      )
-      if (contactId && result.removed_contact_ids.includes(contactId)) void setContactId(null)
-      setRemovalOpen(false)
-    } catch {
-      setRemovalError(true)
-    }
   }
 
   async function loadMore() {
@@ -453,7 +501,7 @@ export function ContactsDirectoryPage() {
                   aria-label={t(($) => $['directory.selectAll'])}
                   parent={removableContactIds.length > 0}
                   checked={removableContactIds.length === 0 ? false : undefined}
-                  disabled={!removableContactIds.length || removeContacts.isPending}
+                  disabled={!removableContactIds.length || isRemoving}
                 />
               </div>
             </th>
@@ -534,14 +582,17 @@ export function ContactsDirectoryPage() {
                     <span aria-hidden className="ms-1 i-ri-arrow-down-s-line size-4" />
                   </MenuTrigger>
                   <MenuContent className="min-w-48">
-                    <MenuItem className="gap-2" onClick={() => setPlatformDialogOpen(true)}>
+                    <MenuItem className="gap-2" onClick={() => platformDialog.open(null)}>
                       <span
                         aria-hidden
                         className="i-ri-building-2-line size-4 text-text-tertiary"
                       />
                       {t(($) => $['directory.addFromPlatform'])}
                     </MenuItem>
-                    <MenuItem className="gap-2" onClick={openCreateContact}>
+                    <MenuItem
+                      className="gap-2"
+                      onClick={() => externalDialog.openWithPayload(undefined)}
+                    >
                       <span
                         aria-hidden
                         className="i-ri-contacts-book-line size-4 text-text-tertiary"
@@ -551,10 +602,14 @@ export function ContactsDirectoryPage() {
                   </MenuContent>
                 </Menu>
               ) : (
-                <Button variant="primary" onClick={openCreateContact}>
+                <DialogTrigger
+                  handle={externalDialog}
+                  payload={undefined}
+                  render={<Button variant="primary" />}
+                >
                   <span aria-hidden className="me-1 i-ri-add-line size-4" />
                   {t(($) => $['directory.addExternal'])}
-                </Button>
+                </DialogTrigger>
               )}
             </div>
           )}
@@ -601,10 +656,14 @@ export function ContactsDirectoryPage() {
                     hasFilters && !(kind === 'external' && !search) ? (
                       <Button onClick={clearFilters}>{t(($) => $['action.clearFilters'])}</Button>
                     ) : context.permissions.canManageContacts ? (
-                      <Button onClick={openCreateContact}>
+                      <DialogTrigger
+                        handle={externalDialog}
+                        payload={undefined}
+                        render={<Button />}
+                      >
                         <span aria-hidden className="i-ri-add-line size-4" />
                         {t(($) => $['directory.addExternal'])}
-                      </Button>
+                      </DialogTrigger>
                     ) : undefined
                   }
                   className={cn(!(hasFilters && !(kind === 'external' && !search)) && 'pt-1 pb-12')}
@@ -639,7 +698,7 @@ export function ContactsDirectoryPage() {
                       value={activeSelectedContactIds}
                       onValueChange={handleSelectedContactsChange}
                       allValues={removableContactIds}
-                      disabled={removeContacts.isPending}
+                      disabled={isRemoving}
                     >
                       {contactsTable}
                     </CheckboxGroup>
@@ -709,18 +768,15 @@ export function ContactsDirectoryPage() {
             id={detailsPanelId}
             headingRef={detailsHeadingRef}
             canManage={context.permissions.canManageContacts}
-            removing={removeContacts.isPending}
+            removing={isRemoving}
             onClose={closeDetails}
-            onEdit={(contact) => {
-              setEditingContact(contact)
-              setExternalDialogOpen(true)
-            }}
-            onRemove={(contact) => {
-              setRemovalError(false)
-              setRemovalTargetIds([contact.id])
-              setRemovalContactName(contact.name)
-              setRemovalOpen(true)
-            }}
+            onEdit={(contact) => externalDialog.openWithPayload(contact)}
+            onRemove={(contact) =>
+              removalDialog.openWithPayload({
+                contactIds: [contact.id],
+                contactName: contact.name,
+              })
+            }
           />
         )}
       </div>
@@ -733,119 +789,114 @@ export function ContactsDirectoryPage() {
               })
             : ''}
       </p>
+      {activeSelectedContactIds.length > 0 && (
+        <div className="pointer-events-none absolute inset-s-0 inset-e-0 bottom-6 z-20 flex justify-center px-4">
+          <div className="pointer-events-auto flex flex-col items-center gap-1">
+            <div className="flex items-center gap-1 rounded-[10px] border border-components-actionbar-border-accent bg-components-actionbar-bg-accent p-1 shadow-xl shadow-shadow-shadow-5 backdrop-blur-[5px]">
+              <div className="inline-flex items-center gap-2 py-1 ps-2 pe-3">
+                <span className="flex size-5 items-center justify-center rounded-md bg-text-accent system-xs-medium text-text-primary-on-surface">
+                  {activeSelectedContactIds.length}
+                </span>
+                <span className="system-sm-semibold text-text-accent">
+                  {t(($) => $['directory.selected'])}
+                </span>
+              </div>
+              <span aria-hidden className="mx-0.5 h-3.5 w-px bg-divider-regular" />
+              <AlertDialogTrigger
+                handle={removalDialog}
+                payload={{ contactIds: [...activeSelectedContactIds] }}
+                render={
+                  <Button
+                    variant="ghost"
+                    tone="destructive"
+                    className="gap-0.5 px-3"
+                    loading={isRemoving}
+                  />
+                }
+              >
+                <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                {t(($) => $['directory.removeSelected'])}
+              </AlertDialogTrigger>
+              <Button
+                variant="ghost"
+                className="px-3"
+                disabled={isRemoving}
+                onClick={() => {
+                  focusDirectory()?.focus()
+                  setSelectedContactIds([])
+                }}
+              >
+                {t(($) => $['directory.cancelSelection'])}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       <AlertDialog
-        open={removalOpen}
+        handle={removalDialog}
         onOpenChange={(open, details) => {
-          if (removeContacts.isPending) {
-            details.cancel()
+          if (open) {
+            removedContactIdsRef.current = null
             return
           }
-          setRemovalError(false)
-          setRemovalOpen(open)
-          if (open) {
-            setRemovalTargetIds([...activeSelectedContactIds])
-            setRemovalContactName(undefined)
+          if (details.reason !== 'imperative-action' && isRemoving) {
+            details.cancel()
           }
         }}
       >
-        {activeSelectedContactIds.length > 0 && (
-          <div className="pointer-events-none absolute inset-s-0 inset-e-0 bottom-6 z-20 flex justify-center px-4">
-            <div className="pointer-events-auto flex flex-col items-center gap-1">
-              <div className="flex items-center gap-1 rounded-[10px] border border-components-actionbar-border-accent bg-components-actionbar-bg-accent p-1 shadow-xl shadow-shadow-shadow-5 backdrop-blur-[5px]">
-                <div className="inline-flex items-center gap-2 py-1 ps-2 pe-3">
-                  <span className="flex size-5 items-center justify-center rounded-md bg-text-accent system-xs-medium text-text-primary-on-surface">
-                    {activeSelectedContactIds.length}
-                  </span>
-                  <span className="system-sm-semibold text-text-accent">
-                    {t(($) => $['directory.selected'])}
-                  </span>
-                </div>
-                <span aria-hidden className="mx-0.5 h-3.5 w-px bg-divider-regular" />
-                <AlertDialogTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      tone="destructive"
-                      className="gap-0.5 px-3"
-                      loading={removeContacts.isPending}
-                    />
-                  }
-                >
-                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
-                  {t(($) => $['directory.removeSelected'])}
-                </AlertDialogTrigger>
-                <Button
-                  variant="ghost"
-                  className="px-3"
-                  disabled={removeContacts.isPending}
-                  onClick={() => {
-                    focusDirectory()?.focus()
-                    setSelectedContactIds([])
-                    setRemovalError(false)
-                  }}
-                >
-                  {t(($) => $['directory.cancelSelection'])}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-        <AlertDialogContent
-          finalFocus={() => focusDirectory(removalTargetIds)}
-          backdropProps={{ forceRender: true }}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {removalContactName
-                ? t(($) => $['directory.removalSingleTitle'], { name: removalContactName })
-                : t(($) => $['directory.removalCountTitle'], { count: removalTargetIds.length })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {removalContactName
-                ? t(($) => $['directory.removalSingleDescription'], { name: removalContactName })
-                : t(($) => $['directory.removalDescription'])}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {removalError && (
-            <AlertDialogBody>
-              <p role="alert" className="system-sm-regular text-text-destructive">
-                {describeRequestError(
-                  removeContacts.error,
-                  t(
-                    ($) =>
-                      $[
-                        removalContactName
-                          ? 'directory.removalSingleFailed'
-                          : 'directory.removalFailed'
-                      ],
-                  ),
-                )}
-              </p>
-            </AlertDialogBody>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={removeContacts.isPending}>
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={removeContacts.isPending} onClick={confirmRemoval}>
-              {t(($) => $['directory.removeSelected'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload: target }) =>
+          target && (
+            <AlertDialogContent
+              finalFocus={() =>
+                removedContactIdsRef.current ? focusDirectory(removedContactIdsRef.current) : true
+              }
+              backdropProps={{ forceRender: true }}
+            >
+              <RemoveContactsConfirm
+                target={target}
+                canManage={context.permissions.canManageContacts}
+                onRemoved={(removedIds) => {
+                  removedContactIdsRef.current = removedIds
+                  setSelectedContactIds((current) =>
+                    current.filter((id) => !removedIds.includes(id)),
+                  )
+                  if (contactId && removedIds.includes(contactId)) void setContactId(null)
+                  removalDialog.close()
+                }}
+              />
+            </AlertDialogContent>
+          )
+        }
       </AlertDialog>
-      <ExternalContactDialog
-        contact={editingContact ?? undefined}
-        open={externalDialogOpen}
-        onOpenChange={(open) => {
-          setExternalDialogOpen(open)
+      <Dialog
+        handle={externalDialog}
+        disablePointerDismissal={externalContactBusy}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && externalContactBusy) {
+            details.cancel()
+          }
         }}
-        onCreated={openDetails}
-      />
+      >
+        {({ payload: contact }) => (
+          <ExternalContactDialogContent
+            contact={contact}
+            onClose={() => externalDialog.close()}
+            onCreated={openDetails}
+          />
+        )}
+      </Dialog>
       {context.imCentrallyManaged && (
-        <PlatformContactPickerDialog
-          open={platformDialogOpen}
-          onOpenChange={setPlatformDialogOpen}
-        />
+        <Dialog
+          handle={platformDialog}
+          disablePointerDismissal={platformPickerBusy}
+          onOpenChange={(open, details) => {
+            if (!open && details.reason !== 'imperative-action' && platformPickerBusy) {
+              details.cancel()
+            }
+          }}
+        >
+          <PlatformContactPickerDialogContent onClose={() => platformDialog.close()} />
+        </Dialog>
       )}
     </div>
   )

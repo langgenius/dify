@@ -5566,7 +5566,7 @@
   },
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/features/dify-builder/composer/index.tsx": {

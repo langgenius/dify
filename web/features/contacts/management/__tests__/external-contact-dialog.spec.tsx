@@ -1,11 +1,13 @@
 import type { ComponentProps } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { QueryClient, QueryClientProvider, useIsMutating } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
-import { ExternalContactDialog } from '../external-contact-dialog'
+import { ExternalContactDialogContent } from '../external-contact-dialog'
 import { alice } from './fixtures/data'
 
 const api = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), upload: vi.fn() }))
@@ -22,22 +24,35 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-function setup(contact?: ComponentProps<typeof ExternalContactDialog>['contact']) {
+function setup(contact?: ComponentProps<typeof ExternalContactDialogContent>['contact']) {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   const onCreated = vi.fn()
   function Host() {
-    const [open, setOpen] = useState(false)
+    const [dialog] = useState(() => createDialogHandle())
+    const external = consoleQuery.workspaces.current.humanInput.v2.contacts.external
+    const busy =
+      useIsMutating({ mutationKey: external.post.key({ type: 'mutation' }) }) +
+        useIsMutating({ mutationKey: external.byContactId.patch.key({ type: 'mutation' }) }) +
+        useIsMutating({ mutationKey: consoleQuery.files.upload.post.key({ type: 'mutation' }) }) >
+      0
     return (
       <>
-        <button type="button" onClick={() => setOpen(true)}>
-          Open contact
-        </button>
-        <ExternalContactDialog
-          open={open}
-          onOpenChange={setOpen}
-          contact={contact}
-          onCreated={onCreated}
-        />
+        <DialogTrigger handle={dialog}>Open contact</DialogTrigger>
+        <Dialog
+          handle={dialog}
+          disablePointerDismissal={busy}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen && details.reason !== 'imperative-action' && busy) {
+              details.cancel()
+            }
+          }}
+        >
+          <ExternalContactDialogContent
+            contact={contact}
+            onClose={() => dialog.close()}
+            onCreated={onCreated}
+          />
+        </Dialog>
       </>
     )
   }
