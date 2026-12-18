@@ -2660,3 +2660,18 @@ def test_delegated_app_turn_closes_its_children_at_the_earliest_safe_boundary(
             assert isinstance(client, _ActivityEventClient)
             assert client.cancelled_run_ids == []
     assert_stopped_calls()
+
+
+# spec: agent-v2-conversation-runtime/explain-stopped-executions-in-history
+def test_confirmed_stop_survives_late_usage_without_an_answer(sqlite_session: Session) -> None:
+    """A confirmed cancellation is durable even before usage arrives."""
+    message = _message_record()
+    message.message_metadata = '{"agent_stop_requested": true}'
+    sqlite_session.add(message)
+    sqlite_session.commit()
+    AgentAppRunner._persist_message_usage(message_id=message.id, usage=None, stopped=True)
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, message.id)
+    metadata = json.loads(stored.message_metadata or "{}")
+    assert metadata["agent_stop_confirmed"] is True
+    assert metadata["agent_stop_requested"] is True

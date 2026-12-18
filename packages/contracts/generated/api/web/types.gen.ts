@@ -166,6 +166,109 @@ export type BrandingModel = {
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
 
+export type CallInputGap = {
+  artifacts: Array<JsonValue>
+  completed_work: string
+  missing_input: string
+  reason: 'parent_input_timeout' | 'parent_input_unavailable' | 'parent_input_unconfirmed'
+}
+
+export type CallLogAuthorization = {
+  path?: string | null
+  path_available: boolean
+  reason?: string | null
+}
+
+export type CallLogExchange = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  has_more?: boolean
+  input?: JsonValue
+  input_gap?: CallInputGap | null
+  last_sequence?: number
+  messages?: Array<CallLogMessage>
+  next_sequence?: number
+  output?: JsonValue
+  previous_call_id?: string | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  status_message?: string | null
+  target_icon?: CallTargetIcon | null
+  target_id: string
+  target_kind: TargetKind
+  target_name?: string | null
+  task_name?: string | null
+}
+
+export type CallLogMessage = {
+  created_at: string
+  payload?: JsonValue
+  role: CallLogMessageRole
+  sequence: number
+  type: CallLogMessageType
+}
+
+export type CallLogMessageRole = 'parent' | 'subagent'
+
+export type CallLogMessageType =
+  | 'authorization_required'
+  | 'input_required'
+  | 'input_unavailable'
+  | 'needs_input'
+  | 'progress'
+  | 'supplement'
+
+export type CallLogStatus =
+  | 'authorization_required'
+  | 'dispatching'
+  | 'failed'
+  | 'input_required'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type CallLogStatusDetails = {
+  authorization?: CallLogAuthorization | null
+  cancel_dispatched_at?: string | null
+  deadline_at?: string | null
+  last_execution_state?: string | null
+  lifecycle_status: CallStatus
+  reason?: string | null
+  stop_confirmed_at?: string | null
+  stop_confirmed_source?: string | null
+  stop_requested_at?: string | null
+  stop_requested_reason?: string | null
+  terminal_at?: string | null
+  wait_ended_at?: string | null
+  wait_ended_reason?: string | null
+}
+
+export type CallReplyState = 'no_reply' | 'pending' | 'received'
+
+export type CallStatus =
+  | 'dispatching'
+  | 'failed'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type CallTargetIcon = {
+  icon?: string | null
+  icon_background?: string | null
+  icon_type: IconType
+  icon_url?: string | null
+}
+
 export type ChangeEmailResetPayload = {
   new_email: string
   token: string
@@ -907,6 +1010,8 @@ export type I18nObject = {
   zh_Hans?: string | null
 }
 
+export type IconType = 'emoji' | 'image' | 'link'
+
 export type InvalidAccountPasswordError = ErrorResponse & {
   code: 'invalid_account_password'
   status: 400
@@ -1387,6 +1492,8 @@ export type SystemParameters = {
   video_file_size_limit: number
   workflow_file_upload_limit: number
 }
+
+export type TargetKind = 'dify' | 'external' | 'temporary'
 
 export type TextToAudioPayload = {
   message_id?: string | null
@@ -1889,6 +1996,7 @@ export type WebMessageInfiniteScrollPagination = {
 }
 
 export type WebMessageListItem = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   answer: string
   answer_tokens?: number
@@ -2066,6 +2174,7 @@ export type WebMessageInfiniteScrollPaginationWritable = {
 }
 
 export type WebMessageListItemWritable = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   answer: string
   answer_tokens?: number

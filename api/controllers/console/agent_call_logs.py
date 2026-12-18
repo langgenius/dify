@@ -21,14 +21,21 @@ from controllers.console.agent_call_files import (
     WORKFLOW_LAST_RUN_CALL_FILE_ENDPOINT,
     WORKFLOW_LOG_CALL_FILE_ENDPOINT,
 )
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from core.workflow.file_reference import parse_file_reference
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from machinery.context import RequestContext
 from repositories.agent_calls.log_sources import NativeLogTarget
 from repositories.agent_calls.tracing import usage_id
-from services.agent_calls.contracts import CallNotFoundError, CallStatus, InvalidAgentCallError, ParentScope, TargetKind
+from services.agent_calls.contracts import (
+    CallNotFoundError,
+    CallStatus,
+    InvalidAgentCallError,
+    ParentScope,
+    ParentSurface,
+    TargetKind,
+)
 from services.agent_calls.files import CallLogFileAvailability
 from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage, call_error_message
 from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
@@ -134,6 +141,11 @@ class WorkflowCallSource(ResponseModel):
 
 
 class ConsoleCallLogsResponse(ResponseModel):
+    caller_location: CallLogLocation | None = Field(
+        default=None,
+        description="Exact calling record for a native target log. Omitted unless the reader can see and open it.",
+        exclude_if=lambda value: value is None,
+    )
     page: CallLogPage | None = Field(default=None, exclude_if=lambda value: value is None)
     detail: ConsoleCallLogDetail | None = Field(default=None, exclude_if=lambda value: value is None)
     target_execution: NativeCallLogResponse | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -252,6 +264,71 @@ def _log_files(
                 projected.source_url = urlsplit(file.source_url)._replace(path="", query="", fragment="").geturl()
         result.append(projected)
     return result
+
+
+def _caller_location(context: RequestContext, target: NativeLogTarget) -> CallLogLocation | None:
+    """Return a verified direct caller link only if the reader may open that exact source log.
+
+    The target has already been admitted. A missing permission, archived
+    caller or unavailable source must leave the target readable without IDs.
+    """
+    services = application_services()
+    sources = services.agent_call_log_sources
+    tenant_id = context.active_workspace_id
+    owner = sources.caller_owner(
+        tenant_id=tenant_id, target=target, visible_ids=services.agent_observability.visible_caller_ids(context)
+    )
+    if owner is None:
+        return None
+    parent = owner.scope
+    try:
+        if parent.surface == ParentSurface.WORKFLOW:
+            _check(context, _WORKFLOW_LOG, app_id=parent.app_id)
+            node = sources.caller_node(parent)
+            if node is None:
+                return None
+            return CallLogLocation(
+                surface=CallLogSurface.WORKFLOW,
+                app_id=parent.app_id,
+                workflow_run_id=parent.workflow_run_id,
+                node_id=node.node_id,
+                node_execution_id=node.node_execution_id,
+                call_id=target.message_id,
+            )
+        _check(context, _AGENT_LOG, agent_id=parent.parent_agent_id)
+        if parent.parent_call_id is not None:
+            caller = sources.native_target(
+                tenant_id=tenant_id, agent_id=parent.parent_agent_id, call_id=parent.parent_call_id
+            )
+            if caller.scope != parent:
+                return None
+            return CallLogLocation(
+                surface=CallLogSurface.NATIVE_AGENT,
+                agent_id=caller.agent_id,
+                conversation_id=caller.conversation_id,
+                message_id=caller.message_id,
+                source_call_id=caller.message_id,
+                call_id=target.message_id,
+            )
+        if owner.message_id is None or parent.conversation_id is None:
+            return None
+        owners = sources.app_message(
+            tenant_id=tenant_id,
+            agent_id=parent.parent_agent_id,
+            conversation_id=parent.conversation_id,
+            message_id=owner.message_id,
+        )
+        if parent not in owners:
+            return None
+        return CallLogLocation(
+            surface=CallLogSurface.AGENT_APP,
+            agent_id=parent.parent_agent_id,
+            conversation_id=parent.conversation_id,
+            message_id=owner.message_id,
+            call_id=target.message_id,
+        )
+    except (Forbidden, NotFound, CallNotFoundError):
+        return None
 
 
 def _previous_location(
@@ -430,6 +507,8 @@ def _read_log(
         elif query.call_id is None:
             if query.view != CallLogView.HANDOFF:
                 raise BadRequest("A Call is required for Internal trace.")
+            if target is not None:
+                response.caller_location = _caller_location(context, target)
             response.page = services.agent_call_logs.list_direct_scopes(
                 scopes,
                 limit=query.limit or 50,
@@ -487,7 +566,7 @@ class AgentAppCallLogsApi(Resource):
     @console_ns.response(
         200, "Direct handoffs from the admitted Agent App message", console_ns.models[ConsoleCallLogsResponse.__name__]
     )
-    @console_account_admission(rbac_checks=(_AGENT_LOG,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_AGENT_LOG,))
     def get(
         self, context: RequestContext, agent_id: UUID, conversation_id: UUID, message_id: UUID
     ) -> dict[str, object]:
@@ -520,7 +599,7 @@ class WorkflowNodeCallLogsApi(Resource):
         "Direct handoffs from the admitted Workflow node execution",
         console_ns.models[ConsoleCallLogsResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(_WORKFLOW_LOG,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_WORKFLOW_LOG,))
     def get(
         self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, node_execution_id: UUID
     ) -> dict[str, object]:
@@ -552,7 +631,7 @@ class WorkflowLastRunCallLogsApi(Resource):
         "Direct handoffs from the admitted draft Workflow execution",
         console_ns.models[ConsoleCallLogsResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(_WORKFLOW_LAYOUT,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_WORKFLOW_LAYOUT,))
     def get(self, context: RequestContext, app_id: UUID, node_id: str, node_execution_id: UUID) -> dict[str, object]:
         origin = CallLogLocation(
             surface=CallLogSurface.WORKFLOW_LAST_RUN,
@@ -582,7 +661,7 @@ class NativeTargetCallLogsApi(Resource):
         "The admitted target execution and its direct child handoffs",
         console_ns.models[ConsoleCallLogsResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(_AGENT_LOG,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_AGENT_LOG,))
     def get(self, context: RequestContext, agent_id: UUID, source_call_id: UUID) -> dict[str, object]:
         origin = CallLogLocation(
             surface=CallLogSurface.NATIVE_AGENT, agent_id=str(agent_id), source_call_id=str(source_call_id)

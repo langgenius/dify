@@ -66,7 +66,12 @@ from core.workflow.nodes.agent_v2.tool_snapshot import (
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
-from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
+from models.agent_config_entities import (
+    AgentCallCandidateKind,
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+    AgentSoulToolsConfig,
+)
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
@@ -152,6 +157,9 @@ class AgentAppRuntimeRequestBuilder:
         """Prepare one admitted turn's native input and detached display labels.
 
         Tool/provider resolution keeps its existing validation and error paths.
+        Local images stay visible to vision models. When native delegation is
+        configured, the Parent also gets the file reference for explicit selection.
+        The child still receives only the materials authorized for its own Call.
         Successful results freeze labels by exposed name for the API recorder;
         those labels never enter SDK configuration or request metadata.
         """
@@ -217,7 +225,11 @@ class AgentAppRuntimeRequestBuilder:
             files=context.files,
             supports_vision="vision" in model_profile.supported_modalities,
             image_detail_config=context.image_detail_config,
-            include_image_references=knowledge_fs_config is not None,
+            include_image_references=(
+                knowledge_fs_config is not None
+                or agent_soul.allow_temporary_agents
+                or any(candidate.kind == AgentCallCandidateKind.DIFY for candidate in agent_soul.call_agents)
+            ),
         )
 
         shell_config = build_shell_layer_config(
@@ -346,8 +358,8 @@ class AgentAppRuntimeRequestBuilder:
         for file in files:
             if supports_vision and file.type == FileType.IMAGE:
                 user_files.append(_build_user_image(file, image_detail_config=image_detail_config))
-                # KnowledgeFS image search needs the upload reference even when
-                # the model also receives the image as native vision content.
+                # KnowledgeFS and native delegation both need an opaque locator.
+                # Never duplicate a remote URL or an unrelated tool file here.
                 if not include_image_references or file.transfer_method != FileTransferMethod.LOCAL_FILE:
                     continue
             user_files.append(_build_user_download(file))

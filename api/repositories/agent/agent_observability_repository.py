@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -60,6 +61,7 @@ from services.agent.observability_contracts import (
     normalize_agent_log_export_source,
 )
 from services.agent_calls.contracts import TargetKind
+from services.agent_calls.logs import agent_log_outcome
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
 
@@ -100,6 +102,10 @@ class AgentSourceFilter:
     workflow_version: str | None = None
     node_id: str | None = None
     invoke_from: InvokeFrom | None = None
+    direct_only: bool = False
+    caller_source: str | None = None
+    # None means no caller restriction. An empty selection must never widen the query.
+    caller_ids: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,35 @@ class _CallerDisplay:
     icon_type: AgentIconType | None
     icon: str | None
     icon_background: str | None
+
+
+def _caller_source_id(tenant_id: str, agent_id: str, caller_id: str) -> str:
+    """Derive a stable picker key bound to the target, never a grant to the caller's logs."""
+    scope = f"agent-log-caller:{tenant_id}:{agent_id}:{caller_id}".encode()
+    return "caller:" + hmac.digest(dify_config.SECRET_KEY.encode(), scope, "sha256").hex()
+
+
+def _caller_display_rows(
+    session: Session,
+    tenant_id: str,
+    rows: Sequence[tuple[str, str, AgentIconType | None, str | None, str | None]],
+) -> dict[str, _CallerDisplay]:
+    """Build names and icons only for admitted rows. Authorize and sign each upload once."""
+    image_ids = owned_icon_file_ids(
+        session,
+        tenant_id=tenant_id,
+        file_ids=(icon for _, _, kind, icon, _ in rows if kind == AgentIconType.IMAGE and icon),
+    )
+    images = {file_id: build_icon_url(AgentIconType.IMAGE, file_id) for file_id in image_ids}
+    return {
+        identifier: _CallerDisplay(
+            name=name,
+            icon_type=kind,
+            icon=images.get(icon) if kind == AgentIconType.IMAGE and icon else icon,
+            icon_background=background,
+        )
+        for identifier, name, kind, icon, background in rows
+    }
 
 
 class AgentObservabilityQueries:
@@ -132,8 +167,10 @@ class AgentObservabilityQueries:
         "trigger": InvokeFrom.TRIGGER,
     }
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, visible_callers: frozenset[str] | None = frozenset()) -> None:
+        """Use visibility resolved before this read. None means unrestricted, empty means hidden."""
         self._session = session
+        self._visible_callers = visible_callers
 
     @classmethod
     def resolve_source(cls, source: str | None) -> InvokeFrom | None:
@@ -155,11 +192,13 @@ class AgentObservabilityQueries:
         lowered = normalized.lower()
         if lowered == "webapp":
             return AgentSourceFilter(kind="webapp")
-        if lowered.startswith("webapp:"):
+        if lowered.startswith(("webapp:", "direct:")):
             app_id = normalized.split(":", 1)[1]
             if not app_id or ":" in app_id:
                 raise ValueError(f"Unsupported source: {source}")
-            return AgentSourceFilter(kind="webapp", app_id=app_id)
+            return AgentSourceFilter(kind="webapp", app_id=app_id, direct_only=lowered.startswith("direct:"))
+        if lowered.startswith("caller:"):
+            return AgentSourceFilter(kind="caller", caller_source=normalized)
         if lowered == "workflow":
             return AgentSourceFilter(kind="workflow")
         if lowered.startswith("workflow:"):
@@ -189,13 +228,27 @@ class AgentObservabilityQueries:
             filters.append(source_filter)
         return filters
 
-    @classmethod
-    def _log_source_filters(cls, app: App, sources: tuple[str, ...]) -> list[AgentSourceFilter]:
-        """Avoid replacing a broad conversation count with a subset from an overlapping legacy source."""
-        filters = cls.resolve_source_filters(sources)
-        if any(f.kind == "webapp" and f.app_id in (None, app.id) and f.invoke_from is None for f in filters):
-            return [f for f in filters if f.invoke_from in (None, InvokeFrom.DEBUGGER)]
-        return filters
+    def _resolve_callers(self, app: App, agent_id: str, filters: list[AgentSourceFilter]) -> list[AgentSourceFilter]:
+        """Match opaque selectors against currently visible incoming callers in one lookup."""
+        requested = {f.caller_source for f in filters if f.kind == "caller"}
+        if not requested:
+            return filters
+        selected = tuple(
+            key
+            for key in self._caller_rows(app, agent_id)
+            if _caller_source_id(app.tenant_id, agent_id, key) in requested
+        )
+        return [f for f in filters if f.kind != "caller"] + [AgentSourceFilter(kind="webapp", caller_ids=selected)]
+
+    def _log_source_filters(self, app: App, agent_id: str, sources: tuple[str, ...]) -> list[AgentSourceFilter]:
+        """Preserve broad legacy selectors while scoping the named target to its direct logs."""
+        filters = self.resolve_source_filters(sources)
+        if any(
+            f.kind == "webapp" and f.app_id in (None, app.id) and f.invoke_from is None and not f.direct_only
+            for f in filters
+        ):
+            return [f for f in filters if f.invoke_from in (None, InvokeFrom.DEBUGGER) and f.kind != "caller"]
+        return self._resolve_callers(app, agent_id, filters)
 
     @staticmethod
     def _message_status(message: Message) -> str:
@@ -217,6 +270,7 @@ class AgentObservabilityQueries:
         feedbacks: Sequence[MessageFeedback] = (),
     ) -> dict[str, Any]:
         invoke_from = message.invoke_from.value if message.invoke_from else None
+        stopped, display_error = agent_log_outcome(message.error, message.message_metadata_dict)
         return {
             "id": message.id,
             "message_id": message.id,
@@ -224,8 +278,8 @@ class AgentObservabilityQueries:
             "conversation_name": conversation.name if conversation else None,
             "query": message.query,
             "answer": message.answer,
-            "status": cls._message_status(message),
-            "error": message.error,
+            "status": "stopped" if stopped else cls._message_status(message),
+            "error": display_error,
             "source": invoke_from,
             "from_source": message.from_source.value if message.from_source else None,
             "from_end_user_id": message.from_end_user_id,
@@ -244,7 +298,7 @@ class AgentObservabilityQueries:
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
         """List the admitted Agent's conversations and direct node runs with their incoming delegation flag."""
-        source_filters = self._log_source_filters(app, params.sources)
+        source_filters = self._log_source_filters(app, agent_id, params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"}:
@@ -307,10 +361,12 @@ class AgentObservabilityQueries:
         Return None when no selected source addresses this Agent. The caller owns the read session.
         """
         sources = tuple(normalize_agent_log_export_source(source) for source in params.sources)
-        source_filters = self.resolve_source_filters(sources)
+        source_filters = self._resolve_callers(app, agent_id, self.resolve_source_filters(sources))
         workflow_app = aliased(App)
         matches = [
-            self._select_webapp_log_rows(app=app, params=params, source_filter=source_filter).with_only_columns(
+            self._select_webapp_log_rows(
+                app=app, agent_id=agent_id, params=params, source_filter=source_filter
+            ).with_only_columns(
                 sa.literal("webapp").label("source"),
                 Conversation.id.label("log_id"),
                 Message.id.label("row_id"),
@@ -500,7 +556,7 @@ class AgentObservabilityQueries:
         presence does not change message status, ownership or source filters.
         No thought queries are issued per message, and an empty page adds none.
         """
-        source_filters = self._log_source_filters(app, params.sources)
+        source_filters = self._log_source_filters(app, agent_id, params.sources)
         rows: list[dict[str, Any]] = []
         webapp_message_ids: set[str] = set()
         for source_filter in source_filters:
@@ -590,12 +646,26 @@ class AgentObservabilityQueries:
         return grouped
 
     def list_log_sources(self, *, app: App, agent_id: str) -> dict[str, Any]:
-        webapp_source = self._serialize_webapp_source(app)
+        webapp = self._serialize_webapp_source(app)
+        # Keep webapp:<app> intact for old links and row-to-message navigation.
+        # The picker has an explicit direct-only selector instead.
+        webapp_sources = [{**webapp, "id": f"direct:{app.id}"}]
+        for key, display in self._caller_rows(app, agent_id).items():
+            webapp_sources.append(
+                {
+                    **webapp,
+                    "id": _caller_source_id(app.tenant_id, agent_id, key),
+                    "app_name": display.name,
+                    "app_icon_type": display.icon_type,
+                    "app_icon": display.icon,
+                    "app_icon_background": display.icon_background,
+                }
+            )
         workflow_sources = self._list_workflow_sources(app=app, agent_id=agent_id)
         return {
-            "data": [webapp_source, *workflow_sources],
+            "data": [*webapp_sources, *workflow_sources],
             "groups": [
-                {"type": "webapp", "label": "WEBAPP", "sources": [webapp_source]},
+                {"type": "webapp", "label": "WEBAPP", "sources": webapp_sources},
                 {"type": "workflow", "label": "WORKFLOW", "sources": workflow_sources},
             ],
         }
@@ -604,14 +674,7 @@ class AgentObservabilityQueries:
         self, *, app: App, agent_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
     ) -> list[dict[str, Any]]:
         """Count matching messages but classify the conversation independently of search and source filters."""
-        terminal = aliased(Message)
-        delegated = (
-            self._incoming_calls(app, agent_id)
-            .join(terminal, terminal.id == AgentCall.id)
-            .where(terminal.app_id == app.id, terminal.conversation_id == Conversation.id)
-            .correlate(Conversation)
-            .exists()
-        )
+        delegated = self._delegated(app, agent_id)
         stmt = (
             self._select_webapp_log_rows(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
             .add_columns(
@@ -659,13 +722,58 @@ class AgentObservabilityQueries:
         )
 
     @classmethod
+    def _delegated(cls, app: App, agent_id: str, caller_ids: tuple[str, ...] | None = None) -> sa.sql.expression.Exists:
+        """Verify the incoming terminal independently of the current search and time filters."""
+        terminal = aliased(Message)
+        incoming = (
+            cls._incoming_calls(app, agent_id)
+            .join(terminal, terminal.id == AgentCall.id)
+            .where(terminal.app_id == app.id, terminal.conversation_id == Conversation.id)
+        )
+        if caller_ids is not None:
+            incoming = incoming.join(AgentCallContext, AgentCallContext.id == AgentCall.context_id).where(
+                AgentCallContext.tenant_id == app.tenant_id,
+                AgentCallContext.target_kind == TargetKind.DIFY,
+                AgentCallContext.target_id == agent_id,
+                AgentCallContext.parent_agent_id.in_(caller_ids),
+            )
+        return incoming.correlate(Conversation).exists()
+
+    def _caller_rows(self, app: App, agent_id: str) -> dict[str, _CallerDisplay]:
+        """Return visible immediate callers of verified target conversations, without exposing their IDs."""
+        if self._visible_callers == frozenset():
+            return {}
+        statement = (
+            select(Agent.id, Agent.name, Agent.icon_type, Agent.icon, Agent.icon_background)
+            .select_from(AgentCallContext)
+            .join(Conversation, Conversation.id == AgentCallContext.id)
+            .join(Agent, Agent.id == AgentCallContext.parent_agent_id)
+            .where(
+                Conversation.app_id == app.id,
+                self._delegated(app, agent_id),
+                AgentCallContext.tenant_id == app.tenant_id,
+                AgentCallContext.target_id == agent_id,
+                AgentCallContext.target_kind == TargetKind.DIFY,
+                Agent.tenant_id == app.tenant_id,
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.archived_at.is_(None),
+            )
+            .distinct()
+            .order_by(Agent.name, Agent.id)
+        )
+        if self._visible_callers is not None:
+            statement = statement.where(Agent.id.in_(self._visible_callers))
+        return _caller_display_rows(self._session, app.tenant_id, self._session.execute(statement).tuples().all())
+
+    @classmethod
     def _select_message_source(
         cls, *, app: App, agent_id: str | None, source_filter: AgentSourceFilter
     ) -> Select[tuple[Conversation]]:
         """Scope both target log views to one admitted App and its selected source.
 
         Native children have no direct invocation source. Only an incoming Call with the
-        exact terminal message ID can admit a sourceless message. Export and identity queries pass no
+        exact terminal message ID can admit a sourceless message. Identity queries pass no
         target Agent and retain their original direct-source filtering.
         """
         statement = (
@@ -676,6 +784,12 @@ class AgentObservabilityQueries:
         )
         if source_filter.app_id is not None and source_filter.app_id != app.id:
             statement = statement.where(sa.false())
+        if source_filter.direct_only and agent_id is not None:
+            statement = statement.where(~cls._delegated(app, agent_id))
+        if source_filter.caller_ids is not None:
+            if not agent_id or not source_filter.caller_ids:
+                return statement.where(sa.false())
+            statement = statement.where(cls._delegated(app, agent_id, source_filter.caller_ids))
         if source_filter.invoke_from is not None:
             return statement.where(Message.invoke_from == source_filter.invoke_from)
         visible = Message.invoke_from != InvokeFrom.DEBUGGER
@@ -1355,7 +1469,7 @@ class AgentObservabilityQueries:
         }
 
     def get_statistics_summary(self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams) -> dict[str, Any]:
-        source_filter = self.resolve_source_filter(params.source)
+        (source_filter,) = self._resolve_callers(app, agent_id, [self.resolve_source_filter(params.source)])
         rows = self._load_daily_statistics(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
         charts = self._build_charts(rows)
         summary = self._build_summary(rows)
@@ -1370,7 +1484,11 @@ class AgentObservabilityQueries:
     ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         if source_filter.kind in {"all", "webapp"}:
-            rows.extend(self._load_webapp_daily_statistics(app=app, params=params, source_filter=source_filter))
+            rows.extend(
+                self._load_webapp_daily_statistics(
+                    app=app, agent_id=agent_id, params=params, source_filter=source_filter
+                )
+            )
         if source_filter.kind in {"all", "workflow"}:
             rows.extend(
                 self._load_workflow_daily_statistics(
@@ -1383,41 +1501,50 @@ class AgentObservabilityQueries:
         return self._merge_daily_statistics(rows)
 
     def _load_webapp_daily_statistics(
-        self, *, app: App, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
+        self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
     ) -> list[dict[str, Any]]:
         converted_created_at = convert_datetime_to_date("m.created_at")
         message_scope = self._statistics_webapp_message_scope_sql(source_filter)
-        sql_query = f"""SELECT
-    {converted_created_at} AS date,
-    COUNT(m.id) AS message_count,
-    COUNT(DISTINCT m.conversation_id) AS conversation_count,
-    COUNT(DISTINCT m.from_end_user_id) AS end_user_count,
-    COALESCE(SUM(COALESCE(m.message_tokens, 0) + COALESCE(m.answer_tokens, 0)), 0) AS token_count,
-    COALESCE(SUM(COALESCE(m.total_price, 0)), 0) AS total_price,
-    COALESCE(AVG(m.provider_response_latency), 0) AS avg_latency,
-    COALESCE(SUM(m.provider_response_latency), 0) AS latency_sum,
-    COALESCE(SUM(m.answer_tokens), 0) AS answer_tokens,
-    COUNT(mf.id) AS like_count
-FROM messages m
-LEFT JOIN message_feedbacks mf
-    ON mf.message_id = m.id AND mf.rating = 'like'
-WHERE
-    {message_scope}"""
-        args: dict[str, Any] = {
-            "tz": params.timezone,
-            "app_id": app.id,
-        }
+        message = aliased(Message, name="m")
+        statement = (
+            select(
+                sa.text(f"{converted_created_at} AS date"),
+                func.count(message.id).label("message_count"),
+                func.count(func.distinct(message.conversation_id)).label("conversation_count"),
+                func.count(func.distinct(message.from_end_user_id)).label("end_user_count"),
+                func.coalesce(
+                    func.sum(func.coalesce(message.message_tokens, 0) + func.coalesce(message.answer_tokens, 0)), 0
+                ).label("token_count"),
+                func.coalesce(func.sum(message.total_price), 0).label("total_price"),
+                func.coalesce(func.avg(message.provider_response_latency), 0).label("avg_latency"),
+                func.coalesce(func.sum(message.provider_response_latency), 0).label("latency_sum"),
+                func.coalesce(func.sum(message.answer_tokens), 0).label("answer_tokens"),
+                func.count(MessageFeedback.id).label("like_count"),
+            )
+            .select_from(message)
+            .outerjoin(
+                MessageFeedback,
+                and_(MessageFeedback.message_id == message.id, MessageFeedback.rating == FeedbackRating.LIKE),
+            )
+            .where(sa.text(message_scope))
+            .group_by(sa.text("date"))
+            .order_by(sa.text("date"))
+        )
+        args: dict[str, Any] = {"tz": params.timezone, "app_id": app.id}
         if source_filter.invoke_from is not None:
             args["source"] = source_filter.invoke_from
+        if source_filter.direct_only or source_filter.caller_ids is not None:
+            if source_filter.app_id not in (None, app.id):
+                return []
+            selected = self._select_webapp_log_rows(
+                app=app, agent_id=agent_id, params=AgentLogQueryParams(), source_filter=source_filter
+            ).with_only_columns(Message.id)
+            statement = statement.where(message.id.in_(selected))
         if params.start:
-            sql_query += " AND m.created_at >= :start"
-            args["start"] = params.start
+            statement = statement.where(message.created_at >= params.start)
         if params.end:
-            sql_query += " AND m.created_at < :end"
-            args["end"] = params.end
-        sql_query += " GROUP BY date ORDER BY date"
-
-        return [row._asdict() for row in self._session.execute(sa.text(sql_query), args).all()]
+            statement = statement.where(message.created_at < params.end)
+        return [row._asdict() for row in self._session.connection().execute(statement, args)]
 
     @staticmethod
     def _statistics_webapp_message_scope_sql(source_filter: AgentSourceFilter) -> str:
@@ -1807,8 +1934,9 @@ class SQLAlchemyAgentObservabilityRepository:
         Only display fields follow the caller. An unavailable caller gets a neutral
         label and no icon, so the target never appears to have delegated to itself.
         """
+        visible = self._filter_visibility(context, query.sources)
         with self._runtime(context, agent_id) as (session, app):
-            page = AgentObservabilityQueries(session).list_logs(
+            page = AgentObservabilityQueries(session, visible_callers=visible).list_logs(
                 app=app, agent_id=agent_id, params=self._log_params(session, context, query)
             )
         delegated = {row["conversation_id"]: row for row in page["data"] if row["is_sub_agent"]}
@@ -1833,11 +1961,7 @@ class SQLAlchemyAgentObservabilityRepository:
         Each child conversation uses its context ID. The context pins the immediate
         caller across continuations, even when the root Agent or Workflow differs.
         """
-        try:
-            visible = self._visible_agent_ids(context)
-        except Exception:
-            logger.warning("Could not establish Agent visibility for delegated conversation labels")
-            return {}
+        visible = self.visible_caller_ids(context)
         if visible is not None and not visible:
             return {}
         statement = (
@@ -1859,30 +1983,32 @@ class SQLAlchemyAgentObservabilityRepository:
         if visible is not None:
             statement = statement.where(Agent.id.in_(visible))
         with self._session_factory() as session:
-            rows = session.execute(statement).all()
-            image_ids = owned_icon_file_ids(
-                session,
-                tenant_id=context.active_workspace_id,
-                file_ids=(row.icon for row in rows if row.icon_type == AgentIconType.IMAGE and row.icon),
-            )
-        # The source cell uses the image value as a URL. Sign each admitted upload once.
-        images = {file_id: build_icon_url(AgentIconType.IMAGE, file_id) for file_id in image_ids}
-        return {
-            row.id: _CallerDisplay(
-                name=row.name,
-                icon_type=row.icon_type,
-                icon=images.get(row.icon) if row.icon_type == AgentIconType.IMAGE and row.icon else row.icon,
-                icon_background=row.icon_background,
-            )
-            for row in rows
-        }
+            return _caller_display_rows(session, context.active_workspace_id, session.execute(statement).tuples().all())
+
+    def visible_caller_ids(self, context: RequestContext) -> frozenset[str] | None:
+        """Resolve the current directory scope outside all transactions. Treat failure as no visibility."""
+        try:
+            visible = self._visible_agent_ids(context)
+        except Exception:
+            logger.warning("Could not establish Agent visibility for delegated conversation labels")
+            return frozenset()
+        return None if visible is None else frozenset(visible)
+
+    def _filter_visibility(self, context: RequestContext, sources: tuple[str, ...]) -> frozenset[str] | None:
+        """Avoid a visibility lookup unless the explicit filter requires it."""
+        return (
+            self.visible_caller_ids(context)
+            if any(s.strip().lower().startswith("caller:") for s in sources)
+            else frozenset()
+        )
 
     def count_export_logs(
         self, context: RequestContext, agent_id: str, query: AgentLogExportQuery
     ) -> AgentLogExportCounts | None:
         """Count the admitted Agent's existing runtime logs without provisioning a backing App."""
+        visible = self._filter_visibility(context, query.sources)
         with self._existing_runtime(tenant_id=context.active_workspace_id, agent_id=agent_id) as (session, app):
-            return AgentObservabilityQueries(session).count_export_logs(
+            return AgentObservabilityQueries(session, visible_callers=visible).count_export_logs(
                 app=app,
                 agent_id=agent_id,
                 params=self._export_log_params(self._export_log_filters(session, context, query)),
@@ -1892,8 +2018,14 @@ class SQLAlchemyAgentObservabilityRepository:
         self, context: RequestContext, agent_id: str, query: AgentLogExportQuery
     ) -> AgentLogExportFilters:
         """Check Agent ownership and resolve supplied source and time filters before saving a task."""
-        with self._existing_runtime(tenant_id=context.active_workspace_id, agent_id=agent_id) as (session, _):
-            AgentObservabilityQueries.resolve_source_filters(query.sources)
+        visible = self._filter_visibility(context, query.sources)
+        with self._existing_runtime(tenant_id=context.active_workspace_id, agent_id=agent_id) as (session, app):
+            filters = AgentObservabilityQueries.resolve_source_filters(query.sources)
+            requested = {f.caller_source for f in filters if f.kind == "caller"}
+            if requested:
+                callers = AgentObservabilityQueries(session, visible_callers=visible)._caller_rows(app, agent_id)
+                if not requested.issubset({_caller_source_id(app.tenant_id, agent_id, key) for key in callers}):
+                    raise ValueError("Unsupported Agent log source.")
             return self._export_log_filters(session, context, query)
 
     def get_log_export_target_name(self, context: RequestContext, agent_id: str) -> str:
@@ -1982,7 +2114,9 @@ class SQLAlchemyAgentObservabilityRepository:
         app = self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
         output.seek(0)
         output.truncate()
-        selected = AgentObservabilityQueries(session).matching_export_logs(
+        # Export admission has validated these selectors for the operator. The worker
+        # rechecks the target, active callers and conversation ownership, never exporting parent data.
+        selected = AgentObservabilityQueries(session, visible_callers=None).matching_export_logs(
             app=app, agent_id=agent_id, params=self._export_log_params(filters)
         )
         if selected is not None:
@@ -2029,8 +2163,9 @@ class SQLAlchemyAgentObservabilityRepository:
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
     ) -> dict[str, object]:
         """Return matching messages after closing their database session."""
+        visible = self._filter_visibility(context, query.sources)
         with self._runtime(context, agent_id) as (session, app):
-            return AgentObservabilityQueries(session).list_log_messages(
+            return AgentObservabilityQueries(session, visible_callers=visible).list_log_messages(
                 app=app,
                 agent_id=agent_id,
                 conversation_id=conversation_id,
@@ -2039,15 +2174,19 @@ class SQLAlchemyAgentObservabilityRepository:
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:
         """Return available sources after closing their database session."""
+        visible = self.visible_caller_ids(context)
         with self._runtime(context, agent_id) as (session, app):
-            return AgentObservabilityQueries(session).list_log_sources(app=app, agent_id=agent_id)
+            return AgentObservabilityQueries(session, visible_callers=visible).list_log_sources(
+                app=app, agent_id=agent_id
+            )
 
     def statistics(self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery) -> dict[str, object]:
         """Return the Agent's account-timezone summary after closing its session."""
+        visible = self._filter_visibility(context, (query.source or "",))
         with self._runtime(context, agent_id) as (session, app):
             timezone = self._timezone(session, context)
             start, end = parse_time_range(query.start, query.end, timezone)
-            return AgentObservabilityQueries(session).get_statistics_summary(
+            return AgentObservabilityQueries(session, visible_callers=visible).get_statistics_summary(
                 app=app,
                 agent_id=agent_id,
                 params=AgentStatisticsQueryParams(source=query.source, start=start, end=end, timezone=timezone),

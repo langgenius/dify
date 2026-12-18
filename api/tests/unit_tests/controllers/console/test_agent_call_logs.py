@@ -21,7 +21,7 @@ from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
-from models.agent import Agent
+from models.agent import Agent, AgentStatus, WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_call import (
     AgentCall,
     AgentCallContext,
@@ -30,6 +30,7 @@ from models.agent_call import (
     AgentCallMessage,
     AgentCallParentRun,
 )
+from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import ConversationFromSource, InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
@@ -77,6 +78,8 @@ def grant_log_permissions(rbac_domain: RBACDomain, monkeypatch: pytest.MonkeyPat
         rbac_domain.transport.send(
             method, endpoint, tenant_id=tenant_id, account_id=account_id, json=json, params=params, timeout=timeout
         )
+        if endpoint.endswith("/whitelist/resources"):
+            return {"resource_ids": [resource for scene, resource in grants if scene == "directory"]}
         if endpoint.endswith("/my-permissions"):
             return {
                 "agent": {
@@ -191,6 +194,26 @@ def _message(harness: Harness, app_id: str, conversation_id: str, message_id: st
         from_source=ConversationFromSource.CONSOLE,
         from_account_id=harness.account_id,
     )
+
+
+def _target_message(harness: Harness, app_id: str, call: AgentCall) -> Message:
+    """Create the native terminal with the execution identity used by the real writer."""
+    assert call.context_id
+    assert call.execution_ref
+    log = _message(harness, app_id, call.context_id, call.id)
+    log.message_metadata = json.dumps(
+        {
+            "agent_call": {
+                "call_id": call.id,
+                "context_id": call.context_id,
+                "root_run_id": call.root_run_id,
+                "parent_run_id": call.parent_run_id,
+                "native_run_id": call.execution_ref,
+                "snapshot_id": call.snapshot_id,
+            }
+        }
+    )
+    return log
 
 
 # spec: agent-v2-conversation-runtime/show-only-the-selected-call-failure
@@ -458,6 +481,7 @@ def test_console_trace_checks_target_grant_and_frozen_content_capture_on_every_r
     assert detail["output"] == "Actual business reply"
 
 
+# spec: agent-v2-conversation-runtime/open-the-authorized-calling-record
 def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_independent_grants(
     harness: Harness,
     grant_log_permissions: set[tuple[str, str]],
@@ -466,7 +490,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
 ) -> None:
     agent_a, app_a = harness.create_agent(name="Parent A")
     agent_b, app_b = harness.create_agent(name="Delegate B")
-    agent_c, _ = harness.create_agent(name="Delegate C")
+    agent_c, app_c = harness.create_agent(name="Delegate C")
     conversation_a, conversation_b = _conversation(harness, app_a), _conversation(harness, app_b)
     message_a, old_message_a, native_b, native_c = _id(), _id(), _id(), _id()
     root_a, old_root_a = (agent_app_call_root_id(app_a, message_id) for message_id in (message_a, old_message_a))
@@ -501,19 +525,10 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     handoff_bc = _call(parent_b, target_id=agent_c, result="Private B to C exchange")
     _record_provider_timeout(handoff_bc)
     handoff_bc.execution_ref = native_c
-    log_b = _message(harness, app_b, conversation_b.id, handoff_ab.id)
-    log_b.message_metadata = json.dumps(
-        {
-            "agent_call": {
-                "call_id": handoff_ab.id,
-                "context_id": conversation_b.id,
-                "root_run_id": root_a,
-                "parent_run_id": parent_a.id,
-                "native_run_id": native_b,
-                "snapshot_id": None,
-            }
-        }
-    )
+    log_b = _target_message(harness, app_b, handoff_ab)
+    conversation_c = _conversation(harness, app_c)
+    handoff_bc.context_id = conversation_c.id
+    log_c = _target_message(harness, app_c, handoff_bc)
     file = ToolFile(
         tenant_id=harness.tenant_id,
         user_id=harness.account_id,
@@ -545,6 +560,8 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
                 _message(harness, app_a, conversation_a.id, message_a),
                 _message(harness, app_a, conversation_a.id, old_message_a),
                 log_b,
+                conversation_c,
+                log_c,
                 parent_a,
                 old_parent,
                 parent_b,
@@ -617,6 +634,21 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert detail["target_execution"]["message_id"] == handoff_ab.id
     assert detail["target_execution"]["execution_id"] == native_b
     target = harness.client.get(b_path, headers=harness.headers).get_json()
+    assert "caller_location" not in target
+    grant_log_permissions.add(("directory", agent_a))
+    caller = harness.client.get(b_path, headers=harness.headers).get_json()["caller_location"]
+    assert caller["surface"] == "agent_app"
+    assert caller["agent_id"] == agent_a
+    assert caller["conversation_id"] == conversation_a.id
+    assert caller["message_id"] == message_a
+    assert caller["call_id"] == handoff_ab.id
+    grant_log_permissions.remove(("agent_log_manage", agent_a))
+    restricted = harness.client.get(b_path, headers=harness.headers)
+    assert restricted.status_code == HTTPStatus.OK
+    assert "caller_location" not in restricted.get_json()
+    for private_id in (agent_a, app_a, message_a, conversation_a.id):
+        assert private_id not in restricted.get_data(as_text=True)
+    grant_log_permissions.add(("agent_log_manage", agent_a))
     assert target["target_execution"] == detail["target_execution"]
     assert target["target_execution"]["usage"] == detail["usage"]
     assert [item["call_id"] for item in target["page"]["items"]] == [handoff_bc.id]
@@ -642,7 +674,30 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert harness.client.get(nested_file, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
     assert usage_summary() == parent_usage
 
+    grant_log_permissions.update({("directory", agent_b), ("agent_log_manage", agent_c)})
+    c_path = f"/console/api/agent/{agent_c}/logs/agent-calls/{handoff_bc.id}"
+    assert "caller_location" not in harness.client.get(c_path, headers=harness.headers).get_json()
+    grant_log_permissions.add(("agent_log_manage", agent_b))
+    location = harness.client.get(c_path, headers=harness.headers).get_json()["caller_location"]
+    assert location["surface"] == "native_agent"
+    assert location["agent_id"] == agent_b
+    assert location["conversation_id"] == conversation_b.id
+    assert location["message_id"] == location["source_call_id"] == handoff_ab.id
+    assert location["call_id"] == handoff_bc.id
+    with harness.sessions.begin() as session:
+        session.get_one(AgentCallParentRun, parent_a.id).source_message_id = old_message_a
+    assert "caller_location" not in harness.client.get(b_path, headers=harness.headers).get_json()
+    with harness.sessions.begin() as session:
+        session.get_one(AgentCallParentRun, parent_a.id).source_message_id = message_a
+        session.get_one(Agent, agent_a).status = AgentStatus.ARCHIVED
+    assert "caller_location" not in harness.client.get(b_path, headers=harness.headers).get_json()
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_a).status = AgentStatus.ACTIVE
+        session.get_one(Conversation, conversation_a.id).is_deleted = True
+    assert "caller_location" not in harness.client.get(b_path, headers=harness.headers).get_json()
 
+
+# spec: agent-v2-conversation-runtime/open-the-authorized-calling-record
 def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_own_permission(
     harness: Harness, grant_log_permissions: set[tuple[str, str]]
 ) -> None:
@@ -696,7 +751,8 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
     silent_node = execution(published_run, 3)
     non_agent_node = execution(published_run, 4, "llm")
     debug_node = execution(debug_run)
-    agent_id, target_id = _id(), _id()
+    agent_id, _ = harness.create_agent(name="Workflow caller")
+    target_id, target_app = harness.create_agent(name="Workflow delegate")
 
     def parent(node: WorkflowNodeExecutionModel) -> AgentCallParentRun:
         assert node.workflow_run_id is not None
@@ -812,6 +868,44 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
     draft_detail = harness.client.get(last_run, query_string={"call_id": calls[3].id}, headers=harness.headers)
     assert draft_detail.get_json()["detail"]["error_message"] == _TIMEOUT_MESSAGE
     assert harness.client.get(last_run.replace("agent-node", "other-node"), headers=harness.headers).status_code == 404
+
+    # Only a retained, exactly bound source can be opened from the child.
+    target_conversation = _conversation(harness, target_app)
+    target_conversation.id = str(calls[0].context_id)
+    with harness.sessions.begin() as session:
+        stored = session.get_one(AgentCall, calls[0].id)
+        stored.execution_ref = _id()
+        session.add_all([target_conversation, _target_message(harness, target_app, stored)])
+    target_path = f"/console/api/agent/{target_id}/logs/agent-calls/{calls[0].id}"
+    grant_log_permissions.update({("directory", agent_id), ("agent_log_manage", target_id)})
+    assert "caller_location" not in harness.client.get(target_path, headers=harness.headers).get_json()
+    with harness.sessions.begin() as session:
+        session.add(
+            WorkflowAgentNodeBinding(
+                tenant_id=harness.tenant_id,
+                app_id=app.id,
+                workflow_id=workflow.id,
+                workflow_version=published_run.version,
+                node_id=published_node.node_id,
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                agent_id=agent_id,
+                current_snapshot_id=_id(),
+                node_job_config=WorkflowNodeJobConfig(),
+                created_by=harness.account_id,
+            )
+        )
+    location = harness.client.get(target_path, headers=harness.headers).get_json()["caller_location"]
+    assert location["surface"] == "workflow"
+    assert location["app_id"] == app.id
+    assert location["workflow_run_id"] == published_run.id
+    assert location["node_id"] == published_node.node_id
+    assert location["node_execution_id"] == published_node.id
+    assert location["call_id"] == calls[0].id
+    grant_log_permissions.remove(("app_log_and_annotation", app.id))
+    denied = harness.client.get(target_path, headers=harness.headers)
+    assert denied.status_code == HTTPStatus.OK
+    assert "caller_location" not in denied.get_json()
+    assert published_run.id not in denied.get_data(as_text=True)
 
 
 @dataclass(frozen=True)

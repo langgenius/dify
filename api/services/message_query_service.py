@@ -54,6 +54,7 @@ class MessageQueryStore(Protocol):
         app_owner_tenant_id: str,
         account_id: str,
         message_id: str,
+        require_owner: bool = False,
     ) -> MessageSource[ConsoleMessageRecord]: ...
 
 
@@ -137,9 +138,11 @@ class MessageQueryService:
         app_owner_tenant_id: str,
         account_id: str,
         message_id: str,
+        require_owner: bool = False,
     ) -> ConsoleMessageRecord:
-        """Read an app-scoped Console detail, including other accounts' messages."""
+        """Read an admitted detail. Preview-only access must verify ownership before rendering files."""
         source = self._messages.get_console_message(
+            require_owner=require_owner,
             app_id=app_id,
             app_owner_tenant_id=app_owner_tenant_id,
             account_id=account_id,

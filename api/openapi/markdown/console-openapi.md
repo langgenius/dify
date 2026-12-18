@@ -1699,7 +1699,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | sort_by | query | Sort by created_at or updated_at | No | string, <br>**Default:** updated_at |
 | sort_order | query | Sort order: asc or desc | No | string, <br>**Default:** desc |
 | source | query | Deprecated single source filter | No | string |
-| sources | query | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
+| sources | query | Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
 | start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
 | status | query | Deprecated single status filter | No | string |
 | statuses | query | Filter by one or more of success, failed, paused | No | [ string ] |
@@ -1789,7 +1789,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | sort_by | query | Sort by created_at or updated_at | No | string, <br>**Default:** updated_at |
 | sort_order | query | Sort order: asc or desc | No | string, <br>**Default:** desc |
 | source | query | Deprecated single source filter | No | string |
-| sources | query | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
+| sources | query | Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
 | start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
 | status | query | Deprecated single status filter | No | string |
 | statuses | query | Filter by one or more of success, failed, paused | No | [ string ] |
@@ -24371,7 +24371,7 @@ Add identity filters to the Agent log list query.
 | sort_by | string, <br>**Default:** updated_at | Sort by created_at or updated_at | No |
 | sort_order | string, <br>**Default:** desc | Sort order: asc or desc | No |
 | source | string | Deprecated single source filter | No |
-| sources | [ string ] | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No |
+| sources | [ string ] | Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No |
 | start | string | Start date (YYYY-MM-DD HH:MM) | No |
 | status | string | Deprecated single status filter | No |
 | statuses | [ string ] | Filter by one or more of success, failed, paused | No |
@@ -27294,6 +27294,33 @@ Retained provider action with an optional verified help path.
 | path_available | boolean |  | Yes |
 | reason | string |  | No |
 
+#### CallLogExchange
+
+Handoff fields shared by runtime Thinking and admitted Console Call logs.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| has_more | boolean |  | No |
+| input | [JsonValue](#jsonvalue) |  | No |
+| input_gap | [CallInputGap](#callinputgap) | Present only when a native child ended without the requested input. Output stays unchanged. | No |
+| last_sequence | integer |  | No |
+| messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
+| next_sequence | integer |  | No |
+| output | [JsonValue](#jsonvalue) |  | No |
+| previous_call_id | string |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| status_message | string | Safe explanation of a recorded abnormal outcome, independent of the business output. | No |
+| target_icon | [CallTargetIcon](#calltargeticon) |  | No |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+| target_name | string | Display name of the configured Dify target. | No |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+
 #### CallLogFileAvailability
 
 | Name | Type | Description | Required |
@@ -28240,6 +28267,7 @@ The connection requirements changed. Refresh and confirm again.
 | reply_state | [CallReplyState](#callreplystate) |  | Yes |
 | status | [CallLogStatus](#calllogstatus) |  | Yes |
 | status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| status_message | string | Safe explanation of a recorded abnormal outcome, independent of the business output. | No |
 | target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
 | target_icon | [CallTargetIcon](#calltargeticon) |  | No |
 | target_id | string |  | Yes |
@@ -28269,6 +28297,7 @@ Availability for the current viewer. A download checks access again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| caller_location | [CallLogLocation](#callloglocation) | Exact calling record for a native target log. Omitted unless the reader can see and open it. | No |
 | detail | [ConsoleCallLogDetail](#consolecalllogdetail) |  | No |
 | page | [CallLogPage](#calllogpage) |  | No |
 | raw | [ExternalTraceRawResponse](#externaltracerawresponse) |  | No |
@@ -38808,6 +38837,7 @@ The message cursor is not in this conversation. Refresh the list and try again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_calls | [ [CallLogExchange](#calllogexchange) ] | Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces. | No |
 | agent_thoughts | [ [AgentThought](#agentthought) ] |  | Yes |
 | annotation | [ConversationAnnotation](#conversationannotation) |  | No |
 | annotation_hit_history | [ConversationAnnotationHitHistory](#conversationannotationhithistory) |  | No |
@@ -38837,6 +38867,7 @@ The message cursor is not in this conversation. Refresh the list and try again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_calls | [ [CallLogExchange](#calllogexchange) ] | Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces. | No |
 | agent_thoughts | [ [AgentThought](#agentthought) ] |  | Yes |
 | annotation | [ConversationAnnotation](#conversationannotation) |  | No |
 | annotation_hit_history | [ConversationAnnotationHitHistory](#conversationannotationhithistory) |  | No |

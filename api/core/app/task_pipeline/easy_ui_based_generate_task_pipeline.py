@@ -546,6 +546,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             self._task_state.metadata.usage = self._task_state.llm_result.usage
 
         metadata = self._task_state.metadata.model_dump(mode="json")
+        if existing_metadata.get("agent_stop_confirmed") is True:
+            metadata["agent_stop_confirmed"] = True
         if has_persisted_usage and "usage" in existing_metadata:
             metadata["usage"] = existing_metadata["usage"]
         if agent_stop_requested:

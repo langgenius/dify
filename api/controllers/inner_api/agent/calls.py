@@ -158,6 +158,7 @@ def _operate(
                 after_question_id=args.after_question_id,
                 after_call_id=args.after_call_id,
                 finalize=args.action == _Operation.TRY_FINALIZE,
+                child_after_sequence=args.after_sequence if args.action == _Operation.TRY_FINALIZE else 0,
             )
             if page.state != ParentDeliveryState.READY:
                 return {"kind": page.state.value}

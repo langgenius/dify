@@ -4,16 +4,19 @@ import json
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, select
+from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from graphon.enums import BuiltinNodeTypes
-from models.agent_call import AgentCall, AgentCallExecutionUsage, AgentCallParentRun
+from models.agent import Agent, AgentKind, AgentStatus, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallContext, AgentCallExecutionUsage, AgentCallParentRun
+from models.enums import WorkflowRunTriggeredFrom
 from models.model import Conversation, Message
 from models.workflow import (
     Workflow,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
+    WorkflowRun,
 )
 from repositories.agent.agent_runtime_app import find_existing_agent_runtime_app
 from repositories.agent_calls.tracing import native_usage_view
@@ -37,7 +40,7 @@ class NativeLogTarget:
 
 
 @dataclass(frozen=True, slots=True)
-class PreviousLogOwner:
+class CallLogOwner:
     scope: ParentScope
     message_id: str | None
 
@@ -295,7 +298,118 @@ class AgentCallLogSources:
                     return choices[parent_id]
         raise CallNotFoundError("call_log_unavailable")
 
-    def previous_owner(self, scope: ParentScope, call_id: str) -> PreviousLogOwner | None:
+    def caller_owner(
+        self, *, tenant_id: str, target: NativeLogTarget, visible_ids: frozenset[str] | None
+    ) -> CallLogOwner | None:
+        """Resolve the immediate caller of a verified target, never the conversation's latest parent.
+
+        Use the incoming terminal's own parent run, constrained by its original
+        context and the reader's current directory. Missing or inconsistent
+        owner data yields no navigation. The caller must authorize the source
+        log separately before returning any of these identifiers.
+        """
+        if visible_ids is not None and not visible_ids:
+            return None
+        parent = AgentCallParentRun
+        context = AgentCallContext
+        statement = (
+            select(parent)
+            .join(AgentCall, AgentCall.parent_run_id == parent.id)
+            .join(context, context.id == AgentCall.context_id)
+            .join(Agent, Agent.id == parent.parent_agent_id)
+            .where(
+                AgentCall.id == target.message_id,
+                AgentCall.tenant_id == tenant_id,
+                AgentCall.context_id == target.conversation_id,
+                AgentCall.target_kind == TargetKind.DIFY,
+                AgentCall.target_id == target.agent_id,
+                AgentCall.terminal_at.is_not(None),
+                parent.tenant_id == tenant_id,
+                parent.root_run_id == AgentCall.root_run_id,
+                context.tenant_id == tenant_id,
+                context.target_kind == TargetKind.DIFY,
+                context.target_id == target.agent_id,
+                context.parent_agent_id == parent.parent_agent_id,
+                context.app_id == parent.app_id,
+                context.surface == parent.surface,
+                context.principal_kind == parent.principal_kind,
+                context.principal_id == parent.principal_id,
+                context.conversation_id.is_not_distinct_from(parent.conversation_id),
+                context.workflow_run_id.is_not_distinct_from(parent.workflow_run_id),
+                context.parent_node_execution_id.is_not_distinct_from(parent.parent_node_execution_id),
+                Agent.tenant_id == tenant_id,
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.archived_at.is_(None),
+            )
+        )
+        if visible_ids is not None:
+            statement = statement.where(Agent.id.in_(visible_ids))
+        with self._sessions() as session:
+            owner = session.scalar(statement)
+            return CallLogOwner(_scope_from_row(owner), owner.source_message_id) if owner else None
+
+    def caller_node(self, scope: ParentScope) -> WorkflowCallNode | None:
+        """Return a unique logged Agent execution matching this authorized caller and its binding.
+
+        A draft, ambiguous graph attempt or missing historical binding has no
+        link. Check the recorded Workflow version and any Chatflow turn owner.
+        """
+        if not scope.workflow_run_id or not scope.parent_node_execution_id:
+            return None
+        with self._sessions() as session:
+            run = find_logged_run(session, scope.tenant_id, scope.app_id, scope.workflow_run_id)
+            if run is None:
+                return None
+            node = WorkflowNodeExecutionModel
+            binding = WorkflowAgentNodeBinding
+            rows = session.execute(
+                select(node.id, node.node_execution_id, node.node_id, node.title)
+                .join(binding, binding.node_id == node.node_id)
+                .join(WorkflowRun, WorkflowRun.id == node.workflow_run_id)
+                .where(
+                    *run.node_filters(),
+                    WorkflowRun.tenant_id == scope.tenant_id,
+                    WorkflowRun.app_id == scope.app_id,
+                    WorkflowRun.workflow_id == run.workflow_id,
+                    WorkflowRun.triggered_from != WorkflowRunTriggeredFrom.DEBUGGING,
+                    WorkflowRun.version == binding.workflow_version,
+                    or_(
+                        node.id == scope.parent_node_execution_id,
+                        func.lower(func.replace(node.node_execution_id, "-", ""))
+                        == scope.parent_node_execution_id.replace("-", "").lower(),
+                    ),
+                    node.node_type == BuiltinNodeTypes.AGENT,
+                    node.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                    binding.tenant_id == scope.tenant_id,
+                    binding.app_id == scope.app_id,
+                    binding.workflow_id == run.workflow_id,
+                    binding.workflow_version != Workflow.VERSION_DRAFT,
+                    binding.agent_id == scope.parent_agent_id,
+                )
+                .limit(2)
+            )
+            matches = [
+                row
+                for row in rows
+                if scope.parent_node_execution_id in workflow_attempt_ids(row.id, row.node_execution_id)
+            ]
+            if len(matches) != 1:
+                return None
+            row = matches[0]
+            if scope not in self._workflow_scopes(
+                session,
+                scope.tenant_id,
+                scope.app_id,
+                scope.workflow_run_id,
+                row.id,
+                row.node_execution_id,
+                *run.turn_filters(),
+            ):
+                return None
+            return WorkflowCallNode(row.id, row.node_id, row.title)
+
+    def previous_owner(self, scope: ParentScope, call_id: str) -> CallLogOwner | None:
         """Resolve only the exact predecessor of this admitted Call in the same context."""
         earlier = aliased(AgentCall)
         with self._sessions() as session:
@@ -319,7 +433,7 @@ class AgentCallLogSources:
                 )
             )
             if parent is not None:
-                return PreviousLogOwner(_scope_from_row(parent), parent.source_message_id)
+                return CallLogOwner(_scope_from_row(parent), parent.source_message_id)
             return None
 
 

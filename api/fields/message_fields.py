@@ -13,6 +13,7 @@ from fields.base import ResponseModel
 from fields.conversation_fields import AgentThought, AnyJSONValue, MessageFile
 from graphon.file import File
 from libs.helper import to_timestamp
+from services.agent_calls.logs import CallLogExchange
 
 type JSONValueType = AnyJSONValue
 UUIDString = Annotated[str, WithJsonSchema({"format": "uuid", "type": "string"})]
@@ -95,6 +96,11 @@ class MessageListItem(ResponseModel):
 
 
 class WebMessageListItem(MessageListItem):
+    agent_calls: list[CallLogExchange] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces.",
+    )
     metadata: JSONValueType | None = Field(
         default=None,
         validation_alias="message_metadata_dict",

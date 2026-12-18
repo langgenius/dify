@@ -8,6 +8,40 @@ For standalone backend behavior, see [Backend Run](../agent-v2-backend-run/spec.
 
 ## Requirements
 
+### Requirement: Retain the direct exchange in an Agent conversation
+
+Preview and published Agent App replies SHALL stream each piece of answer text once and retain the direct calls of the admitted conversation. History SHALL NOT grant access to nested executions, trace data or files outside the reader's scope.
+
+#### Scenario: Stream a terminal answer once
+
+- **WHEN** a successful Agent streams text and the terminal answer repeats all or part of that text
+- **THEN** clients receive only the remaining answer text and a single completion
+- **AND** the stored answer and usage retain the authoritative terminal values
+
+#### Scenario: Restore direct calls for an owned message
+
+- **WHEN** the owner reopens a conversation containing several turns with delegated work
+- **THEN** each message includes its own direct calls with sanitized inputs, outputs, exchanges and current statuses
+- **AND** direct runs and unrelated conversations never inherit another message's calls
+
+#### Scenario: Explain stopped executions in history
+
+- **WHEN** a stopped child or a parent stopped by its user has no answer
+- **THEN** the log reader can see a safe explanation without exposing internal diagnostics
+- **AND** partial replies remain intact and a stop request alone does not confirm cancellation
+
+#### Scenario: Review supplements before finishing a child
+
+- **WHEN** the Parent appends a supplement after the child's last model request and before its final submission
+- **THEN** the child reviews accepted input in order before committing a reply
+- **AND** a late supplement cannot be accepted once the child has sealed the result
+
+#### Scenario: Offer vision uploads to a delegating Parent
+
+- **WHEN** a Parent that can delegate receives an authorized local image and has vision support
+- **THEN** it receives both visual content and a selectable reference even without KnowledgeFS
+- **AND** only the files explicitly selected and authorized for a child are handed off
+
 ### Requirement: Deliver child questions before committing a Parent response
 
 For Agent Apps and Workflow Agent nodes, a question from a configured Dify Agent, temporary child or External Agent SHALL reach the Parent once. A question SHALL NOT interrupt a model request or a running tool. An explicit wait and automatic delivery SHALL share the same question identity. Delivery of a question SHALL NOT consume the final result.
@@ -118,6 +152,24 @@ Console Preview SHALL be available on Cloud and Enterprise and SHALL use the sha
 ### Requirement: Identify delegated conversations in Agent logs
 
 An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. The source of a delegated conversation SHALL show the current name and available icon of its immediate caller when that Agent is visible to the reader. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
+
+#### Scenario: Open the authorized calling record
+
+- **WHEN** a child log reader asks to navigate to a direct caller
+- **THEN** only a reader allowed to open that specific calling record receives its location
+- **AND** a hidden caller, an unavailable record or a reader without upstream log access receives no upstream address
+
+#### Scenario: Filter delegated logs by visible caller
+
+- **WHEN** a reader filters the target's conversations by a visible direct caller
+- **THEN** counts and pages match that caller, and the target's message history remains accessible
+- **AND** unavailable callers are never disclosed by filter options
+
+#### Scenario: Restrict Agent logs without RBAC
+
+- **WHEN** a workspace uses built-in roles and a normal member requests another Agent's logs or delegated execution details
+- **THEN** the request is denied before the contents are read
+- **AND** the member retains access to their own authorized conversations
 
 #### Scenario: Distinguish direct runs from incoming delegations
 

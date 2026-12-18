@@ -140,7 +140,8 @@ class AgentCall(TypeBase, kw_only=True):
     poll_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     event_cursor: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     external_supplement_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
-    # A native child completing with a gap cannot accept a late answer while its terminal is in flight.
+    # The timestamp seals native input before terminal publication. A positive
+    # sequence additionally identifies a question that closed with a gap.
     input_closed_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
     input_closed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     cancel_dispatched_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)

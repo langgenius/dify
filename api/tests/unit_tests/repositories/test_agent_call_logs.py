@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.task_entities import AgentCallStreamResponse
 from core.workflow.file_reference import build_file_reference
+from fields.message_fields import WebMessageInfiniteScrollPagination
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
@@ -34,11 +35,16 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
-from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
+from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import ConversationFromSource
 from models.external_agent import ExternalAgentInvocation
+from models.model import AppMode
+from repositories.agent.agent_observability_repository import AgentObservabilityQueries
 from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
+from repositories.message_repository import MessageRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
@@ -69,7 +75,14 @@ from services.agent_calls.logs import (
 )
 from services.agent_calls.native_execution import _terminal
 from services.agent_calls.service import AgentCallService
-from tests.helpers.unit.model_factories import make_upload_file
+from services.entities.message_entities import MessageEndUser, MessagePage
+from tests.helpers.unit.model_factories import (
+    make_app,
+    make_conversation,
+    make_end_user,
+    make_message,
+    make_upload_file,
+)
 
 
 def _id() -> str:
@@ -751,3 +764,123 @@ def test_gap_display_survives_log_truncation_and_rejects_inconsistent_data(logs:
             assert detail.input_gap.artifacts == ["x" * 16384 + "[truncated]"]
         else:
             assert detail.input_gap is None
+
+
+# spec: agent-v2-conversation-runtime/restore-direct-calls-for-an-owned-message
+def test_history_scopes_direct_calls_to_the_message_and_principal(logs: _Logs, configured_target: Target) -> None:
+    """Reopening an owned message projects the admitted exchange without operational records."""
+    scope = logs.scope
+    conv_id, sender, message_id, other_id = _id(), _id(), _id(), _id()
+    root = agent_app_call_root_id(scope.app_id, message_id)
+    parent = replace(
+        scope,
+        conversation_id=conv_id,
+        root_run_id=root,
+        parent_run_id=root,
+        principal_kind=PrincipalKind.END_USER,
+        principal_id=sender,
+    )
+    with logs.sessions.begin() as session:
+        session.add(make_app(app_id=scope.app_id, tenant_id=scope.tenant_id, mode=AppMode.AGENT))
+        session.add(make_end_user(end_user_id=sender, app_id=scope.app_id, tenant_id=scope.tenant_id))
+        session.add(
+            make_conversation(
+                app_id=scope.app_id,
+                conversation_id=conv_id,
+                mode=AppMode.AGENT,
+                inputs={},
+                from_source=ConversationFromSource.API,
+                from_end_user_id=sender,
+            )
+        )
+        for mid in (message_id, other_id):
+            session.add(
+                make_message(
+                    message_id=mid,
+                    app_id=scope.app_id,
+                    conversation_id=conv_id,
+                    inputs={},
+                    message={},
+                    query="hello",
+                    answer="answer",
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=sender,
+                )
+            )
+    logs.writer.register_parent(
+        ParentRegistration(parent, naive_utc_now() + timedelta(minutes=2), source_message_id=message_id)
+    )
+    call = logs.writer.admit(
+        parent, AdmissionRequest(_id(), configured_target, {"token": "secret-value", "task": "check"})
+    )
+    permit = logs.writer.dispatch(parent, call.call_id)
+    assert permit is not None
+    logs.writer.record_started(parent, call.call_id, permit.dispatch_token, _id())
+    logs.writer.append_supplement(parent, call.call_id, "extra", "also check dates")
+    logs.writer.finish_call(
+        parent, call.call_id, permit.dispatch_token, TerminalResult("ok", CallStatus.SUCCEEDED, "done")
+    )
+
+    def read(*, web: bool = True) -> dict[str, list[str]]:
+        page = MessageRepository(session_factory=logs.sessions).get_message_page(
+            app_id=scope.app_id,
+            app_owner_tenant_id=scope.tenant_id,
+            actor=MessageEndUser(sender, is_web_app=web),
+            conversation_id=conv_id,
+            first_id=None,
+            limit=10,
+            installed_app=None,
+        )
+        data = WebMessageInfiniteScrollPagination.model_validate(
+            MessagePage(limit=page.limit, has_more=page.has_more, data=tuple(src.record for src in page.data)),
+            from_attributes=True,
+        )
+        encoded = data.model_dump_json()
+        assert "secret-value" not in encoded
+        assert permit.dispatch_token not in encoded
+        assert "internal_trace" not in encoded
+        return {item.id: [entry.call_id for entry in item.agent_calls] for item in data.data}
+
+    assert read() == {message_id: [call.call_id], other_id: []}
+    assert read(web=False) == {message_id: [], other_id: []}
+    with logs.sessions.begin() as session:
+        session.get_one(AgentCallParentRun, root).principal_id = _id()
+    assert read() == {message_id: [], other_id: []}
+
+
+# spec: agent-v2-conversation-runtime/explain-stopped-executions-in-history
+def test_stop_display_keeps_partial_work_and_distinguishes_an_unconfirmed_request(logs: _Logs) -> None:
+    """An issued stop cannot overwrite the pending call or a partial business answer."""
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    logs.writer.close_parent(logs.scope)
+    assert logs.reader.detail(logs.scope, call_id).status_message is None
+    logs.writer.finish_call(
+        logs.scope,
+        call_id,
+        permit.dispatch_token,
+        TerminalResult("done", CallStatus.STOPPED, reason="native_cancelled", confirmation_source="native_run_event"),
+    )
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert detail.status_message == "Stopped because the parent run ended."
+    assert detail.status == CallLogStatus.STOPPED
+    message = make_message(query="task", answer="partial", inputs={}, message={})
+    message.message_metadata = json.dumps({"agent_stop_requested": True})
+    view = AgentObservabilityQueries.serialize_log_message(message)
+    assert view["answer"] == "partial"
+    assert view["status"] != "stopped"
+    assert "requested" in view["error"]
+    message.message_metadata = json.dumps({"agent_stop_confirmed": True})
+    view = AgentObservabilityQueries.serialize_log_message(message)
+    assert view["status"] == "stopped"
+    assert view["answer"] == "partial"
+    for code, expected in (("native_run_stopped", "stopped"), ("native_run_failed", "failed")):
+        message.message_metadata = "{}"
+        message.error = code
+        message.answer = ""
+        view = AgentObservabilityQueries.serialize_log_message(message)
+        assert view["status"] == expected
+        assert expected in view["error"]
+        assert code not in view["error"]

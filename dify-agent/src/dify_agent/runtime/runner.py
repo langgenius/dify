@@ -468,7 +468,10 @@ class AgentRunRunner:
             raise AgentRunValidationError(str(exc)) from exc
 
         delegation = modules.get("agent_call")
+        child = modules.get("agent_call_child")
         candidate = delegation.candidate if isinstance(delegation, agent_call_module.Capability) else None
+        if candidate is None and isinstance(child, agent_call_child.Capability):
+            candidate = child.candidate
 
         async def publish(event: AgentStreamEvent) -> None:
             if self.is_cancelled() or timeout.expired():
@@ -541,7 +544,6 @@ class AgentRunRunner:
                 usage = _serialize_agent_usage(model.accumulated_usage)
                 if usage is not None:
                     self._terminal_usage = usage
-        child = modules.get("agent_call_child")
         return RunSuccessOutcome(
             output=final_output,
             session_snapshot=self._terminal_session_snapshot,

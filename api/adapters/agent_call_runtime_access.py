@@ -19,6 +19,7 @@ from services.agent_calls.contracts import (
 )
 from services.enterprise.rbac_service import RBACService
 from services.rbac.resource_queries import ResourceQueryService
+from services.web_passport_service import WebAppAuthType, resolve_web_app_auth_type
 from services.webapp_access_query_service import WebAppAccessAppNotFoundError, WebAppAccessQueryService
 
 _LEGACY_RUN_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
@@ -111,7 +112,7 @@ class RuntimeAgentCallAccess:
                     return True
                 # A retained EndUser row is not evidence of an external SSO grant.
                 return (
-                    self._webapp.is_permission_check_required(mode)
+                    resolve_web_app_auth_type(mode) == WebAppAuthType.INTERNAL
                     and actor.linked_account_id is not None
                     and self._webapp.is_user_allowed(user_id=actor.linked_account_id, app_id=root_app_id)
                 )

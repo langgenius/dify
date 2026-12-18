@@ -179,6 +179,39 @@ def call_error_message(detail: CallLogSummary) -> str | None:
     return None
 
 
+def call_status_message(summary: CallLogSummary) -> str | None:
+    """Explain only recorded outcomes. A request or a timeout alone cannot confirm a stop."""
+    match summary.status:
+        case CallLogStatus.STOPPED:
+            reason = summary.status_details.stop_requested_reason
+            if reason in {"parent_closed", "app_stopped", "workflow_ended"}:
+                return "Stopped because the parent run ended."
+            if reason == "deadline_exceeded":
+                return "Stopped because the execution deadline was reached."
+            return "The Agent execution was stopped."
+        case CallLogStatus.STOP_UNCONFIRMED:
+            return "A stop was requested, but no confirmation was received."
+        case CallLogStatus.NOT_EXECUTED:
+            return "The Agent did not start."
+        case CallLogStatus.OUTCOME_UNKNOWN:
+            return "The execution outcome could not be confirmed."
+        case CallLogStatus.FAILED:
+            return call_error_message(summary) or "The Agent execution failed."
+        case _:
+            return None
+
+
+def agent_log_outcome(error: str | None, metadata: JsonValue) -> tuple[bool, str | None]:
+    """Translate machine-only terminal codes for admitted messages, preserving the original reply."""
+    if error == "native_run_failed":
+        return False, "The Agent execution failed."
+    if error == "native_run_stopped" or (isinstance(metadata, dict) and metadata.get("agent_stop_confirmed") is True):
+        return True, "The Agent execution was stopped."
+    if not error and isinstance(metadata, dict) and metadata.get("agent_stop_requested") is True:
+        return False, "A stop was requested for this Agent run."
+    return False, error
+
+
 class CallTargetIcon(BaseModel):
     """Display-only icon of an admitted target. Uploaded images use a signed URL."""
 
@@ -225,6 +258,11 @@ def call_input_gap(summary: CallLogSummary, output: JsonValue) -> CallInputGap |
 class CallLogExchange(CallLogSummary):
     """Handoff fields shared by runtime Thinking and admitted Console Call logs."""
 
+    status_message: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Safe explanation of a recorded abnormal outcome, independent of the business output.",
+    )
     target_name: str | None = Field(
         default=None, exclude_if=lambda value: value is None, description="Display name of the configured Dify target."
     )

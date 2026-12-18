@@ -21,6 +21,7 @@ from services.agent_calls.service import AgentCallService
 
 class _Action(StrEnum):
     READ = "read"
+    TRY_FINALIZE = "try_finalize"
     REQUEST_INPUT = "request_input"
     EXPIRE_INPUT = "expire_input"
     PUBLISH_ARTIFACT = "publish_artifact"
@@ -89,6 +90,11 @@ class NativeChildRuntimeApi(Resource):
                 return _record_question(services.agent_calls, work.scope, args)
             if work.status not in (CallStatus.RUNNING, CallStatus.OUTCOME_UNKNOWN):
                 return {"kind": "closed"}
+            if args.action == _Action.TRY_FINALIZE:
+                decision = services.agent_calls.seal_child_input(
+                    work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
+                )
+                return {"kind": decision.value}
             if args.action == _Action.EXPIRE_INPUT:
                 if args.question_sequence is None:
                     raise BadRequest("A Native child expiry requires its question sequence.")
