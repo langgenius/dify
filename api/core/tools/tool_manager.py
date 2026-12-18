@@ -716,14 +716,14 @@ class ToolManager:
         tenant_id: str,
         typ: ToolProviderTypeApiLiteral,
         *,
-        session_factory: Callable[[], Session] | None = None,
+        session_factory: Callable[[], Session],
     ) -> list[ToolProviderApiEntity]:
         """List tool providers from the database and registered provider sources.
 
-        Preconditions: the caller supplies a user, tenant, and optional provider-type filter.
-        Postconditions: each result is built from the provider sources selected by the filter.
-        When a session factory is provided, this method closes the created session on exit;
-        otherwise it creates sessions from the configured database engine.
+        Preconditions: the caller supplies a user, tenant, optional provider-type filter, and
+        a factory that creates a context-managed SQLAlchemy session.
+        Postconditions: each result is built from the provider sources selected by the filter;
+        the session created by the supplied factory is closed on exit.
         """
         result_providers: dict[str, ToolProviderApiEntity] = {}
 
@@ -733,14 +733,8 @@ class ToolManager:
         else:
             filters.append(typ)
 
-        if session_factory is None:
-            def create_session() -> Session:
-                return Session(db.engine)
-        else:
-            create_session = session_factory
-
         # Use one bounded session for all database operations to reduce connection overhead.
-        with create_session() as session:
+        with session_factory() as session:
             if "builtin" in filters:
                 builtin_providers = list(cls.list_builtin_providers(tenant_id))
 

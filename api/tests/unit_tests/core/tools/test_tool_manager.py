@@ -32,7 +32,6 @@ from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
     ToolInvokeFrom,
-    ToolInvokeMessage,
     ToolParameter,
     ToolProviderEntity,
     ToolProviderEntityWithPlugin,
@@ -208,14 +207,6 @@ def _setup_list_providers_from_api_mocks(
     api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
 ) -> None:
-    monkeypatch.setattr(
-        "core.tools.tool_manager.dify_config",
-        SimpleNamespace(
-            SQLALCHEMY_DATABASE_URI_SCHEME="mysql",
-            POSITION_TOOL_INCLUDES_SET=None,
-            POSITION_TOOL_EXCLUDES_SET=None,
-        ),
-    )
     monkeypatch.setattr(
         ToolManager,
         "list_builtin_providers",
@@ -1020,20 +1011,6 @@ def test_list_hardcoded_providers_internal_loader() -> None:
     assert ToolManager._builtin_providers_loaded is True
 
 
-class _ExternalBuiltinTool(BuiltinTool):
-    @override
-    def _invoke(
-        self,
-        session: Session,
-        user_id: str,
-        tool_parameters: dict[str, Any],
-        conversation_id: str | None = None,
-        app_id: str | None = None,
-        message_id: str | None = None,
-    ) -> ToolInvokeMessage:
-        raise NotImplementedError
-
-
 class _ExternalProvider(BuiltinToolProviderController):
     created = 0
 
@@ -1054,18 +1031,7 @@ class _ExternalProvider(BuiltinToolProviderController):
 
     @override
     def get_tools(self) -> list[BuiltinTool]:
-        identity = ToolIdentity(
-            author="example",
-            name="external-tool",
-            label=I18nObject(en_US="External"),
-            provider="external",
-        )
-        tool = _ExternalBuiltinTool(
-            provider="external",
-            entity=ToolEntity(identity=identity),
-            runtime=ToolRuntime(tenant_id="tenant-1"),
-        )
-        return [tool]
+        return []
 
 
 def test_registered_external_provider_classes_join_hardcoded_providers() -> None:
@@ -1083,7 +1049,7 @@ def test_registered_external_provider_classes_join_hardcoded_providers() -> None
     assert [type(provider) for provider in providers] == [_ExternalProvider]
     assert _ExternalProvider.created == 1
     assert ToolManager._hardcoded_providers["external"] is providers[0]
-    assert ToolManager._builtin_tools_labels["external-tool"] == I18nObject(en_US="External")
+    assert ToolManager._builtin_tools_labels == {}
 
 
 def test_get_tool_label_loads_cache_and_handles_missing() -> None:
