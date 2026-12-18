@@ -606,7 +606,7 @@ class TestDocumentControllerDelegation:
 
 class TestDocumentAdmissionPolicies:
     def test_create_by_text_declares_rate_and_billing_checks(self) -> None:
-        policy = DocumentAddByTextApi.post.__dataset_admission_policy__  # pyrefly: ignore[missing-attribute]
+        policy = vars(DocumentAddByTextApi.post)["__dataset_admission_policy__"]
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ("vector_space", "documents")
