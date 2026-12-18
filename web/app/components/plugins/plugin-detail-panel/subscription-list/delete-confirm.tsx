@@ -67,7 +67,7 @@ export const DeleteConfirm = (props: Props) => {
 
   return (
     <AlertDialog open={isShow} onOpenChange={handleOpenChange}>
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         <form
           className="contents"
           onSubmit={(event) => {
