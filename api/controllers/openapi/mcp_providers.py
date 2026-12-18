@@ -80,7 +80,7 @@ def _describe(tenant_id: str, provider_id: str) -> McpProviderResponse:
         service = _service(session)
         _require_provider(session, tenant_id, provider_id)
         provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-        entity = ToolTransformService.mcp_provider_to_user_provider(provider)
+        entity = ToolTransformService.mcp_provider_to_user_provider(provider, session=session)
     return McpProviderResponse(
         id=entity.id,
         name=entity.name,

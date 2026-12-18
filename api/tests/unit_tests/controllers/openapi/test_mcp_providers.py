@@ -146,7 +146,7 @@ def test_describe_masks_secrets(app: Flask, monkeypatch: pytest.MonkeyPatch, sql
         list_providers=lambda **_k: [_entity()],
         get_provider_by_id=lambda **_k: _provider(),
     )
-    monkeypatch.setattr(mcp_providers.ToolTransformService, "mcp_provider_to_user_provider", lambda _p: _entity())
+    monkeypatch.setattr(mcp_providers.ToolTransformService, "mcp_provider_to_user_provider",lambda _p, **_kwargs: _entity())
     monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
 
     api = McpProviderApi()
