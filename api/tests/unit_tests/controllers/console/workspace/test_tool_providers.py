@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import builtins
 import importlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from inspect import unwrap
 from types import ModuleType, SimpleNamespace
@@ -15,6 +15,7 @@ from flask.views import MethodView
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden
+from werkzeug.wrappers import Response
 
 from controllers.common.rbac import RBACPermission, Workspace
 from controllers.console.workspace.tool_providers import (
@@ -265,7 +266,7 @@ def make_account(*, id: str = "u", role: TenantAccountRole = TenantAccountRole.E
 class TestToolProviderApisCases:
     @staticmethod
     @pytest.fixture
-    def credential_query() -> Iterator[MagicMock]:
+    def credential_query() -> Generator[MagicMock]:
         query = create_autospec(CredentialQuery, instance=True, spec_set=True)
         with patch(
             "controllers.console.workspace.tool_providers.application_services",
@@ -599,7 +600,7 @@ class TestToolProviderApisCases:
                 "label": "l",
                 "description": "d",
                 "icon": emoji_icon(),
-                "parameters": empty_list(),
+                "parameters": list[dict[str, object]](),
             }
 
             with (
@@ -844,7 +845,7 @@ def _provider_credential(
 
 
 @contextmanager
-def _bind_database_session(session: Session):
+def _bind_database_session(session: Session) -> Generator[None]:
     session_factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
     database_session = scoped_session(session_factory)
     try:
@@ -863,7 +864,7 @@ def _bind_database_session(session: Session):
 
 
 @contextmanager
-def _mock_credential_encryption(controller_module: ModuleType):
+def _mock_credential_encryption(controller_module: ModuleType) -> Generator[None]:
     encrypter = MagicMock()
     encrypter.decrypt.side_effect = lambda credentials: credentials
     encrypter.mask_plugin_credentials.return_value = {"api_key": "[__HIDDEN__]"}
@@ -887,7 +888,7 @@ def _set_current_account(
     user: _tool_providers_Account,
     tenant_id: str,
 ) -> None:
-    def _getter():
+    def _getter() -> tuple[_tool_providers_Account, str]:
         return user, tenant_id
 
     monkeypatch.setattr(controller_module, "current_account_with_tenant", _getter, raising=False)
@@ -902,15 +903,15 @@ def _i18n(text: str) -> dict[str, str]:
     return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
 
 
-def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple[dict, dict]:
-    expected = {
+def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {
         "author": "Dify",
         "name": name,
         "label": _i18n(name),
         "description": _i18n(f"{name} description"),
-        "parameters": [],
-        "labels": [],
-        "output_schema": {},
+        "parameters": list[object](),
+        "labels": list[object](),
+        "output_schema": dict[str, object](),
     }
     tool = controller_module.ToolApiEntity.model_validate(expected)
     return tool.model_dump(mode="json"), expected
@@ -918,8 +919,8 @@ def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple
 
 def _provider_entity_response(
     controller_module: ModuleType, name: str = "provider", provider_type: str = "builtin"
-) -> tuple[CoreToolProviderApiEntity, dict]:
-    service_payload = {
+) -> tuple[CoreToolProviderApiEntity, dict[str, object]]:
+    service_payload: dict[str, object] = {
         "id": f"{name}-id",
         "author": "Dify",
         "name": name,
@@ -934,8 +935,8 @@ def _provider_entity_response(
         "allow_delete": True,
         "plugin_id": "",
         "plugin_unique_identifier": "",
-        "tools": [],
-        "labels": [],
+        "tools": list[object](),
+        "labels": list[object](),
         "server_url": "",
         "updated_at": 1,
         "server_identifier": "",
@@ -953,8 +954,8 @@ def _provider_entity_response(
 
 def _provider_list_item(
     controller_module: ModuleType, name: str = "provider", provider_type: str = "builtin"
-) -> tuple[dict, dict]:
-    service_payload = {
+) -> tuple[dict[str, object], dict[str, object]]:
+    service_payload: dict[str, object] = {
         "id": f"{name}-id",
         "author": "Dify",
         "name": name,
@@ -968,18 +969,18 @@ def _provider_list_item(
         "allow_delete": True,
         "plugin_id": "",
         "plugin_unique_identifier": "",
-        "tools": [],
-        "labels": [],
+        "tools": list[object](),
+        "labels": list[object](),
     }
-    expected = {
+    expected: dict[str, object] = {
         **service_payload,
     }
     provider = controller_module.ToolProviderApiEntityResponse.model_validate(expected)
     return service_payload, provider.model_dump(mode="json", exclude_unset=True)
 
 
-def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    expected = {
+def _provider_config_response(controller_module: ModuleType) -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {
         "type": "secret-input",
         "name": "api_key",
         "scope": None,
@@ -996,33 +997,33 @@ def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict
     return config.model_dump(mode="json"), expected
 
 
-def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    expected = {
+def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {
         "schema_type": "openapi",
         "schema": "{}",
-        "tools": [],
+        "tools": list[object](),
         "icon": {"background": "#252525", "content": "tool"},
         "description": "provider description",
         "credentials": {"auth_type": "none"},
         "privacy_policy": "",
         "custom_disclaimer": "",
-        "labels": [],
+        "labels": list[object](),
     }
     detail = controller_module.ApiProviderDetailResponse.model_validate(expected)
     return detail.model_dump(mode="json", by_alias=True), expected
 
 
-def _workflow_detail_response(controller_module: ModuleType) -> tuple[dict, dict]:
+def _workflow_detail_response(controller_module: ModuleType) -> tuple[dict[str, object], dict[str, object]]:
     tool_payload, tool_expected = _tool_response(controller_module, "workflow-tool")
-    expected = {
+    expected: dict[str, object] = {
         "name": "workflow-tool",
         "label": "Workflow Tool",
         "workflow_tool_id": "00000000-0000-0000-0000-000000000001",
         "workflow_app_id": "00000000-0000-0000-0000-000000000002",
         "icon": {"background": "#252525", "content": "tool"},
         "description": "description",
-        "parameters": [],
-        "output_schema": {},
+        "parameters": list[object](),
+        "output_schema": dict[str, object](),
         "tool": tool_expected,
         "synced": True,
         "privacy_policy": "",
@@ -1032,8 +1033,10 @@ def _workflow_detail_response(controller_module: ModuleType) -> tuple[dict, dict
     return detail.model_dump(mode="json"), expected
 
 
-def _tool_label_response(controller_module: ModuleType, name: str = "search") -> tuple[dict, dict]:
-    expected = {"name": name, "label": _i18n(name), "icon": "search"}
+def _tool_label_response(
+    controller_module: ModuleType, name: str = "search"
+) -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {"name": name, "label": _i18n(name), "icon": "search"}
     label = controller_module.ToolLabel.model_validate(expected)
     return label.model_dump(mode="json"), expected
 
@@ -1057,7 +1060,7 @@ def _invoke_oauth_start(
     *,
     query_string: str = "",
     provider: str = _OAUTH_PROVIDER_PATH,
-):
+) -> object:
     """Call ToolPluginOAuthApi.get bypassing decorators (matches the pattern
     used by test_builtin_provider_credentials_get_reads_repeated_include_ids)."""
     api = controller_module.ToolPluginOAuthApi()
@@ -1069,7 +1072,7 @@ def _invoke_oauth_start(
 
 
 @contextmanager
-def _mock_oauth_start_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_start_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Generator[MagicMock]:
     """Mock everything ToolPluginOAuthApi.get calls out to and capture the
     create_proxy_context kwargs so tests can assert on extra_data."""
     monkeypatch.setattr(
@@ -1098,7 +1101,7 @@ def _invoke_oauth_callback(
     *,
     stored_visibility: str | None,
     provider: str = _OAUTH_PROVIDER_PATH,
-):
+) -> object:
     api = controller_module.ToolOAuthCallback()
     ctx = {"user_id": "user-oauth", "tenant_id": "tenant-oauth", "plugin_id": "langgenius/github", "provider": "github"}
     if stored_visibility is not None:
@@ -1113,7 +1116,7 @@ def _invoke_oauth_callback(
 
 
 @contextmanager
-def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Generator[MagicMock]:
     """Mock everything ToolOAuthCallback.get calls out to and capture the
     add_builtin_tool_provider kwargs so tests can assert visibility."""
     monkeypatch.setattr(
@@ -1149,8 +1152,10 @@ class TestToolProvidersCases:
     @staticmethod
     @pytest.fixture
     def controller_module(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], sqlite_session_factory
-    ):
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> ModuleType:
         """
         Import the controller with auth decorators neutralized only during import.
 
@@ -1163,7 +1168,7 @@ class TestToolProvidersCases:
         global _CONTROLLER_MODULE
         if _CONTROLLER_MODULE is None:
 
-            def _noop(func):
+            def _noop(func: Callable[..., object]) -> Callable[..., object]:
                 return func
 
             patch_targets = [
@@ -1200,7 +1205,7 @@ class TestToolProvidersCases:
     @staticmethod
     def test_tool_provider_list_calls_service_with_query(
         app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-456")
 
@@ -1217,7 +1222,7 @@ class TestToolProvidersCases:
     @staticmethod
     def test_builtin_provider_add_passes_payload(
         app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         user = _mock_account()
         user.role = TenantAccountRole.ADMIN
         _set_current_account(monkeypatch, controller_module, user, "tenant-456")
@@ -1252,7 +1257,9 @@ class TestToolProvidersCases:
         )
 
     @staticmethod
-    def test_builtin_provider_tools_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_provider_tools_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account("user-tenant-789")
         _set_current_account(monkeypatch, controller_module, user, "tenant-789")
 
@@ -1272,7 +1279,9 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with("tenant-789", "my-provider")
 
     @staticmethod
-    def test_builtin_provider_info_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_provider_info_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account("user-tenant-9")
         _set_current_account(monkeypatch, controller_module, user, "tenant-9")
         service_payload, expected_response = _provider_entity_response(controller_module, "demo", "builtin")
@@ -1288,7 +1297,7 @@ class TestToolProvidersCases:
     @staticmethod
     def test_builtin_provider_info_uses_core_to_dict_tool_projection(
         app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         user = _mock_account("user-tenant-9")
         _set_current_account(monkeypatch, controller_module, user, "tenant-9")
         tool_parameter = ToolParameter(
@@ -1343,7 +1352,7 @@ class TestToolProvidersCases:
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+    ) -> None:
         user = _mock_account("user-tenant-cred")
         tenant = _persist_workspace(sqlite_session, user, "tenant-cred")
         credential = _provider_credential(
@@ -1386,7 +1395,7 @@ class TestToolProvidersCases:
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+    ) -> None:
         user = _mock_account("user-tenant-cred")
         tenant = _persist_workspace(sqlite_session, user, "tenant-cred")
         visible_credential = _provider_credential(
@@ -1425,7 +1434,9 @@ class TestToolProvidersCases:
         assert response[1]["from_other_member"] is True
 
     @staticmethod
-    def test_api_provider_remote_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_provider_remote_schema_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-10")
         openapi_schema = '{"openapi":"3.0.0","info":{"title":"Demo API","version":"1.0.0"},"paths":{}}'
@@ -1439,7 +1450,9 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with(user.id, "tenant-10", "https://example.com/")
 
     @staticmethod
-    def test_api_provider_list_tools_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_provider_list_tools_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-11")
         service_payload, expected_response = _tool_response(controller_module, "t")
@@ -1453,13 +1466,15 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with(user.id, "tenant-11", "foo")
 
     @staticmethod
-    def test_api_provider_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_provider_get(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-12")
         service_payload, expected_response = _api_provider_detail_response(controller_module)
         providers = {("tenant-12", "foo"): service_payload}
 
-        def get_api_tool_provider(user_id: str, tenant_id: str, provider: str, *, session: Session) -> dict:
+        def get_api_tool_provider(
+            user_id: str, tenant_id: str, provider: str, *, session: Session
+        ) -> dict[str, object]:
             """Serve the providers above; unknown ones raise like the real service."""
             if (tenant_id, provider) not in providers:
                 raise ValueError(f"you have not added provider {provider}")
@@ -1473,7 +1488,9 @@ class TestToolProvidersCases:
         assert resp == expected_response
 
     @staticmethod
-    def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_provider_credentials_schema_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account("user-tenant-13")
         _set_current_account(monkeypatch, controller_module, user, "tenant-13")
         service_payload, expected_response = _provider_config_response(controller_module)
@@ -1493,7 +1510,9 @@ class TestToolProvidersCases:
         service_mock.assert_called_once()
 
     @staticmethod
-    def test_workflow_provider_get_by_tool(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_workflow_provider_get_by_tool(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-wf")
         service_payload, expected_response = _workflow_detail_response(controller_module)
@@ -1512,7 +1531,9 @@ class TestToolProvidersCases:
         tool_service.assert_called_once_with(user.id, "tenant-wf", tool_id)
 
     @staticmethod
-    def test_workflow_provider_get_by_app(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_workflow_provider_get_by_app(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-wf2")
         service_payload, expected_response = _workflow_detail_response(controller_module)
@@ -1531,7 +1552,9 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with(user.id, "tenant-wf2", app_id)
 
     @staticmethod
-    def test_workflow_provider_list_tools(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_workflow_provider_list_tools(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-wf3")
         service_payload, expected_response = _tool_response(controller_module, "workflow-tool")
@@ -1546,7 +1569,7 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with(user.id, "tenant-wf3", tool_id)
 
     @staticmethod
-    def test_builtin_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_tools_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-bt")
 
@@ -1563,7 +1586,7 @@ class TestToolProvidersCases:
         assert resp == [expected_response]
 
     @staticmethod
-    def test_api_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_tools_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account("user-tenant-api")
         _set_current_account(monkeypatch, controller_module, user, "tenant-api")
 
@@ -1580,7 +1603,7 @@ class TestToolProvidersCases:
         assert resp == [expected_response]
 
     @staticmethod
-    def test_workflow_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_workflow_tools_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-wf4")
 
@@ -1597,7 +1620,7 @@ class TestToolProvidersCases:
         assert resp == [expected_response]
 
     @staticmethod
-    def test_tool_labels_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_tool_labels_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account("user-label")
         _set_current_account(monkeypatch, controller_module, user, "tenant-labels")
         service_payload, expected_response = _tool_label_response(controller_module, "a")
@@ -1612,8 +1635,8 @@ class TestToolProvidersCases:
 
     @staticmethod
     def test_resolve_identity_mode_none_keeps_current_when_enterprise(
-        controller_module, config_overrides: Callable[..., None]
-    ):
+        controller_module: ModuleType, config_overrides: Callable[..., None]
+    ) -> None:
         """None means 'leave unchanged' — fall back to the stored mode (update path)."""
         identity_mode = importlib.import_module("core.entities.mcp_provider").IdentityMode
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
@@ -1624,8 +1647,8 @@ class TestToolProvidersCases:
 
     @staticmethod
     def test_resolve_identity_mode_explicit_value_overrides_current(
-        controller_module, config_overrides: Callable[..., None]
-    ):
+        controller_module: ModuleType, config_overrides: Callable[..., None]
+    ) -> None:
         """An explicit value wins over the stored mode."""
         identity_mode = importlib.import_module("core.entities.mcp_provider").IdentityMode
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
@@ -1636,8 +1659,8 @@ class TestToolProvidersCases:
 
     @staticmethod
     def test_resolve_identity_mode_coerces_non_off_to_off_when_not_enterprise(
-        controller_module, config_overrides: Callable[..., None]
-    ):
+        controller_module: ModuleType, config_overrides: Callable[..., None]
+    ) -> None:
         """Gate: a non-EE deployment must never persist a non-OFF mode — the
         runtime won't forward, so the stored row must not imply it does."""
         identity_mode = importlib.import_module("core.entities.mcp_provider").IdentityMode
@@ -1653,8 +1676,8 @@ class TestToolProvidersCases:
 
     @staticmethod
     def test_resolve_identity_mode_off_is_passthrough_when_not_enterprise(
-        controller_module, config_overrides: Callable[..., None]
-    ):
+        controller_module: ModuleType, config_overrides: Callable[..., None]
+    ) -> None:
         """OFF is always fine — the gate only neutralizes non-OFF values."""
         identity_mode = importlib.import_module("core.entities.mcp_provider").IdentityMode
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
@@ -1675,7 +1698,7 @@ class TestToolProvidersCases:
         monkeypatch: pytest.MonkeyPatch,
         query_visibility: str,
         expected_stored: str,
-    ):
+    ) -> None:
         user = _mock_account("user-oauth")
         _set_current_account(monkeypatch, controller_module, user, "tenant-oauth")
 
@@ -1701,7 +1724,7 @@ class TestToolProvidersCases:
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         query_string: str,
-    ):
+    ) -> None:
         """Missing, partial_members (rejected for plugin creds), and garbage inputs
         all collapse to only_me — OAuth tokens are personal by default."""
         user = _mock_account("user-oauth-fallback")
@@ -1762,10 +1785,11 @@ class TestToolProvidersCases:
         monkeypatch: pytest.MonkeyPatch,
         stored: str,
         expected: str,
-    ):
+    ) -> None:
         with _mock_oauth_callback_deps(controller_module, monkeypatch) as add_provider:
             response = _invoke_oauth_callback(controller_module, app, stored_visibility=stored)
 
+        assert isinstance(response, Response)
         assert response.status_code == 302
         assert response.location == (
             f"{controller_module.dify_config.CONSOLE_WEB_URL}/oauth-callback?connection_id=oauth-credential-1"
@@ -1782,7 +1806,7 @@ class TestToolProvidersCases:
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         stored: str | None,
-    ):
+    ) -> None:
         """Older proxy contexts (pre-feature) and anything unexpected must default
         to only_me — matches the safe-default we apply on the start endpoint."""
         with _mock_oauth_callback_deps(controller_module, monkeypatch) as add_provider:
