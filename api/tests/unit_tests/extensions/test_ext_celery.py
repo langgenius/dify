@@ -591,7 +591,7 @@ class TestCelerySslCases:
                 assert result["ssl_ca_certs"] == "/path/to/ca.crt"
 
         def test_get_celery_ssl_options_with_invalid_cert_reqs(self) -> None:
-            """Test SSL options with invalid cert requirement defaults to CERT_NONE."""
+            """Test SSL options with invalid cert requirement fails instead of defaulting to CERT_NONE."""
             mock_config = MagicMock()
             mock_config.CELERY_BROKER_URL = "redis://localhost:6379/0"
             mock_config.REDIS_SSL_CERT_REQS = "INVALID_VALUE"
@@ -602,9 +602,8 @@ class TestCelerySslCases:
             with patch("extensions.ext_celery.dify_config", mock_config):
                 from extensions.ext_celery import get_celery_ssl_options
 
-                result = get_celery_ssl_options()
-                assert result is not None
-                assert result["ssl_cert_reqs"] == ssl.CERT_NONE  # Should default to CERT_NONE
+                with pytest.raises(ValueError, match="REDIS_SSL_CERT_REQS"):
+                    get_celery_ssl_options()
 
         def test_celery_init_applies_ssl_to_broker_and_backend(self) -> None:
             """Test that SSL options are applied to both broker and backend when using Redis."""

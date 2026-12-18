@@ -1,6 +1,7 @@
 import ssl
 from collections.abc import Callable
 
+import pytest
 import socketio
 
 from configs import dify_config
@@ -36,6 +37,13 @@ def test_build_redis_options_includes_tls_options_for_rediss(config_overrides: C
     assert options["ssl_ca_certs"] == "/ca.pem"
     assert options["ssl_certfile"] == "/cert.pem"
     assert options["ssl_keyfile"] == "/key.pem"
+
+
+def test_build_redis_options_rejects_invalid_cert_reqs(config_overrides: Callable[..., None]) -> None:
+    config_overrides(REDIS_SSL_CERT_REQS="cert_required")
+
+    with pytest.raises(ValueError, match="REDIS_SSL_CERT_REQS"):
+        ext_socketio._build_redis_options("rediss://redis.example.com:6380/3")
 
 
 def test_build_redis_options_omits_socket_timeout(config_overrides: Callable[..., None]) -> None:
