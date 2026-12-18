@@ -784,6 +784,7 @@ source_modules =
     services.account_initialization_service
     services.account_integration_service
     services.account.login_service
+    services.account.managed_service
     services.account.oauth_service
     services.account_password_service
     services.account_ports

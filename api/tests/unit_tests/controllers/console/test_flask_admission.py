@@ -26,7 +26,7 @@ from services.billing_client import billing, saas
 from services.entities.account_activation_entities import InvitationToken
 from services.entities.account_login_entities import LoginMode
 from services.workspace import gateways
-from services.workspace.contracts import CreatedWorkspace
+from services.workspace.contracts import CreatedWorkspace, WorkspaceOwnerByEmail
 from tests.helpers.billing_builders import subscription_info
 from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
@@ -184,7 +184,7 @@ def test_cloud_invitation_sign_in_provisions_personal_workspace_only_when_allowe
     app, account_domain = cloud_console
     config_overrides(ALLOW_CREATE_WORKSPACE=allow_create_workspace)
     inviter = account_domain.accounts.create_account("owner@example.com", "Owner", "en-US")
-    team = account_domain.provisioning.create(name="Team", owner_email=inviter.email)
+    team = account_domain.provisioning.create(name="Team", owner=WorkspaceOwnerByEmail(inviter.email))
     invitee = account_domain.accounts.create_account(
         "invitee@example.com", "Invitee", "en-US", password=PASSWORD, status=AccountStatus.UNINITIALIZED.value
     )

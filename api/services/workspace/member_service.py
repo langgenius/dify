@@ -277,12 +277,16 @@ class WorkspaceMemberService:
             raise AccountNotFoundError()
         if role == TenantAccountRole.OWNER and self._workspaces.owner_id(workspace_id) is not None:
             raise WorkspaceAlreadyHasOwnerError("Tenant already has an owner.")
-        membership = self._workspaces.upsert_member(
-            workspace_id=workspace_id,
-            account_id=account_id,
-            role=role,
-            actor_account_id=operator_account_id,
-        )
+        try:
+            membership = self._workspaces.upsert_member(
+                workspace_id=workspace_id,
+                account_id=account_id,
+                role=role,
+                actor_account_id=operator_account_id,
+            )
+        except MemberNotInTenantError as error:
+            # The account was deleted after the check above.
+            raise AccountNotFoundError() from error
         self._access.membership_changed(membership, operator_account_id)
         return WorkspaceMembership(workspace_id, account_id, role.value)
 
@@ -389,7 +393,6 @@ class InvitedAccountRegistration(Protocol):
         status: str,
         is_setup: bool,
         create_workspace_required: bool,
-        check_normalized_email: bool,
     ) -> AccountSnapshot: ...
 
 
@@ -639,7 +642,6 @@ class WorkspaceInvitationService:
                 status="pending",
                 is_setup=True,
                 create_workspace_required=False,
-                check_normalized_email=True,
             )
             if rbac_enabled:
                 self._members.join_member(

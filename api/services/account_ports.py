@@ -42,6 +42,16 @@ class AccountRepository(Protocol):
 
     def update_password(self, account_id: str, password: AccountPasswordDigest) -> AccountSnapshot | None: ...
 
+    def reset_forgotten_password(
+        self, account_id: str, password: AccountPasswordDigest, *, expected_email: str
+    ) -> AccountSnapshot | None:
+        """Replace the password only while the account still has ``expected_email`` in any letter case.
+
+        Returns None without writing when the account is gone or its email changed after the reset
+        was verified, so a verified address can no longer reset an account that moved away from it.
+        """
+        ...
+
     def initialize(
         self,
         account_id: str,
@@ -63,7 +73,13 @@ class AccountIntegrationRepository(Protocol):
 
     def list_for_account(self, account_id: str) -> list[AccountIntegrationSnapshot]: ...
 
-    def link(self, account_id: str, *, provider: str, open_id: str) -> None: ...
+    def link(self, account_id: str, *, expected_email: str, provider: str, open_id: str) -> bool:
+        """Bind the identity while the account still has ``expected_email``, under its row lock.
+
+        Returns False without writing when the account is gone or its email changed after the caller
+        resolved it, so a binding an email change removed is never recreated.
+        """
+        ...
 
 
 class AccountWorkspaceMembershipQuery(Protocol):
@@ -116,6 +132,12 @@ class AccountPasswordHasher(Protocol):
     def verify(self, password: str, *, password_hash: str, password_salt: str) -> bool: ...
 
     def hash(self, password: str) -> AccountPasswordDigest: ...
+
+
+class AccountPasswordGenerator(Protocol):
+    def generate(self) -> str:
+        """Return a new random password that ``AccountPasswordHasher.hash`` accepts."""
+        ...
 
 
 class AccountDeletionVerificationGateway(Protocol):

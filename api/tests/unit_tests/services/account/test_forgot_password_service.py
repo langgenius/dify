@@ -64,10 +64,14 @@ class FakeAccounts:
         self.requested_emails.append(email)
         return self.account
 
-    def update_password(self, account_id: str, password: AccountPasswordDigest) -> AccountSnapshot | None:
+    def reset_forgotten_password(
+        self, account_id: str, password: AccountPasswordDigest, *, expected_email: str
+    ) -> AccountSnapshot | None:
         self.updated = (account_id, password)
         if self.update_error is not None:
             raise self.update_error
+        if self.account is None or self.account.email.lower() != expected_email.lower():
+            return None
         return self.account if self.update_succeeds else None
 
 

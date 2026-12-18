@@ -419,3 +419,25 @@ class TestPersistActivation:
         assert membership is not None
         assert membership.role == TenantAccountRole.EDITOR
         assert membership.current is True
+
+
+# spec: account-email-identity/a-ban-outlasts-sign-in-onboarding-and-invitations
+@pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED])
+def test_accepting_an_invitation_never_revives_a_disabled_account(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], status: AccountStatus
+) -> None:
+    account, _ = _persist_invitation_state(sqlite_session)
+    account.status = status
+    sqlite_session.commit()
+
+    SQLAlchemyAccountActivationRepository(sqlite_session_factory).activate(
+        _invitation(),
+        role="admin",
+        setup=AccountSetup(name="Invitee", interface_language="en-US", timezone="UTC"),
+    )
+
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.status == status
+    assert persisted.initialized_at is None

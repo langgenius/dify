@@ -487,6 +487,7 @@ def test_workspace_provisioning_rejects_missing_account(
         (AccountStatus.ACTIVE, True, RefreshAccountStatus.READY),
         (AccountStatus.ACTIVE, False, RefreshAccountStatus.NOT_FOUND),
         (AccountStatus.BANNED, False, RefreshAccountStatus.BANNED),
+        (AccountStatus.CLOSED, True, RefreshAccountStatus.NOT_FOUND),
     ],
 )
 def test_refresh_preparation_gateway_owns_account_state_query(

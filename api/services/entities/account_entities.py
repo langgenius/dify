@@ -160,6 +160,7 @@ class AccountInitializationStatus(StrEnum):
     ACCOUNT_NOT_FOUND = "account_not_found"
     ALREADY_INITIALIZED = "already_initialized"
     INVALID_INVITATION = "invalid_invitation"
+    ACCOUNT_DISABLED = "account_disabled"
 
 
 @dataclass(frozen=True, slots=True)

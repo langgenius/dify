@@ -6,12 +6,13 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from constants.languages import languages
+from constants.languages import language_timezone_mapping, languages
 from enums import DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now, utc_now
-from libs.helper import RateLimiter
+from libs.helper import RateLimiter, timezone
+from libs.helper import email as validate_email_address
 from libs.oauth import GitHubOAuth, GoogleOAuth
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
@@ -71,6 +72,7 @@ from services.account.login_adapters import (
     TurnstileHumanVerificationGateway,
 )
 from services.account.login_service import ConsoleAuthenticationService
+from services.account.managed_service import ManagedAccountService
 from services.account.oauth_adapters import (
     AccountActivationOAuthInvitationGateway,
     AccountLifecycleOAuthRegistrationGateway,
@@ -96,7 +98,7 @@ from services.account_deletion_service import AccountDeletionService
 from services.account_education_service import AccountEducationService
 from services.account_initialization_service import AccountInitializationService
 from services.account_integration_service import AccountIntegrationService
-from services.account_password_hasher import DefaultAccountPasswordHasher
+from services.account_password_hasher import DefaultAccountPasswordGenerator, DefaultAccountPasswordHasher
 from services.account_password_service import AccountPasswordService
 from services.account_profile_service import AccountProfileService
 from services.system_feature_service import SystemFeatureService
@@ -123,6 +125,7 @@ class AccountServices:
     profile: AccountProfileService
     lifecycle: AccountService
     identity: AccountIdentityGateway
+    managed: ManagedAccountService
 
 
 def _build_account_oauth_service(
@@ -201,8 +204,9 @@ def build_account_services(
         deployment_edition=deployment_edition
     )
     turnstile_enabled = SystemFeatureService.uses_console_signin_turnstile(deployment_edition=deployment_edition)
+    login_security = RedisConsoleAuthSecurityGateway(redis=redis)
     lifecycle = AccountService(
-        security=RedisConsoleAuthSecurityGateway(redis=redis),
+        security=login_security,
         accounts=accounts,
         policies=DeploymentAccountLifecyclePolicy(),
         passwords=passwords,
@@ -231,6 +235,19 @@ def build_account_services(
         lifecycle=lifecycle,
         activation=activation,
         identity=AccountIdentityGateway(accounts=accounts, redis=redis),
+        # Built without registration, seat, freeze, default-workspace or deletion-sync policies:
+        # Dify Enterprise applies its own admission before it calls these use cases.
+        managed=ManagedAccountService(
+            accounts=accounts,
+            passwords=passwords,
+            password_generator=DefaultAccountPasswordGenerator(),
+            login_failures=login_security,
+            supported_languages=languages,
+            default_timezones=language_timezone_mapping,
+            validate_email=validate_email_address,
+            validate_timezone=timezone,
+            now=naive_utc_now,
+        ),
         access=AccountAccessService(
             accounts=accounts,
             workspaces=workspace_repository,

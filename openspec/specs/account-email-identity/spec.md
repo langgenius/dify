@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define when two email addresses identify the same Dify account, how sign-in and email changes resolve an address to an account, and how an operator repairs the stored equivalence value for existing accounts. Workspace invitations are specified in [Workspace Members](../workspace-members/spec.md).
+Define when two email addresses identify the same Dify account, how account creation, sign-in and email changes resolve an address to an account, how account status changes stay consistent, how Dify Enterprise changes accounts through Dify, and how an operator repairs the stored equivalence value for existing accounts. Workspace invitations are specified in [Workspace Members](../workspace-members/spec.md).
 
 ## Requirements
 
@@ -40,9 +40,9 @@ Every account SHALL store a normalized value of its email, and two addresses SHA
 - **WHEN** it is normalized again
 - **THEN** the value is unchanged
 
-### Requirement: Other services that write accounts follow the same rule
+### Requirement: Dify publishes the normalization acceptance cases
 
-Dify publishes the acceptance cases of the normalization rule as a machine-readable list of input and expected value. Any change to the rule SHALL add acceptance cases that cover it. A service that writes Dify accounts directly SHALL produce the expected value for every acceptance case, so that Dify recognizes the accounts it writes.
+Dify publishes the acceptance cases of the normalization rule as a machine-readable list of input and expected value. Any change to the rule SHALL add acceptance cases that cover it.
 
 #### Scenario: Dify produces every published acceptance case
 
@@ -50,11 +50,25 @@ Dify publishes the acceptance cases of the normalization rule as a machine-reada
 - **WHEN** Dify normalizes each input
 - **THEN** each result equals its expected value
 
-#### Scenario: EE - Accounts written by Dify Enterprise are found by equivalent addresses
+### Requirement: Every new account needs an unused address
 
-- **GIVEN** an account that Dify Enterprise created or renamed
-- **WHEN** Dify looks up an address equivalent to that account's email
-- **THEN** Dify finds that account instead of treating the address as new
+Creating an account SHALL be refused when another account already holds the address: the same address, an equivalent address, or a letter-case variant on an account whose normalized value is not filled yet. This SHALL hold for every way an account is created.
+
+#### Scenario: Every new account needs an unused address
+
+- **GIVEN** an account holding an address, or a letter-case variant of it with no normalized value stored
+- **WHEN** an account is created with that address, an equivalent address or a letter-case variant
+- **THEN** the creation is refused as an address in use and no account is written
+
+### Requirement: A ban outlasts sign-in, onboarding and invitations
+
+Signing in, finishing onboarding and accepting a workspace invitation SHALL never make a banned or closed account active. Signing in to a banned or closed account SHALL record nothing. Only restoring a banned account SHALL make it active again, and a closed account SHALL never become active.
+
+#### Scenario: A ban outlasts sign-in, onboarding and invitations
+
+- **GIVEN** a banned or closed account
+- **WHEN** it signs in, finishes onboarding or accepts a workspace invitation
+- **THEN** its status, last sign-in and initialization time are unchanged
 
 ### Requirement: Resolve an address to one account
 
@@ -115,3 +129,61 @@ An operator command SHALL recompute the normalized value of every account. Witho
 - **GIVEN** an account whose email changes after the command reads it
 - **WHEN** the command applies its changes
 - **THEN** that account is not overwritten and is reported as skipped
+
+### Requirement: Dify Enterprise changes accounts through Dify's account rules
+
+Dify Enterprise SHALL create, change, sign in, resolve and delete Dify accounts only through Dify's inner account endpoints, after it applies its own admission checks. Dify SHALL validate every field, derive every stored value, and apply the same address, status and password rules as its own flows. A failed request SHALL write nothing and SHALL answer a stable error code. A created account is initialized. Its status SHALL be active, pending or banned at creation; afterwards an administrator SHALL only make it active or banned. Making a pending or uninitialized account active SHALL initialize it.
+
+#### Scenario: EE - Accounts written by Dify Enterprise are found by equivalent addresses
+
+- **GIVEN** an account that Dify Enterprise created or renamed
+- **WHEN** Dify looks up an address equivalent to that account's email
+- **THEN** Dify finds that account instead of treating the address as new
+
+#### Scenario: EE - Creating an account with an address in use is refused
+
+- **GIVEN** an account holding an address
+- **WHEN** Dify Enterprise creates an account with that address, an equivalent address or a letter-case variant of a legacy account
+- **THEN** the creation is refused as an address in use
+
+#### Scenario: EE - Changing an email beyond letter case drops linked sign-ins
+
+- **GIVEN** an account with a linked third-party sign-in
+- **WHEN** Dify Enterprise changes its email to a different address, or only changes the letter case
+- **THEN** a different address drops the linked sign-in, and a letter-case change keeps it
+
+#### Scenario: EE - Administrators ban and restore accounts
+
+- **GIVEN** an active, banned or closed account
+- **WHEN** Dify Enterprise asks for banned or active
+- **THEN** an active account is banned, a banned account is restored to active, and a closed account stays closed, refusing active
+
+#### Scenario: EE - A replaced password clears the sign-in lockout
+
+- **GIVEN** an account locked out after failed password sign-ins
+- **WHEN** Dify Enterprise replaces its password, with or without an email change
+- **THEN** the lockout is cleared for the previous and the new address
+
+#### Scenario: EE - A generated password is returned only when asked
+
+- **GIVEN** a request that asks Dify to generate the password
+- **WHEN** the account is created or its password replaced
+- **THEN** only the hash is stored, and the password is returned once only when the request asked to see it
+
+#### Scenario: EE - Single sign-on refuses banned and closed accounts
+
+- **GIVEN** a banned or closed account
+- **WHEN** Dify Enterprise completes a single sign-on for it
+- **THEN** the sign-on is refused and nothing is recorded; for any other account the sign-in time and address are recorded and a pending account becomes active
+
+#### Scenario: EE - Single sign-on resolves an address to one account
+
+- **GIVEN** accounts with the exact address, equivalent addresses and legacy letter-case variants
+- **WHEN** Dify Enterprise resolves an address
+- **THEN** the exact address wins, then the oldest equivalent account, then the oldest letter-case variant, and listing the matches returns every holder oldest first
+
+#### Scenario: EE - Workspace owners cannot be deleted
+
+- **GIVEN** an account that owns a workspace
+- **WHEN** Dify Enterprise deletes it
+- **THEN** the deletion is refused; a member account is deleted with its memberships and linked sign-ins, each workspace owner receives the apps and datasets it maintained, and the workspaces it left are returned

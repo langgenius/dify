@@ -23,11 +23,10 @@ from models.account import (
     TenantPluginAutoUpgradeStrategySetting,
     TenantStatus,
 )
-from models.dataset import Dataset
-from models.model import App
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
+from repositories.workspace.member_resources import hand_off_removed_member_resources, lock_workspace_owner
 from services.account.contracts import AccountCreation
 from services.account.login_service import ConsoleAuthWorkspaceQuery
 from services.account_ports import AccountWorkspaceMembershipQuery, AccountWorkspaceSnapshotQuery
@@ -647,7 +646,9 @@ class WorkspaceRepository(
         actor_account_id: str | None = None,
     ) -> WorkspaceMemberWrite:
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            # The account row lock makes a concurrent account deletion finish first, so no membership
+            # is written for an account that no longer exists.
+            account = session.scalar(select(Account).where(Account.id == account_id).with_for_update())
             if account is None:
                 raise MemberNotInTenantError("Member not in tenant.")
             membership = session.scalar(
@@ -740,44 +741,15 @@ class WorkspaceRepository(
             if membership.role == TenantAccountRole.OWNER:
                 raise NoPermissionError("The workspace owner cannot be removed.")
 
-            owner_ids = tuple(
-                session.scalars(
-                    select(TenantAccountJoin.account_id)
-                    .where(
-                        TenantAccountJoin.tenant_id == workspace_id,
-                        TenantAccountJoin.role == TenantAccountRole.OWNER,
-                    )
-                    .order_by(TenantAccountJoin.id)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
-                )
-            )
-            if len(owner_ids) != 1:
+            owner_id = lock_workspace_owner(session, workspace_id)
+            if owner_id is None:
                 raise ValueError(f"Workspace owner not found for tenant {workspace_id}.")
-            owner_id = owner_ids[0]
-            session.execute(
-                update(App)
-                .where(App.tenant_id == workspace_id, App.maintainer == account_id)
-                .values(maintainer=owner_id)
-            )
-            session.execute(
-                update(Dataset)
-                .where(Dataset.tenant_id == workspace_id, Dataset.maintainer == account_id)
-                .values(maintainer=owner_id)
-            )
-            from services.knowledge_fs.membership_changes import (
-                KnowledgeFSWorkspaceMembershipChange,
-                apply_workspace_membership_change,
-            )
-
-            apply_workspace_membership_change(
-                session=session,
-                tenant_id=workspace_id,
+            hand_off_removed_member_resources(
+                session,
+                workspace_id=workspace_id,
+                account_id=account_id,
+                owner_id=owner_id,
                 actor_account_id=operator_account_id,
-                account_ids=(account_id,),
-                change=KnowledgeFSWorkspaceMembershipChange.MEMBER_REMOVED,
-                removed_account_id=account_id,
-                replacement_owner_account_id=owner_id,
             )
             session.delete(membership)
             return WorkspaceMemberRemoval(account_id, account.email)

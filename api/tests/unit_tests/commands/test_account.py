@@ -53,6 +53,35 @@ def test_reset_email_does_not_swallow_keyboard_interrupt(
     assert "Invalid email" not in result.output
 
 
+@pytest.mark.parametrize(
+    ("new_email", "message", "stored_email"),
+    [
+        ("JohnDoe+ops@gmail.com", "Email already in use", "a@example.com"),
+        ("b@example.com", "Email updated successfully", "b@example.com"),
+    ],
+)
+def test_reset_email_refuses_an_address_another_account_holds(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    account_application_services: ApplicationServices,
+    new_email: str,
+    message: str,
+    stored_email: str,
+) -> None:
+    sqlite_session.add(Account(name="Command User", email="a@example.com", normalized_email="a@example.com"))
+    sqlite_session.add(Account(name="Other", email="john.doe@gmail.com", normalized_email="johndoe@gmail.com"))
+    sqlite_session.commit()
+    monkeypatch.setattr("commands.account.application_services", lambda: account_application_services)
+
+    result = CliRunner().invoke(
+        reset_email, ["--email", "a@example.com", "--new-email", new_email, "--email-confirm", new_email]
+    )
+
+    assert message in result.output
+    sqlite_session.expire_all()
+    assert sqlite_session.scalar(select(Account.email).where(Account.name == "Command User")) == stored_email
+
+
 def _seed_backfill_accounts(session_factory: sessionmaker[Session]) -> dict[str, str]:
     accounts = {
         "null": Account(name="Null", email="John.Doe@Gmail.com"),

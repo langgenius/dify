@@ -263,7 +263,6 @@ class AccountLifecycleOAuthRegistrationGateway(OAuthAccountRegistrationGateway):
                 password=None,
                 timezone=registration.timezone,
                 ip_address=registration.ip_address,
-                check_normalized_email=True,
                 status=(
                     "uninitialized"
                     if registration.mode == LoginMode.END_USER or self._defer_workspace_creation

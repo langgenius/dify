@@ -49,8 +49,6 @@ class AccountLifecycleStore(Protocol):
 
     def update_password(self, account_id: str, password: AccountPasswordDigest) -> AccountSnapshot | None: ...
 
-    def set_email(self, account_id: str, email: str) -> None: ...
-
 
 class AccountLifecyclePolicy(Protocol):
     def is_registration_allowed(self) -> bool: ...
@@ -128,9 +126,6 @@ class AccountService:
             raise AccountNotFoundError()
         self.reset_login_failures(email)
 
-    def set_email(self, account_id: str, email: str) -> None:
-        self._accounts.set_email(account_id, email)
-
     def create_account(
         self,
         email: str,
@@ -141,7 +136,6 @@ class AccountService:
         is_setup: bool = False,
         timezone: str | None = None,
         ip_address: str | None = None,
-        check_normalized_email: bool = False,
         *,
         status: str = "active",
         initialized: bool = False,
@@ -149,7 +143,7 @@ class AccountService:
     ) -> AccountSnapshot:
         if not self._policies.is_registration_allowed() and not is_setup:
             raise AccountNotFoundError("Account registration is disabled.")
-        if check_normalized_email and self._accounts.normalized_email_exists(email):
+        if self._accounts.normalized_email_exists(email):
             raise AccountNormalizedEmailAlreadyInUseError("An account with an equivalent email already exists.")
         if not self._policies.has_account_capacity():
             raise SeatsLimitExceededError("licensed seats limit exceeded")
@@ -175,7 +169,6 @@ class AccountService:
                 timezone=resolved_timezone,
                 password=self._passwords.hash(password) if password else None,
                 ip_address=ip_address,
-                check_normalized_email=check_normalized_email,
                 status=status,
                 initialized_at=self._now() if initialized else None,
                 id=account_id or str(uuid4()),
@@ -190,11 +183,10 @@ class AccountService:
         password: str | None = None,
         timezone: str | None = None,
         ip_address: str | None = None,
-        check_normalized_email: bool = False,
     ) -> AccountSnapshot:
         if not self._policies.is_registration_allowed():
             raise AccountNotFoundError("Account registration is disabled.")
-        if check_normalized_email and self._accounts.normalized_email_exists(email):
+        if self._accounts.normalized_email_exists(email):
             raise AccountNormalizedEmailAlreadyInUseError("An account with an equivalent email already exists.")
         if not self._policies.has_account_capacity():
             raise SeatsLimitExceededError("licensed seats limit exceeded")
@@ -224,7 +216,6 @@ class AccountService:
                 timezone=resolved_timezone,
                 password=self._passwords.hash(password) if password else None,
                 ip_address=ip_address,
-                check_normalized_email=check_normalized_email,
             )
         )
         account = self._accounts.get(account_id)
@@ -243,7 +234,6 @@ class AccountService:
         create_workspace_required: bool = True,
         timezone: str | None = None,
         ip_address: str | None = None,
-        check_normalized_email: bool = True,
     ) -> AccountSnapshot:
         try:
             account = self.create_account(
@@ -254,7 +244,6 @@ class AccountService:
                 is_setup=is_setup,
                 timezone=timezone,
                 ip_address=ip_address,
-                check_normalized_email=check_normalized_email,
                 status=status or "active",
                 initialized=True,
             )

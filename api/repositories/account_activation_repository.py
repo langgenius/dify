@@ -6,6 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.accounts.account_status import AccountState, is_disabled
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from services.account_activation_service import AccountActivationRepository, ActivationCommitOutcomeUnknownError
@@ -118,7 +119,9 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
                 account.interface_language = setup.interface_language
                 account.timezone = setup.timezone
                 account.interface_theme = "light"
-            if setup is not None or account.status == AccountStatus.UNINITIALIZED:
+            # Accepting an invitation never revives a banned or closed account.
+            disabled = is_disabled(AccountState(account.status.value))
+            if not disabled and (setup is not None or account.status == AccountStatus.UNINITIALIZED):
                 account.status = AccountStatus.ACTIVE
                 account.initialized_at = naive_utc_now()
 

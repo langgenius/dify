@@ -42,15 +42,19 @@ def apply_workspace_membership_change(
     *,
     session: Session,
     tenant_id: str,
-    actor_account_id: str,
+    actor_account_id: str | None,
     account_ids: Sequence[str],
     change: KnowledgeFSWorkspaceMembershipChange,
     removed_account_id: str | None = None,
     replacement_owner_account_id: str | None = None,
 ) -> None:
-    """Advance every Space epoch and append revokes in the caller's membership transaction."""
+    """Advance every Space epoch and append revokes in the caller's membership transaction.
+
+    ``actor_account_id`` is None when no Dify account requested the change, such as a Dify Enterprise
+    administrator deleting an account; the revoke and grant records then name no actor.
+    """
     normalized_tenant_id = _identifier(tenant_id, "tenant_id")
-    normalized_actor_id = _identifier(actor_account_id, "actor_account_id")
+    normalized_actor_id = _optional_identifier(actor_account_id, "actor_account_id")
     normalized_accounts = tuple(dict.fromkeys(_identifier(value, "account_id") for value in account_ids))
     if not normalized_accounts:
         raise KnowledgeFSMembershipChangeInvariantError("Membership change requires an affected account")
@@ -191,7 +195,7 @@ def _remove_space_member(
     space: KnowledgeFSControlSpace,
     removed_account_id: str,
     replacement_owner_account_id: str,
-    actor_account_id: str,
+    actor_account_id: str | None,
 ) -> bool:
     permissions = {
         permission.account_id: permission

@@ -184,5 +184,5 @@ class AccountForgotPasswordService:
             raise AccountNotFoundError
 
         password = self._passwords.hash(new_password)
-        if self._accounts.update_password(account.id, password) is None:
+        if self._accounts.reset_forgotten_password(account.id, password, expected_email=token_data.email) is None:
             raise AccountNotFoundError

@@ -10,7 +10,9 @@ from extensions.ext_application_services import application_services
 from libs.helper import email as email_validate
 from libs.password import password_pattern, valid_password
 from models.account import Account
+from services.account.managed_service import ManagedAccountChanges
 from services.account_email import normalize_email
+from services.account_errors import AccountEmailAlreadyInUseError
 
 
 @click.command("reset-password", help="Reset the account password.")
@@ -69,7 +71,13 @@ def reset_email(email, new_email, email_confirm):
         click.echo(click.style(f"Invalid email: {new_email}", fg="red"))
         return
 
-    application_services().accounts.lifecycle.set_email(account.id, normalized_new_email)
+    try:
+        application_services().accounts.managed.apply_changes(
+            account.id, ManagedAccountChanges(email=normalized_new_email)
+        )
+    except AccountEmailAlreadyInUseError:
+        click.echo(click.style(f"Email already in use: {new_email}", fg="red"))
+        return
     click.echo(click.style("Email updated successfully.", fg="green"))
 
 

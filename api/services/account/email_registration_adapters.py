@@ -225,7 +225,6 @@ class AccountLifecycleRegistrationGateway(AccountRegistrationGateway):
                     interface_language=interface_language,
                     timezone=timezone,
                     ip_address=ip_address,
-                    check_normalized_email=True,
                     status="uninitialized",
                 )
             else:
@@ -236,7 +235,6 @@ class AccountLifecycleRegistrationGateway(AccountRegistrationGateway):
                     interface_language=interface_language,
                     timezone=timezone,
                     ip_address=ip_address,
-                    check_normalized_email=True,
                 )
         except SeatsLimitExceededError as exc:
             raise EmailRegistrationSeatsLimitError from exc

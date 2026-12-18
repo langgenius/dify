@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Never, Protocol
 
 from constants.languages import get_valid_language, language_timezone_mapping
+from domain.accounts.account_status import AccountState
 from services import account_errors
 from services.account_ports import AccountPasswordHasher
 from services.entities.account_entities import AccountSessionTokens, AccountSnapshot
@@ -120,7 +121,6 @@ class AccountOnlyRegistrationGateway(Protocol):
         interface_language: str,
         timezone: str,
         ip_address: str,
-        check_normalized_email: bool,
         status: str,
         initialized: bool,
     ) -> AccountSnapshot: ...
@@ -357,7 +357,7 @@ class ConsoleAuthenticationService:
 
         self._ensure_email_eligible(normalized_email, command.ip_address)
         account = self._preferred_account(command.email)
-        self._ensure_account_not_banned(account, normalized_email, command.ip_address)
+        self._ensure_account_can_sign_in(account, normalized_email, command.ip_address)
         invitation = self._resolve_invitation(command.email, command.invite_token, command.ip_address)
         if invitation is not None and (account is None or account.id != invitation.account_id):
             raise account_errors.InvalidInvitationError
@@ -392,7 +392,6 @@ class ConsoleAuthenticationService:
                         interface_language=interface_language,
                         timezone=timezone,
                         ip_address=command.ip_address,
-                        check_normalized_email=True,
                         status="uninitialized",
                         initialized=False,
                     )
@@ -471,6 +470,7 @@ class ConsoleAuthenticationService:
         activate_pending_account = account.status == "pending"
         return PasswordLoginCompletion(
             account_id=account.id,
+            verified_password_hash=account.password_hash,
             password=password_update,
             activate_pending_account=activate_pending_account,
             initialized_at=self._now() if activate_pending_account else None,
@@ -563,6 +563,22 @@ class ConsoleAuthenticationService:
             reason=LoginFailureReason.ACCOUNT_IN_FREEZE,
             ip_address=ip_address,
         )
+
+    def _ensure_account_can_sign_in(
+        self,
+        account: LoginAccountSnapshot | None,
+        email: str,
+        ip_address: str,
+    ) -> None:
+        """Refuse a closed account as missing and a banned account as banned, before any side effect."""
+        if account is not None and account.status == AccountState.CLOSED:
+            self._fail(
+                account_errors.AccountNotFoundError(),
+                email=email,
+                reason=LoginFailureReason.ACCOUNT_NOT_FOUND,
+                ip_address=ip_address,
+            )
+        self._ensure_account_not_banned(account, email, ip_address)
 
     def _ensure_account_not_banned(
         self,

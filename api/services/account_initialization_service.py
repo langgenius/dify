@@ -6,6 +6,7 @@ from datetime import datetime
 from machinery.context import RequestContext
 from services.account_errors import (
     AccountAlreadyInitializedError,
+    AccountBannedError,
     AccountNotFoundError,
     InvalidInvitationCodeError,
     MissingInvitationCodeError,
@@ -57,6 +58,8 @@ class AccountInitializationService:
             raise AccountAlreadyInitializedError
         if result.status == AccountInitializationStatus.INVALID_INVITATION:
             raise InvalidInvitationCodeError
+        if result.status == AccountInitializationStatus.ACCOUNT_DISABLED:
+            raise AccountBannedError
         if result.account is None:
             raise RuntimeError("Account repository returned an initialized result without an account")
         return result.account

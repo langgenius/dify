@@ -7,7 +7,7 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 from redis import RedisError
-from sqlalchemy import event, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums import DeploymentEdition
@@ -169,6 +169,30 @@ class TestMemberServiceCases:
             _member_service_TenantAccountRole.NORMAL if existing_member else None
         )
         account_domain.access.membership_changed.assert_not_called()
+
+    @staticmethod
+    def test_join_of_an_account_deleted_after_the_check_reports_it_missing(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        account = account_domain.accounts.create_account("leaving@example.com", "Leaving", "en-US")
+        monkeypatch.setattr(account_domain.repository, "get", lambda _account_id: account)
+        sqlite_session.execute(delete(Account).where(Account.id == account.id))
+        sqlite_session.commit()
+
+        with pytest.raises(AccountNotFoundError):
+            account_domain.members.join_member(
+                workspace_id=workspace_id,
+                account_id=account.id,
+                email=account.email,
+                role=_member_service_TenantAccountRole.NORMAL,
+                operator_account_id=owner_id,
+            )
+
+        assert account_domain.members.get_role(workspace_id, account.id) is None
 
     @staticmethod
     @pytest.mark.parametrize("status", ["pending", "active"])
@@ -561,7 +585,9 @@ class TestMemberServiceCases:
         account_domain.delivery.list_pending.return_value = (invitation,)
         assert account_domain.invitations.list_pending(owner) == (invitation,)
 
-        account_domain.accounts.set_email(account.id, "updated@example.com")
+        account_domain.repository.reset_email(
+            account.id, expected_old_email="previous@example.com", new_email="updated@example.com"
+        )
 
         assert account_domain.invitations.list_pending(owner) == ()
 
