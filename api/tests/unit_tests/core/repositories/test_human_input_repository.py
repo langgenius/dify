@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import Connection, Engine, event, select
+from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -461,10 +462,10 @@ class TestHumanInputFormRepositoryImplCases:
 
             def fail_form_update(
                 _connection: Connection,
-                _cursor: Any,
+                _cursor: DBAPICursor,
                 statement: str,
                 _parameters: Sequence[Any] | dict[str, Any],
-                _context: Any,
+                _context: ExecutionContext,
                 _executemany: bool,
             ) -> None:
                 if statement.lstrip().upper().startswith("UPDATE HUMAN_INPUT_FORMS"):
@@ -944,7 +945,14 @@ class TestHumanInputRepositoryCases:
         _human_input_repository_persist_form(repository_session, form_id="unrequested")
         statements: list[str] = []
 
-        def record_statement(_connection, _cursor, statement: str, _parameters, _context, _executemany) -> None:
+        def record_statement(
+            _connection: Connection,
+            _cursor: DBAPICursor,
+            statement: str,
+            _parameters: Sequence[Any] | dict[str, Any],
+            _context: ExecutionContext,
+            _executemany: bool,
+        ) -> None:
             statements.append(statement)
 
         engine = repository_session.get_bind()
