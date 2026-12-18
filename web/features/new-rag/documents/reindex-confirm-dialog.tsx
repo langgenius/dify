@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -11,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -23,20 +25,19 @@ export function ReindexConfirmDialog({
   onOpenChange,
   open,
   scope,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   /** The confirm button's wording when more than one document is reindexed. */
   confirmLabel?: string
   onConfirm: () => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
   /** What is reindexed, when the page behind the dialog does not already say (a selection). */
   scope?: string
 }) {
   const { t } = useTranslation(['knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
+  const actionsRef = useRef<DialogActions>(null)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog actionsRef={actionsRef} open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.reindexConfirmTitle)}</DialogTitle>
@@ -55,7 +56,7 @@ export function ReindexConfirmDialog({
               // The popup stays on screen while it animates out: a second click then must not
               // start a second reindex.
               if (!open) return
-              onOpenChange(false)
+              actionsRef.current?.close()
               onConfirm()
             }}
           >

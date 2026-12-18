@@ -1,12 +1,14 @@
 'use client'
 
 import type { KnowledgeFsGoldenQuestionBulkImportRowPayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ChangeEvent } from 'react'
 import type { GoldenQuestionCsvError } from './golden-question-csv'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -28,28 +30,28 @@ const goldenQuestionBulkImport =
 export function GoldenQuestionImportDialog({
   onOpenChange,
   open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>>) {
   // A pending import keeps the dialog open, so its failure has somewhere to show.
   const importing = useIsMutating({ mutationKey: goldenQuestionBulkImport.mutationKey() }) > 0
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && importing) return
-        onOpenChange(nextOpen)
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && importing) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen, details)
       }}
     >
       <DialogContent className="w-180">
-        <GoldenQuestionImportSession onOpenChange={onOpenChange} />
+        <GoldenQuestionImportSession />
       </DialogContent>
     </Dialog>
   )
 }
 
-function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+function GoldenQuestionImportSession() {
   const { t } = useTranslation(['dataset', 'knowledgeQuality', 'knowledgeSpace'])
   const describeRequestError = useRequestErrorDescriber()
   const { space } = useKnowledgeSpace()
@@ -159,9 +161,9 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button variant="primary" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button variant="primary" />}>
               {t(($) => $['qualityPage.closeDialog'], { ns: 'knowledgeQuality' })}
-            </Button>
+            </DialogClose>
           </DialogFooter>
         </>
       ) : (
@@ -241,9 +243,9 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" disabled={mutation.isPending} onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button type="button" disabled={mutation.isPending} />}>
               {t(($) => $['qualityPage.cancel'], { ns: 'knowledgeQuality' })}
-            </Button>
+            </DialogClose>
             <Button
               type="submit"
               variant="primary"

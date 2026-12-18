@@ -4,6 +4,7 @@ import type {
   FileScanProviderResponse,
   FileScanProviderTypeResponse,
 } from '@dify/contracts/api/console/file-scan/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { FileScanProviderType, ScaniiRegion } from './provider-types'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
@@ -11,6 +12,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -49,10 +51,8 @@ import {
   useFileScanProviderTypeLabel,
 } from './provider-types'
 
-type FileScanProviderDialogProps = {
-  onOpenChange: (open: boolean) => void
+type FileScanProviderDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onSaved: () => void
-  open: boolean
   /** The scanner being edited. Its type is fixed; omit it to add a scanner. */
   provider?: FileScanProviderResponse
   providerTypes: FileScanProviderTypeResponse[]
@@ -380,9 +380,9 @@ export function FileScanProviderDialog({
                 {t(($) => $['dialog.getApiKey'], { vendor: typeLabel(type) })}
               </TextLink>
             )}
-            <Button type="button" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button type="button" />}>
               {tCommon(($) => $['operation.cancel'])}
-            </Button>
+            </DialogClose>
             <Button type="submit" variant="primary" disabled={!type} loading={isSaving}>
               {tCommon(($) => $['operation.save'])}
             </Button>

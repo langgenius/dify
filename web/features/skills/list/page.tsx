@@ -255,8 +255,12 @@ export default function SkillsPage() {
       </div>
       <Dialog
         open={importOpen}
-        onOpenChange={(open) => {
-          if (!importMutation.isPending) setImportOpen(open)
+        onOpenChange={(open, details) => {
+          if (!open && importMutation.isPending) {
+            details.cancel()
+            return
+          }
+          setImportOpen(open)
         }}
       >
         <DialogContent>

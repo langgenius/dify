@@ -1,3 +1,4 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -5,6 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -37,11 +39,9 @@ import EmailInput from './recipient/email-input'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type EmailSenderModalProps = {
+type EmailSenderModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   nodeId: string
   deliveryId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
   jumpToEmailConfigModal: () => void
   config?: EmailConfig
   formContent?: string
@@ -50,7 +50,7 @@ type EmailSenderModalProps = {
   availableNodes?: Node[]
 }
 
-type EmailSenderContentProps = Omit<EmailSenderModalProps, 'open'>
+type EmailSenderContentProps = Omit<EmailSenderModalProps, 'open' | 'onOpenChange'>
 
 const getOriginVar = (valueSelector: string[], list: NodeOutPutVar[]) => {
   const targetVar = list.find((item) => item.nodeId === valueSelector[0])
@@ -126,7 +126,6 @@ const formatEmailSenderInputs = (
 const EmailSenderContent = ({
   nodeId,
   deliveryId,
-  onOpenChange,
   jumpToEmailConfigModal,
   config,
   formContent,
@@ -328,9 +327,9 @@ const EmailSenderContent = ({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="primary" className="w-18" onClick={() => onOpenChange(false)}>
+          <DialogClose render={<Button variant="primary" className="w-18" />}>
             {t(($) => $['operation.ok'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       </>
     )
@@ -477,9 +476,9 @@ const EmailSenderContent = ({
         </DialogBody>
       )}
       <DialogFooter>
-        <Button className="w-18" onClick={() => onOpenChange(false)}>
+        <DialogClose render={<Button className="w-18" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!confirmChecked}
           loading={sendingEmail}
@@ -499,7 +498,7 @@ const EmailSenderModal = ({ open, onOpenChange, ...props }: EmailSenderModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent>
-        <EmailSenderContent {...props} onOpenChange={onOpenChange} />
+        <EmailSenderContent {...props} />
       </DialogContent>
     </Dialog>
   )

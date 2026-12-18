@@ -4,6 +4,7 @@ import type {
   KnowledgeAgentGrantResponse,
   KnowledgeAgentTokenCreatedResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeBaseOption } from './knowledge-base-options'
 import {
   AlertDialog,
@@ -19,6 +20,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -134,23 +136,15 @@ export function CreateTokenDialog({
   onCreated,
   onOpenChange,
   open,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   knowledgeBases: PickerProps
   onCreated: (result: KnowledgeAgentTokenCreatedResponse) => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         {/* Mounted with the dialog, so every opening starts from an empty form. */}
-        {open && (
-          <CreateTokenForm
-            knowledgeBases={knowledgeBases}
-            onCancel={() => onOpenChange(false)}
-            onCreated={onCreated}
-          />
-        )}
+        {open && <CreateTokenForm knowledgeBases={knowledgeBases} onCreated={onCreated} />}
       </DialogContent>
     </Dialog>
   )
@@ -158,11 +152,9 @@ export function CreateTokenDialog({
 
 function CreateTokenForm({
   knowledgeBases,
-  onCancel,
   onCreated,
 }: {
   knowledgeBases: PickerProps
-  onCancel: () => void
   onCreated: (result: KnowledgeAgentTokenCreatedResponse) => void
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
@@ -308,9 +300,9 @@ function CreateTokenForm({
         )}
       </DialogBody>
       <DialogFooter>
-        <Button type="button" disabled={create.isPending} onClick={onCancel}>
+        <DialogClose render={<Button type="button" disabled={create.isPending} />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           type="submit"
           variant="primary"
@@ -537,8 +529,12 @@ export function RevokeGrantDialog({
   return (
     <AlertDialog
       open={grant !== null}
-      onOpenChange={(next) => {
-        if (!next && !revoke.isPending) {
+      onOpenChange={(next, details) => {
+        if (!next && revoke.isPending) {
+          details.cancel()
+          return
+        }
+        if (!next) {
           onClose()
           revoke.reset()
         }

@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KeyboardEvent, SubmitEvent } from 'react'
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from './types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -32,18 +33,17 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 type DialogMode = 'create' | 'edit' | 'promote'
 type MatchPolicy = GoldenQuestionDraft['matchPolicy']
 
-type GoldenQuestionDialogProps = {
-  evidenceOptions?: readonly GoldenQuestionEvidenceOption[]
-  error?: string
-  initialValue: GoldenQuestionDraft
-  knowledgeSpaceId: string
-  mode: DialogMode
-  onOpenChange: (open: boolean) => void
-  onSubmit: (draft: GoldenQuestionDraft) => Promise<void>
-  open: boolean
-  pending?: boolean
-  sessionKey?: string
-}
+type GoldenQuestionDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> &
+  Pick<DialogProps, 'actionsRef'> & {
+    evidenceOptions?: readonly GoldenQuestionEvidenceOption[]
+    error?: string
+    initialValue: GoldenQuestionDraft
+    knowledgeSpaceId: string
+    mode: DialogMode
+    onSubmit: (draft: GoldenQuestionDraft) => Promise<void>
+    pending?: boolean
+    sessionKey?: string
+  }
 
 function parseTags(value: string) {
   return value
@@ -53,6 +53,7 @@ function parseTags(value: string) {
 }
 
 export function GoldenQuestionDialog({
+  actionsRef,
   evidenceOptions,
   error,
   initialValue,
@@ -66,11 +67,15 @@ export function GoldenQuestionDialog({
 }: GoldenQuestionDialogProps) {
   return (
     <Dialog
+      actionsRef={actionsRef}
       open={open}
       // A pending save keeps the dialog open, so its failure has somewhere to show.
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && pending) return
-        onOpenChange(nextOpen)
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && pending) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen, details)
       }}
       disablePointerDismissal
     >
@@ -98,7 +103,7 @@ function GoldenQuestionDialogSession({
   mode,
   onSubmit,
   pending = false,
-}: Omit<GoldenQuestionDialogProps, 'onOpenChange' | 'open' | 'sessionKey'>) {
+}: Omit<GoldenQuestionDialogProps, 'actionsRef' | 'onOpenChange' | 'open' | 'sessionKey'>) {
   const { i18n, t } = useTranslation(['dataset', 'knowledgeQuality', 'knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()

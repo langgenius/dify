@@ -4,6 +4,7 @@ import type {
   KnowledgeAgentGrantResponse,
   KnowledgeAgentTokenCreatedResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import type { KnowledgeBaseOption } from './knowledge-base-options'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -64,10 +65,7 @@ export function McpConnectorButton() {
 export function McpConnectorPanel({
   onOpenChange,
   open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
+}: Required<Pick<DrawerProps, 'open' | 'onOpenChange'>>) {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const [creating, setCreating] = useState(false)

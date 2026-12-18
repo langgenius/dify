@@ -1,6 +1,7 @@
 'use client'
 
 import type { ChannelSummary } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ContactImProviderDefinition } from './types'
 import {
   AlertDialog,
@@ -23,7 +24,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { skipToken, useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -46,13 +47,7 @@ type BindingTarget = {
   replacedIntegration?: ChannelSummary
 }
 
-function ConfigurationSession({
-  target,
-  onOpenChange,
-}: {
-  target: BindingTarget
-  onOpenChange: (open: boolean) => void
-}) {
+function ConfigurationSession({ target, onClose }: { target: BindingTarget; onClose: () => void }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const channels = consoleQuery.workspaces.current.humanInput.v2.channels
@@ -111,7 +106,7 @@ function ConfigurationSession({
     <ContactEmailConfigContent
       integration={integration}
       provider={target.provider}
-      onOpenChange={onOpenChange}
+      onClose={onClose}
     />
   ) : (
     <ContactImBindingContent
@@ -119,7 +114,7 @@ function ConfigurationSession({
       provider={target.provider}
       replaceActiveProvider={target.replaceActiveProvider}
       replacedIntegration={target.replacedIntegration}
-      onOpenChange={onOpenChange}
+      onClose={onClose}
     />
   )
 }
@@ -155,6 +150,7 @@ export function ContactsImPlatformManagementSurface() {
     }),
   )
   const pendingCredentials = useIsMutating({ mutationKey: api.channels.key() }) > 0
+  const bindingDialogActionsRef = useRef<DialogActions>(null)
   const [bindingTarget, setBindingTarget] = useState<BindingTarget | null>(null)
   const [bindingOpen, setBindingOpen] = useState(false)
   const [replacementProvider, setReplacementProvider] =
@@ -325,9 +321,14 @@ export function ContactsImPlatformManagementSurface() {
         ))}
       <Dialog
         open={bindingOpen}
+        actionsRef={bindingDialogActionsRef}
         disablePointerDismissal={pendingCredentials}
-        onOpenChange={(open) => {
-          if (!pendingCredentials) setBindingOpen(open)
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && pendingCredentials) {
+            details.cancel()
+            return
+          }
+          setBindingOpen(open)
         }}
         onOpenChangeComplete={(open) => {
           if (!open) setBindingTarget(null)
@@ -341,7 +342,7 @@ export function ContactsImPlatformManagementSurface() {
             <ConfigurationSession
               key={`${bindingTarget.provider.provider}:${bindingTarget.integration?.id ?? 'new'}`}
               target={bindingTarget}
-              onOpenChange={setBindingOpen}
+              onClose={() => bindingDialogActionsRef.current?.close()}
             />
           )}
         </DialogContent>
@@ -389,8 +390,12 @@ export function ContactsImPlatformManagementSurface() {
       </AlertDialog>
       <AlertDialog
         open={deleteOpen}
-        onOpenChange={(open) => {
-          if (!deleteMutation.isPending) setDeleteOpen(open)
+        onOpenChange={(open, details) => {
+          if (!open && deleteMutation.isPending) {
+            details.cancel()
+            return
+          }
+          setDeleteOpen(open)
         }}
         onOpenChangeComplete={(open) => {
           if (!open) setDeleteTarget(null)

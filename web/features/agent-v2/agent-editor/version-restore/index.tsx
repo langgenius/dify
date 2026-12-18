@@ -120,8 +120,12 @@ export function AgentVersionRestore({
       />
       <AlertDialog
         open={stage === 'confirm'}
-        onOpenChange={(open) => {
-          if (!mutation.isPending) setStage(open ? 'confirm' : 'closed')
+        onOpenChange={(open, details) => {
+          if (!open && mutation.isPending) {
+            details.cancel()
+            return
+          }
+          setStage(open ? 'confirm' : 'closed')
         }}
       >
         <AlertDialogContent>
