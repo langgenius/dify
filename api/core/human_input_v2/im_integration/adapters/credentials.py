@@ -36,6 +36,21 @@ class _FeishuLarkCredentials(_ProviderCredentials):
         description="Resolved callback encryption key.",
     )
 
+    @property
+    def is_unauthenticated_webhook(self) -> bool:
+        """Return whether both Webhook authentication secrets are unset."""
+        return self.verification_token is None and self.encrypt_key is None
+
+    @property
+    def has_blank_webhook_authentication(self) -> bool:
+        """Return whether any configured Webhook secret contains only whitespace."""
+        return any(secret is not None and not secret.strip() for secret in (self.verification_token, self.encrypt_key))
+
+    @property
+    def has_valid_webhook_authentication(self) -> bool:
+        """Require a configured Webhook secret and reject any blank configured value."""
+        return not self.is_unauthenticated_webhook and not self.has_blank_webhook_authentication
+
 
 class FeishuCredentials(_FeishuLarkCredentials):
     """Resolved Feishu credentials bound for one adapter lifetime."""

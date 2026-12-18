@@ -60,6 +60,7 @@ from services.human_input_v2.credential_update import (
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
+    InvalidWebhookAuthenticationError,
     ProviderConfigurationUpdatedError,
     ReplacementRequiredError,
 )
@@ -193,7 +194,8 @@ class IMChannelService(ABC):
 
         current = self._load_addressed(channel_id)
         self._require_current_version(current, expected_config_version)
-        self._test_credentials(self._merge_credentials(current, credentials))
+        resolved, allow_unauthenticated = self._resolve_saved_credentials(current, credentials)
+        self._test_credentials(resolved, allow_unauthenticated=allow_unauthenticated)
 
     def create(self, credentials: IMProviderCredentials) -> IMChannelView:
         """Validate and persist the first Channel after an owner-slot precheck."""
@@ -220,9 +222,9 @@ class IMChannelService(ABC):
 
         current = self._load_addressed(channel_id)
         self._require_current_version(current, expected_config_version)
-        resolved = self._merge_credentials(current, credentials)
+        resolved, allow_unauthenticated = self._resolve_saved_credentials(current, credentials)
         # Encrypt the complete credential document after merging partial updates.
-        prepared = self._prepare_configuration(resolved)
+        prepared = self._prepare_configuration(resolved, allow_unauthenticated=allow_unauthenticated)
         if prepared.provider_tenant_id != current.provider_tenant_id:
             raise ReplacementRequiredError("IM provider tenant replacement is required")
 
@@ -246,11 +248,12 @@ class IMChannelService(ABC):
             raise ProviderConfigurationUpdatedError("IM configuration was updated") from None
         return self._to_view(persisted)
 
-    def _merge_credentials(
+    def _resolve_saved_credentials(
         self,
         current: IMChannel,
         credentials: IMProviderCredentials | IMCredentialsUpdate,
-    ) -> IMProviderCredentials:
+    ) -> tuple[IMProviderCredentials, bool]:
+        """Resolve submitted edits against the saved Channel and preserve legacy dual-empty compatibility."""
         if credentials.provider is not current.provider:
             raise ReplacementRequiredError("IM provider replacement is required")
         if isinstance(
@@ -264,9 +267,24 @@ class IMChannelService(ABC):
                 WeComCredentials,
             ),
         ):
-            return credentials
+            resolved = credentials
+            if (
+                self._event_transport_mode is IMEventTransportMode.WEBHOOK
+                and isinstance(resolved, (FeishuCredentials, LarkCredentials))
+                and resolved.is_unauthenticated_webhook
+            ):
+                stored = self._credential_codec.load(current.provider, current.encrypted_credentials)
+                allow_unauthenticated = (
+                    isinstance(stored, (FeishuCredentials, LarkCredentials)) and stored.is_unauthenticated_webhook
+                )
+                return resolved, allow_unauthenticated
+            return resolved, False
         stored = self._credential_codec.load(current.provider, current.encrypted_credentials)
-        return merge_im_credentials(stored, credentials)
+        resolved = merge_im_credentials(stored, credentials)
+        allow_unauthenticated = (
+            isinstance(stored, (FeishuCredentials, LarkCredentials)) and stored.is_unauthenticated_webhook
+        )
+        return resolved, allow_unauthenticated
 
     def replace(
         self,
@@ -305,8 +323,10 @@ class IMChannelService(ABC):
     def _prepare_configuration(
         self,
         credentials: IMProviderCredentials,
+        *,
+        allow_unauthenticated: bool = False,
     ) -> _PreparedIMChannelConfiguration:
-        tested = self._test_credentials(credentials)
+        tested = self._test_credentials(credentials, allow_unauthenticated=allow_unauthenticated)
         provider_tenant_id = tested.provider_tenant_id.strip()
         if not provider_tenant_id:
             raise ValueError("provider tenant id must not be blank")
@@ -319,11 +339,31 @@ class IMChannelService(ABC):
             app_identifier=app_identifier,
         )
 
+    def _require_valid_webhook_authentication(
+        self,
+        credentials: IMProviderCredentials,
+        *,
+        allow_unauthenticated: bool = False,
+    ) -> None:
+        """Reject Feishu/Lark Webhook configurations without usable callback authentication."""
+        if self._event_transport_mode is not IMEventTransportMode.WEBHOOK or not isinstance(
+            credentials, (FeishuCredentials, LarkCredentials)
+        ):
+            return
+        if credentials.has_blank_webhook_authentication:
+            raise InvalidWebhookAuthenticationError()
+        if credentials.is_unauthenticated_webhook and not allow_unauthenticated:
+            raise InvalidWebhookAuthenticationError()
+
     def _test_credentials(
         self,
         credentials: IMProviderCredentials,
+        *,
+        allow_unauthenticated: bool = False,
     ) -> CredentialTestSuccess:
-        """Test resolved credentials and close the adapter; provider errors propagate unchanged to the API."""
+        """Reject unusable Webhook credentials before provider I/O; close any adapter used to test credentials."""
+        self._require_valid_webhook_authentication(credentials, allow_unauthenticated=allow_unauthenticated)
+
         adapter = build_im_provider_adapter(credentials)
         try:
             tested = adapter.test_credentials()
@@ -459,10 +499,16 @@ class DeploymentIMChannelService(IMChannelService):
         super().__init__(sessions, IMCredentialCodec(cipher), event_transport_mode)
 
     @override
-    def _prepare_configuration(self, credentials: IMProviderCredentials) -> _PreparedIMChannelConfiguration:
-        """Require a usable deployment key before provider I/O; persist only after provider confirmation."""
+    def _prepare_configuration(
+        self,
+        credentials: IMProviderCredentials,
+        *,
+        allow_unauthenticated: bool = False,
+    ) -> _PreparedIMChannelConfiguration:
+        """Validate local Webhook auth and require a usable deployment key before provider I/O."""
+        self._require_valid_webhook_authentication(credentials, allow_unauthenticated=allow_unauthenticated)
         encrypted = self._credential_codec.seal(credentials)
-        tested = self._test_credentials(credentials)
+        tested = self._test_credentials(credentials, allow_unauthenticated=allow_unauthenticated)
         return _PreparedIMChannelConfiguration(
             provider=tested.provider,
             provider_tenant_id=tested.provider_tenant_id,

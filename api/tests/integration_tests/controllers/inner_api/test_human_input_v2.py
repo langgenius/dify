@@ -58,7 +58,7 @@ _CREDENTIALS = {
     "provider": "feishu",
     "app_id": "integration-app",
     "app_secret": "integration-only-secret",
-    "verification_token": None,
+    "verification_token": "integration-verification-token",
     "encrypt_key": None,
 }
 _UNCHANGED = {

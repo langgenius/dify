@@ -37,6 +37,7 @@ from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
     ChannelProviderError,
+    InvalidWebhookAuthenticationError,
     ProviderConfigurationUpdatedError,
     ReplacementRequiredError,
 )
@@ -193,10 +194,8 @@ class IMChannelsApi(Resource):
             raise RelayedHTTPError(
                 status=409, error_code="conflict", message="IM Channel is already configured"
             ) from None
-        except (ChannelProviderError, IMProviderError):
-            raise RelayedHTTPError(
-                status=400, error_code="bad_request", message="The provider configuration could not be verified"
-            ) from None
+        except (ChannelProviderError, IMProviderError) as error:
+            raise _provider_configuration_error(error) from None
         except (CredentialCipherError, IMCredentialError):
             raise RelayedHTTPError(
                 status=503, error_code="credential_unavailable", message="Credential configuration is unavailable"
@@ -258,10 +257,8 @@ class IMChannelApi(Resource):
             raise RelayedHTTPError(
                 status=409, error_code="replacement_required", message="Explicit IM Channel replacement is required"
             ) from None
-        except (ChannelProviderError, IMProviderError):
-            raise RelayedHTTPError(
-                status=400, error_code="bad_request", message="The provider configuration could not be verified"
-            ) from None
+        except (ChannelProviderError, IMProviderError) as error:
+            raise _provider_configuration_error(error) from None
         except (CredentialCipherError, IMCredentialError):
             raise RelayedHTTPError(
                 status=503, error_code="credential_unavailable", message="Credential configuration is unavailable"
@@ -321,10 +318,8 @@ class IMChannelReplacementApi(Resource):
             raise RelayedHTTPError(
                 status=409, error_code="provider_configuration_updated", message="IM configuration was updated"
             ) from None
-        except (ChannelProviderError, IMProviderError):
-            raise RelayedHTTPError(
-                status=400, error_code="bad_request", message="The provider configuration could not be verified"
-            ) from None
+        except (ChannelProviderError, IMProviderError) as error:
+            raise _provider_configuration_error(error) from None
         except (CredentialCipherError, IMCredentialError):
             raise RelayedHTTPError(
                 status=503, error_code="credential_unavailable", message="Credential configuration is unavailable"
@@ -415,8 +410,21 @@ def _revision(token: str, channel_id: IMChannelId) -> int:
         raise RelayedHTTPError(status=400, error_code="bad_request", message="Invalid configuration version") from None
 
 
+def _provider_configuration_error(error: ChannelProviderError | IMProviderError) -> RelayedHTTPError:
+    """Map mutation failures to a safe client error, exposing only local Webhook guidance."""
+    if isinstance(error, InvalidWebhookAuthenticationError):
+        return RelayedHTTPError(status=400, error_code="bad_request", message=error.status_description)
+    return RelayedHTTPError(
+        status=400, error_code="bad_request", message="The provider configuration could not be verified"
+    )
+
+
 def _test_failure(error: ChannelProviderError | IMProviderError) -> IMChannelTestResponse:
     """Return the Inner status for an expected provider failure without exposing provider diagnostics."""
+    if isinstance(error, InvalidWebhookAuthenticationError):
+        return IMChannelTestResponse(
+            status=IMChannelStatus.INVALID_CREDENTIALS, status_description=error.status_description
+        )
     if isinstance(error, ChannelProviderError):
         status = IMChannelStatus(error.kind.value)
     elif isinstance(error, CredentialTestRejectedError) and (

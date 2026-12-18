@@ -1,24 +1,35 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Never
+from typing import Never, override
 
 import pytest
+from cryptography.fernet import Fernet
 from flask import Flask
 from flask_login import LoginManager
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.local import LocalProxy
 
 from configs import dify_config
+from configs.deploy import IMEventTransportMode
 from controllers.common.human_input_v2.config_version import encode_im_config_version
 from controllers.console import bp as console_bp
 from controllers.console.human_input_v2 import channel as channel_controller
 from controllers.console.wraps import _is_setup_completed
+from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailure,
     CredentialTestFailureKind,
     CredentialTestRejectedError,
+    CredentialTestSuccess,
 )
+from core.human_input_v2.im_integration.adapters.feishu_lark import (
+    FeishuIMProviderAdapter,
+    LarkIMProviderAdapter,
+)
+from core.human_input_v2.shared import AccountId, TenantId
 from enums import DeploymentEdition
+from libs.key_providers.base import BaseKeyProvider
 from models.account import Account, AccountStatus, TenantAccountRole
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from services.human_input_v2.errors import (
@@ -29,6 +40,7 @@ from services.human_input_v2.errors import (
     ProviderFailureKind,
     ReplacementRequiredError,
 )
+from services.human_input_v2.im_channel_service import WorkspaceIMChannelService
 from tests.helpers.unit.model_factories import make_tenant
 
 _CHANNEL_ID = "00000000-0000-0000-0000-000000000001"
@@ -272,6 +284,137 @@ def test_candidate_provider_failures_are_credential_free_test_outcomes(
         "provider_error_code": None,
         "provider_request_id": None,
     }
+
+
+@pytest.mark.parametrize(
+    ("provider", "adapter_cls", "enum_provider"),
+    [
+        ("feishu", FeishuIMProviderAdapter, IMProvider.FEISHU),
+        ("lark", LarkIMProviderAdapter, IMProvider.LARK),
+    ],
+)
+def test_console_webhook_authentication_is_enforced_across_all_im_operations(
+    wire_app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    adapter_cls: type[FeishuIMProviderAdapter | LarkIMProviderAdapter],
+    enum_provider: IMProvider,
+) -> None:
+    monkeypatch.setattr(dify_config, "HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE", IMEventTransportMode.WEBHOOK)
+    fernet = Fernet(Fernet.generate_key())
+
+    class _InMemoryKeyProvider(BaseKeyProvider):
+        @override
+        def generate_key_pair(self, tenant_id: str) -> str:
+            return tenant_id
+
+        @override
+        def encrypt(self, tenant_id: str, text: str) -> bytes:
+            del tenant_id
+            return fernet.encrypt(text.encode())
+
+        @override
+        def get_decrypt_decoding(self, tenant_id: str) -> object:
+            return tenant_id
+
+        @override
+        def decrypt_with_decoding(self, encrypted_text: bytes, decoding: object) -> str:
+            del decoding
+            return fernet.decrypt(encrypted_text).decode()
+
+    service = WorkspaceIMChannelService(
+        sqlite_session_factory, TenantId("workspace-1"), AccountId("account-1"), _InMemoryKeyProvider()
+    )
+    monkeypatch.setattr(channel_controller, "build_workspace_im_channel_service", lambda *_args: service)
+    remote_calls: list[str] = []
+
+    def fake_test_credentials(_self: object) -> CredentialTestSuccess:
+        remote_calls.append("test_credentials")
+        return CredentialTestSuccess(enum_provider, "provider-tenant-1")
+
+    monkeypatch.setattr(adapter_cls, "test_credentials", fake_test_credentials)
+
+    client = wire_app.test_client()
+    secret = "console-secret-must-not-leak"
+    no_auth = {"provider": provider, "app_id": "test-app", "app_secret": secret}
+
+    # Candidate test rejects missing Webhook auth before remote provider I/O.
+    tested = client.post(f"{_BASE_PATH}/channels/im/test", json={"credentials": no_auth})
+    assert tested.status_code == 200
+    assert tested.get_json() == {
+        "status": "invalid_credentials",
+        "status_description": (
+            "Feishu/Lark Webhook requires a Verification Token or Encrypt Key. Configured values must not be blank."
+        ),
+        "provider_error_code": None,
+        "provider_request_id": None,
+    }
+    assert secret not in tested.get_data(as_text=True)
+
+    # Create rejects missing Webhook auth with 400 and no DB persistence or remote I/O.
+    created_rejected = client.post(f"{_BASE_PATH}/channels/im", json={"credentials": no_auth})
+    assert created_rejected.status_code == 400
+    assert created_rejected.get_json() == {
+        "code": "bad_request",
+        "message": (
+            "Feishu/Lark Webhook requires a Verification Token or Encrypt Key. Configured values must not be blank."
+        ),
+        "status": 400,
+        "provider_error_code": None,
+        "provider_request_id": None,
+    }
+    assert secret not in created_rejected.get_data(as_text=True)
+
+    # Blank secret values are rejected at the DTO layer before service or provider work.
+    blank_rejected = client.post(
+        f"{_BASE_PATH}/channels/im",
+        json={"credentials": {**no_auth, "verification_token": "   ", "encrypt_key": "valid-key"}},
+    )
+    assert blank_rejected.status_code == 400
+    assert secret not in blank_rejected.get_data(as_text=True)
+    assert remote_calls == []
+
+    # Create a valid token-only channel, then verify partial update clearing token and replacement without auth fail.
+    created = client.post(
+        f"{_BASE_PATH}/channels/im",
+        json={"credentials": {**no_auth, "verification_token": "valid-token"}},
+    )
+    assert created.status_code == 200
+    summary = created.get_json()["summary"]
+    channel_id = summary["id"]
+    version = summary["config_version"]
+    assert len(remote_calls) == 1
+
+    clear_token = {
+        "expected_config_version": version,
+        "credentials": {
+            "provider": provider,
+            "app_id": {"type": "unchanged"},
+            "app_secret": {"type": "unchanged"},
+            "verification_token": None,
+            "encrypt_key": {"type": "unchanged"},
+        },
+    }
+    updated_rejected = client.put(f"{_BASE_PATH}/channels/im/{channel_id}", json=clear_token)
+    assert updated_rejected.status_code == 400
+    assert updated_rejected.get_json()["code"] == "bad_request"
+    assert "Verification Token or Encrypt Key" in updated_rejected.get_json()["message"]
+
+    saved_test_rejected = client.post(f"{_BASE_PATH}/channels/im/{channel_id}/test", json=clear_token)
+    assert saved_test_rejected.status_code == 200
+    assert saved_test_rejected.get_json()["status"] == "invalid_credentials"
+    assert "Verification Token or Encrypt Key" in saved_test_rejected.get_json()["status_description"]
+
+    replaced_rejected = client.post(
+        f"{_BASE_PATH}/channels/im/{channel_id}/replacement",
+        json={"expected_config_version": version, "credentials": no_auth},
+    )
+    assert replaced_rejected.status_code == 400
+    assert replaced_rejected.get_json()["code"] == "bad_request"
+    assert "Verification Token or Encrypt Key" in replaced_rejected.get_json()["message"]
+    assert secret not in replaced_rejected.get_data(as_text=True)
+    assert len(remote_calls) == 1
 
 
 @pytest.mark.parametrize("operation", ["test", "saved_test", "create", "update", "replacement"])

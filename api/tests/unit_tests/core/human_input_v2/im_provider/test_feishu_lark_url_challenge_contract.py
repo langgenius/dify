@@ -113,7 +113,6 @@ def _encrypted_challenge(*, token: str | None = _VERIFICATION_TOKEN, encrypt_key
     ("verification_token", "encrypt_key", "body"),
     [
         (_VERIFICATION_TOKEN, None, _plaintext_challenge()),
-        (_VERIFICATION_TOKEN, _ENCRYPT_KEY, _plaintext_challenge()),
         (_VERIFICATION_TOKEN, _ENCRYPT_KEY, _encrypted_challenge()),
         (None, _ENCRYPT_KEY, _encrypted_challenge(token=None)),
         (None, None, _plaintext_challenge()),
@@ -121,11 +120,10 @@ def _encrypted_challenge(*, token: str | None = _VERIFICATION_TOKEN, encrypt_key
     ],
     ids=(
         "plaintext-token-auth",
-        "plaintext-token-auth-with-encryption-configured",
         "encrypted-token-and-decryption-auth",
         "encrypted-decryption-auth",
-        "plaintext-without-configured-verification",
-        "plaintext-without-configured-verification-or-request-token",
+        "legacy-unauthenticated-plaintext-with-token",
+        "legacy-unauthenticated-plaintext-without-token",
     ),
 )
 def test_valid_url_verification_returns_exact_response_without_consumer_or_remote_io(
@@ -157,17 +155,37 @@ def test_valid_url_verification_returns_exact_response_without_consumer_or_remot
     ("verification_token", "encrypt_key", "body"),
     [
         (_VERIFICATION_TOKEN, None, _plaintext_challenge(token="wrong-test-only-token")),
+        (_VERIFICATION_TOKEN, None, _plaintext_challenge(token=None)),
+        (_VERIFICATION_TOKEN, _ENCRYPT_KEY, _plaintext_challenge()),
         (_VERIFICATION_TOKEN, _ENCRYPT_KEY, _encrypted_challenge(token="wrong-test-only-token")),
+        (_VERIFICATION_TOKEN, _ENCRYPT_KEY, _encrypted_challenge(token=None)),
         (_VERIFICATION_TOKEN, _ENCRYPT_KEY, _encrypted_challenge(encrypt_key="wrong-test-only-key")),
         (_VERIFICATION_TOKEN, None, _encrypted_challenge()),
         (None, _ENCRYPT_KEY, _plaintext_challenge(token=None)),
+        (None, _ENCRYPT_KEY, _plaintext_challenge()),
+        (None, None, _encrypted_challenge()),
+        (" ", None, _plaintext_challenge(token=" ")),
+        (None, " ", _encrypted_challenge(encrypt_key=" ", token=None)),
+        (" ", _ENCRYPT_KEY, _encrypted_challenge(token=" ")),
+        (_VERIFICATION_TOKEN, " ", _encrypted_challenge(encrypt_key=" ")),
+        (_VERIFICATION_TOKEN, None, _plaintext_challenge(token="非法令牌")),
     ],
     ids=(
         "plaintext-wrong-token",
+        "plaintext-missing-token",
+        "plaintext-bypasses-configured-encryption-with-token",
         "encrypted-wrong-token",
+        "encrypted-missing-token",
         "encrypted-wrong-key",
         "encrypted-missing-key",
         "plaintext-bypasses-configured-encryption",
+        "plaintext-with-token-bypasses-key-only-encryption",
+        "legacy-unauthenticated-rejects-encrypted",
+        "blank-token-only",
+        "blank-key-only",
+        "blank-token-with-valid-key",
+        "valid-token-with-blank-key",
+        "non-ascii-request-token",
     ),
 )
 def test_invalid_or_unauthenticated_url_verification_fails_closed_without_consumer(
@@ -188,7 +206,7 @@ def test_invalid_or_unauthenticated_url_verification_fails_closed_without_consum
 
     response = handler.handle(WebhookRequest("POST", (), body, _RECEIVED_AT))
 
-    assert response.status_code != 200
+    assert response.status_code == 401
     assert response.body == b'{"code":1}'
     assert consumer.events == []
 
