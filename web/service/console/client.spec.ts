@@ -1070,6 +1070,13 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalled()
   })
 
+  it('should refresh the shared quota in the background after converting an app to a workflow', async () => {
+    const consoleQuery = await loadConsoleQuery()
+    const mutationOptions = consoleQuery.apps.byAppId.convertToWorkflow.post.mutationOptions()
+
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
+  })
+
   it('should keep a star mutation pending until visible app lists synchronize', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
@@ -1175,11 +1182,14 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.starred.get.key(),
     })
-    // Recent apps, quota, and log export results refresh through the fallback, which is never awaited.
+    // The fallback refreshes secondary reads, including any Agent that takes the freed slot.
     expect(invalidateQueries).toHaveBeenCalledTimes(2)
     expect(mutationOptions.meta?.alsoInvalidate).toEqual([
       'features',
       'workspaces.current.logExports',
+      'billing.appRetentionAdjustment.get',
+      'agent.get',
+      'agent.byAgentId.get',
     ])
 
     invalidationResolvers.forEach((resolve) => resolve())
@@ -1327,6 +1337,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
     })
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
     // Invite options are in the agent domain and refresh through the fallback.
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
@@ -1366,6 +1377,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
     })
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
@@ -1559,8 +1571,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
     })
-    // Invite options refresh through the fallback for the declared agent domain.
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['agent'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['agent', 'features'])
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.byAgentId.get.queryKey({
         input: {
@@ -1616,8 +1627,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
     })
-    // Invite options refresh through the fallback for the declared agent domain.
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['agent'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['agent', 'features'])
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.byAgentId.get.queryKey({
         input: {
@@ -1896,7 +1906,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
-  it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
+  it('should clear deleted agent queries and declare quota and related reads for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1943,7 +1953,16 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags', 'workspaces.current.logExports'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual([
+      'tags',
+      'workspaces.current.logExports',
+      'features',
+      'billing.appRetentionAdjustment.get',
+      'apps.get',
+      'apps.starred.get',
+      'apps.recent.get',
+      'apps.byAppId.get',
+    ])
     expect(queryClient.getQueryData(deletedAgentDetailQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(deletedAgentComposerQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(otherAgentDetailQueryKey)).toEqual(otherAgent)

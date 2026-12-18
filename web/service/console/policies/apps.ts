@@ -604,6 +604,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
       convertToWorkflow: {
         post: {
           mutationOptions: {
+            meta: { alsoInvalidate: ['features'] },
             // Waits for the app list the converted app appears in.
             onSuccess: (_data, _variables, _onMutateResult, context) =>
               invalidateQueryKeys(context.client, [consoleQuery.apps.get.key()]),
@@ -774,7 +775,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                 saveToRoster: {
                   post: {
                     mutationOptions: {
-                      meta: { alsoInvalidate: ['agent'] },
+                      meta: { alsoInvalidate: ['agent', 'features'] },
                       // The composer is written from the response; waits for the roster agent
                       // list and the saved agent's detail.
                       onSuccess: async (composerState, variables, _onMutateResult, context) => {

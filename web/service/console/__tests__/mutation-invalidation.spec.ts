@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createMutationInvalidation, domainOf } from '../mutation-invalidation'
 
@@ -502,6 +503,24 @@ describe('mutation invalidation fallback', () => {
     await settle()
 
     expect(features).toHaveBeenCalledTimes(2)
+  })
+
+  it('reloads the cached Apps quota when Studio opens after a Roster Agent uses the last slot', async () => {
+    const client = createClient()
+    const queryKey = featuresKey()
+    client.setQueryData(queryKey, createFeaturesFixture({ apps: { size: 4, limit: 5 } }))
+    tick()
+
+    const { mutationKey, meta } = consoleQuery.agent.post.mutationOptions()
+    await mutate(client, { mutationKey, meta })
+
+    const observer = new QueryObserver(client, {
+      queryKey,
+      queryFn: async () => createFeaturesFixture({ apps: { size: 5, limit: 5 } }),
+      select: ({ apps }) => apps,
+    })
+    cleanups.push(observer.subscribe(() => undefined))
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual({ size: 5, limit: 5 }))
   })
 
   it('scopes workspaces.current writes to their own resource', async () => {

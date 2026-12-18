@@ -127,7 +127,7 @@ export function snippetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['sn
                 saveToRoster: {
                   post: {
                     mutationOptions: {
-                      meta: { alsoInvalidate: ['agent'] },
+                      meta: { alsoInvalidate: ['agent', 'features'] },
                       // The composer is written from the response; waits for the roster agent
                       // list and the saved agent's detail.
                       onSuccess: async (composerState, variables, _onMutateResult, context) => {

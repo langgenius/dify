@@ -34,6 +34,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
   return {
     post: {
       mutationOptions: {
+        meta: { alsoInvalidate: ['features'] },
         // Waits for the agent list the new agent appears in.
         onSuccess: (_createdAgent, _variables, _onMutateResult, context) =>
           invalidateQueryKeys(context.client, [consoleQuery.agent.get.key()]),
@@ -192,6 +193,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       copy: {
         post: {
           mutationOptions: {
+            meta: { alsoInvalidate: ['features'] },
             // The copy's detail is written from the response; waits for the agent list it appears
             // in.
             onSuccess: async (copiedAgent, _variables, _onMutateResult, context) => {
