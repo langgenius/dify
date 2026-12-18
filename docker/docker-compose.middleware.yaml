@@ -41,7 +41,7 @@ services:
       retries: 30
 
   db_mysql:
-    image: ${MYSQL_IMAGE:-mysql:8.0}
+    image: ${MYSQL_IMAGE:-mysql:8.4}
     profiles:
       - mysql
     restart: always
