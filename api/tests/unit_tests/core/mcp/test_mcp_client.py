@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPAuthError, MCPConnectionError
-from core.mcp.mcp_client import MCPClient
+from core.mcp.mcp_client import MCPClient, MCPTransportCall
 from core.mcp.session.client_session import ClientSession
 from core.mcp.types import (
     CallToolResult,
@@ -84,7 +84,7 @@ class _FakeTransportFactory:
         enter_event: str | None = None,
         exit_event: str | None = None,
     ) -> None:
-        self.calls: list[dict[str, object]] = []
+        self.calls: list[MCPTransportCall] = []
         self.contexts: list[_FakeStreamsContext] = []
         self._streams = streams
         self._error = error
@@ -95,9 +95,9 @@ class _FakeTransportFactory:
     def __call__(
         self,
         url: str,
-        headers: dict[str, object] | None = None,
-        timeout: object = None,
-        sse_read_timeout: object = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+        sse_read_timeout: float | None = None,
     ) -> AbstractContextManager[object]:
         self.calls.append({"url": url, "headers": headers, "timeout": timeout, "sse_read_timeout": sse_read_timeout})
         if self._error is not None:

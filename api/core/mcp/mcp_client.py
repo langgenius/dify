@@ -3,7 +3,7 @@ import re
 from contextlib import AbstractContextManager, ExitStack
 from queue import Queue
 from types import TracebackType
-from typing import Any, Protocol, Self
+from typing import Any, Protocol, Self, TypedDict
 from urllib.parse import urlparse
 
 from flask import has_request_context, request
@@ -19,6 +19,15 @@ logger = logging.getLogger(__name__)
 _MAX_DISCOVERED_TOOLS = 10_000
 # Bound round trips independently of inventory size, including empty continuation pages.
 _MAX_TOOL_DISCOVERY_REQUESTS = 100
+
+
+class MCPTransportCall(TypedDict):
+    """Keyword arguments the client passes when it opens an MCP transport."""
+
+    url: str
+    headers: dict[str, str] | None
+    timeout: float | None
+    sse_read_timeout: float | None
 
 
 class _MCPSession(Protocol):
@@ -136,12 +145,13 @@ class MCPClient:
             client_factory: The client factory to use(streamablehttp_client or sse_client).
             method_name: The method name to use(mcp or sse).
         """
-        streams_context = client_factory(
-            url=self.server_url,
-            headers=self.headers,
-            timeout=self.timeout,
-            sse_read_timeout=self.sse_read_timeout,
-        )
+        transport_call: MCPTransportCall = {
+            "url": self.server_url,
+            "headers": self.headers,
+            "timeout": self.timeout,
+            "sse_read_timeout": self.sse_read_timeout,
+        }
+        streams_context = client_factory(**transport_call)
 
         # Use exit_stack to manage context managers properly
         if method_name == "mcp":
