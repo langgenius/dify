@@ -177,13 +177,28 @@ class MyScaleVector(BaseVector):
                 Document(
                     page_content=r["text"],
                     vector=r["vector"],
-                    metadata=r["metadata"],
+                    metadata={**(r["metadata"] or {}), "score": self._relevance_score(float(r["dist"]), order)},
                 )
                 for r in self._client.query(sql, parameters=query_parameters).named_results()
             ]
         except Exception:
             logger.exception("Vector search operation failed")
             return []
+
+    def _relevance_score(self, dist: float, order: SortOrder) -> float:
+        """Convert the ``dist`` column into Dify's higher-is-better ``metadata["score"]``.
+
+        Retrieval thresholds, reranking and multi-dataset merging read ``metadata["score"]``;
+        a missing score is treated as 0 and drops every hit once a score threshold is set.
+        Descending orders (inner-product vectors, full-text relevance) are already similarities.
+        Cosine distance maps to ``1 - dist``, which matches the ``dist < 1 - score_threshold``
+        SQL filter above; L2 distance maps to ``1 / (1 + dist)``. The input is not modified.
+        """
+        if order == SortOrder.DESC:
+            return dist
+        if self._metric.upper() == "COSINE":
+            return 1.0 - dist
+        return 1.0 / (1.0 + dist)
 
     @staticmethod
     def _validate_metadata_key(key: str) -> None:
