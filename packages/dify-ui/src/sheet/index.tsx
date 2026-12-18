@@ -67,15 +67,18 @@ function SheetContent({ children, className, side = 'end', ...props }: SheetCont
   return (
     <BaseDialog.Portal>
       {modal && (
-        <BaseDialog.Backdrop forceRender={nestedInNonModal} className={modalBackdropClassName} />
+        <BaseDialog.Backdrop
+          forceRender={nestedInNonModal}
+          className={cn(modalBackdropClassName, 'duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]')}
+        />
       )}
       <BaseDialog.Popup
         className={(state) =>
           cn(
-            'fixed inset-y-2 flex w-120 max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg text-text-primary shadow-xl outline-hidden data-modal:rounded-2xl',
+            'group/sheet fixed inset-y-2 flex w-120 max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg text-text-primary shadow-xl outline-hidden data-modal:rounded-2xl',
             'data-[side=end]:inset-e-2 data-[side=start]:inset-s-2',
-            'data-[side=end]:[--sheet-offset:calc(100%+0.5rem)] data-[side=start]:[--sheet-offset:calc(-100%-0.5rem)] rtl:data-[side=end]:[--sheet-offset:calc(-100%-0.5rem)] rtl:data-[side=start]:[--sheet-offset:calc(100%+0.5rem)]',
-            'transition-[translate,box-shadow] duration-200 data-ending-style:translate-x-(--sheet-offset) data-ending-style:shadow-none data-starting-style:translate-x-(--sheet-offset) data-starting-style:shadow-none motion-reduce:transition-none',
+            'data-[side=end]:[--sheet-offset:calc(100%+2.5rem)] data-[side=start]:[--sheet-offset:calc(-100%-2.5rem)] rtl:data-[side=end]:[--sheet-offset:calc(-100%-2.5rem)] rtl:data-[side=start]:[--sheet-offset:calc(100%+2.5rem)]',
+            'transition-[translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:translate-x-(--sheet-offset) data-starting-style:translate-x-(--sheet-offset) motion-reduce:transition-none',
             modal && nestedDialogVeilClassName,
             resolveClassName(className, state),
           )
@@ -184,7 +187,7 @@ function SheetBody({ className, ...props }: SheetBodyProps) {
   return (
     <div
       className={cn(
-        'relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-2',
+        'relative min-h-0 flex-1 scroll-pt-2 scroll-pb-4 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-2 pb-4 group-has-data-dify-sheet-footer/sheet:scroll-pb-2 group-has-data-dify-sheet-footer/sheet:pb-2',
         className,
       )}
       {...props}
@@ -201,6 +204,7 @@ type SheetFooterProps = React.ComponentProps<'div'>
 function SheetFooter({ className, ...props }: SheetFooterProps) {
   return (
     <div
+      data-dify-sheet-footer=""
       className={cn('flex shrink-0 items-center justify-end gap-2 px-4 pt-2 pb-4', className)}
       {...props}
     />

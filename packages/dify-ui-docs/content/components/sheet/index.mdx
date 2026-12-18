@@ -15,7 +15,7 @@ import { SheetSwitchItemsDemo } from './demos/switch-items'
 - Use `Sheet` for a panel that slides in from a screen edge without gestures. A centered task uses `Dialog`; a panel the user swipes or drags between snap points uses `Drawer`.
 - A sheet is modal by default. Set `modal={false}` when the user keeps working with the page behind it, and pair it with `disablePointerDismissal` when clicks on the page should not close it.
 - `side` picks the edge, `end` by default and following the writing direction. Set the width with `w-*`; the rest of the geometry is fixed.
-- Compose `SheetHeader`, `SheetBody` and `SheetFooter` inside `SheetContent`; `SheetBody` scrolls between the other two. Every sheet has a `SheetTitle`. Give `SheetHeaderCloseButton` an `aria-label`, and use `SheetClose` with `render` for footer actions.
+- Compose `SheetHeader`, `SheetBody` and `SheetFooter` inside `SheetContent`; `SheetBody` scrolls between the other two and expands its bottom padding when `SheetFooter` is omitted. For full-bleed layouts or panels with custom scroll regions, omit `SheetBody` and apply `overscroll-contain` to the scroll container. Every sheet has a `SheetTitle`. Give `SheetHeaderCloseButton` an `aria-label`, and use `SheetClose` with `render` for footer actions.
 - Open and close it like a [`Dialog`](/components/dialog): a trigger under the root, `payload` for items of a list, and `createSheetHandle` for a trigger outside the root.
 
 ## Anatomy
