@@ -1,13 +1,16 @@
+from __future__ import annotations
+
 import datetime
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any, override
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.orm import Session
 
 from enums import DeploymentEdition
-from repositories.api_workflow_run_repository import WorkflowRunCleanupRef
+from graphon.enums import WorkflowType
+from repositories.api_workflow_run_repository import RunsWithRelatedCountsDict, WorkflowRunCleanupRef
 from services.billing_client.billing import SubscriptionPlanItem
 from services.retention.workflow_run import clear_free_plan_expired_workflow_run_logs as cleanup_module
 from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import WorkflowRunCleanup
@@ -44,8 +47,8 @@ def _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref(
 class TestClearFreePlanExpiredWorkflowRunLogsCases:
     @staticmethod
     @pytest.fixture
-    def mock_repo() -> MagicMock:
-        return MagicMock()
+    def repo() -> FakeRepo:
+        return FakeRepo([])
 
     @staticmethod
     @pytest.fixture(autouse=True)
@@ -57,43 +60,43 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
 
     @staticmethod
     @pytest.fixture
-    def cleanup(mock_repo: MagicMock) -> WorkflowRunCleanup:
-        return WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+    def cleanup(repo: FakeRepo) -> WorkflowRunCleanup:
+        return WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
 
     # ---------------------------------------------------------------------------
     # Constructor validation
     # ---------------------------------------------------------------------------
 
     class TestWorkflowRunCleanupInit:
-        def test_only_start_from_raises(self, mock_repo: MagicMock) -> None:
+        def test_only_start_from_raises(self, repo: FakeRepo) -> None:
             with pytest.raises(ValueError, match="both set or both omitted"):
                 WorkflowRunCleanup(
                     days=30,
                     batch_size=10,
                     start_from=datetime.datetime(2024, 1, 1),
-                    workflow_run_repo=mock_repo,
+                    workflow_run_repo=repo,
                 )
 
-        def test_only_end_before_raises(self, mock_repo: MagicMock) -> None:
+        def test_only_end_before_raises(self, repo: FakeRepo) -> None:
             with pytest.raises(ValueError, match="both set or both omitted"):
                 WorkflowRunCleanup(
                     days=30,
                     batch_size=10,
                     end_before=datetime.datetime(2024, 1, 1),
-                    workflow_run_repo=mock_repo,
+                    workflow_run_repo=repo,
                 )
 
-        def test_end_before_not_greater_than_start_raises(self, mock_repo: MagicMock) -> None:
+        def test_end_before_not_greater_than_start_raises(self, repo: FakeRepo) -> None:
             with pytest.raises(ValueError, match="end_before must be greater than start_from"):
                 WorkflowRunCleanup(
                     days=30,
                     batch_size=10,
                     start_from=datetime.datetime(2024, 6, 1),
                     end_before=datetime.datetime(2024, 1, 1),
-                    workflow_run_repo=mock_repo,
+                    workflow_run_repo=repo,
                 )
 
-        def test_equal_start_end_raises(self, mock_repo: MagicMock) -> None:
+        def test_equal_start_end_raises(self, repo: FakeRepo) -> None:
             dt = datetime.datetime(2024, 1, 1)
             with pytest.raises(ValueError, match="end_before must be greater than start_from\\."):
                 WorkflowRunCleanup(
@@ -101,18 +104,18 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
                     batch_size=10,
                     start_from=dt,
                     end_before=dt,
-                    workflow_run_repo=mock_repo,
+                    workflow_run_repo=repo,
                 )
 
-        def test_zero_batch_size_raises(self, mock_repo: MagicMock) -> None:
+        def test_zero_batch_size_raises(self, repo: FakeRepo) -> None:
             with pytest.raises(ValueError, match="batch_size must be greater than 0"):
-                WorkflowRunCleanup(days=30, batch_size=0, workflow_run_repo=mock_repo)
+                WorkflowRunCleanup(days=30, batch_size=0, workflow_run_repo=repo)
 
-        def test_negative_batch_size_raises(self, mock_repo: MagicMock) -> None:
+        def test_negative_batch_size_raises(self, repo: FakeRepo) -> None:
             with pytest.raises(ValueError, match="batch_size must be greater than 0\\."):
-                WorkflowRunCleanup(days=30, batch_size=-1, workflow_run_repo=mock_repo)
+                WorkflowRunCleanup(days=30, batch_size=-1, workflow_run_repo=repo)
 
-        def test_valid_window_init(self, mock_repo: MagicMock, config_overrides: Callable[..., None]) -> None:
+        def test_valid_window_init(self, repo: FakeRepo, config_overrides: Callable[..., None]) -> None:
             config_overrides(SANDBOX_EXPIRED_RECORDS_CLEAN_GRACEFUL_PERIOD=7)
             start = datetime.datetime(2024, 1, 1)
             end = datetime.datetime(2024, 6, 1)
@@ -121,13 +124,13 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
                 batch_size=5,
                 start_from=start,
                 end_before=end,
-                workflow_run_repo=mock_repo,
+                workflow_run_repo=repo,
             )
             assert c.window_start == start
             assert c.window_end == end
 
-        def test_default_task_label_is_custom(self, mock_repo: MagicMock) -> None:
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+        def test_default_task_label_is_custom(self, repo: FakeRepo) -> None:
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
 
             assert c._metrics._base_attributes["task_label"] == "custom"
 
@@ -217,10 +220,10 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             assert result == set()
 
         def test_cloud_edition_fetches_whitelist(
-            self, mock_repo: MagicMock, config_overrides: Callable[..., None]
+            self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
             with patch(
                 "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
             ) as bs:
@@ -234,10 +237,10 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             assert result == {"cached"}
 
         def test_billing_service_error_returns_empty(
-            self, mock_repo: MagicMock, config_overrides: Callable[..., None]
+            self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
             with patch(
                 "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
             ) as bs:
@@ -261,9 +264,9 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             result = cleanup._filter_free_tenants([])
             assert result == set()
 
-        def test_whitelisted_tenant_excluded(self, mock_repo: MagicMock, config_overrides: Callable[..., None]) -> None:
+        def test_whitelisted_tenant_excluded(self, repo: FakeRepo, config_overrides: Callable[..., None]) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
             c._cleanup_whitelist = {"t1"}
             with patch(
                 "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
@@ -276,9 +279,9 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             assert "t1" not in result
             assert "t2" in result
 
-        def test_paid_tenant_excluded(self, mock_repo: MagicMock, config_overrides: Callable[..., None]) -> None:
+        def test_paid_tenant_excluded(self, repo: FakeRepo, config_overrides: Callable[..., None]) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
             c._cleanup_whitelist = set()
             with patch(
                 "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
@@ -290,10 +293,10 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             assert result == set()
 
         def test_missing_billing_info_treats_as_non_free(
-            self, mock_repo: MagicMock, config_overrides: Callable[..., None]
+            self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
             c._cleanup_whitelist = set()
             with patch(
                 "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
@@ -303,10 +306,10 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             assert result == set()
 
         def test_billing_bulk_error_treats_as_non_free(
-            self, mock_repo: MagicMock, config_overrides: Callable[..., None]
+            self, repo: FakeRepo, config_overrides: Callable[..., None]
         ) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+            c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo)
             c._cleanup_whitelist = set()
             with patch(
                 "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.BillingService"
@@ -322,31 +325,30 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
     class TestRunDeleteMode:
         def _make_cleanup(
             self,
-            mock_repo: MagicMock,
+            repo: FakeRepo,
             *,
             free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
         ) -> WorkflowRunCleanup:
             return WorkflowRunCleanup(
-                days=30, batch_size=10, workflow_run_repo=mock_repo, free_tenant_filter=free_tenant_filter
+                days=30, batch_size=10, workflow_run_repo=repo, free_tenant_filter=free_tenant_filter
             )
 
-        def test_no_rows_stops_immediately(self, mock_repo: MagicMock) -> None:
-            mock_repo.get_cleanup_refs_batch_by_time_range.return_value = list[WorkflowRunCleanupRef]()
-            c = self._make_cleanup(mock_repo)
+        def test_no_rows_stops_immediately(self, repo: FakeRepo) -> None:
+            c = self._make_cleanup(repo)
             c.run()
-            mock_repo.delete_runs_with_related_by_ids.assert_not_called()
+            assert repo.deleted == []
 
-        def test_all_paid_skips_delete(self, mock_repo: MagicMock) -> None:
+        def test_all_paid_skips_delete(self, repo: FakeRepo) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
-            mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], list[WorkflowRunCleanupRef]()]
-            c = self._make_cleanup(mock_repo, free_tenant_filter=lambda tenant_ids: set())
+            repo.batches = [[ref], list[WorkflowRunCleanupRef]()]
+            c = self._make_cleanup(repo, free_tenant_filter=lambda tenant_ids: set())
             c.run()
-            mock_repo.delete_runs_with_related_by_ids.assert_not_called()
+            assert repo.deleted == []
 
-        def test_runs_deleted_successfully(self, mock_repo: MagicMock) -> None:
+        def test_runs_deleted_successfully(self, repo: FakeRepo) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
-            mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], [ref], list[WorkflowRunCleanupRef]()]
-            mock_repo.delete_runs_with_related_by_ids.return_value = {
+            repo.batches = [[ref], list[WorkflowRunCleanupRef]()]
+            repo.delete_result = {
                 "runs": 1,
                 "node_executions": 0,
                 "offloads": 0,
@@ -355,27 +357,26 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
                 "pauses": 0,
                 "pause_reasons": 0,
             }
-            c = self._make_cleanup(mock_repo)
+            c = self._make_cleanup(repo)
             with patch("services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.time.sleep"):
                 c.run()
-            mock_repo.delete_runs_with_related_by_ids.assert_called_once()
+            assert repo.deleted == [["r1"]]
 
-        def test_delete_exception_reraises(self, mock_repo: MagicMock) -> None:
+        def test_delete_exception_reraises(self, repo: FakeRepo) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
-            mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], [ref]]
-            mock_repo.delete_runs_with_related_by_ids.side_effect = RuntimeError("db error")
-            c = self._make_cleanup(mock_repo)
+            repo.batches = [[ref], list[WorkflowRunCleanupRef]()]
+            repo.delete_error = RuntimeError("db error")
+            c = self._make_cleanup(repo)
             with pytest.raises(RuntimeError):
                 c.run()
 
-        def test_summary_with_window_start(self, mock_repo: MagicMock) -> None:
-            mock_repo.get_cleanup_refs_batch_by_time_range.return_value = list[WorkflowRunCleanupRef]()
+        def test_summary_with_window_start(self, repo: FakeRepo) -> None:
             c = WorkflowRunCleanup(
                 days=30,
                 batch_size=10,
                 start_from=datetime.datetime(2024, 1, 1),
                 end_before=datetime.datetime(2024, 6, 1),
-                workflow_run_repo=mock_repo,
+                workflow_run_repo=repo,
             )
             c.run()
 
@@ -386,22 +387,22 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
     class TestRunDryRunMode:
         def _make_dry_cleanup(
             self,
-            mock_repo: MagicMock,
+            repo: FakeRepo,
             *,
             free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
         ) -> WorkflowRunCleanup:
             return WorkflowRunCleanup(
                 days=30,
                 batch_size=10,
-                workflow_run_repo=mock_repo,
+                workflow_run_repo=repo,
                 dry_run=True,
                 free_tenant_filter=free_tenant_filter,
             )
 
-        def test_dry_run_no_delete_called(self, mock_repo: MagicMock) -> None:
+        def test_dry_run_no_delete_called(self, repo: FakeRepo) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
-            mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], [ref], list[WorkflowRunCleanupRef]()]
-            mock_repo.count_runs_with_related_by_ids.return_value = {
+            repo.batches = [[ref], list[WorkflowRunCleanupRef]()]
+            repo.count_result = {
                 "runs": 1,
                 "node_executions": 2,
                 "offloads": 0,
@@ -410,29 +411,28 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
                 "pauses": 0,
                 "pause_reasons": 0,
             }
-            c = self._make_dry_cleanup(mock_repo)
+            c = self._make_dry_cleanup(repo)
             c.run()
-            mock_repo.delete_runs_with_related_by_ids.assert_not_called()
-            mock_repo.count_runs_with_related_by_ids.assert_called_once()
+            assert repo.deleted == []
+            assert repo.counted == [["r1"]]
 
-        def test_dry_run_summary_with_window_start(self, mock_repo: MagicMock) -> None:
-            mock_repo.get_cleanup_refs_batch_by_time_range.return_value = list[WorkflowRunCleanupRef]()
+        def test_dry_run_summary_with_window_start(self, repo: FakeRepo) -> None:
             c = WorkflowRunCleanup(
                 days=30,
                 batch_size=10,
                 start_from=datetime.datetime(2024, 1, 1),
                 end_before=datetime.datetime(2024, 6, 1),
-                workflow_run_repo=mock_repo,
+                workflow_run_repo=repo,
                 dry_run=True,
             )
             c.run()
 
-        def test_dry_run_all_paid_skips_count(self, mock_repo: MagicMock) -> None:
+        def test_dry_run_all_paid_skips_count(self, repo: FakeRepo) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
-            mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], list[WorkflowRunCleanupRef]()]
-            c = self._make_dry_cleanup(mock_repo, free_tenant_filter=lambda tenant_ids: set())
+            repo.batches = [[ref], list[WorkflowRunCleanupRef]()]
+            c = self._make_dry_cleanup(repo, free_tenant_filter=lambda tenant_ids: set())
             c.run()
-            mock_repo.count_runs_with_related_by_ids.assert_not_called()
+            assert repo.counted == []
 
     # ---------------------------------------------------------------------------
     # _delete_trigger_logs / _count_trigger_logs
@@ -492,11 +492,20 @@ def _services_clear_free_plan_expired_workflow_run_logs_make_ref(
 
 
 class FakeRepo:
+    """
+    In-memory WorkflowRunCleanupRepository for retention cleanup tests.
+
+    Preconditions: batches are consumed in order as candidate ref queries.
+    Postconditions: delete/count calls are recorded in deleted/counted and return delete_result/count_result
+    with runs set to the number of requested run IDs.
+    """
+
     def __init__(
         self,
         batches: list[list[WorkflowRunCleanupRef]],
-        delete_result: dict[str, int] | None = None,
-        count_result: dict[str, int] | None = None,
+        delete_result: RunsWithRelatedCountsDict | None = None,
+        count_result: RunsWithRelatedCountsDict | None = None,
+        delete_error: Exception | None = None,
     ) -> None:
         self.batches = batches
         self.candidate_call_idx = 0
@@ -504,7 +513,8 @@ class FakeRepo:
         self.cleanup_ref_calls: list[dict[str, object]] = []
         self.deleted: list[list[str]] = []
         self.counted: list[list[str]] = []
-        self.delete_result = delete_result or {
+        self.delete_error = delete_error
+        self.delete_result: RunsWithRelatedCountsDict = delete_result or {
             "runs": 0,
             "node_executions": 0,
             "offloads": 0,
@@ -513,7 +523,7 @@ class FakeRepo:
             "pauses": 0,
             "pause_reasons": 0,
         }
-        self.count_result = count_result or {
+        self.count_result: RunsWithRelatedCountsDict = count_result or {
             "runs": 0,
             "node_executions": 0,
             "offloads": 0,
@@ -529,7 +539,7 @@ class FakeRepo:
         end_before: datetime.datetime,
         last_seen: tuple[datetime.datetime, str] | None,
         batch_size: int,
-        run_types: Sequence[object] | None = None,
+        run_types: Sequence[WorkflowType] | None = None,
         tenant_ids: Sequence[str] | None = None,
         workflow_ids: Sequence[str] | None = None,
         upper_bound: tuple[datetime.datetime, str] | None = None,
@@ -564,10 +574,12 @@ class FakeRepo:
 
     def delete_runs_with_related_by_ids(
         self,
-        run_ids: list[str],
+        run_ids: Sequence[str],
         delete_node_executions: Callable[[Session, Sequence[str]], tuple[int, int]] | None = None,
         delete_trigger_logs: Callable[[Session, Sequence[str]], int] | None = None,
-    ) -> dict[str, int]:
+    ) -> RunsWithRelatedCountsDict:
+        if self.delete_error is not None:
+            raise self.delete_error
         self.deleted.append(list(run_ids))
         result = self.delete_result.copy()
         result["runs"] = len(run_ids)
@@ -575,10 +587,10 @@ class FakeRepo:
 
     def count_runs_with_related_by_ids(
         self,
-        run_ids: list[str],
+        run_ids: Sequence[str],
         count_node_executions: Callable[[Session, Sequence[str]], tuple[int, int]] | None = None,
         count_trigger_logs: Callable[[Session, Sequence[str]], int] | None = None,
-    ) -> dict[str, int]:
+    ) -> RunsWithRelatedCountsDict:
         self.counted.append(list(run_ids))
         result = self.count_result.copy()
         result["runs"] = len(run_ids)
@@ -590,18 +602,22 @@ def plan_info(plan: str, expiration: int) -> SubscriptionPlanItem:
 
 
 def create_cleanup(
-    monkeypatch: pytest.MonkeyPatch,
     repo: FakeRepo,
     *,
     whitelist: set[str] | None = None,
     **kwargs: Any,
 ) -> WorkflowRunCleanup:
-    monkeypatch.setattr(
-        cleanup_module.WorkflowRunCleanup,
-        "_get_cleanup_whitelist",
-        lambda self: whitelist or set(),
+    """
+    Create a WorkflowRunCleanup bound to a FakeRepo and an injected whitelist loader.
+
+    Preconditions: repo is a FakeRepo and kwargs are valid WorkflowRunCleanup arguments.
+    Postconditions: the cleanup reads its whitelist from the injected loader and no monkeypatching is applied.
+    """
+    return WorkflowRunCleanup(
+        workflow_run_repo=repo,
+        cleanup_whitelist=lambda: whitelist or set(),
+        **kwargs,
     )
-    return WorkflowRunCleanup(workflow_run_repo=repo, **kwargs)  # pyrefly: ignore[bad-argument-type] - fake repo.
 
 
 class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
@@ -615,7 +631,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
 
     @staticmethod
     def test_filter_free_tenants_outside_cloud_edition(monkeypatch: pytest.MonkeyPatch) -> None:
-        cleanup = create_cleanup(monkeypatch, repo=FakeRepo([]), days=30, batch_size=10)
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
 
         def fail_bulk(_: list[str]) -> dict[str, SubscriptionPlanItem]:
             raise RuntimeError("should not call")
@@ -632,7 +648,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        cleanup = create_cleanup(monkeypatch, repo=FakeRepo([]), days=30, batch_size=10)
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
 
         monkeypatch.setattr(
             cleanup_module.BillingService,
@@ -657,7 +673,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
             DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
             SANDBOX_EXPIRED_RECORDS_CLEAN_GRACEFUL_PERIOD=45,
         )
-        cleanup = create_cleanup(monkeypatch, repo=FakeRepo([]), days=30, batch_size=10)
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
 
         now = datetime.datetime.now(datetime.UTC)
         within_grace_ts = int((now - datetime.timedelta(days=10)).timestamp())
@@ -681,7 +697,6 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         cleanup = create_cleanup(
-            monkeypatch,
             repo=FakeRepo([]),
             days=30,
             batch_size=10,
@@ -709,7 +724,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        cleanup = create_cleanup(monkeypatch, repo=FakeRepo([]), days=30, batch_size=10)
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
 
         monkeypatch.setattr(
             cleanup_module.BillingService,
@@ -735,7 +750,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
                 ]
             ]
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
 
         monkeypatch.setattr(
             cleanup_module.BillingService,
@@ -767,7 +782,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
                 ]
             ]
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
 
         billing_calls: list[list[str]] = []
 
@@ -795,7 +810,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         repo = FakeRepo(
             batches=[[_services_clear_free_plan_expired_workflow_run_logs_make_ref("run-paid", "t_paid", cutoff)]]
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
 
         monkeypatch.setattr(
             cleanup_module.BillingService,
@@ -817,7 +832,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         repo = FakeRepo(
             batches=[[_services_clear_free_plan_expired_workflow_run_logs_make_ref("run-paid", "t_paid", cutoff)]]
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
 
         monkeypatch.setattr(
             cleanup_module.BillingService,
@@ -837,7 +852,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         assert batch_calls[0]["deleted_runs"] == 0
 
     @staticmethod
-    def test_run_target_query_is_bounded_by_candidate_high_water(monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_target_query_is_bounded_by_candidate_high_water() -> None:
         first_created_at = datetime.datetime(2024, 1, 1, 0, 0, 0)
         second_created_at = datetime.datetime(2024, 1, 1, 0, 1, 0)
         repo = FakeRepo(
@@ -852,7 +867,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
                 ]
             ]
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=2)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=2)
 
         cleanup.run()
 
@@ -861,8 +876,8 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         assert repo.cleanup_ref_calls[2]["last_seen"] == (second_created_at, "run-free-2")
 
     @staticmethod
-    def test_run_exits_on_empty_batch(monkeypatch: pytest.MonkeyPatch) -> None:
-        cleanup = create_cleanup(monkeypatch, repo=FakeRepo([]), days=30, batch_size=10)
+    def test_run_exits_on_empty_batch() -> None:
+        cleanup = create_cleanup(repo=FakeRepo([]), days=30, batch_size=10)
 
         cleanup.run()
 
@@ -881,7 +896,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
                 "pause_reasons": 6,
             },
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
 
         batch_calls: list[dict[str, object]] = []
         completion_calls: list[dict[str, object]] = []
@@ -904,17 +919,17 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
             @override
             def delete_runs_with_related_by_ids(
                 self,
-                run_ids: list[str],
+                run_ids: Sequence[str],
                 delete_node_executions: Callable[[Session, Sequence[str]], tuple[int, int]] | None = None,
                 delete_trigger_logs: Callable[[Session, Sequence[str]], int] | None = None,
-            ) -> dict[str, int]:
+            ) -> RunsWithRelatedCountsDict:
                 raise RuntimeError("delete failed")
 
         cutoff = datetime.datetime.now()
         repo = FailingRepo(
             batches=[[_services_clear_free_plan_expired_workflow_run_logs_make_ref("run-free", "t_free", cutoff)]]
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10)
 
         completion_calls: list[dict[str, object]] = []
         monkeypatch.setattr(cleanup._metrics, "record_completion", lambda **kwargs: completion_calls.append(kwargs))
@@ -926,7 +941,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         assert completion_calls[0]["status"] == "failed"
 
     @staticmethod
-    def test_run_dry_run_skips_deletions(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_run_dry_run_skips_deletions(capsys: pytest.CaptureFixture[str]) -> None:
         cutoff = datetime.datetime.now()
         repo = FakeRepo(
             batches=[[_services_clear_free_plan_expired_workflow_run_logs_make_ref("run-free", "t_free", cutoff)]],
@@ -940,7 +955,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
                 "pause_reasons": 6,
             },
         )
-        cleanup = create_cleanup(monkeypatch, repo=repo, days=30, batch_size=10, dry_run=True)
+        cleanup = create_cleanup(repo=repo, days=30, batch_size=10, dry_run=True)
 
         cleanup.run()
 
@@ -958,21 +973,20 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         assert "pause_reasons 6" in captured
 
     @staticmethod
-    def test_between_sets_window_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_between_sets_window_bounds() -> None:
         start_from = datetime.datetime(2024, 5, 1, 0, 0, 0)
         end_before = datetime.datetime(2024, 6, 1, 0, 0, 0)
         cleanup = create_cleanup(
-            monkeypatch, repo=FakeRepo([]), days=30, batch_size=10, start_from=start_from, end_before=end_before
+            repo=FakeRepo([]), days=30, batch_size=10, start_from=start_from, end_before=end_before
         )
 
         assert cleanup.window_start == start_from
         assert cleanup.window_end == end_before
 
     @staticmethod
-    def test_between_requires_both_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_between_requires_both_boundaries() -> None:
         with pytest.raises(ValueError, match="start_from and end_before must be both set or both omitted\\."):
             create_cleanup(
-                monkeypatch,
                 repo=FakeRepo([]),
                 days=30,
                 batch_size=10,
@@ -981,7 +995,6 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
             )
         with pytest.raises(ValueError, match="start_from and end_before must be both set or both omitted\\."):
             create_cleanup(
-                monkeypatch,
                 repo=FakeRepo([]),
                 days=30,
                 batch_size=10,
@@ -990,10 +1003,10 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
             )
 
     @staticmethod
-    def test_between_requires_end_after_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_between_requires_end_after_start() -> None:
         start_from = datetime.datetime(2024, 6, 1, 0, 0, 0)
         end_before = datetime.datetime(2024, 5, 1, 0, 0, 0)
         with pytest.raises(ValueError, match="end_before must be greater than start_from\\."):
             create_cleanup(
-                monkeypatch, repo=FakeRepo([]), days=30, batch_size=10, start_from=start_from, end_before=end_before
+                repo=FakeRepo([]), days=30, batch_size=10, start_from=start_from, end_before=end_before
             )
