@@ -39,7 +39,12 @@ from services.data_source.credential_gateway import (
 )
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
-from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
+from services.knowledge.documents.contracts import (
+    DocumentCreationEnvironment,
+    DocumentCreationLimits,
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
+)
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.drive import get_files_in_folder
@@ -312,7 +317,7 @@ def test_generate_published_pipeline_creates_documents_and_delay(
     ).all()
     assert {log.document_id for log in persisted_logs} == {document.id for document in persisted_documents}
     assert len(queued_batches) == 1
-    load_environment.assert_called_once_with(TENANT_ID)
+    load_environment.assert_called_once_with(TENANT_ID, include_vector_space=True)
 
 
 def test_generate_published_pipeline_rejects_when_document_creation_limits_exceeded(
@@ -1303,3 +1308,149 @@ def test_generate_published_pipeline_prepares_inputs_once(
     prepare_inputs.assert_called_once()
     (invoke_entities,) = queued_batches
     assert [entity.application_generate_entity["inputs"] for entity in invoke_entities] == [{"k": "v"}, {"k": "v"}]
+
+
+def test_generate_published_pipeline_allows_new_documents_when_vector_space_under_limit(
+    generator: module.PipelineGenerator,
+    mocker: MockerFixture,
+    sqlite_session: Session,
+    queued_batches: list[Sequence[RagPipelineInvokeEntity]],
+) -> None:
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
+    sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
+    sqlite_session.add_all(make_upload_file(file_id=item["name"], tenant_id=TENANT_ID) for item in sources)
+
+    mocker.patch.object(generator, "_format_datasource_info_list", return_value=sources)
+    mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
+    mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
+    load_environment = mocker.patch.object(
+        module,
+        "load_document_creation_environment",
+        return_value=DocumentCreationEnvironment(
+            limits=DocumentCreationLimits(
+                enabled=True,
+                sandbox=False,
+                batch_upload_limit=10,
+                upload_quota_limit=50,
+                upload_quota_size=10,
+                vector_space_limit=50,
+                vector_space_size=49,
+            ),
+            priority_indexing=True,
+            initial_permission="only_me",
+        ),
+    )
+
+    result = generator.generate(
+        dataset=dataset,
+        session=sqlite_session,
+        pipeline=pipeline,
+        workflow=workflow,
+        user=_build_user(),
+        args=_build_args(),
+        invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
+        streaming=False,
+    )
+
+    load_environment.assert_called_once_with(TENANT_ID, include_vector_space=True)
+    assert len(result["documents"]) == 2
+    assert len(sqlite_session.scalars(select(Document).where(Document.dataset_id == DATASET_ID)).all()) == 2
+    assert len(sqlite_session.scalars(select(DocumentPipelineExecutionLog)).all()) == 2
+    assert len(queued_batches) == 1
+
+
+@pytest.mark.parametrize("vector_space_size", [50, 75])
+def test_generate_published_pipeline_rejects_batch_when_vector_space_at_or_over_limit(
+    generator: module.PipelineGenerator,
+    mocker: MockerFixture,
+    sqlite_session: Session,
+    queued_batches: list[Sequence[RagPipelineInvokeEntity]],
+    vector_space_size: int,
+) -> None:
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
+    sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
+    sqlite_session.add_all(make_upload_file(file_id=item["name"], tenant_id=TENANT_ID) for item in sources)
+
+    mocker.patch.object(generator, "_format_datasource_info_list", return_value=sources)
+    mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
+    mocker.patch.object(
+        module,
+        "load_document_creation_environment",
+        return_value=DocumentCreationEnvironment(
+            limits=DocumentCreationLimits(
+                enabled=True,
+                sandbox=False,
+                batch_upload_limit=10,
+                upload_quota_limit=50,
+                upload_quota_size=0,
+                vector_space_limit=50,
+                vector_space_size=vector_space_size,
+            ),
+            priority_indexing=True,
+            initial_permission="only_me",
+        ),
+    )
+
+    with pytest.raises(DocumentVectorSpaceLimitExceededError):
+        generator.generate(
+            dataset=dataset,
+            session=sqlite_session,
+            pipeline=pipeline,
+            workflow=workflow,
+            user=_build_user(),
+            args=_build_args(),
+            invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
+            streaming=False,
+        )
+
+    assert sqlite_session.scalars(select(Document)).all() == []
+    assert sqlite_session.scalars(select(DocumentPipelineExecutionLog)).all() == []
+    assert queued_batches == []
+
+
+def test_generate_published_pipeline_rejects_sandbox_when_vector_space_usage_unknown(
+    generator: module.PipelineGenerator,
+    mocker: MockerFixture,
+    sqlite_session: Session,
+    queued_batches: list[Sequence[RagPipelineInvokeEntity]],
+) -> None:
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
+    sources = [{"name": "file1", "real_file_id": "file1"}]
+    sqlite_session.add(make_upload_file(file_id="file1", tenant_id=TENANT_ID))
+
+    mocker.patch.object(generator, "_format_datasource_info_list", return_value=sources)
+    mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
+    mocker.patch.object(
+        module,
+        "load_document_creation_environment",
+        return_value=DocumentCreationEnvironment(
+            limits=DocumentCreationLimits(
+                enabled=True,
+                sandbox=True,
+                batch_upload_limit=10,
+                upload_quota_limit=50,
+                upload_quota_size=0,
+                vector_space_limit=50,
+                vector_space_size=0,
+                vector_space_usage_unknown=True,
+            ),
+            priority_indexing=False,
+            initial_permission="only_me",
+        ),
+    )
+
+    with pytest.raises(DocumentVectorSpaceUnavailableError):
+        generator.generate(
+            dataset=dataset,
+            session=sqlite_session,
+            pipeline=pipeline,
+            workflow=workflow,
+            user=_build_user(),
+            args=_build_args(),
+            invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
+            streaming=False,
+        )
+
+    assert sqlite_session.scalars(select(Document)).all() == []
+    assert sqlite_session.scalars(select(DocumentPipelineExecutionLog)).all() == []
+    assert queued_batches == []

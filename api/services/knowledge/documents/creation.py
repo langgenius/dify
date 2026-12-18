@@ -8,6 +8,8 @@ from services.knowledge.documents.contracts import (
     DocumentCreationEnvironment,
     DocumentCreationGateway,
     DocumentCreationLimits,
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
     DocumentWriteConfig,
     DocumentWriteNotionPage,
     DocumentWriteNotionSource,
@@ -153,6 +155,15 @@ def check_document_creation_limits(count: int, limits: DocumentCreationLimits) -
     if limits.upload_quota_limit > 0 and count > available:
         raise ValueError(
             f"You have reached the limit of your subscription. Only {available} documents can be uploaded."
+        )
+
+    if limits.vector_space_usage_unknown and limits.sandbox:
+        raise DocumentVectorSpaceUnavailableError(
+            "Unable to verify vector space usage right now. Please try again later."
+        )
+    if 0 < limits.vector_space_limit <= limits.vector_space_size:
+        raise DocumentVectorSpaceLimitExceededError(
+            "The capacity of the knowledge storage space has reached the limit of your subscription."
         )
 
 

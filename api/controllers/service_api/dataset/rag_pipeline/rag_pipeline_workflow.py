@@ -7,7 +7,7 @@ from uuid import UUID
 
 from flask import request
 from pydantic import BaseModel, Field, RootModel, field_validator
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import Forbidden, HTTPException, ServiceUnavailable
 
 from controllers.common.errors import (
     FilenameNotExistsError,
@@ -42,6 +42,10 @@ from services.data_source.credential_gateway import DatasourceCredentialNotFound
 from services.errors import file as file_errors
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.knowledge.dataset_access import DatasetAccessError
+from services.knowledge.documents.contracts import (
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
+)
 from services.rag_pipeline.entity.pipeline_service_api_entities import (
     DatasourceType,
     PipelineRunApiEntity,
@@ -290,6 +294,10 @@ class PipelineRunApi(DatasetApiResource):
             return helper.compact_generate_response(response)
         except DatasourceCredentialNotFoundError as exc:
             raise NotFoundError("Datasource credential not available.") from exc
+        except DocumentVectorSpaceLimitExceededError as exc:
+            raise Forbidden("The capacity of the vector space has reached the limit of your subscription.") from exc
+        except DocumentVectorSpaceUnavailableError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
         except (ValueError, HTTPException, DatasetAccessError):
             # Invalid caller input (missing or malformed pipeline variables, unknown start node,
             # plan limits) and already-mapped HTTP errors keep their own status code. The shared

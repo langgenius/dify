@@ -99,3 +99,50 @@ def test_billing_http_boundary_does_not_hold_a_transaction(
         expected_urls.append("https://billing.example.test/quota/info")
     assert requested_urls == expected_urls
     assert not active_transactions
+
+
+def test_load_document_creation_environment_fetches_vector_space_when_requested(
+    active_transactions: set[int],
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When include_vector_space=True on Cloud, load vector space quota alongside subscription info."""
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        BILLING_API_URL="https://billing.example.test",
+        BILLING_QUOTA_API_URL="",
+    )
+    requested_urls: list[str] = []
+
+    def request(method: str, url: str, **_kwargs: object) -> httpx.Response:
+        assert not active_transactions
+        assert method == "GET"
+        requested_urls.append(url)
+        if url.endswith("/subscription/info"):
+            payload: dict[str, object] = builders.subscription_info("sandbox").model_dump(mode="json")
+        elif url.endswith("/quota/info"):
+            payload = {
+                "trigger_event": {"usage": 0, "limit": 10, "reset_date": 0},
+                "api_rate_limit": {"usage": 0, "limit": 10, "reset_date": 0},
+                "app_runs": None,
+            }
+        elif url.endswith("/subscription/vector-space"):
+            payload = {"size": 50.8, "limit": 50, "usage_unknown": False}
+        else:
+            raise AssertionError(f"Unexpected billing URL: {url}")
+        return httpx.Response(200, json=payload, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(transport._http_client, "request", request)
+    environment = load_document_creation_environment("tenant-1", include_vector_space=True)
+
+    assert environment.limits.enabled is True
+    assert environment.limits.sandbox is True
+    assert environment.limits.vector_space_limit == 50
+    assert environment.limits.vector_space_size == 50
+    assert environment.limits.vector_space_usage_unknown is False
+    assert requested_urls == [
+        "https://billing.example.test/subscription/info",
+        "https://billing.example.test/quota/info",
+        "https://billing.example.test/subscription/vector-space",
+    ]
+    assert not active_transactions

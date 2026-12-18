@@ -42,6 +42,10 @@ from repositories.knowledge.pipeline_query_repository import get_pipeline_workfl
 from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
+from services.knowledge.documents.contracts import (
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
+)
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
 from tasks.collect_agent_resources_task import collect_agent_resources
@@ -733,3 +737,49 @@ def test_draft_and_history_mask_secrets_and_preserve_llm_variable_types(
         assert region == variables[1]
         assert model["value_type"] == "llm"
         assert model["value"] == selection
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_code", "expected_message"),
+    [
+        (
+            DocumentVectorSpaceLimitExceededError("storage full"),
+            403,
+            "forbidden",
+            "The capacity of the knowledge storage space has reached the limit of your subscription.",
+        ),
+        (
+            DocumentVectorSpaceUnavailableError(
+                "Unable to verify vector space usage right now. Please try again later."
+            ),
+            503,
+            "service_unavailable",
+            "Unable to verify vector space usage right now. Please try again later.",
+        ),
+    ],
+)
+def test_published_run_maps_vector_space_quota_errors(
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected_status: int,
+    expected_code: str,
+    expected_message: str,
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> Never:
+        raise error
+
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    monkeypatch.setattr(PipelineGenerator, "generate", fail)
+    payload: dict[str, object] = {
+        "inputs": {},
+        "datasource_type": "local_file",
+        "datasource_info_list": [{"name": "doc.txt"}],
+        "start_node_id": "node",
+    }
+    response = client.post(BASE + "/workflows/published/run", json=payload)
+    assert response.status_code == expected_status, response.get_json()
+    body = response.get_json()
+    assert body["code"] == expected_code
+    assert body["message"] == expected_message
