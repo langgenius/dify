@@ -81,9 +81,19 @@ class WorkflowAppGenerator(BaseAppGenerator):
         *,
         execution_driver: WorkflowRunDriver,
         knowledge_retrieval: KnowledgeRetriever,
+        repository_session_factory: sessionmaker[Session] | None = None,
     ) -> None:
+        """Initialize the workflow generator and its repository session source.
+
+        An injected factory must be bound to the database containing the App and
+        Workflow rows. When omitted, each generation creates a factory from the
+        active Flask-SQLAlchemy engine. This constructor stores the dependency
+        without opening sessions; generation uses the selected factory for both
+        workflow repositories and the file service.
+        """
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
+        self._repository_session_factory = repository_session_factory
 
     @staticmethod
     def _ensure_snippet_start_node_in_worker(*, session: Session, workflow: Workflow) -> Workflow:
@@ -269,8 +279,10 @@ class WorkflowAppGenerator(BaseAppGenerator):
 
             # Create repositories
             #
-            # Create session factory
-            session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+            # Create the repository session factory bound to the request's database.
+            repository_session_factory = self._repository_session_factory
+            if repository_session_factory is None:
+                repository_session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
             # Create workflow execution(aka workflow run) repository
             if triggered_from is not None:
                 # Use explicitly provided triggered_from (for async triggers)
@@ -280,7 +292,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             else:
                 workflow_triggered_from = WorkflowRunTriggeredFrom.APP_RUN
             workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
-                session_factory=session_factory,
+                session_factory=repository_session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
@@ -288,12 +300,12 @@ class WorkflowAppGenerator(BaseAppGenerator):
             )
             # Create workflow node execution repository
             workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
-                session_factory=session_factory,
+                session_factory=repository_session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                files=build_file_service(session_factory=session_factory),
+                files=build_file_service(session_factory=repository_session_factory),
             )
 
             return self._generate(
