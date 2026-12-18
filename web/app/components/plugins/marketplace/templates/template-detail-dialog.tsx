@@ -1,6 +1,7 @@
 'use client'
 
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { useCallback } from 'react'
 import { useLocale, useTranslation } from '#i18n'
 import { marketplaceLinks } from '@/features/marketplace/links'
@@ -9,11 +10,9 @@ import MarketplaceDetailDialogFrame from '../detail-dialog/frame'
 
 const MARKETPLACE_INSTALL_MESSAGE_TYPE = 'dify-marketplace:install-template'
 
-type TemplateDetailDialogProps = {
-  open: boolean
+type TemplateDetailDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   template: MarketplaceTemplate
   onInstall: () => void
-  onOpenChange: (open: boolean) => void
 }
 
 export default function TemplateDetailDialog({

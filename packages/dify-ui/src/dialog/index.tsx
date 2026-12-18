@@ -12,15 +12,9 @@ import {
   modalSurfaceClassName,
   modalTitleClassName,
 } from '../internal/overlay'
+import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
-/**
- * Groups all parts of a modal dialog.
- * Doesn't render its own HTML element.
- *
- * Upstream: [Base UI Dialog](https://base-ui.com/react/components/dialog)
- */
-const Dialog = BaseDialog.Root
 const DialogPortal = BaseDialog.Portal
 const DialogClose = BaseDialog.Close
 const createDialogHandle = BaseDialog.createHandle
@@ -32,6 +26,20 @@ type DialogChangeEventDetails = BaseDialog.Root.ChangeEventDetails
 type DialogProps<Payload = unknown> = BaseDialog.Root.Props<Payload>
 type DialogHandle<Payload = unknown> = BaseDialog.Handle<Payload>
 type DialogTriggerProps<Payload = unknown> = BaseDialog.Trigger.Props<Payload>
+
+/**
+ * Groups all parts of a modal dialog.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Dialog](https://base-ui.com/react/components/dialog)
+ */
+function Dialog<Payload = unknown>(props: DialogProps<Payload>) {
+  return (
+    <OverlayModalityProvider modal={props.modal}>
+      <BaseDialog.Root {...props} />
+    </OverlayModalityProvider>
+  )
+}
 
 function DialogTrigger<Payload = unknown>({ className, ...props }: DialogTriggerProps<Payload>) {
   return (
@@ -72,9 +80,12 @@ type DialogCloseProps = BaseDialog.Close.Props
 
 type DialogBackdropProps = BaseDialog.Backdrop.Props
 
-function DialogBackdrop({ className, ...props }: DialogBackdropProps) {
+function DialogBackdrop({ className, forceRender, ...props }: DialogBackdropProps) {
+  const { modal, nestedInNonModal } = useOverlayModality()
+
   return (
     <BaseDialog.Backdrop
+      forceRender={forceRender ?? (modal && nestedInNonModal)}
       {...props}
       className={(state) => cn(modalBackdropClassName, resolveClassName(className, state))}
     />
@@ -118,9 +129,19 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
 
 /**
  * A centered modal dialog surface bundled with a portal and backdrop.
+ * Requires a modal `Dialog` root (`modal` omitted or `true`); compose `DialogPortal` and
+ * `DialogPopup` for non-modal dialogs.
  * Renders a `<div>` element.
  */
 function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
+  const { modal } = useOverlayModality()
+
+  if (!modal) {
+    throw new Error(
+      'DialogContent requires a modal Dialog. Compose DialogPortal and DialogPopup for non-modal dialogs.',
+    )
+  }
+
   return (
     <DialogPortal>
       <DialogBackdrop {...backdropProps} />

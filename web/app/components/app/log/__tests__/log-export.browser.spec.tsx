@@ -37,7 +37,7 @@ vi.mock('react-i18next', async (importOriginal) => {
         copy[`export.previewMessageCount_${category}`],
       ),
       'export.subtitle': copy['export.subtitle'],
-      'export.annotationStatus': copy['export.annotationStatus'],
+      'filter.annotationStatus': copy['filter.annotationStatus'],
     })
   const singular = createMock('one')
   const plural = createMock('other')
@@ -257,31 +257,31 @@ it.each([
     .toHaveAccessibleDescription('Export logs of Support Assistant as a CSV file.')
   await expect.element(dialog.getByRole('combobox', { name: 'Annotation status' })).toBeVisible()
   await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }))
     .toHaveTextContent('appLog.filter.period.last7days')
   await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
-    .toHaveTextContent('appLog.export.identitiesAll')
+    .toHaveTextContent('appLog.filter.identitiesAll')
   await expect.element(dialog.getByText(`appLog.export.${descKey}`, { exact: true })).toBeVisible()
 })
 
-it('defaults the list to all identities and clears specific selections from the field', async () => {
+it('selects all visible identities, removes one chip and clears the toolbar filter by keyboard', async () => {
   const { screen } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations } = fake.console.apps.byAppId
   const label = 'appLog.table.header.endUser'
-  const listIdentity = screen.getByRole('combobox', { name: label })
+  const listIdentity = screen.getByRole('combobox', { name: label, exact: false })
   const clear = screen.getByRole('button', {
-    name: `appLog.export.clearFilter:${JSON.stringify({ label })}`,
+    name: `appLog.filter.clearFilter:${JSON.stringify({ label })}`,
   })
 
-  await expect.element(listIdentity.getByText('appLog.status.all', { exact: true })).toBeVisible()
+  await expect.element(listIdentity).toHaveTextContent(label)
   await listIdentity.click()
-  await expect
-    .element(page.getByRole('option', { name: 'appLog.status.all' }))
-    .not.toBeInTheDocument()
-  await page.getByRole('option', { name: 'user-1024' }).click()
-  await page.getByRole('option', { name: 'Mia Chen' }).click()
-  await userEvent.keyboard('{Escape}')
+  const picker = page.getByRole('dialog', { name: label })
+  const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
+  await picker.getByRole('option', { name: /user-1024 · appLog\.filter\.identityEndUser/ }).click()
+  await expect.element(selectAll).toBePartiallyChecked()
+  await selectAll.click()
+  await expect.element(selectAll).toBeChecked()
   await expect
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ account_ids: [accountId], end_user_ids: [endUserId] })
@@ -289,17 +289,50 @@ it('defaults the list to all identities and clears specific selections from the 
     .element(listIdentity)
     .toHaveTextContent(`common.dynamicSelect.selected:${JSON.stringify({ count: 2 })}`)
 
-  await clear.click()
-  await expect.element(listIdentity.getByText('appLog.status.all', { exact: true })).toBeVisible()
+  await picker.getByRole('button', { name: 'appLog.filter.removeItem:{"name":"Mia Chen"}' }).click()
+  await expect.element(selectAll).toBePartiallyChecked()
+  await expect.element(listIdentity).toHaveTextContent('user-1024')
+  await expect.element(listIdentity).toHaveAccessibleName(`${label} user-1024`)
+  await userEvent.keyboard('{Escape}')
+  await expect.element(listIdentity).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(clear).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(listIdentity).toHaveFocus()
+  await expect.element(listIdentity).toHaveTextContent(label)
   await expect.element(clear).not.toBeInTheDocument()
+})
+
+it('reveals a long selected identity when reopening the picker by keyboard', async () => {
+  const sessionId = `session-${'0123456789abcdef'.repeat(6)}`
+  fake.console.apps.byAppId.chatConversations.get.mockResolvedValue({
+    data: [{ ...sampleConversation, from_end_user_session_id: sessionId }],
+    total: 1,
+    page: 1,
+    limit: 10,
+    has_more: false,
+  })
+  const { screen } = await renderLogs()
+  const label = 'appLog.table.header.endUser'
+  const trigger = screen.getByRole('combobox', { name: label, exact: false })
+  await trigger.click()
+  const picker = page.getByRole('dialog', { name: label })
+  await picker.getByRole('option', { name: sessionId, exact: false }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAccessibleName(`${label} ${sessionId}`)
+  await userEvent.keyboard('{Enter}')
+  const selected = picker.getByText(sessionId, { exact: true }).first()
+  await expect.element(selected).toBeVisible()
+  expect(selected.element().scrollWidth).toBeLessThanOrEqual(selected.element().clientWidth)
 })
 
 it('previews the message count and submits a Completion export with the list identities', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'completion' })
   const { completionConversations, conversationLogExports } = fake.console.apps.byAppId
   await screen.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
-  await page.getByRole('option', { name: 'user-1024' }).click()
-  await page.getByRole('option', { name: 'Mia Chen' }).click()
+  await page.getByRole('option', { name: /^user-1024 · / }).click()
+  await page.getByRole('option', { name: /^Mia Chen · / }).click()
   await userEvent.keyboard('{Escape}')
   await expect
     .poll(() => completionConversations.get.mock.lastCall?.[0].query)
@@ -371,7 +404,7 @@ it('copies Chatflow list filters including all time into export while keeping ed
   const listIdentity = screen.getByRole('combobox', { name: identityLabel })
 
   await listIdentity.click()
-  await page.getByRole('option', { name: 'user-1024' }).click()
+  await page.getByRole('option', { name: /^user-1024 · / }).click()
   await userEvent.keyboard('{Escape}')
   await expect
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
@@ -383,7 +416,7 @@ it('copies Chatflow list filters including all time into export while keeping ed
 
   await trigger.click()
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
-  const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
   await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.allTime')
   await expect

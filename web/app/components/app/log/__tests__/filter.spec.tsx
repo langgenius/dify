@@ -125,34 +125,33 @@ it.each(['COMMUNITY', 'ENTERPRISE'] as const)('keeps every period in %s', async 
   expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(10)
 })
 
-it.each([
-  ['sandbox', '1', /today/],
-  ['professional', '9', /allTime/],
-] as const)('clears the period to the permitted default for %s', async (plan, period, label) => {
-  scenario.planType = plan
-  const user = userEvent.setup()
-  render(<ControlledFilter />)
-  await user.click(screen.getByRole('button', { name: /operation.clear.*last7days/ }))
-  expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period })
-  expect(screen.getByRole('combobox', { name: label })).toBeInTheDocument()
-})
-
 it('changes period and annotation through real selectors while preserving the other filters', async () => {
   const user = userEvent.setup()
   render(<ControlledFilter />)
   await user.click(screen.getByRole('combobox', { name: /last7days/ }))
   await user.click(await screen.findByRole('option', { name: /allTime/ }))
   expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period: '9' })
-  await user.click(screen.getByRole('combobox', { name: /annotation.all/ }))
-  await user.click(await screen.findByRole('option', { name: /annotation.annotated/ }))
+  const annotation = screen.getByRole('combobox', { name: /annotationStatus.*annotation.all/ })
+  expect(annotation.textContent).toBe('appLog.filter.annotationStatus')
+  await user.click(annotation)
+  expect(await screen.findByRole('option', { name: /annotation.all/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  const annotated = await screen.findByRole('option', { name: /annotation.annotated.*10/ })
+  await user.click(annotated)
   expect(onChange).toHaveBeenLastCalledWith({
     ...initialQuery,
     period: '9',
     annotation_status: 'annotated',
   })
-  expect(screen.getByRole('combobox', { name: /annotation.annotated.*10/ })).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: /operation.clear.*annotation.annotated/ }))
+  expect(screen.queryByRole('button', { name: /operation.clear/ })).not.toBeInTheDocument()
+  expect(annotation).toHaveAccessibleName('appLog.filter.annotationStatus appLog.filter.annotated')
+  expect(annotation.textContent).toBe('appLog.filter.annotated')
+  await user.click(annotation)
+  await user.click(await screen.findByRole('option', { name: /annotation.all/ }))
   expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period: '9' })
+  expect(annotation.textContent).toBe('appLog.filter.annotationStatus')
 })
 
 it('combines text search, sort field and direction, then clears only the keyword', async () => {
@@ -185,7 +184,7 @@ it.each(['loading', 'unavailable'] as const)(
     expect(screen.getByRole('searchbox')).toBeEnabled()
     expect(
       screen.getByRole('combobox', {
-        name: 'appLog.table.header.status appLog.filter.annotation.all',
+        name: 'appLog.filter.annotationStatus appLog.filter.annotation.all',
       }),
     ).toBeDisabled()
   },

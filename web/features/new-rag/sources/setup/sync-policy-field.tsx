@@ -1,5 +1,6 @@
 'use client'
 
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { TFunction } from 'i18next'
 import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -14,6 +15,7 @@ import {
 } from '@langgenius/dify-ui/number-field'
 import {
   Popover,
+  PopoverClose,
   PopoverPopup,
   PopoverPortal,
   PopoverPositioner,
@@ -132,13 +134,11 @@ function CustomIntervalPopover({
   open,
   onApply,
   onOpenChange,
-}: {
+}: Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   anchorRef: RefObject<HTMLElement | null>
   disabled: boolean
   initialSeconds: number
-  open: boolean
   onApply: (seconds: number) => void
-  onOpenChange: (open: boolean) => void
 }) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -149,7 +149,6 @@ function CustomIntervalPopover({
               disabled={disabled}
               initialSeconds={initialSeconds}
               onApply={onApply}
-              onCancel={() => onOpenChange(false)}
             />
           </PopoverPopup>
         </PopoverPositioner>
@@ -162,12 +161,10 @@ function CustomIntervalEditor({
   disabled,
   initialSeconds,
   onApply,
-  onCancel,
 }: {
   disabled: boolean
   initialSeconds: number
   onApply: (seconds: number) => void
-  onCancel: () => void
 }) {
   const { i18n, t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const tCommon = useTranslation(['common']).t
@@ -251,9 +248,9 @@ function CustomIntervalEditor({
         })}
       </p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button type="button" size="sm" disabled={disabled} onClick={onCancel}>
+        <PopoverClose render={<Button type="button" size="sm" disabled={disabled} />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </PopoverClose>
         <Button type="submit" size="sm" variant="primary" disabled={disabled}>
           {t(($) => $.syncPolicyApply, { ns: 'knowledgeSources' })}
         </Button>

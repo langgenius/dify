@@ -18,7 +18,8 @@ import { logDayjs } from './log-time-range'
 
 type LogTimeSelection<T extends string> = { period: T | 'custom'; customRange?: LogCustomDateRange }
 
-type LogTimeRangePickerBaseProps<T extends string> = {
+type LogTimeRangePickerProps<T extends string> = {
+  variant: 'field' | 'toolbar'
   value: LogTimeSelection<T>
   options: { value: T; label: string }[]
   onChange: (value: LogTimeSelection<T>) => void
@@ -27,24 +28,12 @@ type LogTimeRangePickerBaseProps<T extends string> = {
   allowCustom?: boolean
 }
 
-type LogTimeRangePickerProps<T extends string> = LogTimeRangePickerBaseProps<T> &
-  (
-    | {
-        variant: 'field'
-        clearedPeriod?: never
-      }
-    | {
-        variant: 'toolbar'
-        clearedPeriod: T
-      }
-  )
-
 export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerProps<T>) {
   const { value, options, onChange, timezone, disabled = false, allowCustom = true } = props
   const { t } = useTranslation(['appLog', 'time'])
   const locale = useLocale()
   const isField = props.variant === 'field'
-  const label = t(($) => $['export.timeRange'], { ns: 'appLog' })
+  const label = t(($) => $['filter.timeRange'], { ns: 'appLog' })
   const items = allowCustom
     ? [
         ...options,
@@ -91,7 +80,7 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
 
   return (
     <div className={isField ? 'space-y-2' : 'flex flex-wrap items-center gap-2'}>
-      {props.variant === 'field' ? (
+      {isField ? (
         <LogSelectField<T | 'custom'>
           label={label}
           value={value.period}
@@ -101,7 +90,6 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
         />
       ) : (
         <Chip
-          className={range ? undefined : 'min-w-37.5'}
           panelClassName="w-67.5 [&>[role=listbox]]:max-h-none"
           leftIcon={<span className="i-ri-calendar-line size-4 text-text-secondary" aria-hidden />}
           value={value.period}
@@ -110,7 +98,6 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
             name: itemLabel,
           }))}
           onSelect={({ value: nextPeriod }) => selectPeriod(nextPeriod)}
-          onClear={() => selectPeriod(props.clearedPeriod)}
           disabled={disabled}
         />
       )}
