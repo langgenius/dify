@@ -400,7 +400,7 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
   )
   const completion = useQuery(
     consoleQuery.apps.byAppId.completionConversations.byConversationId.get.queryOptions({
-      input: !isChatMode ? input : skipToken,
+      input: isChatMode ? skipToken : input,
     }),
   )
   const detailQuery = isChatMode ? chat : completion

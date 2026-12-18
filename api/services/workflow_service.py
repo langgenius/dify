@@ -113,7 +113,12 @@ from models.workflow import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
-from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
+from repositories.workflow.version_repository import (
+    delete_workflow,
+    find_draft_workflow,
+    list_workflow_versions,
+    update_workflow,
+)
 from services.app.access import AppRunAccessFilter
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import (
@@ -265,15 +270,7 @@ class WorkflowService:
         transaction as the surrounding request or task. No service construction
         or Flask database binding is needed for this read.
         """
-        return session.scalar(
-            select(Workflow)
-            .where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.version == Workflow.VERSION_DRAFT,
-            )
-            .limit(1)
-        )
+        return find_draft_workflow(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
     def get_draft_workflow_for_update(self, app_model: App, *, session: Session) -> Workflow | None:
         """Lock and refresh the admitted App's draft for the caller's transaction.
@@ -1515,8 +1512,12 @@ class WorkflowService:
         files: Sequence[File] | None = None,
         *,
         knowledge_retrieval: "KnowledgeRetriever",
+        reject_unread_inputs: bool = False,
     ) -> WorkflowNodeExecutionModel:
         """Run a node of the app's draft workflow with the supplied debug inputs.
+
+        ``reject_unread_inputs`` raises ``ValueError`` for inputs the node does not read, instead of
+        dropping them and using the values the last draft run saved.
 
         Return its recorded execution. Save Secret outputs from the runtime result so
         the draft retains their type and value while execution outputs stay masked.
@@ -1576,7 +1577,8 @@ class WorkflowService:
             add_variables_to_pool(
                 variable_pool,
                 build_bootstrap_variables(
-                    system_variables=build_system_variables(),
+                    # Any node reading sys.query gets the caller's query, whatever its input key.
+                    system_variables=build_system_variables(query=query or None),
                     environment_variables=draft_workflow.environment_variables,
                 ),
             )
@@ -1603,6 +1605,7 @@ class WorkflowService:
             user_id=account.id,
             variable_pool=variable_pool,
             variable_loader=variable_loader,
+            reject_unread_inputs=reject_unread_inputs,
         )
 
         draft_variable_sessions = sessionmaker(bind=db.engine, expire_on_commit=False)

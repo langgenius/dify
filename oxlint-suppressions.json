@@ -34,11 +34,6 @@
       "count": 1
     }
   },
-  "packages/dify-ui/src/autocomplete/__tests__/index.spec.tsx": {
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "packages/dify-ui/src/coachmark/index.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -67,9 +62,6 @@
   "packages/dify-ui/src/date-time/internal/picker-parts.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 3
-    },
-    "react/immutability": {
-      "count": 4
     },
     "react/jsx-no-constructed-context-values": {
       "count": 1
@@ -587,11 +579,6 @@
       "count": 3
     }
   },
-  "web/app/components/app/configuration/prompt-value-panel/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/tools/external-data-tool-modal.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -625,16 +612,6 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/log/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/log/list.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },
@@ -699,16 +676,6 @@
   },
   "web/app/components/app/tracing/config-panel.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/workflow-log/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/workflow-log/list.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },
@@ -1031,7 +998,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 9
+      "count": 8
     },
     "typescript/no-floating-promises": {
       "count": 5
@@ -1086,9 +1053,6 @@
       "count": 4
     },
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "react/preserve-manual-memoization": {
       "count": 1
     },
     "react/refs": {
@@ -1188,9 +1152,6 @@
     "dify/feature-boundary": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
@@ -1235,11 +1196,6 @@
   "web/app/components/base/features/new-feature-panel/index.tsx": {
     "dify/feature-boundary": {
       "count": 4
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/moderation/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal.tsx": {
@@ -1299,9 +1255,6 @@
   "web/app/components/base/file-uploader/hooks.ts": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 4
     }
   },
   "web/app/components/base/file-uploader/utils.ts": {
@@ -1499,11 +1452,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/__tests__/prompt-editor-content.spec.tsx": {
-    "react/immutability": {
-      "count": 2
-    }
-  },
   "web/app/components/base/prompt-editor/constants.tsx": {
     "dify/feature-boundary": {
       "count": 2
@@ -1529,25 +1477,14 @@
       "count": 2
     }
   },
-  "web/app/components/base/prompt-editor/plugins/component-picker-block/__tests__/index.spec.tsx": {
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/hooks.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 3
     }
   },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/index.tsx": {
     "dify/feature-boundary": {
       "count": 4
-    },
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/context-block/component.tsx": {
@@ -1782,7 +1719,7 @@
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 5
+      "count": 4
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/index.tsx": {
@@ -2156,9 +2093,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2318,9 +2252,6 @@
   "web/app/components/datasets/settings/form/hooks/use-form-state.ts": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/app/components/datasets/settings/form/index.tsx": {
@@ -2371,11 +2302,6 @@
   "web/app/components/evaluation/components/config-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/evaluation/components/fixed-metrics-section.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 2
     }
   },
   "web/app/components/evaluation/components/metric-section/builtin-metric-card.tsx": {
@@ -2445,11 +2371,6 @@
       "count": 15
     }
   },
-  "web/app/components/goto-anything/search-session.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 3
-    }
-  },
   "web/app/components/header/account-menu/compliance.tsx": {
     "eslint-react/use-state": {
       "count": 2
@@ -2485,9 +2406,6 @@
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 3
     },
@@ -2684,9 +2602,6 @@
     "react/jsx-no-useless-fragment": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -2694,9 +2609,6 @@
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-load-balancing-modal.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 2
     },
     "typescript/no-explicit-any": {
       "count": 1
@@ -2865,9 +2777,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3007,9 +2916,6 @@
     }
   },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 5
     }
@@ -3053,11 +2959,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/app-selector/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 3
     }
   },
   "web/app/components/plugins/plugin-detail-panel/detail-header/__tests__/index.spec.tsx": {
@@ -3118,15 +3019,7 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-common-modal-state.ts": {
-    "react/preserve-manual-memoization": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-oauth-client-state.ts": {
-    "react/preserve-manual-memoization": {
       "count": 1
     }
   },
@@ -3182,11 +3075,6 @@
   "web/app/components/plugins/plugin-detail-panel/tool-selector/components/__tests__/schema-dialog.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/tool-selector/hooks/use-tool-selector.ts": {
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/tool-selector/index.tsx": {
@@ -3964,14 +3852,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-workflow-update.spec.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-checklist.ts": {
     "dify/feature-boundary": {
       "count": 6
@@ -4360,14 +4240,6 @@
     }
   },
   "web/app/components/workflow/nodes/agent-v2/components/agent-output-variables/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/agent-v2/components/agent-roster-field.tsx": {
-    "dify/feature-boundary": {
-      "count": 1
-    },
     "dify/prefer-react-component": {
       "count": 1
     }
@@ -5323,11 +5195,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-fixture.tsx": {
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
     "typescript/no-floating-promises": {
       "count": 8
@@ -5781,9 +5648,6 @@
   "web/features/dify-builder/panel/resizable-panel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/features/dsl-import/warning-description.tsx": {
@@ -5815,11 +5679,6 @@
   "web/features/human-input/public/__tests__/use-form-session.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/features/human-input/public/use-form-session.ts": {
-    "react/immutability": {
-      "count": 5
     }
   },
   "web/features/log-export/dialog.tsx": {
@@ -6030,9 +5889,6 @@
     }
   },
   "web/features/new-rag/sources/create/website-crawl-preview.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "react/refs": {
       "count": 7
     }
@@ -6114,9 +5970,6 @@
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
-    "react/immutability": {
-      "count": 9
-    },
     "react/refs": {
       "count": 4
     },
@@ -6125,9 +5978,6 @@
     }
   },
   "web/features/skills/detail/files/tree.tsx": {
-    "react/immutability": {
-      "count": 5
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -6141,9 +5991,6 @@
     }
   },
   "web/features/skills/detail/page.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }

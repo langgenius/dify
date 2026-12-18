@@ -10,6 +10,8 @@ from uuid import UUID
 from machinery.context import RequestContext
 from services.entities.log_identity import ConsoleLogIdentity
 
+AGENT_LOG_DEBUGGER_SOURCE = "debugger"
+
 
 class AgentObservabilityNotFoundError(Exception):
     """The requested Agent or its runtime App is unavailable in the admitted workspace."""
@@ -46,6 +48,25 @@ class AgentLogQuery:
     end: str | None
     end_user_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogMessagePage:
+    """Detached messages and their runtime binding in the admitted workspace.
+
+    WebApp invocation sources come only from messages retained after merging,
+    deduplication and pagination. Workflow executions contribute no source.
+    """
+
+    agent_id: str
+    app_id: str
+    conversation_id: str
+    webapp_sources: frozenset[str]
+    data: tuple[dict[str, object], ...]
+    page: int
+    limit: int
+    total: int
+    has_more: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -114,8 +135,11 @@ class AgentObservability(Protocol):
 
     def list_log_messages(
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
-    ) -> dict[str, object]:
-        """Return a detached page of matching messages for a conversation."""
+    ) -> AgentLogMessagePage:
+        """Return the admitted Agent's detached message page without recording a read.
+
+        Raise AgentObservabilityNotFoundError for an unavailable Agent or runtime App.
+        """
         ...
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:

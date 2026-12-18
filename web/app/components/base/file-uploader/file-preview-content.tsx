@@ -40,12 +40,12 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
 
   return (
     <>
-      <DialogBackdrop className="bg-transparent" />
+      <DialogBackdrop forceRender className="bg-black/80" />
       <DialogPopup
         ref={popupRef}
         initialFocus={closeRef}
         className={cn(
-          'fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8',
+          'fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8',
           kind === 'pdf' && 'max-sm:p-0',
         )}
       >

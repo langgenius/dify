@@ -4,7 +4,11 @@ import type * as React from 'react'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
-import { floatingPopupAnimationClassName, positionerClassName } from '../internal/overlay'
+import {
+  backdropPositionClassName,
+  floatingPopupAnimationClassName,
+  positionerClassName,
+} from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
@@ -54,7 +58,7 @@ type PopoverBackdropProps = BasePopover.Backdrop.Props
 function PopoverBackdrop({ className, ...props }: PopoverBackdropProps) {
   return (
     <BasePopover.Backdrop
-      className={(state) => cn('fixed inset-0', resolveClassName(className, state))}
+      className={(state) => cn(backdropPositionClassName, resolveClassName(className, state))}
       {...props}
     />
   )

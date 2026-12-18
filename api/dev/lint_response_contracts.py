@@ -21,6 +21,7 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
+from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal
@@ -42,7 +43,13 @@ type ActualKind = Literal[
     "unknown",
 ]
 type MethodNode = ast.FunctionDef | ast.AsyncFunctionDef
-type ModelValueSource = Literal["constructor", "model_validate"]
+
+
+class ModelValueSource(StrEnum):
+    CONSTRUCTOR = "constructor"
+    MODEL_VALIDATE = "model_validate"
+    SERIALIZED = "serialized"
+
 
 HTTP_STATUS_NAMES = {status.name: status.value for status in HTTPStatus}
 HTTP_STATUS_NAMES.update({f"HTTP_{status.value}_{status.name}": status.value for status in HTTPStatus})
@@ -125,8 +132,11 @@ class VariableAssignmentSummary:
         if self.has_unknown_assignment or len(self.known_models) != 1:
             return None
         model = next(iter(self.known_models))
-        source: ModelValueSource = "constructor" if self.known_sources == {"constructor"} else "model_validate"
-        return model, source
+        if self.known_sources == {ModelValueSource.SERIALIZED}:
+            return model, ModelValueSource.SERIALIZED
+        if self.known_sources == {ModelValueSource.CONSTRUCTOR}:
+            return model, ModelValueSource.CONSTRUCTOR
+        return model, ModelValueSource.MODEL_VALIDATE
 
 
 def dotted_name(node: ast.AST) -> str | None:
@@ -240,10 +250,17 @@ def routes_from_decorators(decorators: Iterable[ast.expr]) -> list[str]:
 
 def response_docs_from_decorators(decorators: Iterable[ast.expr]) -> dict[int, DocumentedResponse]:
     docs: dict[int, DocumentedResponse] = {}
+    json_null = False
     for decorator in decorators:
+        if isinstance(decorator, ast.Call) and leaf_name(decorator.func) == "binary_response":
+            flag = keyword_value(decorator, "json_null")
+            json_null = isinstance(flag, ast.Constant) and flag.value is True
         response = documented_response_from_decorator(decorator)
         if response and 200 <= response.status < 300:
             docs[response.status] = response
+    success = docs.get(200)
+    if json_null and success and success.model:
+        docs[200] = DocumentedResponse(status=200, model=f"{success.model} | None", line=success.line)
     return docs
 
 
@@ -257,7 +274,7 @@ def model_name_from_model_validate_call(node: ast.AST) -> str | None:
 
 def model_value_from_model_validate_call(node: ast.AST) -> tuple[str, ModelValueSource] | None:
     if model_name := model_name_from_model_validate_call(node):
-        return model_name, "model_validate"
+        return model_name, ModelValueSource.MODEL_VALIDATE
     return None
 
 
@@ -271,7 +288,7 @@ def model_name_from_constructor_call(node: ast.AST) -> str | None:
 
 def model_value_from_constructor_call(node: ast.AST) -> tuple[str, ModelValueSource] | None:
     if model_name := model_name_from_constructor_call(node):
-        return model_name, "constructor"
+        return model_name, ModelValueSource.CONSTRUCTOR
     return None
 
 
@@ -291,14 +308,20 @@ def model_name_from_model_value(node: ast.AST) -> str | None:
 
 
 def model_value_from_model_value(node: ast.AST) -> tuple[str, ModelValueSource] | None:
+    if model := model_name_from_response_call(node):
+        return model, ModelValueSource.SERIALIZED
     return model_value_from_model_validate_call(node) or model_value_from_constructor_call(node)
 
 
-def model_name_from_dump_response(node: ast.AST) -> str | None:
+def model_name_from_response_call(node: ast.AST) -> str | None:
     if not isinstance(node, ast.Call):
         return None
 
     func_name = dotted_name(node.func)
+    if func_name == "audio_binary_response":
+        # The serializer returns JSON null for an unavailable message. A
+        # binary-only 200 declaration must fail the same way as any missing branch.
+        return "AudioBinaryResponse | None"
     if func_name != "dump_response" and not (func_name and func_name.endswith(".dump_response")):
         return None
 
@@ -314,9 +337,12 @@ def actual_kind_from_expr(
     if expr is None:
         return "none", None
 
-    dump_response_model = model_name_from_dump_response(expr)
-    if dump_response_model:
-        return "model", dump_response_model
+    if response_model := model_name_from_response_call(expr):
+        return "model", response_model
+    if isinstance(expr, ast.Name) and variable_models:
+        assignment = variable_models.get(expr.id)
+        if assignment and assignment[1] == ModelValueSource.SERIALIZED:
+            return "model", assignment[0]
 
     if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and expr.func.attr == "model_dump":
         dumped_value = expr.func.value
@@ -324,7 +350,7 @@ def actual_kind_from_expr(
             model_assignment = variable_models.get(dumped_value.id)
             if model_assignment:
                 model_name, source = model_assignment
-                if source == "constructor":
+                if source == ModelValueSource.CONSTRUCTOR:
                     return "model", model_name
                 # A variable dump from model_validate can match today, but it
                 # bypasses dump_response and is easier to drift; keep it visible

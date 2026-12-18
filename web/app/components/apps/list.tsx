@@ -12,7 +12,6 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
-import { CheckResultToast } from '@/hooks/use-pay'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
@@ -20,6 +19,7 @@ import { AppListHeader } from './app-list-header'
 import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
+import { NotionResult } from './notion-result'
 import { buildAppListQueryInput } from './queries'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
 
@@ -217,7 +217,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
           />
         </div>
 
-        <CheckResultToast />
+        <NotionResult />
         <TagManagementDialog
           type="app"
           show={showTagManagementDialog}

@@ -643,8 +643,12 @@ function ContactIMChannels({
       )}
       <Dialog
         open={open && canBind}
-        onOpenChange={(nextOpen) => {
-          if (!busy) setOpen(nextOpen)
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && busy) {
+            details.cancel()
+            return
+          }
+          setOpen(nextOpen)
         }}
       >
         <DialogContent className="w-140">

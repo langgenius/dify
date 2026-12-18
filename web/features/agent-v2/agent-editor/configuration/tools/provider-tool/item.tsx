@@ -1,5 +1,6 @@
 'use client'
 
+import type { CollapsibleProps } from '@langgenius/dify-ui/collapsible'
 import type { ComponentProps } from 'react'
 import type { ToolSettingTarget } from '../types'
 import type {
@@ -312,7 +313,7 @@ export const AgentProviderToolItem = memo(
     tool: AgentProviderTool
     isInstalled?: boolean
     isExpanded: boolean
-    onOpenChange: (open: boolean) => void
+    onOpenChange: NonNullable<CollapsibleProps['onOpenChange']>
     onConfigureAction: (target: ToolSettingTarget) => void
     onRemoveAction: (actionId: string) => void
     onRemoveProvider: () => void

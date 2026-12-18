@@ -1,7 +1,6 @@
 'use client'
 
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { SkillDraftMutationCoordinator } from './mutations'
 import {
   AlertDialog,
   AlertDialogConfirmButton,
@@ -12,7 +11,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
@@ -27,6 +26,7 @@ import { SkillFileEditor } from './files/editor'
 import { isDirectory } from './files/file-format'
 import { SkillFileTree } from './files/tree'
 import { findFileByPath, getFirstTextFile } from './files/tree-model'
+import { createSkillDraftMutationCoordinator } from './mutations'
 import { SkillDetailSkeleton } from './skeleton'
 import { SkillVersionPanel } from './versions/panel'
 
@@ -50,19 +50,16 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     publishedAt: number
     versionNumber: number
   } | null>(null)
-  const draftMutationCoordinator = useMemo<SkillDraftMutationCoordinator>(
-    () => ({
-      latestDetail: undefined,
-      // A file write returns the whole draft, which becomes the detail the page shows. A tag or
-      // name write returns the skill without its files; its PATCH policy merges it into the
-      // cached detail and refetches it, so the page goes back to the cache.
-      onMutationResult: (nextDetail) =>
+  const draftMutationCoordinator = useMemo(
+    () =>
+      createSkillDraftMutationCoordinator(skillId, (nextDetail) =>
+        // A file write returns the whole draft, which becomes the detail the page shows. A tag or
+        // name write returns the skill without its files; its PATCH policy merges it into the
+        // cached detail and refetches it, so the page goes back to the cache.
         setDraftDetailOverride(
           nextDetail.files ? deriveSkillDetailFromDraftFiles(nextDetail) : undefined,
         ),
-      queue: Promise.resolve(),
-      skillId,
-    }),
+      ),
     [skillId],
   )
   const skillDetailQueryOptions = consoleQuery.workspaces.current.skills.bySkillId.get.queryOptions(
@@ -134,12 +131,15 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
       latest_published_version_number: publishedOverride.versionNumber,
     }
   }, [baseDetail, publishedOverride])
-  if (
-    detail &&
-    (!draftMutationCoordinator.latestDetail ||
-      detail.updated_at > draftMutationCoordinator.latestDetail.updated_at)
-  )
-    draftMutationCoordinator.latestDetail = detail
+  // The queue can advance independently of rendering. Synchronize newer details after each commit.
+  useLayoutEffect(() => {
+    if (
+      detail &&
+      (!draftMutationCoordinator.latestDetail ||
+        detail.updated_at > draftMutationCoordinator.latestDetail.updated_at)
+    )
+      draftMutationCoordinator.updateLatestDetail(detail)
+  })
   const draftFiles = detail?.files ?? []
   const readonlyFiles = versionDetailQuery.data?.files ?? []
   const activeFiles = activeVersionId ? readonlyFiles : draftFiles

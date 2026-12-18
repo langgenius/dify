@@ -152,19 +152,19 @@ const ModelLoadBalancingModal = ({
   const extendedSecretFormSchemas = useMemo(() => {
     if (providerFormSchemaPredefined) {
       return (
-        provider?.provider_credential_schema?.credential_form_schemas?.filter(
+        provider.provider_credential_schema?.credential_form_schemas?.filter(
           ({ type }) => type === FormTypeEnum.secretInput,
         ) ?? []
       )
     }
     return (
-      provider?.model_credential_schema?.credential_form_schemas?.filter(
+      provider.model_credential_schema?.credential_form_schemas?.filter(
         ({ type }) => type === FormTypeEnum.secretInput,
       ) ?? []
     )
   }, [
-    provider?.model_credential_schema?.credential_form_schemas,
-    provider?.provider_credential_schema?.credential_form_schemas,
+    provider.model_credential_schema?.credential_form_schemas,
+    provider.provider_credential_schema?.credential_form_schemas,
     providerFormSchemaPredefined,
   ])
   const encodeConfigEntrySecretValues = useCallback(

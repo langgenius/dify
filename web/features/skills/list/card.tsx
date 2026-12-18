@@ -1,6 +1,7 @@
 'use client'
 
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -18,7 +19,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { CardStatus } from '@/app/components/base/card-status'
 import { toast } from '@/app/notifications'
@@ -45,13 +46,12 @@ function DeleteSkillDialog({
   open,
   skill,
   onOpenChange,
-}: {
-  open: boolean
+}: Required<Pick<AlertDialogProps, 'open' | 'onOpenChange'>> & {
   skill: SkillResponse
-  onOpenChange: (open: boolean) => void
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
+  const actionsRef = useRef<AlertDialogActions>(null)
   const [confirmDeleteInput, setConfirmDeleteInput] = useState('')
   const deleteMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.delete.mutationOptions({
@@ -93,7 +93,7 @@ function DeleteSkillDialog({
       },
       {
         onSuccess: () => {
-          onOpenChange(false)
+          actionsRef.current?.close()
         },
         onError: (error) => {
           toast.error(getErrorMessage(error) ?? t(($) => $['skillManagement.deleteFailed']))
@@ -105,9 +105,14 @@ function DeleteSkillDialog({
   return (
     <AlertDialog
       open={open}
-      onOpenChange={(nextOpen) => {
+      actionsRef={actionsRef}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && deleteMutation.isPending) {
+          details.cancel()
+          return
+        }
         if (!nextOpen) setConfirmDeleteInput('')
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, details)
       }}
     >
       <AlertDialogContent>

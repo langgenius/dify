@@ -608,6 +608,32 @@ export const stylingContractRules = {
             '"{{className}}" recreates the DialogContent centering. Use DialogContent for a centered dialog; DialogPopup is the bare dialog element for a surface that places and dresses itself.',
         },
         {
+          pattern: 'Backdrop$',
+          allow: ['*'],
+          deny: [
+            'position',
+            'inset',
+            'inset-x',
+            'inset-y',
+            'inset-bs',
+            'inset-be',
+            'start',
+            'end',
+            'top',
+            'right',
+            'bottom',
+            'left',
+            '[position*]',
+            '[inset*]',
+            '[top*]',
+            '[right*]',
+            '[bottom*]',
+            '[left*]',
+          ],
+          message:
+            '"{{className}}" changes the {{component}} position. The backdrop owns its viewport coverage, including iOS Safari; callers may change its color, opacity and motion.',
+        },
+        {
           pattern: '^(Dialog|AlertDialog)(Title|Description)$',
           allow: ['sr-only'],
           message:

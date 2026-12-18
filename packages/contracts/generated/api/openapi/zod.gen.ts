@@ -893,7 +893,7 @@ export const zDslCheckPayload = z.object({
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -934,11 +934,7 @@ export const zEnvVariableListResponse = z.object({
 /**
  * EnvVariableValueType
  *
- * Value types the draft environment-variable ``set`` op accepts.
- *
- * A curated subset of ``SegmentType``: what the console's environment-variable editor
- * allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
- * Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
+ * Value types a draft environment variable can hold.
  */
 export const zEnvVariableValueType = z.enum(['number', 'secret', 'string'])
 
@@ -2011,6 +2007,7 @@ export const zNodeTypeListResponse = z.object({
 export const zOpenApiErrorCode = z.enum([
   'agent_not_published',
   'app_mode_mismatch',
+  'app_not_published',
   'app_unavailable',
   'bad_gateway',
   'bad_request',
@@ -2673,17 +2670,7 @@ export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'
 /**
  * SupportedAppType
  *
- * App types the ``app`` usage face (``get app``) lists and filters.
- *
- * A curated subset of :class:`AppMode`: the real, user-facing app categories.
- * Excludes runtime-only mode tags that are not standalone apps
- * (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
- * roster-owned ``agent`` type (surfaced through the roster, not this list).
- *
- * Members reference ``AppMode.*.value`` so the subset relationship is
- * type-checked: dropping a member from ``AppMode`` breaks this at import.
- * This is the single source for the listable set — params, filters, and the
- * generated CLI whitelist all derive from it.
+ * App types you can list and filter by.
  */
 export const zSupportedAppType = z.enum([
   'advanced-chat',

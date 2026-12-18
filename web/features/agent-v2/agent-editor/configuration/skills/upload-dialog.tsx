@@ -2,6 +2,7 @@
 
 import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -21,7 +22,7 @@ import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { toast } from '@/app/notifications'
@@ -183,14 +184,13 @@ export function AgentSkillUploadDialog({
   onUploaded,
   open,
   onOpenChange,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   apiContext: AgentConfigApiContext
   onUploaded?: (skill: AgentSkill) => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
 }) {
   const { t } = useTranslation(['agentV2', 'common'])
   const { t: tCommon } = useTranslation(['common'])
+  const actionsRef = useRef<DialogActions>(null)
   const [file, setFile] = useState<File>()
   const uploadAgentSkillMutation = useMutation(
     consoleQuery.agent.byAgentId.config.skills.upload.post.mutationOptions(),
@@ -213,7 +213,7 @@ export function AgentSkillUploadDialog({
       ) => {
         toast.success(t(($) => $['agentDetail.configure.skills.upload.success']))
         onUploaded?.(toUploadedSkill(response, file))
-        onOpenChange(false)
+        actionsRef.current?.close()
       },
     }
 
@@ -257,9 +257,13 @@ export function AgentSkillUploadDialog({
   return (
     <Dialog
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && uploadSkillMutation.isPending) details.cancel()
-        else onOpenChange(nextOpen)
+        if (!nextOpen && details.reason !== 'imperative-action' && uploadSkillMutation.isPending) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen, details)
       }}
       onOpenChangeComplete={(open) => {
         if (!open) {
@@ -269,7 +273,7 @@ export function AgentSkillUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true, className: 'fixed' }}>
+      <DialogContent backdropProps={{ forceRender: true }}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['agentDetail.configure.skills.upload.title'])}</DialogTitle>
           <DialogDescription>

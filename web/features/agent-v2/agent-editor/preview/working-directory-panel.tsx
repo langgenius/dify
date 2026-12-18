@@ -4,6 +4,7 @@ import type {
   SandboxFileEntryResponse,
   SandboxReadResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AgentSkillDetailDownloadAction } from '../configuration/skills/detail-dialog'
 import type {
   AgentWorkingDirectoryPath,
@@ -29,10 +30,8 @@ import {
   AgentWorkingDirectoryBreadcrumb,
 } from './working-directory-breadcrumb'
 
-type AgentWorkingDirectoryPanelProps = {
+type AgentWorkingDirectoryPanelProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   source: AgentWorkingDirectorySource
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }
 
 export type AgentWorkingDirectorySource =
@@ -230,10 +229,7 @@ export function AgentWorkingDirectoryPanel({
 }: AgentWorkingDirectoryPanelProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        backdropProps={{ forceRender: true, className: 'fixed' }}
-        className="h-180 w-240 overflow-hidden"
-      >
+      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
         <AgentWorkingDirectoryContent source={source} open={open} />
       </DialogContent>
     </Dialog>

@@ -13,21 +13,11 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Pagination,
-  PaginationContent,
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPageList,
-  PaginationPageSize,
-  PaginationPrevious,
-} from '@/app/components/base/pagination'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
-import { TextLink } from '@/app/components/base/text-link'
+import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
@@ -36,6 +26,9 @@ import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
+import { LogPageTitle } from '@/features/logs/log-page-title'
+import { LogPagination } from '@/features/logs/log-pagination'
+import { useLogReadReceipts } from '@/features/logs/use-log-read-receipts'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -44,7 +37,12 @@ import { AgentLogDetailPanel } from './components/log-detail-panel'
 import { AgentLogsTable } from './components/logs-table'
 import { AgentLogSourcePicker } from './components/source-picker'
 import { AgentLogExportDialog } from './log-export-dialog'
-import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
+import {
+  agentLogPeriods,
+  defaultAgentLogFilters,
+  getAgentLogEndUser,
+  toAgentLogQuery,
+} from './log-filters'
 
 type AgentLogsPageProps = {
   agentId: string
@@ -53,8 +51,10 @@ type AgentLogsPageProps = {
 const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
 
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
-  const { t } = useTranslation(['agentV2'])
+  const { t } = useTranslation(['agentV2', 'appLog', 'common'])
+  const title = t(($) => $.title, { ns: 'appLog' })
   useLogExportDownloadErrorNotice()
+  useLogReadReceipts('agent', agentId)
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const timezone = useDisplayTimezone()
@@ -71,7 +71,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     order: 'desc',
   })
   const [page, setPage] = useState(1)
-  const [limit, setLimit] = useState(25)
+  const [limit, setLimit] = useState(APP_PAGE_LIMIT)
   const [selectedLog, setSelectedLog] = useState<AgentLogConversationItemResponse>()
   const periodItems = agentLogPeriods.map((period) => ({
     value: period,
@@ -103,6 +103,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             },
           }
         : skipToken,
+      meta: { errorToast: false },
       placeholderData: keepPreviousDataForKey(
         consoleQuery.agent.byAgentId.logs.get.key({
           input: { params: { agent_id: agentId } },
@@ -112,10 +113,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     }),
   )
   const logs = logsQuery.data?.data ?? []
-  const listedIdentities = logs.flatMap(({ end_user_id, account_id }): LogIdentity[] => {
+  const listedIdentities = logs.flatMap((log): LogIdentity[] => {
     const identities: LogIdentity[] = []
-    if (end_user_id) identities.push({ id: end_user_id, label: end_user_id, source: 'end-user' })
-    if (account_id) identities.push({ id: account_id, label: account_id, source: 'account' })
+    const endUser = getAgentLogEndUser(log)
+    if (endUser) identities.push(endUser)
+    if (log.account_id)
+      identities.push({ id: log.account_id, label: log.account_id, source: 'account' })
     return identities
   })
   const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({
@@ -123,76 +126,48 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     hasSelectedIdentities: filters.identities.length > 0,
     isPlaceholderData: logsQuery.isPlaceholderData,
   })
+  function updateFilters(changes: Partial<typeof filters>) {
+    startTransition(() => {
+      setPage(1)
+      setFilters((previous) => ({ ...previous, ...changes }))
+    })
+  }
   const sourcePicker = {
     groups: logSourcesQuery.data?.groups ?? [],
     isLoading: logSourcesQuery.isPending,
     isError: logSourcesQuery.isError,
     onRetry: () => void logSourcesQuery.refetch(),
   }
-  const totalPages = Math.max(Math.ceil((logsQuery.data?.total ?? 0) / limit), 1)
-  const currentPage = logsQuery.data?.page ?? page
   const closeLogDetail = () => {
     setSelectedLog(undefined)
-    void logsQuery.refetch()
   }
 
   return (
-    <AgentDetailSectionSurface
-      label={t(($) => $['agentDetail.sections.logs'])}
-      panelClassName="max-lg:overflow-y-auto"
-    >
-      <header className="shrink-0 px-3 pt-3 pb-2 lg:px-6">
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="system-xl-semibold text-text-primary">
-              {t(($) => $['agentDetail.logs.title'])}
-            </h2>
-            <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-0.5 system-xs-regular text-text-tertiary">
-              <span>{t(($) => $['agentDetail.logs.description'])}</span>
-              <TextLink
-                href={docLink('/use-dify/monitor/logs')}
-                target="_blank"
-                className="shrink-0"
-              >
-                {t(($) => $['agentDetail.logs.learnMore'])}
-              </TextLink>
-            </p>
-          </div>
-          {canExportLogs && timezone && (
-            <AgentLogExportDialog
-              agentId={agentId}
-              currentFilters={effectiveFilters}
-              sourcePicker={sourcePicker}
-              identityOptions={identityOptions}
-              planState={planState}
-              timezone={timezone}
-            />
-          )}
-        </div>
+    <AgentDetailSectionSurface panelClassName="overflow-y-auto px-3 lg:px-6">
+      <header className="shrink-0 pt-3 pb-2">
+        <LogPageTitle
+          title={title}
+          description={t(($) => $['agentDetail.logs.description'])}
+          learnMoreHref={docLink('/use-dify/monitor/logs')}
+          learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
+        />
 
-        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+        <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
           {timezone && (
             <LogTimeRangePicker
               variant="toolbar"
               value={effectiveFilters}
               options={periodItems}
               timezone={timezone}
-              clearedPeriod="allTime"
               allowCustom={allowCustom}
-              onChange={({ period, customRange }) => {
-                setPage(1)
-                setFilters((previous) => ({ ...previous, period, customRange }))
-              }}
+              onChange={({ period, customRange }) => updateFilters({ period, customRange })}
             />
           )}
 
           <AgentLogSourcePicker
             {...sourcePicker}
             value={filters.sources}
-            onChange={(sources) => {
-              setPage(1)
-              setFilters((previous) => ({ ...previous, sources }))
-            }}
+            onChange={(sources) => updateFilters({ sources })}
           />
 
           <LogIdentityField
@@ -203,8 +178,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             value={filters.identities}
             onChange={(identities) => {
               captureSnapshotIfUnfiltered(identities.length > 0)
-              setPage(1)
-              setFilters((previous) => ({ ...previous, identities }))
+              updateFilters({ identities })
             }}
           />
 
@@ -212,49 +186,50 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             aria-label={t(($) => $['agentDetail.logs.filters.search.label'])}
             value={keyword}
             placeholder={t(($) => $['agentDetail.logs.filters.search.placeholder'])}
-            className="w-full min-w-0 sm:w-50"
+            className="max-w-50 min-w-24 flex-1"
             onValueChange={(nextKeyword) => {
               setPage(1)
               setKeyword(nextKeyword)
             }}
           />
 
-          <div className="ms-auto max-w-full">
+          <div className="flex max-w-full min-w-0 items-center gap-3">
+            <div className="hidden h-3.5 w-px shrink-0 bg-divider-regular sm:block" />
             <Sort
               value={sort}
               items={[
                 {
                   value: 'created_at',
-                  name: t(($) => $['agentDetail.logs.filters.sort.lastCreatedTime']),
+                  name: t(($) => $['table.header.time'], { ns: 'appLog' }),
                 },
                 {
                   value: 'updated_at',
-                  name: t(($) => $['agentDetail.logs.filters.sort.lastUpdatedTime']),
+                  name: t(($) => $['table.header.updatedTime'], { ns: 'appLog' }),
                 },
               ]}
               onValueChange={(nextSortValue) => {
-                setPage(1)
-                setSort(nextSortValue)
+                startTransition(() => {
+                  setPage(1)
+                  setSort(nextSortValue)
+                })
               }}
             />
           </div>
+
+          {canExportLogs && timezone && (
+            <div className="ms-auto shrink-0">
+              <AgentLogExportDialog
+                agentId={agentId}
+                currentFilters={effectiveFilters}
+                sourcePicker={sourcePicker}
+                identityOptions={identityOptions}
+                planState={planState}
+                timezone={timezone}
+              />
+            </div>
+          )}
         </div>
       </header>
-
-      <div className="min-h-40 flex-1 px-3 pt-2 pb-3 lg:min-h-0 lg:px-6">
-        <AgentLogsTable
-          logs={logs}
-          isPending={logsQuery.isPending}
-          isError={logsQuery.isError}
-          isSuccess={logsQuery.isSuccess}
-          selectedLogId={selectedLog?.id}
-          sort={sort}
-          onOpenLog={setSelectedLog}
-          onRetry={() => {
-            void logsQuery.refetch()
-          }}
-        />
-      </div>
 
       <Drawer
         open={!!selectedLog}
@@ -264,6 +239,20 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           if (!open) closeLogDetail()
         }}
       >
+        <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
+          <AgentLogsTable
+            agentId={agentId}
+            logs={logsQuery.data}
+            isPending={logsQuery.isPending}
+            isPlaceholderData={logsQuery.isPlaceholderData}
+            selectedLogId={selectedLog?.id}
+            sort={sort}
+            onOpenLog={setSelectedLog}
+            isError={logsQuery.isError && !logsQuery.isFetching}
+            onRefresh={() => void logsQuery.refetch()}
+          />
+        </div>
+
         <DrawerPortal>
           <DrawerBackdrop className="sm:bg-transparent" />
           <DrawerViewport>
@@ -276,30 +265,14 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </DrawerPortal>
       </Drawer>
 
-      <Pagination
-        page={currentPage}
-        totalPages={totalPages}
+      <LogPagination
+        page={page}
+        limit={limit}
+        total={logsQuery.data?.total}
+        isPlaceholderData={logsQuery.isPlaceholderData}
         onPageChange={setPage}
-        className="h-auto shrink-0 px-3 py-3 lg:h-14 lg:px-6"
-      >
-        <PaginationContent className="max-lg:grid-cols-1 max-lg:justify-items-start">
-          <PaginationNavigation>
-            <PaginationPrevious />
-            <PaginationPageJump />
-            <PaginationNext />
-          </PaginationNavigation>
-          <PaginationPageList className="max-lg:hidden" />
-          <PaginationPageSize
-            value={limit}
-            options={[10, 25, 50]}
-            onValueChange={(nextLimit) => {
-              setPage(1)
-              setLimit(nextLimit)
-            }}
-            className="max-lg:col-start-1 max-lg:justify-self-start"
-          />
-        </PaginationContent>
-      </Pagination>
+        onLimitChange={setLimit}
+      />
     </AgentDetailSectionSurface>
   )
 }

@@ -734,8 +734,11 @@ export function ContactsDirectoryPage() {
       </p>
       <AlertDialog
         open={context.permissions.canManageContacts && removalOpen}
-        onOpenChange={(open) => {
-          if (removeContacts.isPending) return
+        onOpenChange={(open, details) => {
+          if (removeContacts.isPending) {
+            details.cancel()
+            return
+          }
           setRemovalError(false)
           setRemovalOpen(open)
           if (open) {

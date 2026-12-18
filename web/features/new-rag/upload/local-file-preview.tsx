@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import {
   Dialog,
   DialogContent,
@@ -74,10 +75,8 @@ export function LocalFilePreview({
   file,
   onOpenChange,
   open,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   file?: File
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }) {
   return (
     <Dialog open={open && Boolean(file)} onOpenChange={onOpenChange}>

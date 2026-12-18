@@ -141,7 +141,12 @@ describe('RenameDatasetModal', () => {
     expect(name).toHaveValue('Retry this rename')
     expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
+    await waitFor(() =>
+      expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(
+        false,
+        expect.objectContaining({ reason: 'imperative-action' }),
+      ),
+    )
     expect(defaultProps.onSuccess).toHaveBeenCalledOnce()
     expect(mockUpdateDatasetSetting).toHaveBeenCalledTimes(2)
     expect(mockUpdateDatasetSetting).toHaveBeenLastCalledWith(

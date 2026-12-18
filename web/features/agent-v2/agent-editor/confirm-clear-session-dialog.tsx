@@ -1,5 +1,6 @@
 'use client'
 
+import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { ReactElement, ReactNode } from 'react'
 import {
   AlertDialog,
@@ -12,42 +13,39 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export function AgentConfigureClearSessionConfirmDialog({
   children,
   confirmDisabled = false,
-  open: controlledOpen,
+  open,
   title,
   onOpenChange,
   onConfirm,
-}: {
+}: Pick<AlertDialogProps, 'open' | 'onOpenChange'> & {
   children?: ReactElement
   confirmDisabled?: boolean
-  open?: boolean
   title?: ReactNode
-  onOpenChange?: (open: boolean) => void
   onConfirm: () => boolean | void | Promise<boolean | void>
 }) {
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const actionsRef = useRef<AlertDialogActions>(null)
   const [isConfirming, setIsConfirming] = useState(false)
-  const open = controlledOpen ?? uncontrolledOpen
-  const setOpen = (nextOpen: boolean) => {
-    if (controlledOpen === undefined) setUncontrolledOpen(nextOpen)
-    onOpenChange?.(nextOpen)
-  }
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!isConfirming) setOpen(nextOpen)
+  const handleOpenChange: NonNullable<AlertDialogProps['onOpenChange']> = (nextOpen, details) => {
+    if (!nextOpen && details.reason !== 'imperative-action' && isConfirming) {
+      details.cancel()
+      return
+    }
+    onOpenChange?.(nextOpen, details)
   }
 
   const handleConfirm = async () => {
     setIsConfirming(true)
     try {
       const shouldClose = await onConfirm()
-      if (shouldClose !== false) setOpen(false)
+      if (shouldClose !== false) actionsRef.current?.close()
     } catch {
       // Keep the dialog open so the user can retry the failed action.
     } finally {
@@ -56,7 +54,7 @@ export function AgentConfigureClearSessionConfirmDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+    <AlertDialog open={open} actionsRef={actionsRef} onOpenChange={handleOpenChange}>
       {children && <AlertDialogTrigger render={children} />}
       <AlertDialogContent backdropProps={{ forceRender: true }}>
         <AlertDialogHeader>

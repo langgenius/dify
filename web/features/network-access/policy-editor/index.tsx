@@ -1,7 +1,7 @@
 'use client'
 
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
+import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { IpPolicyFormSession } from './policy-form-analytics'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -57,11 +57,10 @@ export function IpPolicyDialog({
   onOpenChange,
   analyticsSession,
   ...formProps
-}: Omit<IpPolicyFormProps, 'onValidateEntries'> & {
-  analyticsSession?: IpPolicyFormSession
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+}: Omit<IpPolicyFormProps, 'onValidateEntries'> &
+  Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+    analyticsSession?: IpPolicyFormSession
+  }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <IpPolicyDialogContent>

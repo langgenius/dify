@@ -208,8 +208,12 @@ function BadCasePromotionDialog({
       open={Boolean(session)}
       pending={submitting || createGoldenMutation.isPending || deleteGoldenMutation.isPending}
       sessionKey={session?.id}
-      onOpenChange={(open) => {
-        if (!open && !submitting) close()
+      onOpenChange={(open, details) => {
+        if (!open && details.reason !== 'imperative-action' && submitting) {
+          details.cancel()
+          return
+        }
+        if (!open) close()
       }}
       onSubmit={submit}
     />
