@@ -139,7 +139,7 @@ const HeaderInMobile = () => {
             </SheetTitle>
             <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
           </SheetHeader>
-          <div className="flex min-h-0 flex-1 pt-1">
+          <div className="flex min-h-0 flex-1">
             <Sidebar />
           </div>
         </SheetContent>

@@ -421,43 +421,38 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
             ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
             : t(($) => $['detail.time'], { ns: 'appLog' })}
         </SheetTitle>
-        <div className="flex items-center gap-2 pe-1.5">
-          <div className="min-w-0">
-            <div
-              aria-hidden="true"
-              className="mb-0.5 system-xs-semibold-uppercase text-text-primary"
-            >
-              {isChatMode
-                ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
-                : t(($) => $['detail.time'], { ns: 'appLog' })}
-            </div>
-            {isChatMode ? (
-              <div className="flex items-center system-2xs-regular-uppercase text-text-secondary">
-                <Tooltip>
-                  <TooltipTrigger render={<span className="truncate">{conversationId}</span>} />
-                  <TooltipContent>{conversationId}</TooltipContent>
-                </Tooltip>
-                <CopyIcon content={conversationId} />
-              </div>
-            ) : (
-              <div className="min-h-4 system-2xs-regular-uppercase text-text-secondary">
-                {detail?.created_at
-                  ? formatTime(
-                      detail.created_at,
-                      t(($) => $.dateTimeFormat, { ns: 'appLog' }),
-                    )
-                  : null}
-              </div>
-            )}
-          </div>
-          <div className="flex min-w-0 grow flex-wrap items-center justify-end gap-y-1">
-            <Suspense fallback={null}>
-              {appDetail.mode !== 'advanced-chat' && modelInfo && <ModelInfo model={modelInfo} />}
-            </Suspense>
-          </div>
+        <div aria-hidden="true" className="system-xs-semibold-uppercase text-text-primary">
+          {isChatMode
+            ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
+            : t(($) => $['detail.time'], { ns: 'appLog' })}
         </div>
+        {isChatMode ? (
+          <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
+            <Tooltip>
+              <TooltipTrigger render={<span className="truncate">{conversationId}</span>} />
+              <TooltipContent>{conversationId}</TooltipContent>
+            </Tooltip>
+            <CopyIcon content={conversationId} />
+          </div>
+        ) : (
+          <div className="min-h-4 system-2xs-regular-uppercase text-text-secondary">
+            {detail?.created_at
+              ? formatTime(
+                  detail.created_at,
+                  t(($) => $.dateTimeFormat, { ns: 'appLog' }),
+                )
+              : null}
+          </div>
+        )}
         <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </SheetHeader>
+      {appDetail.mode !== 'advanced-chat' && modelInfo && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-1 pb-2">
+          <Suspense fallback={null}>
+            <ModelInfo model={modelInfo} />
+          </Suspense>
+        </div>
+      )}
       <QueryErrorResetBoundary>
         {({ reset }) => (
           <ErrorBoundary

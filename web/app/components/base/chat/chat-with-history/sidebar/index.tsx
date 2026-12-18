@@ -104,7 +104,7 @@ const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
           'rounded-xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-bg shadow-lg',
       )}
     >
-      <MyAppsLink className="w-full shrink-0" />
+      <MyAppsLink className={cn('w-full shrink-0', !isPanel && 'mt-1')} />
       <div className={cn('flex shrink-0 items-center gap-3 p-3 pe-2')}>
         <div className="shrink-0">
           <AppIcon size="large" icon={appData?.site} />
