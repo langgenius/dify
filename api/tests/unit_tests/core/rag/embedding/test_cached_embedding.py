@@ -779,6 +779,60 @@ class TestEmbeddingServiceCases:
             assert model_instance.invoke_text_embedding.call_args.kwargs["texts"] == ["new one", "new two"]
             assert len(sqlite_embedding_session.scalars(select(Embedding)).all()) == 3
 
+        def test_cache_lookup_does_not_query_per_text(
+            self, sqlite_embedding_session: Session, sqlite_engine: Engine, model_instance: Mock
+        ) -> None:
+            texts = [f"cached-{index}" for index in range(30)]
+            cached_vectors = []
+            for index, text in enumerate(texts):
+                vector = (_vector(offset=index) / np.linalg.norm(_vector(offset=index))).tolist()
+                _embedding_service_persist_embedding(sqlite_embedding_session, text=text, vector=vector)
+                cached_vectors.append(vector)
+            statements: list[str] = []
+
+            def record(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+                if statement.lstrip().upper().startswith("SELECT"):
+                    statements.append(statement)
+
+            event.listen(sqlite_engine, "before_cursor_execute", record)
+            try:
+                result = CacheEmbedding(model_instance).embed_documents([*texts, texts[0]])
+            finally:
+                event.remove(sqlite_engine, "before_cursor_execute", record)
+
+            assert result == [*cached_vectors, cached_vectors[0]]
+            model_instance.invoke_text_embedding.assert_not_called()
+            assert len(statements) == 1
+
+        def test_cache_lookup_queries_in_chunks(
+            self,
+            sqlite_embedding_session: Session,
+            sqlite_engine: Engine,
+            model_instance: Mock,
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            monkeypatch.setattr(CacheEmbedding, "CACHE_LOOKUP_CHUNK_SIZE", 2)
+            texts = [f"cached-{index}" for index in range(5)]
+            cached_vectors = []
+            for index, text in enumerate(texts):
+                vector = (_vector(offset=index) / np.linalg.norm(_vector(offset=index))).tolist()
+                _embedding_service_persist_embedding(sqlite_embedding_session, text=text, vector=vector)
+                cached_vectors.append(vector)
+            statements: list[str] = []
+
+            def record(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+                if statement.lstrip().upper().startswith("SELECT"):
+                    statements.append(statement)
+
+            event.listen(sqlite_engine, "before_cursor_execute", record)
+            try:
+                result = CacheEmbedding(model_instance).embed_documents(texts)
+            finally:
+                event.remove(sqlite_engine, "before_cursor_execute", record)
+
+            assert result == cached_vectors
+            assert len(statements) == 3
+
         def test_large_batch_respects_model_chunk_limit(
             self, sqlite_embedding_session: Session, model_instance: Mock
         ) -> None:
