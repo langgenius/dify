@@ -678,7 +678,7 @@ export const stylingContractRules = {
           allow: ['*'],
           deny: ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2', 'inset-y'],
           message:
-            '"{{className}}" recreates DialogContent centering or Sheet edge docking. Use DialogContent for a centered dialog and Sheet for a side panel; DialogPopup is the bare dialog element for a custom surface (such as fullscreen, media preview, or workspace-positioned overlays).',
+            '"{{className}}" recreates DialogContent centering or Sheet edge docking. Use DialogContent for a centered dialog and Sheet for a side panel; DialogPopup is the bare dialog element for a surface that places, dresses and animates itself.',
         },
         {
           pattern: 'Backdrop$',
