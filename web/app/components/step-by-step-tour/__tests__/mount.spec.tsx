@@ -707,9 +707,7 @@ describe('StepByStepTourMount', () => {
       expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
       expect(field).toHaveFocus()
       await user.keyboard('{Escape}')
-      const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus())
-      expect(dismiss).not.toHaveFocus()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveFocus())
     },
   )
 

@@ -373,9 +373,8 @@ export default function StepByStepTourMount({
 
   const recoveryVisible = Boolean(recoveryAnchorRef) && skipRecoveryVisible
 
-  const checklist = useTourPopupOpen(tourHost, visible && expanded)
-  const checklistOpen = checklist.open
-  const recoveryOpen = useTourPopupOpen(tourHost, recoveryVisible).open
+  const checklistOpen = useTourPopupOpen(tourHost, visible && expanded)
+  const recoveryOpen = useTourPopupOpen(tourHost, recoveryVisible)
 
   if (!visible && !recoveryVisible) return null
   return (
@@ -605,7 +604,6 @@ export default function StepByStepTourMount({
                         ns: 'onboarding',
                       }),
                       onDismiss: dismissCompletedTour,
-                      autoFocus: !checklist.afterModal,
                     }
                   : undefined
               }
@@ -727,7 +725,7 @@ export default function StepByStepTourMount({
                     )}
                   />
                   <TourChecklistContent
-                    initialFocus={checklist.afterModal ? false : checklistCloseButtonRef}
+                    initialFocus={checklistCloseButtonRef}
                     restoreFocus={() =>
                       !activeGuide ||
                       !document.querySelector(getStepByStepTourTargetSelector(activeGuide.target))
@@ -758,19 +756,16 @@ export default function StepByStepTourMount({
 }
 
 function useTourPopupOpen(host: HTMLElement | null, requested: boolean) {
-  const [ready, setReady] = useState<{ host: HTMLElement; afterModal: boolean } | null>(null)
+  const [readyHost, setReadyHost] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
     if (!host || !requested) return
-    let afterModal = false
-    const stopWaiting = waitForAccessibleElement(host, () => setReady({ host, afterModal }))
-    afterModal = true
+    const stopWaiting = waitForAccessibleElement(host, () => setReadyHost(host))
     return () => {
       stopWaiting()
-      setReady(null)
+      setReadyHost(null)
     }
   }, [host, requested])
-  const open = requested && !!host && ready?.host === host
-  return { open, afterModal: open && ready.afterModal }
+  return requested && !!host && readyHost === host
 }
 
 function SkipRecoveryPrompt({

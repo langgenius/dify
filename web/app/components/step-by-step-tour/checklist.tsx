@@ -16,6 +16,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 import { createContext, use, useEffect, useId, useMemo, useRef } from 'react'
+import { waitForAccessibleElement } from './wait-for-accessible-element'
 
 type TourChecklistContextValue = {
   popupRef: RefObject<HTMLDivElement | null>
@@ -127,8 +128,6 @@ export type TourChecklistBodyProps = {
     total: number
   }
   completionPrompt?: {
-    /** Moves focus to the dismiss button when the prompt appears outside any modal. */
-    autoFocus: boolean
     description: string
     dismissLabel: string
     label: string
@@ -218,7 +217,6 @@ export function TourChecklistBody({
 }
 
 function TourCompletionPrompt({
-  autoFocus,
   description,
   dismissLabel,
   label,
@@ -232,9 +230,8 @@ function TourCompletionPrompt({
   const descriptionId = useId()
   useEffect(() => {
     const button = closeButtonRef.current
-    if (autoFocus && button && !button.closest('[aria-hidden="true"], [inert]'))
-      button.focus({ preventScroll: true })
-  }, [autoFocus, closeButtonRef])
+    if (button) return waitForAccessibleElement(button, () => button.focus({ preventScroll: true }))
+  }, [closeButtonRef])
 
   return (
     <section
