@@ -1,6 +1,6 @@
 'use client'
 
-import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { DialogHandle, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
@@ -17,10 +17,8 @@ type UpgradeModalClassNames = {
   footer?: string
 }
 
-type UpgradeModalProps = {
-  open?: boolean
+type UpgradeModalProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   dialogHandle?: DialogHandle
-  onOpenChange?: (open: boolean) => void
   iconClassName?: string
   title: ReactNode
   description: ReactNode

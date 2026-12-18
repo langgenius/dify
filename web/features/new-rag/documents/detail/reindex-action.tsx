@@ -1,13 +1,16 @@
 'use client'
 
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { KnowledgeModelSetupDialog } from '../../components/knowledge-model-setup-dialog'
+import { KnowledgeModelSetupDialogContent } from '../../components/knowledge-model-setup-dialog'
 import { useKnowledgeModelSetupGuard } from '../../use-knowledge-model-setup-guard'
-import { ReindexConfirmDialog } from '../reindex-confirm-dialog'
+import { ReindexConfirmDialogContent } from '../reindex-confirm-dialog'
 import { useReindexConfirmation } from '../use-reindex-confirmation'
 import { documentDetailKnowledgeSpaceIdAtom } from './state/inputs'
 import {
@@ -40,13 +43,8 @@ export function DocumentReindexAction() {
   const cancelReindex = useSetAtom(cancelDocumentReindexAtom)
   const reindexDocument = useSetAtom(reindexDocumentAtom)
   const refreshWritePermission = useRefreshDocumentWritePermission()
-  const {
-    configureModelSetup,
-    ensureModelReady,
-    modelReadiness,
-    modelSetupDialogOpen,
-    setModelSetupDialogOpen,
-  } = useKnowledgeModelSetupGuard(knowledgeSpaceId)
+  const { configureModelSetup, dialogHandle, ensureModelReady } =
+    useKnowledgeModelSetupGuard(knowledgeSpaceId)
   const startReindexMutation = useMutation({
     mutationFn: async () => {
       const readiness = await ensureModelReady({ capability: 'index', intent: 'reindex' })
@@ -72,6 +70,7 @@ export function DocumentReindexAction() {
   // The button only asks while it is neither disabled nor busy; a reindex that starts, or a
   // document that stops allowing one, while the dialog is open takes the dialog with it.
   const confirmation = useReindexConfirmation(!inProgress && !disabled && !guardBusy && !reindexing)
+  const reindexActionsRef = useRef<DialogActions>(null)
 
   const stopReindex = async () => {
     const result = await cancelReindex(refreshWritePermission)
@@ -98,17 +97,25 @@ export function DocumentReindexAction() {
           { ns: 'knowledgeDocuments' },
         )}
       </Button>
-      <ReindexConfirmDialog
+      <Dialog
+        actionsRef={reindexActionsRef}
         open={confirmation.open}
         onOpenChange={confirmation.setOpen}
-        onConfirm={() => startReindexMutation.mutate()}
-      />
-      <KnowledgeModelSetupDialog
-        open={modelSetupDialogOpen}
-        readiness={modelReadiness}
-        onOpenChange={setModelSetupDialogOpen}
-        onConfigure={configureModelSetup}
-      />
+      >
+        <DialogContent>
+          <ReindexConfirmDialogContent
+            onConfirm={() => {
+              reindexActionsRef.current?.close()
+              startReindexMutation.mutate()
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+      <Dialog handle={dialogHandle}>
+        {({ payload }) => (
+          <KnowledgeModelSetupDialogContent readiness={payload} onConfigure={configureModelSetup} />
+        )}
+      </Dialog>
     </>
   )
 }

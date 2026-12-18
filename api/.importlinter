@@ -2745,10 +2745,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:agent-observability-query-boundary]
-name = Agent observability query contracts are framework and persistence neutral
+name = Agent observability contracts and log commands are framework and persistence neutral
 type = forbidden
 source_modules =
     services.agent.observability_contracts
+    services.agent.log_command_service
 forbidden_modules =
     configs
     controllers

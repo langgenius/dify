@@ -1,12 +1,16 @@
-import { Suspense, use, useRef } from 'react'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { Suspense, use, useRef, useState } from 'react'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createAgentFixture } from '@/test/fixtures/agent'
+import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'
 import { AgentRosterField } from '../agent-roster-field'
 
-it('keeps Agent settings and drawer controls visible while drawer content loads', async () => {
+it('keeps Agent settings and detail dialog controls visible while content loads and returns focus on close', async () => {
   const { promise, resolve } = createDeferred<string>()
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
+  const agent = createAgentFixture({ id: 'roster-agent', name: 'Roster Agent' })
 
   function Details() {
     return <p>{use(promise)}</p>
@@ -14,16 +18,17 @@ it('keeps Agent settings and drawer controls visible while drawer content loads'
 
   function Settings() {
     const portalContainerRef = useRef<HTMLDivElement>(null)
+    const [detailHandle] = useState(() => createDialogHandle())
 
     return (
       <div ref={portalContainerRef}>
         <p>Agent task</p>
-        <AgentRosterField
-          agent={{ id: 'roster-agent', name: 'Roster Agent' }}
-          portalContainerRef={portalContainerRef}
-          onChange={() => {}}
-          panelBody={<Details />}
-        />
+        <AgentRosterField agent={agent} panelHandle={detailHandle} onChange={() => {}} />
+        <Dialog handle={detailHandle} modal={false} disablePointerDismissal>
+          <AgentRosterDetailDialogContent agent={agent} container={portalContainerRef}>
+            <Details />
+          </AgentRosterDetailDialogContent>
+        </Dialog>
       </div>
     )
   }
@@ -36,14 +41,20 @@ it('keeps Agent settings and drawer controls visible while drawer content loads'
     </QueryProvider>,
   )
 
-  await screen
-    .getByRole('button', { name: /^workflowAgent\.nodes\.agent\.roster\.openPanel/ })
-    .click()
-  const drawer = screen.getByRole('dialog', { name: 'Roster Agent' })
-  await expect.element(drawer.getByRole('button', { name: 'common.operation.close' })).toBeVisible()
-  await expect.element(drawer.getByRole('progressbar', { name: 'common.loading' })).toBeVisible()
+  const trigger = screen.getByRole('button', {
+    name: /^workflowAgent\.nodes\.agent\.roster\.openPanel/,
+  })
+  await trigger.click()
+  const dialog = screen.getByRole('dialog', { name: 'Roster Agent' })
+  const closeButton = dialog.getByRole('button', { name: 'common.operation.close' })
+  await expect.element(closeButton).toBeVisible()
+  await expect.element(dialog.getByRole('progressbar', { name: 'common.loading' })).toBeVisible()
   await expect.element(screen.getByText('Agent task')).toBeVisible()
 
   resolve('Agent details')
-  await expect.element(drawer.getByText('Agent details')).toBeVisible()
+  await expect.element(dialog.getByText('Agent details')).toBeVisible()
+
+  await closeButton.click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
 })
