@@ -1,4 +1,5 @@
 {
+  "touchAndTalk.hint": "Удерживайте на холсте, чтобы говорить, или нажмите для ввода текста.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Ответ",

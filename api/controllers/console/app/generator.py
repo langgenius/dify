@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Generator, Sequence
 from typing import Any, Literal
 
@@ -8,7 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from controllers.common.fields import ErrorMessageResponse, SimpleDataResponse
-from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
+from controllers.common.rbac import PlainApp, RBACCheck
+from controllers.common.schema import (
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+    typed_event_stream_response,
+)
 from controllers.console import console_ns
 from controllers.console.app.error import (
     CompletionRequestError,
@@ -16,10 +23,13 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.console.app.wraps import with_session
+from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.wraps import (
+    RBACPermission,
     account_initialization_required,
+    edit_permission_required,
     model_validate,
+    rbac_permission_required,
     setup_required,
     with_current_tenant_id,
 )
@@ -37,9 +47,64 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
 from libs.login import login_required
-from models import App
+from models import App, AppMode
+from services.workflow_generation.fragment import FragmentError, ResolvedFragmentPlan, fragment_model, generate_fragment
 from services.workflow_generator_service import WorkflowGeneratorService
 from services.workflow_service import WorkflowService
+
+
+class CanvasPoint(BaseModel):
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+
+
+class CanvasLink(BaseModel):
+    source: str = Field(max_length=128)
+    target: str = Field(max_length=128)
+    handle: str = Field(max_length=128)
+
+
+class CanvasNodeSummary(BaseModel):
+    parent: str = Field(default="", max_length=128)
+    handles: list[str] = Field(default_factory=list, max_length=128)
+    id: str = Field(max_length=128)
+    title: str = Field(max_length=256)
+    type: str = Field(max_length=64)
+    position: CanvasPoint
+    outputs: list[str] = Field(max_length=64)
+
+
+class FragmentPayload(BaseModel):
+    focused_id: str = Field(default="", max_length=128)
+    focused_settings: dict[str, object] = Field(default_factory=dict, max_length=20)
+    available_types: list[str] = Field(default_factory=list, max_length=100)
+    instruction: str = Field(min_length=1, max_length=3000)
+    nodes: list[CanvasNodeSummary] = Field(max_length=150)
+    origin: CanvasPoint
+    links: list[CanvasLink] = Field(max_length=500)
+
+
+class FragmentResponse(ResponseModel):
+    plan: ResolvedFragmentPlan
+    provider: str
+    model: str
+
+
+class FragmentBatch(FragmentResponse):
+    event: Literal["plan"] = "plan"
+
+
+class FragmentResult(FragmentResponse):
+    event: Literal["result"] = "result"
+
+
+class FragmentFailure(ResponseModel):
+    event: Literal["error"] = "error"
+    message: str
+
+
+class FragmentStreamEventResponse(RootModel[FragmentBatch | FragmentResult | FragmentFailure]):
+    """Each batch replaces the previous provisional snapshot; only result authorizes a draft edit."""
 
 
 class InstructionGeneratePayload(BaseModel):
@@ -257,6 +322,7 @@ register_schema_models(
     RuleCodeGeneratePayload,
     RuleStructuredOutputPayload,
     InstructionGeneratePayload,
+    FragmentPayload,
     InstructionTemplatePayload,
     WorkflowGeneratePayload,
     WorkflowInstructionSuggestionsPayload,
@@ -266,6 +332,7 @@ register_schema_models(
 register_response_schema_models(
     console_ns,
     GeneratorResponse,
+    FragmentStreamEventResponse,
     RuleGenerateResponse,
     StructuredOutputGenerateResponse,
     SimpleDataResponse,
@@ -581,6 +648,64 @@ def _workflow_instruction_guard(args: WorkflowGeneratePayload) -> tuple[dict, in
             ],
         }, 400
     return None
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflow-fragment")
+class WorkflowFragmentApi(Resource):
+    @error_responses(CompletionRequestError, ProviderNotInitializeError, ProviderQuotaExceededError)
+    @console_ns.doc("generate_workflow_fragment")
+    @console_ns.expect(console_ns.models[FragmentPayload.__name__])
+    @typed_event_stream_response(console_ns, FragmentStreamEventResponse)
+    @console_ns.response(200, "Canvas edits", console_ns.models[FragmentStreamEventResponse.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
+    @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    @model_validate(FragmentPayload)
+    def post(self, req_data: FragmentPayload, app_model: App):
+        """Stream provisional batches for an editable app; failures never emit a commit event."""
+        tenant_id = app_model.tenant_id
+        is_chatflow = app_model.mode == AppMode.ADVANCED_CHAT
+        try:
+            instance = fragment_model(tenant_id, is_chatflow=is_chatflow)
+        except ProviderTokenNotInitError as ex:
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as ex:
+            raise ProviderQuotaExceededError() from ex
+        except InvokeError as ex:
+            raise CompletionRequestError(ex.description) from ex
+
+        def generate() -> Generator[str]:
+            try:
+                for plan, complete in generate_fragment(
+                    instance,
+                    tenant_id,
+                    req_data.instruction,
+                    req_data.model_dump_json(exclude={"instruction"}),
+                    is_chatflow=is_chatflow,
+                ):
+                    frame = FragmentResult if complete else FragmentBatch
+                    payload = frame(plan=plan, provider=instance.provider, model=instance.model_name)
+                    yield f"data: {payload.model_dump_json()}\n\n"
+            except ValueError as exc:
+                logging.getLogger(__name__).warning(
+                    "Workflow fragment generation failed: model=%s error=%s cause=%s",
+                    instance.model_name,
+                    type(exc).__name__,
+                    type(exc.__cause__).__name__,
+                )
+                if isinstance(exc, FragmentError):
+                    message = str(exc)
+                elif isinstance(exc, InvokeError):
+                    message = exc.description or "The model invocation failed."
+                else:
+                    message = f"Could not validate the generated canvas edits ({type(exc).__name__})."
+                error = FragmentFailure(message=message)
+                yield f"data: {error.model_dump_json()}\n\n"
+
+        return compact_generate_response(generate())
 
 
 @console_ns.route("/workflow-generate")

@@ -22,8 +22,14 @@ import { useOperator } from './hooks'
 import TipPopup from './tip-popup'
 import { toolbarClassName, toolbarModeToggleClassName } from './toolbar-styles'
 
-const Control = () => {
-  const { t } = useTranslation(['workflow', 'billing'])
+type ControlProps = {
+  voiceActive?: boolean
+  onVoiceChange?: (active: boolean) => void
+}
+
+const Control = ({ voiceActive, onVoiceChange }: ControlProps) => {
+  const { t } = useTranslation(['workflow', 'billing', 'common'])
+  const voiceLabel = t(($) => $['voiceInput.start'], { ns: 'common' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const controlMode = useStore((s) => s.controlMode)
@@ -51,6 +57,20 @@ const Control = () => {
   return (
     <div className={cn('pointer-events-auto', toolbarClassName)}>
       <AddBlock />
+      {onVoiceChange && (
+        <TipPopup title={voiceLabel}>
+          <Toggle
+            pressed={voiceActive}
+            onPressedChange={onVoiceChange}
+            className={toolbarModeToggleClassName}
+            render={
+              <IconButton size="lg" aria-label={voiceLabel} className="rounded-md">
+                <span aria-hidden className="i-ri-mic-line size-4" />
+              </IconButton>
+            }
+          />
+        </TipPopup>
+      )}
       <TipPopup title={t(($) => $['nodes.note.addNote'], { ns: 'workflow' })}>
         <IconButton
           size="lg"

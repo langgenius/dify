@@ -132,6 +132,19 @@ class AppAudioService:
             raise TextToSpeechDisabledError()
         return self._synthesize(source, request, end_user)
 
+    def admit_dictation(self, context: RequestContext, app_id: str) -> AudioAppRef:
+        """Editor instructions are available only on workflow and chatflow canvases."""
+        app = self._apps.require_audio_app(context, app_id)
+        if app.app_mode not in {"workflow", "advanced-chat"}:
+            raise ConsoleAppNotFoundError()
+        return app
+
+    def dictate(self, context: RequestContext, app: AudioAppRef, content: bytes) -> dict[str, str]:
+        """Recheck the editor's app after upload without consulting the published app's ASR settings."""
+        if self.admit_dictation(context, app.app_id) != app:
+            raise ConsoleAppNotFoundError()
+        return self._transcribe(app, content)
+
     def admit_transcription(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Require visibility and enabled ASR before parsing an upload or starting transcription."""
         app, enabled = self._apps.get_app_asr(context, app_id)

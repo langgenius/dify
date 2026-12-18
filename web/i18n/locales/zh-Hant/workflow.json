@@ -1,4 +1,5 @@
 {
+  "touchAndTalk.hint": "在畫布上按住說話，放開生成；點一下可輸入文字。",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "直接回覆",

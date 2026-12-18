@@ -1,4 +1,5 @@
 {
+  "touchAndTalk.hint": "キャンバスを長押しして話すか、クリックして文字を入力します。",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "回答",

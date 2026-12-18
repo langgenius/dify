@@ -43,6 +43,41 @@ _RUN_AUDIO = (
     RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()),
     RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentBehindApp()),
 )
+_EDIT_WORKFLOW = (RBACCheck(RBACPermission.APP_EDIT, PlainApp()),)
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflow-dictation")
+class WorkflowDictationApi(Resource):
+    """Editor dictation uses workspace ASR independently of published app features."""
+
+    @error_responses(
+        AppNotFoundError,
+        AudioTooLargeError,
+        NoAudioUploadedError,
+        UnsupportedAudioTypeError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+        CompletionRequestError,
+        ProviderModelCurrentlyNotSupportError,
+    )
+    @console_ns.doc(
+        "transcribe_workflow_instruction",
+        consumes=["multipart/form-data"],
+        params={"file": AUDIO_TRANSCRIPT_FILE_PARAM},
+    )
+    @console_ns.response(200, "Transcribed instruction", console_ns.models[AudioTranscriptResponse.__name__])
+    @console_account_admission(allowed_roles=AUDIO_EDIT_ROLES, rbac_checks=_EDIT_WORKFLOW)
+    def post(self, context: RequestContext, app_id: UUID) -> dict[str, str]:
+        audio = application_services().apps.audio
+        with studio_audio_errors():
+            app = audio.admit_dictation(context, str(app_id))
+        upload = read_audio_upload()
+        with studio_audio_errors():
+            content = read_audio(upload)
+        recheck_audio_run(context, _EDIT_WORKFLOW)
+        with studio_audio_errors():
+            result = audio.dictate(context, app, content)
+            return dump_response(AudioTranscriptResponse, result)
 
 
 @console_ns.route("/apps/<uuid:app_id>/audio-to-text")

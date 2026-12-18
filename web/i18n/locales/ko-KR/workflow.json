@@ -1,4 +1,5 @@
 {
+  "touchAndTalk.hint": "캔버스를 길게 눌러 말하거나 클릭하여 입력하세요.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "답변",

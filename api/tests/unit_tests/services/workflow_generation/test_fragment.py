@@ -1,0 +1,448 @@
+import json
+from collections.abc import Iterator
+from unittest.mock import Mock
+
+import gevent
+import pytest
+
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
+from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
+    PromptMessage,
+    PromptMessageTool,
+    ToolPromptMessage,
+)
+from services.workflow_generation import fragment
+
+
+def generate(instance: Mock, instruction: str, canvas: str) -> fragment.ResolvedFragmentPlan:
+    events = list(fragment.generate_fragment(instance, "tenant", instruction, canvas, is_chatflow=False))
+    assert [done for _, done in events] == [False] * (len(events) - 1) + [True]
+    return events[-1][0]
+
+
+# spec: workflow-touch-and-talk/stream-edits-before-completion
+def test_stream_batches_before_model_finishes() -> None:
+    instance = Mock(model_name="demo", provider="plugin")
+    operations = [{"kind": "llm", "id": "a"}, {"kind": "llm", "id": "b"}, {"kind": "link", "id": "a", "target": "b"}]
+    first, last = json.dumps({"operations": operations}).split('{"kind": "link"')
+    resumed = False
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal resumed
+        for name, data in [("final_result", first), ("", '{"kind": "link"' + last)]:
+            call = AssistantPromptMessage.ToolCall(
+                id="call",
+                type="function",
+                function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=data),
+            )
+            yield LLMResultChunk(
+                model="demo",
+                delta=LLMResultChunkDelta(
+                    index=0,
+                    message=AssistantPromptMessage(content="", tool_calls=[call]),
+                    finish_reason=None if name else "tool_calls",
+                ),
+            )
+            resumed = True
+
+    instance.invoke_llm = invoke
+    stream = fragment.generate_fragment(instance, "tenant", "connect two LLMs", "{}", is_chatflow=False)
+    batch, done = next(stream)
+    assert not done
+    assert not resumed
+    assert [op.id for op in batch.operations] == ["a", "b"]
+    final, done = list(stream)[-1]
+    assert done
+    assert [op.kind for op in final.operations] == ["llm", "llm", "link"]
+
+
+# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+def test_interleaved_greenlets_keep_independent_model_streams() -> None:
+    started: list[str] = []
+
+    def run(node_id: str) -> str:
+        instance = Mock(model_name="demo", provider="plugin")
+
+        def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+            started.append(node_id)
+            gevent.sleep(0)
+            call = AssistantPromptMessage.ToolCall(
+                id="call",
+                type="function",
+                function=AssistantPromptMessage.ToolCall.ToolCallFunction(
+                    name="final_result",
+                    arguments=json.dumps({"operations": [{"kind": "move", "id": node_id}]}),
+                ),
+            )
+            yield LLMResultChunk(
+                model="demo",
+                delta=LLMResultChunkDelta(
+                    index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
+                ),
+            )
+
+        instance.invoke_llm = invoke
+        result = generate(instance, "move here", "{}")
+        assert len(started) == 2
+        return result.operations[0].id
+
+    jobs = [gevent.spawn(run, name) for name in ("one", "two")]
+    assert [job.get(timeout=5) for job in jobs] == ["one", "two"]
+
+
+# spec: workflow-touch-and-talk/install-a-missing-integration
+def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    package = "vendor/tavily:1.0.0@digest"
+    monkeypatch.setattr(fragment.dify_config, "MARKETPLACE_ENABLED", True)
+    search = Mock(
+        return_value=Mock(
+            plugins=[
+                Mock(
+                    category="tool",
+                    plugin_id="vendor/tavily",
+                    latest_package_identifier=package,
+                    label={},
+                    install_count=5,
+                )
+            ]
+        )
+    )
+    monkeypatch.setattr(fragment, "search_plugins", search)
+    monkeypatch.setattr(
+        fragment,
+        "batch_fetch_plugin_by_ids",
+        Mock(
+            return_value=[
+                {
+                    "plugin_id": "vendor/tavily",
+                    "latest_package_identifier": package,
+                    "tool": {
+                        "identity": {"name": "tavily"},
+                        "tools": [
+                            {
+                                "identity": {"name": "search"},
+                                "parameters": [{"name": "query", "type": "string", "form": "llm"}],
+                            }
+                        ],
+                    },
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(fragment.PluginService, "list", Mock(return_value=[]))
+    instance = Mock(model_name="demo", provider="plugin")
+    install = {"kind": "install", "id": "vendor/tavily", "provider": "untrusted"}
+    tool = {"kind": "tool", "id": "s", "provider": "vendor/tavily/tavily", "tool": "search"}
+    calls = iter(
+        [
+            ("search_marketplace", {"query": "tavily"}),
+            ("final_result", {"operations": [tool, install]}),
+            ("final_result", {"operations": [install]}),
+            ("final_result", {"operations": [install]}),
+            ("final_result", {"operations": [install]}),
+        ]
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        name, args = next(calls)
+        call = AssistantPromptMessage.ToolCall(
+            id=name,
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=json.dumps(args)),
+        )
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
+            ),
+        )
+
+    instance.invoke_llm = invoke
+    result = generate(instance, "install tavily and continue", "{}")
+    search.assert_called_once_with(query="tavily", category="tool", page=1, page_size=5)
+    assert [op.kind for op in result.operations] == ["tool"]
+    assert result.dependencies[0].identifier == package
+    assert result.dependencies[0].tools[0].parameters[0].name == "query"
+    with pytest.raises(ValueError, match="unknown installation"):
+        generate(instance, "different request", "{}")
+
+
+# spec: workflow-touch-and-talk/edit-the-full-node-catalog
+@pytest.mark.parametrize("name", [*fragment.get_node_type_classes_mapping(), "agent-v2", "human-input-v2"])
+def test_editor_node_schema_is_discoverable(name: str) -> None:
+    result = fragment.describe_node_type(name)
+    assert result["schema"]
+    assert isinstance(result["defaults"], dict)
+
+
+# spec: workflow-touch-and-talk/edit-a-touched-node-in-place
+def test_update_accepts_partial_nested_model_settings() -> None:
+    operation = fragment.FragmentOperation(
+        kind="update",
+        id="target",
+        node_type="llm",
+        config={"model": {"completion_params": {"temperature": 0.2}}},
+    )
+    plan = fragment.FragmentPlan(operations=[operation])
+    assert fragment._resolve_plan(plan, {}).operations == [operation]
+
+
+# spec: workflow-touch-and-talk/insert-a-guard-on-an-existing-path
+def test_validate_native_decision_settings() -> None:
+    guard = fragment.FragmentOperation(
+        kind="node",
+        node_type="question-classifier",
+        id="q",
+        config={
+            "query_variable_selector": ["123", "query"],
+            "classes": [{"id": "blocked", "name": "malicious"}, {"id": "allowed", "name": "safe"}],
+        },
+    )
+    plan = fragment.FragmentPlan(operations=[guard])
+    assert fragment._resolve_plan(plan, {}).operations == [guard]
+    invalid_settings: list[dict[str, object]] = [
+        {"classes": "wrong"},
+        {"_targetBranches": list[str]()},
+        {"type": "code"},
+    ]
+    for invalid in invalid_settings:
+        guard.config = invalid
+        with pytest.raises(fragment.FragmentError, match="Operation 1"):
+            fragment._resolve_plan(plan, {})
+
+
+# spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
+def test_repair_invalid_streamed_call_and_normalize_start_variables() -> None:
+    instance = Mock(model_name="demo", provider="plugin")
+    calls = iter(
+        [
+            {"kind": "input", "id": "123", "fields": [{"name": "query", "type": "paragraph"}]},
+            {"kind": "input", "id": "123", "inputs": [{"name": "query", "value": ""}]},
+        ]
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        operation = next(calls)
+        call = AssistantPromptMessage.ToolCall(
+            id="call",
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(
+                name="final_result", arguments=json.dumps({"operations": [operation]})
+            ),
+        )
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
+            ),
+        )
+
+    instance.invoke_llm = invoke
+    result = generate(instance, "add query", "{}")
+    assert result.operations[0].fields == [fragment.FragmentField(name="query", type="string")]
+    assert result.operations[0].inputs == []
+
+
+# spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
+def test_code_uses_runtime_schema_and_checks_bindings_without_execution() -> None:
+    schema = fragment.describe_node_type("code")["schema"]
+    assert isinstance(schema, dict)
+    assert "outputs" in schema["properties"]
+    op = fragment.FragmentOperation(
+        kind="code",
+        id="rank",
+        code="def main(rows):\n    return {'top': rows[:3]}",
+        inputs=[fragment.FragmentInput(name="rows", source="search", output="json")],
+        fields=[fragment.FragmentField(name="top", type="array[object]")],
+    )
+    plan = fragment.FragmentPlan(operations=[op])
+    assert fragment._resolve_plan(plan, {}).operations == plan.operations
+    op.code = "def main(wrong):\n    return {}"
+    with pytest.raises(ValueError, match="inputs"):
+        fragment._resolve_plan(plan, {})
+
+
+# spec: workflow-touch-and-talk/add-a-fragment
+def test_plugin_agent_searches_installed_tools_before_returning_operations(monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog = Mock(
+        return_value=[
+            {
+                "provider_name": "vendor/tavily/tavily",
+                "provider_type": "builtin",
+                "tool_name": "search",
+                "tool_label": "Search",
+                "description": "Web search",
+                "plugin_id": "vendor/tavily",
+                "needs_credentials": True,
+            }
+        ]
+    )
+    monkeypatch.setattr(fragment, "build_tool_catalogue", catalog)
+    instance = Mock(model_name="demo", provider="plugin")
+    operations = [{"kind": "tool", "id": "s", "provider": "vendor/tavily/tavily", "tool": "search"}]
+
+    def invoke(
+        messages: list[PromptMessage], _parameters: object, tools: list[PromptMessageTool], _stop: object, stream: bool
+    ) -> Iterator[LLMResultChunk]:
+        assert stream
+        if not catalog.called:
+            name, args = "search_tools", {"query": "tavily"}
+        else:
+            assert "vendor/tavily/tavily" in str(messages)
+            name, args = "final_result", {"operations": operations}
+        assert name in {tool.name for tool in tools}
+        call = AssistantPromptMessage.ToolCall(
+            id=name,
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=json.dumps(args)),
+        )
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0,
+                message=AssistantPromptMessage(content="", tool_calls=[call]),
+                finish_reason="tool_calls",
+            ),
+        )
+
+    instance.invoke_llm = invoke
+    result = generate(instance, "add Tavily search", "{}")
+    catalog.assert_called_once_with("tenant", complete_plugins=True)
+    assert result.operations[0].tool == "search"
+
+
+# spec: workflow-touch-and-talk/reject-invalid-edits
+def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fragment, "build_tool_catalogue", Mock(return_value=[]))
+    instance = Mock(model_name="deepseek-v4-flash", provider="langgenius/deepseek/deepseek")
+    calls = iter(
+        [
+            ("read_file", {"path": "/canvas.json"}),
+            ("read_file", {"path": "/dsl.md"}),
+            ("search_tools", {"query": "missing"}),
+            ("final_result", {"operations": list[object](), "clarification": "Tool not installed"}),
+        ]
+    )
+
+    def invoke(
+        messages: list[PromptMessage], _parameters: object, _tools: object, _stop: object, stream: bool
+    ) -> Iterator[LLMResultChunk]:
+        assert stream
+        name, args = next(calls)
+        if name == "final_result":
+            assert len(messages) == 8
+            assert all(message.content is not None for message in messages)
+            reply = messages[7]
+            assert isinstance(reply, ToolPromptMessage)
+            assert reply.tool_call_id == "call-6"
+            assert isinstance(reply.content, str)
+            assert json.loads(reply.content) == {"matches": []}
+        call = AssistantPromptMessage.ToolCall(
+            id=f"call-{len(messages)}",
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=json.dumps(args)),
+        )
+        yield LLMResultChunk(
+            model=instance.model_name,
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
+            ),
+        )
+
+    instance.invoke_llm = invoke
+    result = generate(instance, "add missing tool", "{}")
+    assert result.operations == []
+    assert result.clarification == "Tool not installed"
+
+
+# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+def test_task_files_are_bounded_and_isolated() -> None:
+    first = fragment.TaskFiles('{"nodes":["first"]}')
+    second = fragment.TaskFiles('{"nodes":["second"]}')
+    assert first.write_file("/scratch/plan", "private") == "Saved"
+    assert first.read_file("/scratch/plan") == "private"
+    assert second.list_files() == ["/canvas.json", "/dsl.md"]
+    assert second.read_file("/scratch/plan") == "File or offset unavailable"
+    assert second.read_file("/canvas.json") == '{"nodes":["second"]}'
+    for path in ("/canvas.json", "/dsl.md", "/scratch/../canvas.json", "/etc/passwd"):
+        assert first.write_file(path, "overwrite") != "Saved"
+    assert first.write_file("/scratch/plan", "字" * 6000) == "Scratch limit reached"
+    first.clear()
+    assert first.list_files() == []
+
+
+# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+def test_agent_rounds_share_notes_only_within_one_request() -> None:
+    instance = Mock(model_name="demo", provider="plugin")
+    calls = iter(
+        [
+            ("write_file", {"path": "/scratch/plan", "content": "previous-task-only"}),
+            ("read_file", {"path": "/scratch/plan"}),
+            ("final_result", {"operations": list[object]()}),
+            ("read_file", {"path": "/scratch/plan"}),
+            ("read_file", {"path": "/canvas.json"}),
+            ("final_result", {"operations": list[object]()}),
+        ]
+    )
+    history: list[str] = []
+
+    def invoke(
+        messages: list[PromptMessage], _parameters: object, tools: list[PromptMessageTool], _stop: object, stream: bool
+    ) -> Iterator[LLMResultChunk]:
+        name, args = next(calls)
+        history.append(str(messages))
+        assert stream
+        assert name in {tool.name for tool in tools}
+        call = AssistantPromptMessage.ToolCall(
+            id=str(len(history)),
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=json.dumps(args)),
+        )
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
+            ),
+        )
+
+    instance.invoke_llm = invoke
+    generate(instance, "first-instruction", "{}")
+    generate(instance, "second-instruction", '{"nodes":["new-node"]}')
+    assert "previous-task-only" in history[2]
+    assert "first-instruction" not in history[-1]
+    assert "previous-task-only" not in history[-1]
+    assert "File or offset unavailable" in history[-1]
+    assert "new-node" in history[-1]
+
+
+# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyPatch) -> None:
+    files = fragment.TaskFiles('{"nodes":["private"]}')
+    files.write_file("/scratch/note", "discard me")
+    monkeypatch.setattr(fragment, "TaskFiles", lambda _canvas: files)
+    instance = Mock(model_name="demo", provider="plugin")
+    closed = Mock()
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        try:
+            call = AssistantPromptMessage.ToolCall(
+                id="call",
+                type="function",
+                function=AssistantPromptMessage.ToolCall.ToolCallFunction(
+                    name="final_result", arguments='{"operations":[{"kind":"move","id":"a"}]}'
+                ),
+            )
+            yield LLMResultChunk(
+                model="demo",
+                delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="", tool_calls=[call])),
+            )
+        finally:
+            closed()
+
+    instance.invoke_llm = invoke
+    stream = fragment.generate_fragment(instance, "tenant", "move Search here", "{}", is_chatflow=False)
+    assert not next(stream)[1]
+    stream.close()
+    closed.assert_called_once()
+    assert files.list_files() == []

@@ -8225,6 +8225,7 @@ export default interface Resources {
     'tabs.unconfiguredStartDisabledTip': 'An unconfigured start node has been added to canvas. Please complete the setup before continuing.'
     'tabs.utilities': 'Utilities'
     'tabs.workflowTool': 'Workflow'
+    'touchAndTalk.hint': 'Hold on the canvas to speak, or click to type.'
     'tracing.errorCount': '{{count}} error' | '{{count}} errors'
     'tracing.status.exception': 'Exception'
     'tracing.status.failed': 'Failed'

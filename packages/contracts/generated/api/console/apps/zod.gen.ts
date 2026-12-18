@@ -2698,6 +2698,57 @@ export const zTraceRunStatusResponse = z.object({
 })
 
 /**
+ * CanvasLink
+ */
+export const zCanvasLink = z.object({
+  handle: z.string().max(128),
+  source: z.string().max(128),
+  target: z.string().max(128),
+})
+
+/**
+ * CanvasPoint
+ */
+export const zCanvasPoint = z.object({
+  x: z.number(),
+  y: z.number(),
+})
+
+/**
+ * CanvasNodeSummary
+ */
+export const zCanvasNodeSummary = z.object({
+  handles: z.array(z.string()).max(128).optional(),
+  id: z.string().max(128),
+  outputs: z.array(z.string()).max(64),
+  parent: z.string().max(128).optional().default(''),
+  position: zCanvasPoint,
+  title: z.string().max(256),
+  type: z.string().max(64),
+})
+
+/**
+ * FragmentPayload
+ */
+export const zFragmentPayload = z.object({
+  available_types: z.array(z.string()).max(100).optional(),
+  focused_id: z.string().max(128).optional().default(''),
+  focused_settings: z.record(z.string(), z.unknown()).optional(),
+  instruction: z.string().min(1).max(3000),
+  links: z.array(zCanvasLink).max(500),
+  nodes: z.array(zCanvasNodeSummary).max(150),
+  origin: zCanvasPoint,
+})
+
+/**
+ * FragmentFailure
+ */
+export const zFragmentFailure = z.object({
+  event: z.literal('error').optional().default('error'),
+  message: z.string(),
+})
+
+/**
  * WorkflowExecutionStatus
  */
 export const zWorkflowExecutionStatus = z.enum([
@@ -6556,6 +6607,50 @@ export const zAppModelConfigPayload = z.object({
 })
 
 /**
+ * FragmentField
+ */
+export const zFragmentField = z.object({
+  name: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/),
+  type: z
+    .string()
+    .regex(/^(string|number|integer|boolean|object|array\[(string|number|object|boolean)\])$/),
+})
+
+/**
+ * FragmentInput
+ */
+export const zFragmentInput = z.object({
+  name: z.string().max(100),
+  output: z.string().optional().default('text'),
+  source: z.string().optional().default(''),
+  value: z.string().max(2000).optional().default(''),
+})
+
+/**
+ * FragmentOperation
+ */
+export const zFragmentOperation = z.object({
+  code: z.string().max(12000).optional().default(''),
+  config: z.record(z.string(), z.unknown()).optional(),
+  dx: z.int().gte(-5000).lte(5000).optional().default(0),
+  dy: z.int().gte(-5000).lte(5000).optional().default(0),
+  fields: z.array(zFragmentField).max(32).optional(),
+  handle: z.string().max(128).optional().default('source'),
+  id: z.string().min(1).max(128),
+  inputs: z.array(zFragmentInput).max(16).optional(),
+  kind: z
+    .string()
+    .regex(/^(tool|llm|link|unlink|move|input|code|end|answer|install|node|update|fail)$/),
+  node_type: z.string().max(64).optional().default(''),
+  parent: z.string().max(128).optional().default(''),
+  prompt: z.string().max(3000).optional().default(''),
+  provider: z.string().optional().default(''),
+  target: z.string().optional().default(''),
+  title: z.string().max(100).optional().default(''),
+  tool: z.string().optional().default(''),
+})
+
+/**
  * AgentFileUploadImageFeatureConfig
  */
 export const zAgentFileUploadImageFeatureConfig = z.object({
@@ -6789,6 +6884,76 @@ export const zAgentSoulToolsConfig = z.object({
   cli_tools: z.array(zAgentCliToolConfig).optional(),
   dify_tools: z.array(zAgentSoulDifyToolConfig).optional(),
 })
+
+/**
+ * MarketplaceParameter
+ */
+export const zMarketplaceParameter = z.object({
+  default: z.union([z.string(), z.int(), z.number(), z.boolean()]).nullish(),
+  form: z.string(),
+  name: z.string(),
+  type: z.string(),
+})
+
+/**
+ * FragmentTool
+ */
+export const zFragmentTool = z.object({
+  name: z.string(),
+  parameters: z.array(zMarketplaceParameter),
+})
+
+/**
+ * FragmentDependency
+ */
+export const zFragmentDependency = z.object({
+  identifier: z.string(),
+  plugin_id: z.string(),
+  provider: z.string(),
+  tools: z.array(zFragmentTool),
+})
+
+/**
+ * ResolvedFragmentPlan
+ *
+ * Only server-resolved dependencies reach the editor; these are never model input fields.
+ */
+export const zResolvedFragmentPlan = z.object({
+  clarification: z.string().max(500).optional().default(''),
+  dependencies: z.array(zFragmentDependency).optional(),
+  operations: z.array(zFragmentOperation).max(48),
+})
+
+/**
+ * FragmentBatch
+ */
+export const zFragmentBatch = z.object({
+  event: z.literal('plan').optional().default('plan'),
+  model: z.string(),
+  plan: zResolvedFragmentPlan,
+  provider: z.string(),
+})
+
+/**
+ * FragmentResult
+ */
+export const zFragmentResult = z.object({
+  event: z.literal('result').optional().default('result'),
+  model: z.string(),
+  plan: zResolvedFragmentPlan,
+  provider: z.string(),
+})
+
+/**
+ * FragmentStreamEventResponse
+ *
+ * Each batch replaces the previous provisional snapshot; only result authorizes a draft edit.
+ */
+export const zFragmentStreamEventResponse = z.union([
+  zFragmentBatch,
+  zFragmentResult,
+  zFragmentFailure,
+])
 
 /**
  * AgentModerationIOConfig
@@ -8973,6 +9138,30 @@ export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsQuery = z.object({
  */
 export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   zWorkflowLogExportIdentitySearchResponse
+
+export const zPostAppsByAppIdWorkflowDictationBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
+
+export const zPostAppsByAppIdWorkflowDictationPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Transcribed instruction
+ */
+export const zPostAppsByAppIdWorkflowDictationResponse = zAudioTranscriptResponse
+
+export const zPostAppsByAppIdWorkflowFragmentBody = zFragmentPayload
+
+export const zPostAppsByAppIdWorkflowFragmentPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Canvas edits
+ */
+export const zPostAppsByAppIdWorkflowFragmentResponse = zFragmentStreamEventResponse
 
 export const zPostAppsByAppIdWorkflowLogExportsBody = zWorkflowLogExportCreatePayload
 

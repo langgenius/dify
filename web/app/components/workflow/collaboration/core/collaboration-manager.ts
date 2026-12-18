@@ -593,6 +593,19 @@ export class CollaborationManager {
     this.connect(appId, reactFlowStore)
   }
 
+  /** Commit a single editor action that changes both nodes and edges as one undo step. */
+  applyGraphEdit(oldNodes: Node[], nodes: Node[], oldEdges: Edge[], edges: Edge[]): boolean {
+    if (!this.canApplyLocalGraphMutation() || this.isUndoRedoInProgress) return false
+    if (this.doc) {
+      this.seedCrdtGraphFromReactFlowIfNeeded()
+      this.captureSetNodesAnomaly(oldNodes, nodes, 'applyGraphEdit')
+      this.syncNodes(oldNodes, nodes)
+      this.syncEdges(oldEdges, edges)
+      this.doc.commit()
+    }
+    return true
+  }
+
   setNodes = (
     oldNodes: Node[],
     newNodes: Node[],

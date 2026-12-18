@@ -98,6 +98,7 @@ import CustomSimpleNode from './simple-node'
 import { CUSTOM_SIMPLE_NODE } from './simple-node/constants'
 import { useStore, useWorkflowStore } from './store/workflow'
 import SyncingDataModal from './syncing-data-modal'
+import TouchAndTalk from './touch-and-talk'
 import { ControlMode, WorkflowRunningStatus } from './types'
 import { setupScrollToNodeListener } from './utils/node-navigation'
 import { WorkflowContextmenu } from './workflow-contextmenu'
@@ -515,6 +516,12 @@ export const Workflow = memo(
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
+    const [voiceApp, setVoiceApp] = useState<string>()
+    const voiceEnabled =
+      resource.kind === 'app' &&
+      !nodesReadOnly &&
+      !workflowReadOnly &&
+      controlMode !== ControlMode.Comment
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {
@@ -643,9 +650,28 @@ export const Workflow = memo(
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
           <WorkflowCommentLayer />
         </div>
+        {voiceEnabled && voiceApp === resource.appId && (
+          <TouchAndTalk
+            appId={resource.appId}
+            tools={[
+              ...(buildInTools ?? []),
+              ...(customTools ?? []),
+              ...(workflowTools ?? []),
+              ...(mcpTools ?? []),
+            ]}
+            close={() => setVoiceApp(undefined)}
+          />
+        )}
         <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
           <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
-            <Control />
+            <Control
+              voiceActive={voiceEnabled && voiceApp === resource.appId}
+              onVoiceChange={
+                voiceEnabled
+                  ? (active) => setVoiceApp(active ? resource.appId : undefined)
+                  : undefined
+              }
+            />
           </div>
           <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />

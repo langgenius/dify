@@ -1,4 +1,5 @@
 {
+  "touchAndTalk.hint": "Mantén pulsado el lienzo para hablar o haz clic para escribir.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Respuesta",

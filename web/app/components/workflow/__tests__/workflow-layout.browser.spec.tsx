@@ -54,11 +54,13 @@ function BuilderDock({ minimumEditorWidth }: { minimumEditorWidth?: number }) {
 }
 
 async function renderEditor({
+  mode = 'workflow',
   docked = false,
   withLayout = docked,
   viewportWidth = docked ? 1240 : 1400,
   nodes = [],
 }: {
+  mode?: 'workflow' | 'advanced-chat'
   docked?: boolean
   withLayout?: boolean
   viewportWidth?: number
@@ -110,7 +112,7 @@ async function renderEditor({
       resource: {
         kind: 'app',
         appId: TEST_APP_ID,
-        mode: 'workflow',
+        mode,
         collaborationEnabled: !nodes.length,
       },
       initialStoreState: {
@@ -129,6 +131,26 @@ async function renderEditor({
     },
   )
 }
+
+// spec: workflow-touch-and-talk/open-voice-input-in-either-editor
+it.each(['workflow', 'advanced-chat'] as const)(
+  'opens voice input from the %s canvas',
+  async (mode) => {
+    const screen = await renderEditor({
+      mode,
+      nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
+    })
+    const button = screen.getByRole('button', { name: 'common.voiceInput.start' })
+    await expect.element(button).toBeVisible()
+    const note = screen.getByRole('button', { name: 'workflow.nodes.note.addNote' })
+    const micRect = button.element().getBoundingClientRect()
+    const noteRect = note.element().getBoundingClientRect()
+    expect(Math.abs(micRect.left - noteRect.left)).toBeLessThan(3)
+    expect(micRect.top).toBeLessThan(noteRect.top)
+    await button.click()
+    await expect.element(screen.getByText('workflow.touchAndTalk.hint')).toBeVisible()
+  },
+)
 
 it('keeps the debug controls next to the Builder dock as it widens and the window narrows', async () => {
   window.localStorage.removeItem('dify-builder-panel-width')

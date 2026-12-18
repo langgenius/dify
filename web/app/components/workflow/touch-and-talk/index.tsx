@@ -1,0 +1,367 @@
+import type {
+  FragmentDependency,
+  FragmentOperation,
+  FragmentResult,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { XYPosition } from 'reactflow'
+import type { Node, ToolWithProvider } from '../types'
+import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
+import { Button } from '@langgenius/dify-ui/button'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useAtomValue } from 'jotai'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useReactFlow } from 'reactflow'
+import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
+import { consoleClient } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { isChatflowAtom } from '../editor-resource/state'
+import { useCollaborativeWorkflow } from '../hooks/use-collaborative-workflow'
+import { useNodesMetaData } from '../hooks/use-nodes-meta-data'
+import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
+import { useNodesReadOnly, useWorkflow } from '../hooks/use-workflow'
+import { useWorkflowHistory, WorkflowHistoryEvent } from '../hooks/use-workflow-history'
+import { snapshotCanvas, stageFragment } from './fragment'
+import Install from './install'
+import Playback from './playback'
+import Signal from './signal'
+import styles from './signal.module.css'
+
+type Props = { appId: string; tools?: ToolWithProvider[]; close: () => void }
+type Phase = 'ready' | 'starting' | 'speaking' | 'converting' | 'planning' | 'review'
+
+export default function TouchAndTalk(props: Props) {
+  const [dependencies, setDependencies] = useState<FragmentDependency[]>()
+  return (
+    <>
+      {!dependencies && <VoiceTask {...props} offerInstall={setDependencies} />}
+      <Dialog
+        open={!!dependencies?.length}
+        onOpenChange={(open) => {
+          if (!open) setDependencies([])
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) props.close()
+        }}
+      >
+        {dependencies && <Install dependencies={dependencies} close={() => setDependencies([])} />}
+      </Dialog>
+    </>
+  )
+}
+
+function VoiceTask({
+  appId,
+  tools,
+  close,
+  offerInstall,
+}: Props & { offerInstall: (dependencies: FragmentDependency[]) => void }) {
+  const { t } = useTranslation(['workflow', 'common', 'workflowGenerator', 'modelProvider'])
+  const describeError = useRequestErrorDescriber()
+  const { screenToFlowPosition } = useReactFlow()
+  const graph = useCollaborativeWorkflow()
+  const isChatflow = useAtomValue(isChatflowAtom)
+  const { nodesMap, nodes: catalog } = useNodesMetaData()
+  const available = catalog
+    .map((node) => node.metaData.type)
+    .filter((type) => !['start-placeholder', 'loop-start', 'iteration-start'].includes(type))
+  const { validateGraphConnection } = useWorkflow()
+  const { getNodesReadOnly } = useNodesReadOnly()
+  const { saveStateToHistory } = useWorkflowHistory()
+  const { handleSyncWorkflowDraft } = useNodesSyncDraft()
+  const [phase, setPhase] = useState<Phase>('ready')
+  const [origin, setOrigin] = useState<XYPosition>()
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [operations, setOperations] = useState<FragmentOperation[]>([])
+  const [marker, setMarker] = useState<XYPosition>()
+  const sessionRef = useRef<AbortController | null>(null)
+  const recorderRef = useRef<VoiceRecorder | null>(null)
+  const pointerRef = useRef<number | null>(null)
+  const hold = useTimeout()
+  const limit = useTimeout()
+  const params = { app_id: appId }
+  const instruction = t(($) => $['touchAndTalk.hint'], { ns: 'workflow' })
+  const failed = t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' })
+
+  const cancelTask = () => {
+    sessionRef.current?.abort()
+    setOperations([])
+    close()
+  }
+  useEffect(() => {
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        sessionRef.current?.abort()
+        close()
+      }
+    }
+    window.addEventListener('keydown', cancel)
+    return () => window.removeEventListener('keydown', cancel)
+  }, [close])
+
+  useEffect(
+    () => () => {
+      sessionRef.current?.abort()
+      void recorderRef.current?.cancel()
+    },
+    [],
+  )
+
+  const plan = async (instruction: string, point = origin) => {
+    if (!point) return
+    sessionRef.current?.abort()
+    const request = new AbortController()
+    sessionRef.current = request
+    setError('')
+    setPhase('planning')
+    try {
+      const original = graph.getState()
+      const events = await consoleClient.apps.byAppId.workflowFragment.post(
+        {
+          params,
+          body: {
+            instruction: instruction.trim(),
+            available_types: available,
+            ...snapshotCanvas(original, point),
+          },
+        },
+        { signal: request.signal, context: { stream: true } },
+      )
+      for await (const frame of events) {
+        if (request.signal.aborted) return
+        if (frame.event === 'plan') setOperations(frame.plan.operations)
+        else if (frame.event === 'error') {
+          setError(
+            `${t(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'modelProvider' })}: ${frame.message}`,
+          )
+          return
+        } else if (frame.event === 'result') {
+          const dependencies = frame.plan.dependencies ?? []
+          if ((!frame.plan.operations.length && !dependencies.length) || frame.plan.clarification)
+            setError(
+              frame.plan.clarification ||
+                t(($) => $['workflowGenerator.errors.EMPTY_PLAN'], { ns: 'workflowGenerator' }),
+            )
+          else if (!frame.plan.operations.length || apply(frame, point, original.nodes)) {
+            request.abort()
+            if (dependencies.length) offerInstall(dependencies)
+            else close()
+          }
+          return
+        }
+      }
+      if (!request.signal.aborted)
+        setError(t(($) => $['workflowGenerator.generateFailed'], { ns: 'workflowGenerator' }))
+    } catch (cause) {
+      if (!request.signal.aborted)
+        setError(
+          `${t(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'modelProvider' })}: ${describeError(cause)}`,
+        )
+    } finally {
+      if (!request.signal.aborted) {
+        setOperations([])
+        setPhase('review')
+      }
+    }
+  }
+
+  const finish = async (point = origin) => {
+    if (pointerRef.current === null) return
+    pointerRef.current = null
+    hold.clear()
+    limit.clear()
+    const active = recorderRef.current
+    const request = sessionRef.current
+    if (!active || !request) {
+      request?.abort()
+      setPhase('review')
+      return
+    }
+    setPhase('converting')
+    try {
+      const audio = await active.stop()
+      recorderRef.current = null
+      if (request.signal.aborted) return
+      const { text } = await consoleClient.apps.byAppId.workflowDictation.post(
+        {
+          params,
+          body: { file: new File([audio], 'instruction.mp3', { type: 'audio/mp3' }) },
+        },
+        { signal: request.signal },
+      )
+      if (request.signal.aborted) return
+      setText(text)
+      if (text.trim()) await plan(text, point)
+      else setPhase('review')
+    } catch (cause) {
+      if (request.signal.aborted) return
+      setError(
+        recorderRef.current
+          ? t(($) => $['operation.audioSourceUnavailable'], { ns: 'common' })
+          : `${t(($) => $['modelProvider.speechToTextModel.key'], { ns: 'modelProvider' })}: ${describeError(cause)}`,
+      )
+      setPhase('review')
+    }
+  }
+
+  const record = async (point: XYPosition) => {
+    const request = new AbortController()
+    sessionRef.current = request
+    setPhase('starting')
+    try {
+      const active = await startVoiceRecorder(request.signal)
+      if (request.signal.aborted) {
+        await active.cancel()
+        return
+      }
+      recorderRef.current = active
+      setPhase('speaking')
+      limit.start(60000, () => {
+        void finish(point)
+      })
+    } catch {
+      if (request.signal.aborted) return
+      pointerRef.current = null
+      setError(t(($) => $['voiceInput.notAllow'], { ns: 'common' }))
+      setPhase('review')
+    }
+  }
+
+  function apply(result: FragmentResult, point: XYPosition, originalNodes: Node[]) {
+    if (getNodesReadOnly()) {
+      setError(failed)
+      return
+    }
+    const current = graph.getState()
+    try {
+      const next = stageFragment(current, result, {
+        originalNodes,
+        isChatflow,
+        origin: point,
+        tools: tools ?? [],
+        defaults: nodesMap,
+        available,
+        validate: validateGraphConnection,
+      })
+      if (!current.applyGraphEdit(next.nodes, next.edges)) {
+        setError(failed)
+        return
+      }
+      saveStateToHistory(WorkflowHistoryEvent.NodeChange)
+      void handleSyncWorkflowDraft()
+      return true
+    } catch {
+      setError(failed)
+    }
+  }
+
+  return (
+    <div className="absolute inset-0">
+      <button
+        type="button"
+        aria-label={instruction}
+        className={`absolute inset-0 touch-none select-none ${phase === 'ready' && !marker ? styles.picker : phase === 'speaking' || phase === 'starting' ? 'cursor-none' : 'cursor-default'}`}
+        onContextMenu={(event) => event.preventDefault()}
+        onPointerDown={(event) => {
+          if (
+            phase !== 'ready' ||
+            event.button !== 0 ||
+            !event.isPrimary ||
+            pointerRef.current !== null
+          )
+            return
+          pointerRef.current = event.pointerId
+          const box = event.currentTarget.getBoundingClientRect()
+          setMarker({ x: event.clientX - box.left, y: event.clientY - box.top })
+          event.currentTarget.setPointerCapture(event.pointerId)
+          const point = screenToFlowPosition({ x: event.clientX, y: event.clientY })
+          setOrigin(point)
+          hold.start(180, () => {
+            void record(point)
+          })
+        }}
+        onPointerUp={(event) => {
+          if (pointerRef.current === event.pointerId) void finish()
+        }}
+        onLostPointerCapture={(event) => {
+          if (pointerRef.current === event.pointerId) close()
+        }}
+        onPointerCancel={close}
+        onClick={(event) => {
+          if (event.detail || phase !== 'ready') return
+          const box = event.currentTarget.getBoundingClientRect()
+          setMarker({ x: box.width / 2, y: box.height / 2 })
+          setOrigin(
+            screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }),
+          )
+          setPhase('review')
+        }}
+      />
+      {origin && operations.length > 0 && (
+        <Playback operations={operations} nodes={graph.getState().nodes} origin={origin} />
+      )}
+      {marker && phase !== 'review' && !operations.length && (
+        <Signal point={marker} phase={phase} recorderRef={recorderRef} />
+      )}
+      {marker && phase === 'review' && (
+        <span
+          className="pointer-events-none absolute size-4 -translate-1/2 rounded-full border-2 border-background-default bg-text-accent shadow-md"
+          style={{ left: marker.x, top: marker.y }}
+        ></span>
+      )}
+      <div
+        className={`absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-3 border border-divider-subtle bg-components-panel-bg text-text-primary shadow-lg ${phase === 'review' ? 'max-h-[65%] w-96 flex-col items-stretch overflow-auto rounded-2xl p-3' : 'rounded-full py-1.5 ps-4 pe-2'}`}
+      >
+        <div className="flex items-center gap-2 system-sm-medium" role="status">
+          <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
+          {phase === 'ready'
+            ? instruction
+            : phase === 'review'
+              ? t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })
+              : phase === 'planning'
+                ? t(($) => $.loading, { ns: 'common' })
+                : t(($) => $[`voiceInput.${phase}`], { ns: 'common' })}
+          {origin && phase === 'review' && (
+            <span className="ms-auto system-xs-regular text-text-tertiary">
+              {Math.round(origin.x)}, {Math.round(origin.y)}
+            </span>
+          )}
+        </div>
+        {phase === 'review' && (
+          <textarea
+            className="min-h-20 rounded-lg bg-components-input-bg-normal p-2 system-sm-regular"
+            aria-label={instruction}
+            maxLength={3000}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              setError('')
+            }}
+          />
+        )}
+        {error && (
+          <div role="alert" className="system-sm-regular text-text-destructive">
+            {error}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button size="sm" onClick={cancelTask}>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </Button>
+          {phase === 'review' && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!text.trim()}
+              onClick={() => void plan(text)}
+            >
+              {t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

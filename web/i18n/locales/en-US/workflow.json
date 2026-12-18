@@ -1,4 +1,5 @@
 {
+  "touchAndTalk.hint": "Hold on the canvas to speak, or click to type.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Answer",
