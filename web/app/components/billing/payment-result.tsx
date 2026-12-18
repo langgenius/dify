@@ -20,16 +20,12 @@ function PlanRefresh() {
   useQuery(
     consoleQuery.features.get.queryOptions({
       staleTime: 0,
-      retry: false,
-      meta: { errorToast: false },
       refetchInterval: (query) => poll(query.state.data?.billing.subscription.plan),
     }),
   )
   useQuery(
     consoleQuery.workspaces.current.summary.get.queryOptions({
       staleTime: 0,
-      retry: false,
-      meta: { errorToast: false },
       refetchInterval: (query) => poll(query.state.data?.plan),
     }),
   )
