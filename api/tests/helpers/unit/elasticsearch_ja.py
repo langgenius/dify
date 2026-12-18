@@ -1,5 +1,7 @@
 """Offline Elasticsearch and collection cache for the Japanese vector provider tests."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import override
@@ -7,7 +9,7 @@ from typing import override
 from dify_vdb_elasticsearch.elasticsearch_vector import ElasticSearchConfig
 from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig, Transport, TransportApiResponse
 from elasticsearch import Elasticsearch
-from pydantic import AliasPath, BaseModel, Field
+from pydantic import AliasPath, BaseModel, Field, JsonValue
 
 
 class IndexDefinition(BaseModel):
@@ -33,7 +35,7 @@ class InMemoryElasticsearch(Transport):
 
     @override
     def perform_request(
-        self, method: str, target: str, *, body: object = None, **kwargs: object
+        self, method: str, target: str, *, body: JsonValue = None, **_kwargs: object
     ) -> TransportApiResponse:
         """Read or create an index, preserving the original mapping on duplicate creation."""
         index = target.partition("?")[0].removeprefix("/")
@@ -50,7 +52,7 @@ class InMemoryElasticsearch(Transport):
             return self._response(200, {"acknowledged": True})
         raise AssertionError(f"Unsupported Elasticsearch operation: {method} {target}")
 
-    def _response(self, status: int, body: object) -> TransportApiResponse:
+    def _response(self, status: int, body: JsonValue) -> TransportApiResponse:
         """Wrap the response in the metadata required by the Elasticsearch SDK."""
         meta = ApiResponseMeta(
             status=status,
@@ -70,15 +72,18 @@ class CollectionCacheFake:
     _entries: dict[str, tuple[int, int]] = field(default_factory=dict)
     _locks: dict[str, Lock] = field(default_factory=dict)
 
-    def lock(self, name: str, *, timeout: int) -> Lock:
+    @contextmanager
+    def lock(self, name: str, *, timeout: int) -> Generator[None]:
         """Serialize operations on the same collection within this process."""
-        return self._locks.setdefault(name, Lock())
+        with self._locks.setdefault(name, Lock()):
+            yield
 
     def get(self, name: str) -> int | None:
         """Return a live marker or None if the key is absent or expired."""
         entry = self._entries.get(name)
         return entry[0] if entry is not None and self.now < entry[1] else None
 
-    def set(self, name: str, value: int, *, ex: int) -> None:
-        """Replace the marker and its lifetime in seconds."""
+    def set(self, name: str, value: int, *, ex: int) -> bool:
+        """Replace the marker and return the success flag for an unconditional Redis SET."""
         self._entries[name] = (value, self.now + ex)
+        return True

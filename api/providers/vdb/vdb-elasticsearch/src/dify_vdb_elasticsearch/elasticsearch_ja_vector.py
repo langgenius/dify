@@ -4,6 +4,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Protocol, override
 
 from flask import current_app
+from redis.lock import Lock
 from sqlalchemy.orm import Session
 
 from core.rag.datasource.vdb.field import Field
@@ -24,11 +25,11 @@ logger = logging.getLogger(__name__)
 class CollectionCache(Protocol):
     """The lock and expiring marker used while creating a Japanese index."""
 
-    def lock(self, name: str, *, timeout: int) -> AbstractContextManager[object]: ...
+    def lock(self, name: str, *, timeout: int) -> AbstractContextManager[Lock | None]: ...
 
     def get(self, name: str) -> bytes | str | int | None: ...
 
-    def set(self, name: str, value: int, *, ex: int) -> object: ...
+    def set(self, name: str, value: int, *, ex: int) -> bool | None: ...
 
 
 class ElasticSearchJaVector(ElasticSearchVector):
