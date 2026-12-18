@@ -15,7 +15,7 @@ from libs.pagination import PaginatedResult
 from models.enums import MessageStatus, WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from services.app.trigger_native import NativeTriggerNode, NativeTriggerState
+from services.app.trigger_native import DeploymentSubscription, NativeTriggerNode, NativeTriggerState
 
 EnterpriseAppSortBy = Literal["created_at", "name"]
 EnterpriseAppSortOrder = Literal["asc", "desc"]
@@ -181,6 +181,12 @@ class EnterpriseAppMessageStats:
 
 
 class EnterpriseAppStore(Protocol):
+    def deployment_subscriptions(
+        self, *, tenant_id: str, app_id: str, account_id: str, provider_ids: Sequence[str]
+    ) -> list[DeploymentSubscription]:
+        """Read visible provider choices only for a member and app in the same workspace, otherwise return []."""
+        ...
+
     def native_trigger_states(
         self, tenant_id: str, app_id: str, nodes: Sequence[NativeTriggerNode]
     ) -> dict[str, NativeTriggerState]:
@@ -284,6 +290,17 @@ class EnterpriseAppService:
     ) -> dict[str, NativeTriggerState]:
         """Given validated owner IDs and nodes, return current read-only state; propagate dependency errors."""
         return self._apps.native_trigger_states(tenant_id, app_id, nodes)
+
+    def deployment_subscriptions(
+        self, *, tenant_id: str, app_id: str, account_id: str, provider_ids: Sequence[str]
+    ) -> list[DeploymentSubscription]:
+        """Given EE app_deploy admission, read visible choices without requiring plugin management rights.
+
+        Invalid ownership or membership yields no choices. Storage failures propagate.
+        """
+        return self._apps.deployment_subscriptions(
+            tenant_id=tenant_id, app_id=app_id, account_id=account_id, provider_ids=provider_ids
+        )
 
     def _invocations(self, apps: Sequence[EnterpriseAppSummary]) -> dict[str, _Invocations]:
         """Read invocations: workflow runs for workflow Apps, messages otherwise."""

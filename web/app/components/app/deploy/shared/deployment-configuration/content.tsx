@@ -11,6 +11,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { CredentialsSection } from './credentials-section'
 import { DeploymentPrecheckAlert } from './deployment-precheck-alert'
 import { EnvironmentVariablesSection } from './environment-variables-section'
+import { TriggerSubscriptionsSection } from './trigger-subscriptions-section'
 
 function ConfigurationError({ messages }: { messages: string[] }) {
   const { t } = useTranslation(['common'])
@@ -69,6 +70,7 @@ export function DeploymentConfigurationContent({
   const showPrecheckAlert = !isPrechecking && !precheckError && isPrecheckBlocked
   const showConfiguration = Boolean(deploymentOptions)
   const hasCredentialSlots = Boolean(deploymentOptions?.credential_slots.length)
+  const triggerSlots = deploymentOptions?.trigger_subscription_slots ?? []
 
   return (
     <>
@@ -146,10 +148,24 @@ export function DeploymentConfigurationContent({
                 onConfigurationChange()
               }}
             />
+            {triggerSlots.length > 0 && (
+              <TriggerSubscriptionsSection
+                slots={triggerSlots}
+                className={cn(
+                  horizontalPaddingClassName,
+                  hasCredentialSlots && 'border-t border-divider-regular',
+                )}
+                selections={configurationValues.triggerSubscriptions}
+                onChange={(nodeId, value) => {
+                  configurationValues.setTriggerSubscription(nodeId, value)
+                  onConfigurationChange()
+                }}
+              />
+            )}
             <EnvironmentVariablesSection
               environmentVariableGroups={deploymentOptions?.environment_variable_groups ?? []}
               getEnvironmentVariableSelection={getEnvironmentVariableSelection}
-              hasCredentialSlots={hasCredentialSlots}
+              hasPreviousSection={hasCredentialSlots || triggerSlots.length > 0}
               horizontalPaddingClassName={horizontalPaddingClassName}
               setEnvironmentVariableSelection={(workflowId, key, value) => {
                 setEnvironmentVariableSelection(workflowId, key, value)

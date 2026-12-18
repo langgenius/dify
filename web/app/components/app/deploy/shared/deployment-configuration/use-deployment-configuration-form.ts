@@ -8,10 +8,15 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useDeployWorkflow } from '../../hooks/use-deploy-workflow'
-import { credentialFieldId, environmentVariableFieldId } from './utils/field-id'
+import {
+  credentialFieldId,
+  environmentVariableFieldId,
+  triggerSubscriptionFieldId,
+} from './utils/field-id'
 import {
   findInvalidDeploymentCredential,
   findInvalidDeploymentEnvironmentVariable,
+  findInvalidDeploymentTriggerSubscription,
   hasValidDeploymentEnvironmentVariables,
   workflowDeploymentInput,
 } from './utils/workflow-deployment-input'
@@ -39,6 +44,7 @@ export function useDeploymentConfigurationForm({
 }) {
   const { t: tCommon } = useTranslation(['common'])
   const { t: tDeployments } = useTranslation(['deployments'])
+  const { t: tPluginTrigger } = useTranslation(['pluginTrigger'])
   const { t: tWorkflow } = useTranslation(['workflow'])
   const [fieldError, setFieldError] = useState<DeploymentFieldError>()
   const fieldErrors = useMemo(
@@ -77,6 +83,21 @@ export function useDeploymentConfigurationForm({
           invalidCredential.candidates.length === 0
             ? tDeployments(($) => $['deployDrawer.noCredentialCandidates'])
             : tDeployments(($) => $['deployDrawer.selectCredential']),
+      })
+      return
+    }
+
+    const invalidTriggerSubscription = findInvalidDeploymentTriggerSubscription(
+      queryState.deploymentOptions,
+      values.triggerSubscriptions,
+    )
+    if (invalidTriggerSubscription) {
+      setFieldError({
+        fieldId: triggerSubscriptionFieldId(invalidTriggerSubscription.node_id),
+        message:
+          invalidTriggerSubscription.candidates.length === 0
+            ? tDeployments(($) => $['deployDrawer.noSubscriptionCandidates'])
+            : tPluginTrigger(($) => $['subscription.selectPlaceholder']),
       })
       return
     }

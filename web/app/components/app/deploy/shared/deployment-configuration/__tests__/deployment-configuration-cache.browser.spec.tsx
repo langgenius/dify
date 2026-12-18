@@ -62,12 +62,22 @@ const notDeployable = (message: string) =>
 
 const fake = setupFakeApi({
   console: {
+    workspaces: { current: { triggers: { get: () => [] } } },
     enterprise: {
       appDeploy: {
         deploymentService: {
+          listAppEnvironments: () => ({ data: [] }),
+          deployWorkflow: () => ({
+            operation: {
+              id: 'operation-1',
+              type: 'DEPLOYMENT_OPERATION_TYPE_DEPLOY',
+              status: 'DEPLOYMENT_OPERATION_STATUS_IN_PROGRESS',
+            },
+          }),
           precheckWorkflowDeployment: () => ({ unsupported_nodes: [] }),
           getWorkflowDeploymentOptions: () => ({
             credential_slots: [],
+            trigger_subscription_slots: [],
             environment_variable_groups: [],
           }),
         },
@@ -78,6 +88,96 @@ const fake = setupFakeApi({
 
 beforeEach(async () => {
   await page.viewport(1000, 800)
+})
+
+describe('Trigger subscriptions', () => {
+  const slot = {
+    provider_id: 'langgenius/github',
+    provider_name: 'GitHub',
+    event_name: 'push',
+    title: 'Push',
+    node_id: 'push',
+    candidates: [{ subscription_id: 'repo', display_name: 'Repository' }],
+  }
+
+  it('defaults a sole subscription and submits independent choices for the same event', async () => {
+    const candidates = [
+      ...slot.candidates,
+      { subscription_id: 'other', display_name: 'Other repository' },
+    ]
+    const { getWorkflowDeploymentOptions, deployWorkflow } =
+      fake.console.enterprise.appDeploy.deploymentService
+    getWorkflowDeploymentOptions.mockReturnValue({
+      credential_slots: [],
+      environment_variable_groups: [],
+      trigger_subscription_slots: [
+        slot,
+        {
+          ...slot,
+          node_id: 'review',
+          title: 'Review',
+          candidates,
+        },
+        {
+          ...slot,
+          node_id: 'issues',
+          title: 'Issues',
+          last_deployed_subscription_id: 'other',
+          candidates,
+        },
+      ],
+    })
+    await renderConfiguration()
+    const deploy = page.getByRole('button', { name: 'common.appMenus.deploy' })
+    const push = page.getByRole('combobox', { name: 'Push' })
+    const review = page.getByRole('combobox', { name: 'Review' })
+    const issues = page.getByRole('combobox', { name: 'Issues' })
+    await expect.element(push).toHaveTextContent('Repository')
+    await expect.element(review).toHaveTextContent('pluginTrigger.subscription.selectPlaceholder')
+    await expect.element(issues).toHaveTextContent('Other repository')
+    await expect.element(deploy).toBeEnabled()
+    await deploy.click()
+    await expect.element(review).toHaveFocus()
+    expect(deployWorkflow).not.toHaveBeenCalled()
+    await review.click()
+    await page.getByRole('option', { name: 'Repository', exact: true }).click()
+    await expect.element(review).toHaveTextContent('Repository')
+    await expect.element(issues).toHaveTextContent('Other repository')
+    await deploy.click()
+    await expect
+      .poll(() => deployWorkflow)
+      .toHaveBeenCalledWith({
+        params: { app_id: APP_ID, workflow_id: WORKFLOW_ID, environment_id: ENVIRONMENT_ID },
+        body: {
+          credentials: [],
+          environment_variable_groups: [],
+          trigger_subscriptions: [
+            { node_id: 'push', subscription_id: 'repo' },
+            { node_id: 'review', subscription_id: 'repo' },
+            { node_id: 'issues', subscription_id: 'other' },
+          ],
+        },
+      })
+  })
+
+  it('blocks deployment with field error when no subscription is available', async () => {
+    const { getWorkflowDeploymentOptions, deployWorkflow } =
+      fake.console.enterprise.appDeploy.deploymentService
+    getWorkflowDeploymentOptions.mockReturnValue({
+      credential_slots: [],
+      environment_variable_groups: [],
+      trigger_subscription_slots: [{ ...slot, candidates: [] }],
+    })
+    await renderConfiguration()
+    const push = page.getByRole('combobox', { name: 'Push' })
+    const deploy = page.getByRole('button', { name: 'common.appMenus.deploy' })
+    await expect
+      .element(push)
+      .toHaveTextContent('deployments.deployDrawer.noSubscriptionCandidates')
+    await deploy.click()
+    await expect.element(push).toHaveFocus()
+    expect(deployWorkflow).not.toHaveBeenCalled()
+  })
 })
 
 describe('DeploymentConfiguration query freshness', () => {
@@ -93,6 +193,9 @@ describe('DeploymentConfiguration query freshness', () => {
     await renderConfiguration()
     const deploy = page.getByRole('button', { name: 'common.appMenus.deploy' })
     await expect.element(deploy).toBeEnabled()
+    await expect
+      .element(page.getByText('deployments.deployDrawer.triggerSubscriptions'))
+      .not.toBeInTheDocument()
     expect(precheckWorkflowDeployment.mock.calls).toEqual([
       [{ params: { app_id: APP_ID, workflow_id: WORKFLOW_ID } }],
     ])

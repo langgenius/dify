@@ -1121,6 +1121,26 @@ export const zListTriggerLogsResponse = z.object({
   has_more: z.boolean().optional(),
 })
 
+export const zTriggerSubscriptionCandidate = z.object({
+  subscription_id: z.string(),
+  display_name: z.string(),
+})
+
+export const zTriggerSubscriptionSelectionInput = z.object({
+  node_id: z.string(),
+  subscription_id: z.string(),
+})
+
+export const zTriggerSubscriptionSlot = z.object({
+  node_id: z.string(),
+  provider_id: z.string(),
+  provider_name: z.string(),
+  event_name: z.string(),
+  title: z.string(),
+  candidates: z.array(zTriggerSubscriptionCandidate),
+  last_deployed_subscription_id: z.string().optional(),
+})
+
 export const zUndeployEnvironmentAppResponse = z.object({
   operationId: z.string(),
 })
@@ -1196,6 +1216,7 @@ export const zWorkflowEnvironmentVariableInputGroup = z.object({
 export const zWorkflowDeploymentInput = z.object({
   environment_variable_groups: z.array(zWorkflowEnvironmentVariableInputGroup),
   credentials: z.array(zCredentialSelectionInput).optional(),
+  trigger_subscriptions: z.array(zTriggerSubscriptionSelectionInput).optional(),
 })
 
 export const zWorkflowReference = z.object({
@@ -1252,6 +1273,7 @@ export const zEnvironmentVariableGroup = z.object({
 export const zGetWorkflowDeploymentOptionsResponse = z.object({
   environment_variable_groups: z.array(zEnvironmentVariableGroup),
   credential_slots: z.array(zCredentialSlot),
+  trigger_subscription_slots: z.array(zTriggerSubscriptionSlot),
 })
 
 export const zWorkflowVersion = z.object({
@@ -1283,6 +1305,8 @@ export const zAppRunnerLog = z.object({
   version: zWorkflowVersion.optional(),
   traceId: z.string().optional(),
   error: z.string().optional(),
+  failure_stage: z.string().optional(),
+  failure_cause: z.string().optional(),
 })
 
 export const zDashboardAppDeployment = z.object({

@@ -275,6 +275,8 @@ export type AppRunnerLog = {
   version?: WorkflowVersion
   traceId?: string
   error?: string
+  failure_stage?: string
+  failure_cause?: string
 }
 
 export type BatchGetSourceVersionDeploymentsRequest = {
@@ -989,6 +991,7 @@ export type GetWebAppPermissionResponse = {
 export type GetWorkflowDeploymentOptionsResponse = {
   environment_variable_groups: Array<EnvironmentVariableGroup>
   credential_slots: Array<CredentialSlot>
+  trigger_subscription_slots: Array<TriggerSubscriptionSlot>
 }
 
 export type ListAppEnvironmentsResponse = {
@@ -1284,6 +1287,26 @@ export type TriggerRunResult = {
   error?: string
 }
 
+export type TriggerSubscriptionCandidate = {
+  subscription_id: string
+  display_name: string
+}
+
+export type TriggerSubscriptionSelectionInput = {
+  node_id: string
+  subscription_id: string
+}
+
+export type TriggerSubscriptionSlot = {
+  node_id: string
+  provider_id: string
+  provider_name: string
+  event_name: string
+  title: string
+  candidates: Array<TriggerSubscriptionCandidate>
+  last_deployed_subscription_id?: string
+}
+
 export type UndeployEnvironmentAppResponse = {
   operationId: string
 }
@@ -1357,6 +1380,7 @@ export type WorkflowAsToolSource = {
 export type WorkflowDeploymentInput = {
   environment_variable_groups: Array<WorkflowEnvironmentVariableInputGroup>
   credentials?: Array<CredentialSelectionInput>
+  trigger_subscriptions?: Array<TriggerSubscriptionSelectionInput>
 }
 
 export type WorkflowEnvironmentVariableInputGroup = {

@@ -156,6 +156,7 @@ const SUBWORKFLOW_REFERENCE: WorkflowReference = {
 }
 
 const WORKFLOW_DEPLOYMENT_OPTIONS: GetWorkflowDeploymentOptionsResponse = {
+  trigger_subscription_slots: [],
   credential_slots: [
     {
       candidates: [
