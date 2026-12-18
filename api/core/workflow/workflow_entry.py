@@ -248,6 +248,7 @@ class WorkflowEntry:
         knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         execution_driver: "WorkflowRunDriver | None",
+        reject_unread_inputs: bool = False,
     ) -> tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]]:
         """
         Single step run workflow node.
@@ -257,6 +258,10 @@ class WorkflowEntry:
         filters, into the supplied pool before constructing the node. Value-free
         filter operators do not introduce variable dependencies. Legacy Agent
         nodes do not resolve an Agent Soul binding.
+        A user input the node does not read is otherwise dropped and the loaded value used;
+        ``reject_unread_inputs`` raises ``ValueError`` naming the inputs the node reads instead.
+        Start nodes take their inputs directly and are not checked. The console leaves the check off
+        because its run form only sends the inputs the node reads.
         :param workflow: Workflow instance
         :param node_id: node id
         :param user_id: user id
@@ -366,6 +371,8 @@ class WorkflowEntry:
             variable_pool=variable_pool,
             user_inputs=user_inputs,
         )
+        if reject_unread_inputs and not is_start_node_type(node_type):
+            _reject_unread_inputs(variable_mapping, user_inputs)
         if node_type != BuiltinNodeTypes.DATASOURCE:
             cls.mapping_user_inputs_to_variable_pool(
                 variable_mapping=variable_mapping,
@@ -589,12 +596,7 @@ class WorkflowEntry:
         # Modify with caution.
         # Apply whole objects before nested overrides, independent of editor field order.
         for node_variable, variable_selector in sorted(variable_mapping.items(), key=lambda item: len(item[1])):
-            # fetch node id and variable key from node_variable
-            node_variable_list = node_variable.split(".")
-            if len(node_variable_list) < 1:
-                raise ValueError(f"Invalid node variable {node_variable}")
-
-            node_variable_key = ".".join(node_variable_list[1:])
+            node_variable_key = _local_input_key(node_variable)
 
             if (node_variable_key not in user_inputs and node_variable not in user_inputs) and not variable_pool.get(
                 variable_selector
@@ -711,3 +713,26 @@ class WorkflowEntry:
                 snippet_context.run(events.close)
 
         return scoped_events()
+
+
+def _local_input_key(mapping_key: str) -> str:
+    """A mapping key is ``<node_id>.<input key>``; a user input applies under either form."""
+    return mapping_key.partition(".")[2]
+
+
+def _settable_by_user(selector: Sequence[str]) -> bool:
+    if not selector:
+        return True
+    return selector[0] != ENVIRONMENT_VARIABLE_NODE_ID
+
+
+def _reject_unread_inputs(variable_mapping: Mapping[str, Sequence[str]], user_inputs: Mapping[str, Any]) -> None:
+    """Raise ``ValueError`` naming the inputs the node reads when a user input is not one of them.
+
+    Environment variables are never taken from user inputs, so their keys count as unread.
+    """
+    accepted = {key for key, selector in variable_mapping.items() if _settable_by_user(selector)}
+    readable = {_local_input_key(key) for key in accepted} - {""}
+    unread = [key for key in user_inputs if key not in accepted and key not in readable]
+    if unread:
+        raise ValueError(f"The node does not read inputs {unread}. It reads: {sorted(readable)}")
