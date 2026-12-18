@@ -308,6 +308,7 @@ class _AgentProcessRecorder:
         self._tool_by_index: dict[int, str] = {}
         self._tool_by_call_id: dict[str, str] = {}
         self._open_tool_by_name: dict[str, set[str]] = {}
+        self._tool_name_by_thought: dict[str, str] = {}
         self._knowledge_receipts: set[str] = set()
         self._run_id: str | None = None
         self._use_call_ledger = use_call_ledger
@@ -337,7 +338,9 @@ class _AgentProcessRecorder:
                 self._activities[row.id] = activity
                 self._tool_by_call_id[activity.id] = row.id
                 if activity.status in {"started", "running"}:
-                    self._open_tool_by_name.setdefault(activity.tool_name, set()).add(row.id)
+                    resolved_name = row.tool or activity.tool_name
+                    self._tool_name_by_thought[row.id] = resolved_name
+                    self._open_tool_by_name.setdefault(resolved_name, set()).add(row.id)
                 else:
                     self._finished_tools.add(row.id)
 
@@ -487,8 +490,12 @@ class _AgentProcessRecorder:
                 self._append_thinking(index, content)
             return
 
-        if part_kind in {"tool-call", "builtin-tool-call"}:
-            self._record_tool_call_part(index, part)
+        if part_kind == "tool-call":
+            self._record_tool_call_part(index, part, status="started")
+            return
+
+        if part_kind == "builtin-tool-call":
+            self._record_tool_call_part(index, part, status="running")
             return
 
         if part_kind in {"tool-return", "builtin-tool-return"}:
@@ -573,18 +580,51 @@ class _AgentProcessRecorder:
         if self.file_reply is None and self._dify_context.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
             self.file_reply = FileReplyText()
 
+    def _is_tool_running(self, thought_id: str | None) -> bool:
+        if thought_id is None:
+            return False
+        activity = self._activities.get(thought_id)
+        return activity is not None and activity.status == "running"
+
+    @staticmethod
+    def _assemble_tool_name_delta(previous_name: str, raw_name_delta: JsonValue) -> str | None:
+        """Append incremental ``tool_name_delta`` chunks onto an open call name.
+
+        Preconditions: ``previous_name`` is the assembled name already persisted
+        for the open thought row (or ``""`` for a new row).
+        Postconditions: returns the concatenated name when a non-blank fragment
+        arrives for an existing name, keeps ``previous_name`` when the delta is
+        empty/absent, and applies legacy placeholder normalization on first chunk.
+        """
+        if previous_name:
+            if isinstance(raw_name_delta, str) and raw_name_delta.strip():
+                return f"{previous_name}{raw_name_delta}"
+            return previous_name
+        return _string_or_none(raw_name_delta)
+
     def _record_tool_call_delta(self, index: int, delta: dict[str, JsonValue]) -> None:
-        """Persist partial tool input, retaining one row for each native identity."""
+        """Persist partial tool input, retaining one row for each native identity.
+
+        Preconditions: ``_bind_run`` has bound the owning run id before applying
+        this stream event.
+        Postconditions: ``tool_name_delta`` fragments are appended rather than
+        overwriting the assembled tool name, and calls already promoted to
+        ``running`` or a terminal status are never regressed or mutated.
+        """
         self._close_thinking_segments()
         tool_call_id = _native_call_id(delta.get("tool_call_id"))
-        tool_name = _string_or_none(delta.get("tool_name_delta"))
+        raw_name_delta = delta.get("tool_name_delta")
         args_delta = delta.get("args_delta")
-        if self._uses_call_ledger(tool_name, tool_call_id):
+        if self._uses_call_ledger(_string_or_none(raw_name_delta), tool_call_id):
             return
         thought_id = self._lookup_tool_thought(index=index, tool_call_id=tool_call_id)
-        if thought_id in self._finished_tools:
+        if thought_id in self._finished_tools or self._is_tool_running(thought_id):
             if index >= 0 and thought_id is not None:
                 self._tool_by_index[index] = thought_id
+            return
+        previous_tool_name = self._tool_name_by_thought.get(thought_id, "") if thought_id is not None else ""
+        tool_name = self._assemble_tool_name_delta(previous_tool_name, raw_name_delta)
+        if self._uses_call_ledger(tool_name, tool_call_id):
             return
         if self._use_call_ledger and thought_id is None and tool_name is None:
             return
@@ -604,21 +644,42 @@ class _AgentProcessRecorder:
             tool_input_delta=_json_or_text(args_delta),
             tool_activity=activity,
         )
-        self._remember_tool_thought(index=index, tool_call_id=tool_call_id, tool_name=tool_name, thought_id=thought_id)
+        self._remember_tool_thought(
+            index=index,
+            tool_call_id=tool_call_id,
+            tool_name=tool_name,
+            thought_id=thought_id,
+            previous_tool_name=previous_tool_name,
+        )
 
-    def _record_tool_call_part(self, index: int, part: dict[str, JsonValue]) -> None:
-        """Start a native invocation without letting replay or index reuse regress it."""
+    def _record_tool_call_part(
+        self,
+        index: int,
+        part: dict[str, JsonValue],
+        *,
+        status: AgentToolActivityStatus = "running",
+    ) -> None:
+        """Start or promote a native invocation without letting replay or index reuse regress it.
+
+        Preconditions: ``_bind_run`` has bound the owning run id and ``status``
+        is ``"started"`` for streaming ``part_start`` previews or ``"running"``
+        for dispatched/builtin tool calls.
+        Postconditions: calls already in ``running`` or terminal states ignore
+        ``"started"`` previews without overwriting arguments or regressing
+        status; open calls advance monotonically to ``"running"``.
+        """
         self._close_thinking_segments()
         tool_call_id = _native_call_id(part.get("tool_call_id"))
         tool_name = _string_or_none(part.get("tool_name"))
         if self._uses_call_ledger(tool_name, tool_call_id):
             return
         thought_id = self._lookup_tool_thought(index=index, tool_call_id=tool_call_id)
-        if thought_id in self._finished_tools:
+        if thought_id in self._finished_tools or (status == "started" and self._is_tool_running(thought_id)):
             if index >= 0 and thought_id is not None:
                 self._tool_by_index[index] = thought_id
             return
-        activity = self._activity(tool_call_id=tool_call_id, tool_name=tool_name, status="running")
+        previous_tool_name = self._tool_name_by_thought.get(thought_id, "") if thought_id is not None else ""
+        activity = self._activity(tool_call_id=tool_call_id, tool_name=tool_name, status=status)
         if thought_id is None:
             thought_id = self._create_thought(
                 tool=tool_name, tool_input=_json_or_text(part.get("args")), tool_activity=activity
@@ -634,7 +695,13 @@ class _AgentProcessRecorder:
             tool_input=_json_or_text(part.get("args")),
             tool_activity=activity,
         )
-        self._remember_tool_thought(index=index, tool_call_id=tool_call_id, tool_name=tool_name, thought_id=thought_id)
+        self._remember_tool_thought(
+            index=index,
+            tool_call_id=tool_call_id,
+            tool_name=tool_name,
+            thought_id=thought_id,
+            previous_tool_name=previous_tool_name,
+        )
 
     def _record_tool_return_part(self, part: dict[str, JsonValue]) -> None:
         """Persist native observations and validated status/quota as separate values."""
@@ -698,13 +765,23 @@ class _AgentProcessRecorder:
         return thought_id
 
     def _remember_tool_thought(
-        self, *, index: int, tool_call_id: str | None, tool_name: str | None, thought_id: str
+        self,
+        *,
+        index: int,
+        tool_call_id: str | None,
+        tool_name: str | None,
+        thought_id: str,
+        previous_tool_name: str | None = None,
     ) -> None:
         if index >= 0:
             self._tool_by_index[index] = thought_id
         if tool_call_id:
             self._tool_by_call_id[self._call_key(tool_call_id)] = thought_id
+        if tool_name and previous_tool_name and previous_tool_name != tool_name:
+            if previous_ids := self._open_tool_by_name.get(previous_tool_name):
+                previous_ids.discard(thought_id)
         if tool_name:
+            self._tool_name_by_thought[thought_id] = tool_name
             self._open_tool_by_name.setdefault(tool_name, set()).add(thought_id)
 
     def _lookup_observation_thought(self, *, tool_call_id: str | None, tool_name: str | None) -> str | None:
@@ -723,6 +800,7 @@ class _AgentProcessRecorder:
     def _mark_tool_observed(self, thought_id: str) -> None:
         """Close transient matching while retaining stable identity to reject replay."""
         self._finished_tools.add(thought_id)
+        self._tool_name_by_thought.pop(thought_id, None)
         self._tool_by_index = {index: value for index, value in self._tool_by_index.items() if value != thought_id}
         for open_thought_ids in self._open_tool_by_name.values():
             open_thought_ids.discard(thought_id)
