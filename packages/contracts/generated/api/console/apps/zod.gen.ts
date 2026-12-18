@@ -6640,7 +6640,7 @@ export const zFragmentOperation = z.object({
   inputs: z.array(zFragmentInput).max(16).optional(),
   kind: z
     .string()
-    .regex(/^(tool|llm|link|unlink|move|input|code|end|answer|install|node|update|fail)$/),
+    .regex(/^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail)$/),
   node_type: z.string().max(64).optional().default(''),
   parent: z.string().max(128).optional().default(''),
   prompt: z.string().max(3000).optional().default(''),

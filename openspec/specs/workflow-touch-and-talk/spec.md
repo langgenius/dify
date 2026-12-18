@@ -61,6 +61,11 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **THEN** the direct connection is replaced with a decision whose rejected path terminates with an error and whose allowed path continues through the original chain with its bindings intact
 - **AND** an unknown branch or missing original connection prevents the entire change
 
+#### Scenario: Remove a branch and reconnect its surviving path
+- **WHEN** an author asks to remove a decision and its rejection path and connect Start directly to the original consumer
+- **THEN** the specified nodes and their incident links disappear together, the remaining path is reconnected and unrelated nodes are preserved
+- **AND** disconnecting alone keeps both nodes, and a protected node, stale deletion or dangling variable reference prevents the entire edit
+
 #### Scenario: Reject invalid edits
 - **WHEN** an operation refers to an unknown node or unavailable tool, or would introduce a cycle
 - **THEN** no part of the proposed edit is applied

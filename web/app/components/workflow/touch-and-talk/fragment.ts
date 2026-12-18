@@ -16,7 +16,7 @@ import {
   NODE_WIDTH_X_OFFSET,
   X_OFFSET,
 } from '../constants'
-import { toNodeOutputVars } from '../nodes/_base/components/variable/utils'
+import { getNodeUsedVars, toNodeOutputVars } from '../nodes/_base/components/variable/utils'
 import { HUMAN_INPUT_TIMEOUT_HANDLE } from '../nodes/human-input/shared/constants'
 import { BlockEnum, InputVarType, PromptRole, VarType } from '../types'
 import {
@@ -30,10 +30,16 @@ import { initialNodes } from '../utils/workflow-init'
 type Graph = { nodes: Node[]; edges: Edge[] }
 type Context = {
   originalNodes?: Node[]
+  originalEdges?: Edge[]
   isChatflow?: boolean
   origin: XYPosition
   tools: ToolWithProvider[]
-  defaults?: Partial<Record<BlockEnum, { defaultValue: Partial<Node['data']> }>>
+  defaults?: Partial<
+    Record<
+      BlockEnum,
+      { defaultValue: Partial<Node['data']>; metaData?: { isUndeletable?: boolean } }
+    >
+  >
   available?: BlockEnum[]
   validate: (connection: Connection, graph: Graph) => boolean
 }
@@ -371,12 +377,52 @@ export function containerWidth(id: string, ops: FragmentOperation[]) {
   return width
 }
 
+function deletionTargets(graph: Graph, operations: FragmentOperation[], context: Context) {
+  const removed = new Set(operations.filter((op) => op.kind === 'delete').map((op) => op.id))
+  if (!removed.size) return removed
+  for (const id of removed) {
+    const node = graph.nodes.find((n) => n.id === id)
+    check(node && (node.type === CUSTOM_NODE || node.data.type === BlockEnum.LoopEnd))
+    check(!['start', 'start-placeholder', 'loop-start', 'iteration-start'].includes(node.data.type))
+    check(!context.defaults?.[getNodeCatalogType(node.data)]?.metaData?.isUndeletable)
+  }
+  for (const node of graph.nodes)
+    if (node.parentId && removed.has(node.parentId)) removed.add(node.id)
+  if (context.originalNodes) {
+    for (const id of removed) {
+      const before = context.originalNodes.find((n) => n.id === id)
+      const current = graph.nodes.find((n) => n.id === id)
+      check(
+        before &&
+          current &&
+          before.parentId === current.parentId &&
+          isEqual(before.data, current.data),
+      )
+    }
+  }
+  const incident = (edges: Edge[]) =>
+    edges
+      .filter((e) => removed.has(e.source) || removed.has(e.target))
+      .map((e) => [e.id, e.source, e.sourceHandle, e.target, e.targetHandle])
+  if (context.originalEdges) check(isEqual(incident(graph.edges), incident(context.originalEdges)))
+  return removed
+}
+
 /** Stage on copies. Resolve aliases locally and never replace the draft with model DSL. */
 export function stageFragment(graph: Graph, response: FragmentResult, context: Context): Graph {
   const { operations, clarification } = response.plan
   check(!clarification && operations.length && operations.length <= 48)
-  const nodes = [...graph.nodes]
-  const edges = [...graph.edges]
+  const removed = deletionTargets(graph, operations, context)
+  const changed = new Set<string>()
+  const nodes = graph.nodes.filter((n) => !removed.has(n.id))
+  const edges = graph.edges.filter((e) => {
+    if (!removed.has(e.source) && !removed.has(e.target)) return true
+    changed.add(e.source)
+    changed.add(e.target)
+    return false
+  })
+  for (const node of graph.nodes)
+    if (removed.has(node.id) && node.parentId) changed.add(node.parentId)
   const ids = new Map(describeNodes(nodes).map((n) => [n.id, n.id]))
   const resolve = (key?: string) => {
     const node = nodes.find((n) => n.id === ids.get(key ?? ''))
@@ -414,7 +460,6 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     nodes[nodes.indexOf(start)] = { ...start, data }
   }
   const creates = operations.filter((op) => creationType(op.kind, op.node_type))
-  const changed = new Set<string>()
   const innerCounts = new Map<string, number>()
   for (const n of nodes) {
     if (!n.parentId) continue
@@ -426,7 +471,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   let nextX = context.origin.x
   for (const op of creates) {
     check(
-      !['sys', 'env', 'conversation'].includes(op.id) &&
+      !removed.has(op.id) &&
+        !['sys', 'env', 'conversation'].includes(op.id) &&
         !ids.has(op.id) &&
         !nodes.some((n) => n.id === op.id),
     )
@@ -526,6 +572,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   }
   for (const op of operations) {
     if (op.kind === 'unlink') {
+      if (removed.has(op.id) || removed.has(op.target ?? '')) continue
       const source = resolve(op.id)
       const target = resolve(op.target)
       const index = edges.findIndex(
@@ -598,7 +645,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   for (const n of initialized)
     if (
       configured.has(n.id) ||
-      (changed.has(n.id) && innerCounts.has(n.id)) ||
+      (changed.has(n.id) && (innerCounts.has(n.id) || n.data._children)) ||
       (n.parentId && changed.has(n.id))
     ) {
       const handles = branches(n)
@@ -631,6 +678,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     if (configured.has(edge.source))
       check(validHandle(resolve(edge.source), edge.sourceHandle || 'source'))
   for (const op of operations) {
+    if (op.kind === 'delete' || op.kind === 'unlink') continue
     const source = resolve(op.id)
     if (op.kind === 'move') {
       const parent = source.parentId ? nodes.find((n) => n.id === source.parentId) : undefined
@@ -685,8 +733,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       })
       changed.add(source.id)
       changed.add(target.id)
-    } else
-      check(['input', 'unlink', 'update'].includes(op.kind) || creationType(op.kind, op.node_type))
+    } else check(['input', 'update'].includes(op.kind) || creationType(op.kind, op.node_type))
   }
   for (const op of creates) {
     if (op.kind === 'node' || op.kind === 'fail') continue
@@ -792,6 +839,18 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
           Object.values(VarType).find(
             (t) => t === (type.startsWith('array') ? type : `array[${type}]`),
           ) ?? VarType.arrayString
+    }
+  }
+  if (removed.size) {
+    for (const node of nodes) {
+      if (node.type !== CUSTOM_NODE) continue
+      for (const selector of getNodeUsedVars(node) ?? []) {
+        if (selector?.[0]) check(!removed.has(selector[0]))
+      }
+      if (node.data.type === BlockEnum.Iteration) {
+        const output = (node.data as IterationNodeType).output_selector?.[0]
+        if (output) check(!removed.has(output))
+      }
     }
   }
   for (const op of creates.filter((op) => op.kind === 'fail')) {

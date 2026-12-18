@@ -370,6 +370,89 @@ it('maps the current top-three item inside the container and merges the collecte
   ).toThrow()
 })
 
+// spec: workflow-touch-and-talk/remove-a-branch-and-reconnect-its-surviving-path
+it('deletes only the review branch and reconnects start, including cleanup of an already disconnected branch', () => {
+  const nodes = [
+    createStartNode({ id: 'start', data: { variables: [] } }),
+    createNode({ id: 'review', data: { type: BlockEnum.QuestionClassifier } }),
+    createNode({ id: 'denial', data: { type: BlockEnum.TemplateTransform } }),
+    createNode({ id: 'reject', data: { type: BlockEnum.End } }),
+    createNode({
+      id: 'polish',
+      data: {
+        type: BlockEnum.LLM,
+        model: { mode: 'chat' },
+        prompt_template: [{ text: '{{#start.query#}}' }],
+      },
+    }),
+    createNode({ id: 'separate', data: { type: BlockEnum.End, outputs: [] } }),
+  ]
+  const edges = [
+    createEdge({ source: 'start', target: 'review' }),
+    createEdge({ source: 'review', target: 'denial', sourceHandle: 'blocked' }),
+    createEdge({ source: 'review', target: 'polish', sourceHandle: 'allowed' }),
+    createEdge({ source: 'denial', target: 'reject' }),
+  ]
+  const deletes = ['reject', 'denial', 'review'].map((id) => ({ kind: 'delete', id }))
+  const graph = stageFragment(
+    { nodes, edges },
+    response(...deletes, { kind: 'link', id: 'start', target: 'polish' }),
+    editor,
+  )
+  expect(graph.nodes.map((n) => n.id)).toEqual(['start', 'polish', 'separate'])
+  expect(graph.edges).toMatchObject([{ source: 'start', target: 'polish' }])
+  expect(graph.nodes[0]?.data._connectedSourceHandleIds).toEqual(['source'])
+  expect(
+    stageFragment({ nodes, edges: graph.edges }, response(...deletes), editor).nodes.map(
+      (n) => n.id,
+    ),
+  ).toEqual(['start', 'polish', 'separate'])
+  expect(() =>
+    stageFragment({ nodes, edges }, response(...deletes), { ...editor, originalEdges: [] }),
+  ).toThrow()
+  expect(() =>
+    stageFragment({ nodes, edges }, response({ kind: 'delete', id: 'start' }), editor),
+  ).toThrow()
+  const dependent = createNode({
+    id: 'dependent',
+    data: {
+      type: BlockEnum.End,
+      outputs: [{ variable: 'text', value_selector: ['denial', 'output'] }],
+    },
+  })
+  expect(() =>
+    stageFragment({ nodes: [...nodes, dependent], edges }, response(...deletes), editor),
+  ).toThrow()
+  expect(nodes).toHaveLength(6)
+  expect(edges).toHaveLength(4)
+})
+
+// spec: workflow-touch-and-talk/remove-a-branch-and-reconnect-its-surviving-path
+it('deletes container children with their parent and distinguishes disconnecting from deleting', () => {
+  const graph = stageFragment(
+    { nodes: [], edges: [] },
+    response(
+      { kind: 'node', node_type: 'iteration', id: 'it' },
+      { kind: 'node', node_type: 'template-transform', id: 'map', parent: 'it' },
+      { kind: 'link', id: 'it.start', target: 'map' },
+    ),
+    editor,
+  )
+  const [it, entry, map] = graph.nodes
+  expect(
+    stageFragment(graph, response({ kind: 'unlink', id: entry!.id, target: map!.id }), editor)
+      .nodes,
+  ).toHaveLength(3)
+  expect(stageFragment(graph, response({ kind: 'delete', id: it!.id }), editor)).toEqual({
+    nodes: [],
+    edges: [],
+  })
+  expect(
+    stageFragment(graph, response({ kind: 'delete', id: map!.id }), editor).nodes[0]?.data
+      ._children,
+  ).toMatchObject([{ nodeId: entry!.id }])
+})
+
 // spec: workflow-touch-and-talk/install-a-missing-integration
 it('creates a missing tool with its declared defaults and bound input before installation', () => {
   const plan = response({

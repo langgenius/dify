@@ -53,7 +53,7 @@ class FragmentField(BaseModel, extra="forbid"):
 
 class FragmentOperation(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: str = Field(pattern="^(tool|llm|link|unlink|move|input|code|end|answer|install|node|update|fail)$")
+    kind: str = Field(pattern="^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail)$")
     node_type: str = Field(default="", max_length=64)
     config: dict[str, object] = Field(default_factory=dict, max_length=64)
     handle: str = Field(default="source", max_length=128)
@@ -163,6 +163,14 @@ link it->merge outside and bind source=it output=output (array) to the Markdown 
 Reuse an existing end via unlink old->end, link merge->end and update config.outputs.
 output_selector may reference a later child. Do not set start_node_id, iterator_input_type or output_type.
 link and unlink: id=source, target=destination, handle=source handle (default source).
+delete: remove an existing node by id, including all its incident edges. Only delete when the
+author explicitly requests removal. To remove a branch, emit one delete per removed node,
+including branch-only terminal nodes, and reconnect the surviving path with link if requested.
+Do not delete shared descendants, Start, container entries or unrelated disconnected nodes.
+Deleting an iteration or loop includes its children. For disconnect-only requests use unlink.
+Remove obsolete variable references with update. Never combine a successful edit with clarification.
+Example: remove review and its denial path: delete review, delete denialText, delete denialEnd,
+link start to polish. Use actual ids. If the link already exists, do not add it again.
 To insert between A and B, unlink A->B first, then link A->new and new->B; preserve B's bindings.
 if-else config cases=[{case_id:"true",logical_operator:"and",conditions:[{id:"c1",varType:"string",
 variable_selector:["startId","query"],comparison_operator:"contains",value:"..."}]}].

@@ -24,6 +24,7 @@ export default function Playback({
     ]),
   )
   const changed = new Set<string>()
+  const removed = new Set(operations.filter((op) => op.kind === 'delete').map((op) => op.id))
   const children = new Map<string, number>()
   for (const node of nodes) {
     const parent = node.parentId && positions.get(node.parentId)
@@ -71,7 +72,7 @@ export default function Playback({
   }
   for (const op of operations) {
     const node = positions.get(op.id)
-    if ((op.kind === 'input' || op.kind === 'update') && node) {
+    if ((op.kind === 'input' || op.kind === 'update' || op.kind === 'delete') && node) {
       positions.set(op.id, { ...node, title: op.title || node.title })
       changed.add(op.id)
     }
@@ -121,8 +122,17 @@ export default function Playback({
                 className="absolute flex h-12 items-center gap-2 rounded-2xl border border-text-accent bg-components-panel-bg px-3 text-text-primary shadow-md motion-safe:transition-transform"
                 style={{ width: node.width, transform: `translate(${node.x}px, ${node.y}px)` }}
               >
-                <span className="i-ri-sparkling-2-fill size-5 shrink-0 text-text-accent" />
-                <span className="truncate system-sm-semibold">{node.title}</span>
+                <span
+                  aria-hidden
+                  className={
+                    removed.has(id)
+                      ? 'i-ri-delete-bin-line size-5 shrink-0 text-text-destructive'
+                      : 'i-ri-sparkling-2-fill size-5 shrink-0 text-text-accent'
+                  }
+                />
+                <span className="truncate system-sm-semibold">
+                  {removed.has(id) ? <del>{node.title}</del> : node.title}
+                </span>
               </div>
             )
           )

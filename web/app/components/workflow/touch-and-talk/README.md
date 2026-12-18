@@ -20,6 +20,8 @@ Missing tools are placed using their marketplace declarations. After the edit, v
 
 ## Scope and lifetime
 
+“Disconnect” keeps the nodes. “Remove the review branch and reconnect Start to Polish” deletes the named nodes and their incident edges in one undoable edit. Removing a container includes its children. Start and container entry points cannot be deleted individually. If a surviving node still references a deleted output, the whole edit is rejected.
+
 To map a list, create an iteration with `iterator_selector` and an `output_selector` referencing a child. Set `parent` on each child, connect `<parent>.start` to its first step and bind `item` or `index` from the parent. Downstream nodes consume `output` on the iteration. Child `dx` and `dy` are local coordinates. Without offsets, touching inside an existing container places the child at that point.
 
 - Each generation starts a synchronous tool-calling loop using the workspace model on the current request greenlet. `/canvas.json` contains the touch location, available types, node summaries, container membership, branch handles and links. `/dsl.md` contains the operation rules based on `skills/difyctl/references/build-workflow/dsl.md`. Only `/scratch/` is writable (8 files, 16 KiB combined). These virtual files never touch disk and are cleared when the run exits. No task history is passed to the next run.

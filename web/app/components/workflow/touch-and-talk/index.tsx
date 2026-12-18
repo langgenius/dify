@@ -4,7 +4,7 @@ import type {
   FragmentResult,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { XYPosition } from 'reactflow'
-import type { Node, ToolWithProvider } from '../types'
+import type { Edge, Node, ToolWithProvider } from '../types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog } from '@langgenius/dify-ui/dialog'
@@ -18,6 +18,7 @@ import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isChatflowAtom } from '../editor-resource/state'
 import { useCollaborativeWorkflow } from '../hooks/use-collaborative-workflow'
+import useInspectVarsCrud from '../hooks/use-inspect-vars-crud'
 import { useNodesMetaData } from '../hooks/use-nodes-meta-data'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '../hooks/use-workflow'
@@ -61,6 +62,7 @@ function VoiceTask({
   const describeError = useRequestErrorDescriber()
   const { screenToFlowPosition } = useReactFlow()
   const graph = useCollaborativeWorkflow()
+  const { deleteNodeInspectorVars } = useInspectVarsCrud()
   const isChatflow = useAtomValue(isChatflowAtom)
   const { nodesMap, nodes: catalog } = useNodesMetaData()
   const available = catalog
@@ -144,7 +146,7 @@ function VoiceTask({
               frame.plan.clarification ||
                 t(($) => $['workflowGenerator.errors.EMPTY_PLAN'], { ns: 'workflowGenerator' }),
             )
-          else if (!frame.plan.operations.length || apply(frame, point, original.nodes)) {
+          else if (!frame.plan.operations.length || apply(frame, point, original)) {
             request.abort()
             if (dependencies.length) offerInstall(dependencies)
             else close()
@@ -229,7 +231,11 @@ function VoiceTask({
     }
   }
 
-  function apply(result: FragmentResult, point: XYPosition, originalNodes: Node[]) {
+  function apply(
+    result: FragmentResult,
+    point: XYPosition,
+    original: { nodes: Node[]; edges: Edge[] },
+  ) {
     if (getNodesReadOnly()) {
       setError(failed)
       return
@@ -237,7 +243,8 @@ function VoiceTask({
     const current = graph.getState()
     try {
       const next = stageFragment(current, result, {
-        originalNodes,
+        originalNodes: original.nodes,
+        originalEdges: original.edges,
         isChatflow,
         origin: point,
         tools: tools ?? [],
@@ -250,6 +257,9 @@ function VoiceTask({
         return
       }
       saveStateToHistory(WorkflowHistoryEvent.NodeChange)
+      const survivors = new Set(next.nodes.map((n) => n.id))
+      for (const node of current.nodes)
+        if (!survivors.has(node.id)) void deleteNodeInspectorVars?.(node.id)
       void handleSyncWorkflowDraft()
       return true
     } catch {
