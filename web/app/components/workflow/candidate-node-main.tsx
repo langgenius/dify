@@ -17,7 +17,7 @@ import CustomNoteNode from './note-node'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
-import { getIterationStartNode, getLoopStartNode } from './utils/node'
+import { getIterationStartNode, getLoopStartNode } from './utils/node-start'
 
 type Props = {
   candidateNode: Node

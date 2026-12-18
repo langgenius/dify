@@ -13,17 +13,47 @@ import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 
-type DSLConfirmModalProps = Pick<AlertDialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
-  versions?: {
+export type DSLVersionConfirmPayload = {
+  versions: {
     importedVersion: string
     systemVersion: string
   }
+}
+
+type DSLConfirmModalProps<Payload extends DSLVersionConfirmPayload = DSLVersionConfirmPayload> =
+  Pick<AlertDialogProps<Payload>, 'handle' | 'open' | 'onOpenChange' | 'actionsRef'> & {
+    versions?: DSLVersionConfirmPayload['versions']
+    onConfirm: (payload?: Payload) => void
+    confirmLoading?: boolean
+    backdropProps?: AlertDialogContentProps['backdropProps']
+  }
+
+export function DSLConfirmModalContent({
+  versions,
+  onConfirm,
+  confirmLoading = false,
+  backdropProps,
+}: {
+  versions?: DSLVersionConfirmPayload['versions']
   onConfirm: () => void
   confirmLoading?: boolean
   backdropProps?: AlertDialogContentProps['backdropProps']
+}) {
+  return (
+    <AlertDialogContent backdropProps={backdropProps}>
+      <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+        <VersionConfirmBody
+          versions={versions}
+          onConfirm={onConfirm}
+          confirmLoading={confirmLoading}
+        />
+      </Suspense>
+    </AlertDialogContent>
+  )
 }
 
-function DSLConfirmModal({
+function DSLConfirmModal<Payload extends DSLVersionConfirmPayload = DSLVersionConfirmPayload>({
+  handle,
   open,
   onOpenChange,
   actionsRef,
@@ -31,9 +61,10 @@ function DSLConfirmModal({
   onConfirm,
   confirmLoading = false,
   backdropProps,
-}: DSLConfirmModalProps) {
+}: DSLConfirmModalProps<Payload>) {
   return (
-    <AlertDialog
+    <AlertDialog<Payload>
+      handle={handle}
       open={open}
       actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
@@ -44,15 +75,14 @@ function DSLConfirmModal({
         onOpenChange?.(nextOpen, details)
       }}
     >
-      <AlertDialogContent backdropProps={backdropProps}>
-        <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
-          <VersionConfirmBody
-            versions={versions}
-            onConfirm={onConfirm}
-            confirmLoading={confirmLoading}
-          />
-        </Suspense>
-      </AlertDialogContent>
+      {({ payload }) => (
+        <DSLConfirmModalContent
+          versions={payload?.versions ?? versions}
+          onConfirm={() => onConfirm(payload)}
+          confirmLoading={confirmLoading}
+          backdropProps={backdropProps}
+        />
+      )}
     </AlertDialog>
   )
 }
@@ -61,7 +91,11 @@ function VersionConfirmBody({
   versions,
   onConfirm,
   confirmLoading,
-}: Pick<DSLConfirmModalProps, 'versions' | 'onConfirm'> & { confirmLoading: boolean }) {
+}: {
+  versions?: DSLVersionConfirmPayload['versions']
+  onConfirm: () => void
+  confirmLoading: boolean
+}) {
   const { t } = useTranslation(['app'])
 
   return (

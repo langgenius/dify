@@ -1,6 +1,6 @@
 'use client'
 
-import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
+import type { DialogContentProps, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import type { PlanConfirmation } from './card-parts'
 import type { Confirmation } from './confirmation'
@@ -11,6 +11,7 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -32,45 +33,38 @@ type DialogActions = {
 }
 
 type VariantProps = {
-  onCancel: () => void
   pending: boolean
 }
 
 /** The page's one confirmation dialog; what it asks depends on the request. */
 export function TidyDialog({
   finalFocus,
-  onClose,
-  open,
-  opening,
+  handle,
+  onOpenChange,
   pending,
-  request,
   ...actions
 }: DialogActions & {
   finalFocus: DialogContentProps['finalFocus']
-  onClose: () => void
-  open: boolean
-  opening: number
+  handle: DialogHandle<Confirmation>
+  onOpenChange?: (open: boolean) => void
   pending: boolean
-  request: Confirmation | undefined
 }) {
   return (
     <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !pending) onClose()
+      handle={handle}
+      onOpenChange={(next, details) => {
+        if (!next && details.reason !== 'imperative-action' && pending) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(next)
       }}
     >
-      <DialogContent finalFocus={finalFocus}>
-        {request && (
-          <ConfirmationVariant
-            key={opening}
-            request={request}
-            pending={pending}
-            onCancel={onClose}
-            {...actions}
-          />
-        )}
-      </DialogContent>
+      {({ payload }) => (
+        <DialogContent finalFocus={finalFocus}>
+          {payload && <ConfirmationVariant request={payload} pending={pending} {...actions} />}
+        </DialogContent>
+      )}
     </Dialog>
   )
 }
@@ -101,7 +95,6 @@ function ConfirmationForm({
   confirmLabel,
   description,
   error,
-  onCancel,
   onSubmit,
   pending,
   title,
@@ -138,9 +131,9 @@ function ConfirmationForm({
         </DialogBody>
       )}
       <DialogFooter>
-        <Button type="button" disabled={pending} onClick={onCancel}>
+        <DialogClose render={<Button type="button" disabled={pending} />}>
           {common(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button type="submit" variant="primary" loading={pending} disabled={confirmDisabled}>
           {confirmLabel ?? common(($) => $['operation.confirm'])}
         </Button>

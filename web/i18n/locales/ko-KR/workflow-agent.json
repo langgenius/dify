@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "인라인 설정",
   "nodes.agent.roster.inlineSetup.type": "이 노드에서만",
   "nodes.agent.roster.makeCopy": "사본 만들기",
-  "nodes.agent.roster.more": "Agent 추가 작업",
   "nodes.agent.roster.openPanel": "{{name}} 상세 열기",
   "nodes.agent.roster.panelLabel": "{{name}} 상세",
   "nodes.agent.sessionContinuity.description": "켜면 Agent가 이 채팅 내의 기록을 유지합니다. 끄면 사용자 메시지마다 새 세션을 시작합니다.",

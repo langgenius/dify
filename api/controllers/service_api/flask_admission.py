@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, Concatenate
+from typing import Any, Concatenate, overload
 from uuid import UUID
 
 from flask import current_app, request
@@ -18,8 +18,10 @@ from controllers.service_api.app import error as http_errors
 from controllers.service_api.wraps import (
     DATASET_TOKEN_AUTH_RESPONSES,
     FetchUserArg,
+    admit_service_api_app,
     document_app_token_contract,
     peek_service_api_bearer_token,
+    resolve_service_api_app_token,
     resolve_service_api_end_user,
     validate_and_get_api_token,
 )
@@ -28,8 +30,13 @@ from extensions.ext_application_services import application_services
 from extensions.otel.runtime import set_identity_span_attributes
 from libs.external_api import document_errors
 from libs.login import current_user
-from machinery.context import AppRequestContext, ServiceApiAccountRequestContext, ServiceApiEndUserContext
-from services.app_definition_query_service import AppDefinitionUnavailableError, ServiceApiAppRecord
+from machinery.context import (
+    AppRequestContext,
+    ServiceApiAccountRequestContext,
+    ServiceApiEndUserContext,
+)
+from services.app_definition_query_service import ServiceApiAppRecord
+from services.auth.api_key_contracts import ServiceApiCredential
 from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenForbiddenError,
     ResourceAccessTokenInputError,
@@ -37,8 +44,6 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenNotFoundError,
     is_resource_access_token,
 )
-from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
-from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.knowledge.admission.application import DatasetAdmissionIdentityError, DatasetAdmissionPolicy
 from services.knowledge.admission.limits import KnowledgeApiLimitsError, KnowledgeApiVectorSpaceUnavailableError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
@@ -181,30 +186,44 @@ _APP_ADMISSION_ERRORS = (
 )
 
 
+type _EndUserContextFactory[C] = Callable[[ServiceApiAppRecord, ServiceApiCredential, str, str | None], C]
+
+
+@overload
 def service_api_end_user_admission[T, **P, R](
     *,
     fetch_user_arg: FetchUserArg,
-) -> Callable[
-    [Callable[Concatenate[T, ServiceApiEndUserContext, P], R]],
-    Callable[Concatenate[T, P], R],
-]:
-    """Validate API access before provisioning an end user and injecting scalar identity.
+) -> Callable[[Callable[Concatenate[T, ServiceApiEndUserContext, P], R]], Callable[Concatenate[T, P], R]]: ...
 
-    App/workspace reads finish before user provisioning or the handler runs. The
-    shared login helper retains Flask's request identity for legacy dependencies;
-    neither an ORM object nor its session is passed to the handler.
-    """
 
-    def decorator(
-        view: Callable[Concatenate[T, ServiceApiEndUserContext, P], R],
-    ) -> Callable[Concatenate[T, P], R]:
+@overload
+def service_api_end_user_admission[T, M, C, **P, R](
+    *,
+    fetch_user_arg: FetchUserArg,
+    parse: Callable[[], M],
+    build_context: _EndUserContextFactory[C],
+) -> Callable[[Callable[Concatenate[T, M, C, P], R]], Callable[Concatenate[T, P], R]]: ...
+
+
+def service_api_end_user_admission(
+    *,
+    fetch_user_arg: FetchUserArg,
+    parse: Callable[[], object] | None = None,
+    build_context: _EndUserContextFactory[object] | None = None,
+) -> Callable:
+    """Inject the standard identity or let a parsed operation bind its own authorized context."""
+
+    def decorator(view: Callable) -> Callable:
         @wraps(view)
-        def admitted(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
-            app = _admit_service_api_app()
-
-            end_user = resolve_service_api_end_user(
-                tenant_id=app.tenant_id, app_id=app.app_id, fetch_user_arg=fetch_user_arg
+        def admitted(self: object, /, *args: Any, **kwargs: Any) -> Any:
+            tenant_id, app_id, credential = _service_api_app_scope()
+            end_user, payload, app = resolve_service_api_end_user(
+                tenant_id=tenant_id, app_id=app_id, credential=credential, fetch_user_arg=fetch_user_arg, parse=parse
             )
+            if build_context is not None:
+                operation_context = build_context(app, credential, end_user.id, end_user.external_user_id)
+                return view(self, payload, operation_context, *args, **kwargs)
+
             context = ServiceApiEndUserContext(
                 tenant_id=app.tenant_id,
                 app_id=app.app_id,
@@ -273,36 +292,18 @@ def _require_service_api_owner(tenant_id: str) -> str:
 
 
 def _admit_service_api_app() -> ServiceApiAppRecord:
-    auth_token = peek_service_api_bearer_token()
-    if auth_token and is_resource_access_token(auth_token):
-        try:
-            grant = application_services().resource_access_tokens.resolve_app_for_service_api(
-                token=auth_token,
-                requested_app_id=request.headers.get("X-Dify-App-ID"),
-            )
-        except ResourceAccessTokenInputError as error:
-            raise InvalidArgumentError(str(error)) from error
-        except ResourceAccessTokenForbiddenError as error:
-            raise ForbiddenError(str(error)) from error
-        except ResourceAccessTokenNotFoundError as error:
-            raise NotFoundError(str(error)) from error
-        except ResourceAccessTokenInvalidError as error:
-            raise UnauthorizedError(str(error)) from error
-        app_id = next(iter(grant.app_ids))
-        tenant_id = grant.tenant_id
-    else:
-        token = validate_and_get_api_token("app")
-        app_id = token.app_id
-        tenant_id = token.tenant_id
+    tenant_id, app_id, _ = _service_api_app_scope()
+    return admit_service_api_app(tenant_id=tenant_id, app_id=app_id)
+
+
+def _service_api_app_scope() -> tuple[str | None, str | None, ServiceApiCredential]:
     try:
-        return application_services().app_definitions.get_service_api_app(app_id, tenant_id=tenant_id)
-    except AppDefinitionUnavailableError as error:
-        raise http_errors.AppNotFoundError() from error
-    except AppAbnormalStatusError as error:
-        raise http_errors.AppAbnormalStatusError() from error
-    except AppApiDisabledError as error:
-        raise http_errors.AppApiDisabledError() from error
-    except WorkspaceNotFoundError as error:
-        raise http_errors.WorkspaceNotFoundError() from error
-    except WorkspaceArchivedError as error:
-        raise http_errors.WorkspaceArchivedError() from error
+        return resolve_service_api_app_token()
+    except ResourceAccessTokenInputError as error:
+        raise InvalidArgumentError(str(error)) from error
+    except ResourceAccessTokenForbiddenError as error:
+        raise ForbiddenError(str(error)) from error
+    except ResourceAccessTokenNotFoundError as error:
+        raise NotFoundError(str(error)) from error
+    except ResourceAccessTokenInvalidError as error:
+        raise UnauthorizedError(str(error)) from error

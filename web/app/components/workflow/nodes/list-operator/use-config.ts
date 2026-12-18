@@ -71,10 +71,7 @@ const useConfig = (id: string, payload: ListFilterNodeType) => {
 
   const { varType, itemVarType } = getType()
 
-  const itemVarTypeShowName = useMemo(
-    () => getItemVarTypeShowName(itemVarType, !!inputs.variable),
-    [inputs.variable, itemVarType],
-  )
+  const itemVarTypeShowName = getItemVarTypeShowName(itemVarType, !!inputs.variable)
 
   const hasSubVariable = supportsSubVariable(varType)
 

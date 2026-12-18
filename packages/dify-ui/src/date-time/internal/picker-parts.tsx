@@ -160,6 +160,7 @@ function PickerRoot({
   onReset: (details: PickerChangeEventDetails) => boolean
 }) {
   const field = useFieldRootContext()
+  const { focusOwnerRef } = field
   const { clearErrors, elementRef: formElementRef, formRef } = useFormContext()
   const { labelId: fieldLabelId } = useLabelableContext()
   const triggerId = useLabelableId()
@@ -251,14 +252,14 @@ function PickerRoot({
     blurTimeout.clear()
     if (disabled || element.matches(':disabled')) return
     focusedPartRef.current = element
-    field.focusOwnerRef.current = triggerRef
+    focusOwnerRef.current = triggerRef
     field.setFocused(true)
   })
   const releaseFocus = useStableCallback((element?: HTMLElement) => {
     if (element && focusedPartRef.current !== element) return
-    if (field.focusOwnerRef.current !== triggerRef) return
+    if (focusOwnerRef.current !== triggerRef) return
     focusedPartRef.current = null
-    field.focusOwnerRef.current = undefined
+    focusOwnerRef.current = undefined
     field.setFocused(false)
   })
   const blur = useStableCallback((nextTarget: Element | null) => {
@@ -270,7 +271,7 @@ function PickerRoot({
         nextTarget.parentElement === popupRef.current?.parentElement)
     )
       return
-    if (field.focusOwnerRef.current !== triggerRef) return
+    if (focusOwnerRef.current !== triggerRef) return
     // Closing popovers can briefly restore trigger focus before the outside target receives it.
     blurTimeout.start(0, () => {
       const target = activeElement(ownerDocument(inputRef.current))
