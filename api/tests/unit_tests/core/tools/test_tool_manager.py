@@ -25,6 +25,7 @@ from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers.code.code import CodeToolProvider
+from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
@@ -183,6 +184,18 @@ class _SimpleContextVar:
         self._is_set = True
 
 
+def _builtin_user_provider(name: str) -> ToolProviderApiEntity:
+    return ToolProviderApiEntity(
+        id=name,
+        author="langgenius",
+        name=name,
+        description=I18nObject(en_US=name),
+        icon="",
+        label=I18nObject(en_US=name),
+        type=ToolProviderType.BUILT_IN,
+    )
+
+
 def _setup_list_providers_from_api_mocks(
     monkeypatch,
     *,
@@ -204,7 +217,7 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch.setattr(
         ToolManager,
         "list_builtin_providers",
-        Mock(return_value=[hardcoded_controller, plugin_controller]),
+        lambda *args, **kwargs: [hardcoded_controller, plugin_controller],
     )
     default_providers = [
         _builtin_provider(
@@ -222,7 +235,7 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch.setattr("core.tools.tool_manager.is_filtered", lambda *args, **kwargs: False)
     monkeypatch.setattr(
         "core.tools.tool_manager.ToolTransformService.builtin_provider_to_user_provider",
-        lambda **kwargs: SimpleNamespace(name=kwargs["provider_controller"].entity.identity.name),
+        lambda **kwargs: _builtin_user_provider(kwargs["provider_controller"].entity.identity.name),
     )
     monkeypatch.setattr(
         "core.tools.tool_manager.ToolTransformService.api_provider_to_controller",
