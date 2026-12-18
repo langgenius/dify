@@ -43,6 +43,7 @@ export { delete9Errors as 'DELETE /workspaces/current/members/{member_id}' } fro
 export { delete_Errors as 'DELETE /apps/{app_id}/agent/config/files/{name}' } from './apps/errors.gen.ts'
 export { delete_Errors as 'DELETE /installed-apps/{installed_app_id}/conversations/{c_id}' } from './installed-apps/errors.gen.ts'
 export { delete_Errors as 'DELETE /workflow-run-archives/{year}/{month}' } from './workflow-run-archives/errors.gen.ts'
+export { get100Errors as 'GET /apps/{app_id}' } from './apps/errors.gen.ts'
 export { get100Errors as 'GET /workspaces/current/skills/{skill_id}/files/preview' } from './workspaces/errors.gen.ts'
 export { get106Errors as 'GET /workspaces/current/summary' } from './workspaces/errors.gen.ts'
 export { get10Errors as 'GET /agent/{agent_id}/config/files/{name}/preview' } from './agent/errors.gen.ts'

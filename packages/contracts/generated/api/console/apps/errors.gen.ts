@@ -694,6 +694,25 @@ const zAppImportListModeMismatchError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zQuotaDisabledResourceDetails = /* @__PURE__ */ (() =>
+  z.object({
+    icon: z.string().nullish(),
+    icon_background: z.string().nullish(),
+    icon_type: z.string().nullish(),
+    icon_url: z.string().nullish(),
+    id: z.string(),
+    name: z.string(),
+  }))()
+
+const zAppDisabledError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_disabled'),
+      details: zQuotaDisabledResourceDetails.optional(),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zTriggerNodeLimitDetails = /* @__PURE__ */ (() =>
   z.object({
     count: z.int(),
@@ -1591,6 +1610,8 @@ export const delete14Errors = { app_not_found: { status: 404, data: zAppNotFound
 export const patch3Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const get99Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get100Errors = { app_disabled: { status: 403, data: zAppDisabledError } }
 
 export const post76Errors = {
   agent_not_published: { status: 409, data: zAgentNotPublishedError },

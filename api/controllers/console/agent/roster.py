@@ -90,6 +90,7 @@ from services.agent.errors import (
     AgentModelNotConfiguredError,
     AgentNameConflictError,
     AgentNotFoundError,
+    AgentQuotaDisabledError,
     AgentVersionConflictError,
     AgentVersionNotFoundError,
     InvalidComposerConfigError,
@@ -560,7 +561,7 @@ class AgentAppListApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>")
 class AgentAppApi(Resource):
-    @error_responses(AgentNotFoundError)
+    @error_responses(AgentNotFoundError, AgentQuotaDisabledError)
     @console_ns.response(HTTPStatus.OK, "Agent app detail", console_ns.models[AgentAppDetailWithSite.__name__])
     @console_account_admission(
         require_valid_enterprise_license=True,

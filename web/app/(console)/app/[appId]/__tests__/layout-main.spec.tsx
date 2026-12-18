@@ -142,27 +142,51 @@ describe('AppDetailLayout', () => {
   })
 
   // spec: app-availability/show-a-restricted-console-page-on-quota-lock
-  it('renders a locked direct link even when detail metadata is unavailable', async () => {
-    mockPathname = '/app/locked-app/workflow'
-    mockAppResponse.mockResolvedValue(
-      Response.json({ code: 'app_disabled', status: 403 }, { status: 403 }),
-    )
+  it.each([
+    { label: 'matching', metadataId: 'locked-app', showResource: true },
+    { label: 'mismatched', metadataId: 'another-app', showResource: false },
+    { label: 'missing', metadataId: undefined, showResource: false },
+  ])(
+    'renders a locked direct link with $label detail metadata',
+    async ({ metadataId, showResource }) => {
+      mockPathname = '/app/locked-app/workflow'
+      mockAppResponse.mockResolvedValue(
+        Response.json(
+          {
+            code: 'app_disabled',
+            message: 'App disabled by quota.',
+            status: 403,
+            details: metadataId && {
+              id: metadataId,
+              name: 'Locked Demo App',
+              icon_type: 'emoji',
+              icon: '📚',
+              permission_keys: [AppACLPermission.ImportExportDSL],
+            },
+          },
+          { status: 403 },
+        ),
+      )
 
-    render(
-      <AppDetailLayout appId="locked-app">
-        <div>Workflow editor</div>
-      </AppDetailLayout>,
-    )
+      render(
+        <AppDetailLayout appId="locked-app">
+          <div>Workflow editor</div>
+        </AppDetailLayout>,
+      )
 
-    expect(
-      await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
-    ).toBeVisible()
-    expect(
-      screen.queryByRole('button', { name: 'common.operation.export' }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText('Workflow editor')).not.toBeInTheDocument()
-    expect(mockRedirect).not.toHaveBeenCalled()
-  })
+      expect(
+        await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
+      ).toBeVisible()
+      expect(Boolean(screen.queryByText('Locked Demo App'))).toBe(showResource)
+      expect(Boolean(screen.queryByText('📚'))).toBe(showResource)
+      expect(document.title.includes('Locked Demo App')).toBe(showResource)
+      expect(
+        screen.queryByRole('button', { name: 'common.operation.export' }),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText('Workflow editor')).not.toBeInTheDocument()
+      expect(mockRedirect).not.toHaveBeenCalled()
+    },
+  )
 
   it('shares the app detail request with the overview observer', async () => {
     mockPathname = '/app/app-1/overview'

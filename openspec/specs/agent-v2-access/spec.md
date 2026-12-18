@@ -29,6 +29,7 @@ A quota-locked native Roster Agent SHALL open a restricted detail view with a wa
 - **WHEN** a user follows a direct link to a quota-locked native Roster Agent
 - **THEN** the Console presents the restricted detail view and provides a way back to the Roster
 - **AND** the native Agent's controls are unavailable
+- **AND** the view shows the Agent name and icon when the Console receives its authorized display identity
 
 ## Verification References
 

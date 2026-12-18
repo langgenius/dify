@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from domain.app_quota import ResourceKind
 from services.entities.app_list_entities import AppListMode
 
@@ -10,11 +12,34 @@ class ConsoleAppNotFoundError(ConsoleResourceLookupError):
     """The App is absent or not visible to the caller."""
 
 
+@dataclass(frozen=True, slots=True)
+class ConsoleDisabledResourceIdentity:
+    """Minimal display identity attached to a Console quota-disabled lookup error."""
+
+    id: str
+    name: str
+    icon_type: str | None = None
+    icon: str | None = None
+    icon_background: str | None = None
+
+
 class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
     """A visible resource is locked by quota rather than missing."""
 
-    def __init__(self, resource_type: ResourceKind = ResourceKind.APP) -> None:
+    def __init__(
+        self,
+        resource_type: ResourceKind = ResourceKind.APP,
+        *,
+        resource: ConsoleDisabledResourceIdentity | None = None,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+        bound_agent_creator: str | None = None,
+    ) -> None:
         self.resource_type = resource_type
+        self.resource = resource
+        self.maintainer = maintainer
+        self.bound_agent_id = bound_agent_id
+        self.bound_agent_creator = bound_agent_creator
         super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 

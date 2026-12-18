@@ -573,6 +573,7 @@ name/pagination filters; the response contains detached Agent tags.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Agent app detail | **application/json**: [AgentAppDetailWithSite](#agentappdetailwithsite)<br> |
+| 403 | Forbidden | **application/json**: [AgentDisabledError](#agentdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -2498,6 +2499,7 @@ Get application details
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AppDetailWithSite](#appdetailwithsite)<br> |
+| 403 | Forbidden | **application/json**: [AppDisabledError](#appdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /apps/{app_id}
@@ -23443,6 +23445,14 @@ Derived health of a bound managed ``difyctl`` PAT.
 | secret_last_four | string |  | No |
 | status | [AgentDifyctlPatHealth](#agentdifyctlpathealth) |  | No |
 
+#### AgentDisabledError
+
+Agent disabled by quota.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentDisabledError |  | Agent disabled by quota. |  |
+
 #### AgentEnvVariableConfig
 
 | Name | Type | Description | Required |
@@ -25465,6 +25475,14 @@ This class is used to store the schema information of an api based tool.
 | workflow_kind | string |  | No |
 | workflow_type | string |  | No |
 
+#### AppDisabledError
+
+App disabled by quota.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppDisabledError |  | App disabled by quota. |  |
+
 #### AppDisabledExternalDataToolResponse
 
 | Name | Type | Description | Required |
@@ -26277,7 +26295,9 @@ Retention adjustment is not available because there are no quota-disabled resour
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| author_name | string |  | No |
 | created_at | dateTime |  | Yes |
+| created_by | string |  | No |
 | enabled | boolean |  | Yes |
 | icon | string |  | No |
 | icon_background | string |  | No |
@@ -26289,6 +26309,7 @@ Retention adjustment is not available because there are no quota-disabled resour
 | mode | string |  | Yes |
 | name | string |  | Yes |
 | status | string |  | Yes |
+| tags | [ [Tag](#tag) ] |  | No |
 | updated_at | dateTime |  | Yes |
 
 #### AppRetentionSelectionForbiddenError
@@ -41142,6 +41163,19 @@ Model class for provider quota configuration.
 | quota_unit | [QuotaUnit](#quotaunit) |  | Yes |
 | quota_used | integer |  | Yes |
 | restrict_models | [ [RestrictModel](#restrictmodel) ], <br>**Default:**  |  | No |
+
+#### QuotaDisabledResourceDetails
+
+Minimal display identity returned on Console quota-disabled resource errors.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | No |
+| id | string |  | Yes |
+| name | string |  | Yes |
 
 #### QuotaUnit
 

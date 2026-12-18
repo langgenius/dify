@@ -26,7 +26,9 @@ from controllers.console.error import (
 )
 from controllers.console.workspace.error import AccountNotInitializedError
 from domain.app_quota import ResourceKind
+from libs.exception import QuotaDisabledResourceDetails
 from libs.external_api import ExternalApi
+from libs.helper import build_icon_url
 from machinery.errors import ActiveWorkspaceRequiredError
 from services.agent.errors import AgentQuotaDisabledError
 from services.app.console_service import ConsoleResourceLookupError, ConsoleResourceQuotaDisabledError
@@ -56,8 +58,6 @@ register_moderation_error_handlers(api)
 api.document_generic_errors(
     NotSetupError,
     NotInitValidateError,
-    AppQuotaDisabledError,
-    AgentQuotaDisabledError,
     AccountNotInitializedError,
     UnauthorizedAndForceLogout,
     WorkspaceMemberDisabledError,
@@ -67,14 +67,33 @@ api.document_generic_errors(
     InternalServerError,
 )
 
+# The shared lookup handler can emit both codes. The detail operations also describe
+# their optional identity payload explicitly for clients that need it.
+for quota_error in (AppQuotaDisabledError, AgentQuotaDisabledError):
+    api.document_error_handler(quota_error, status=quota_error.code, code=quota_error.error_code)
+
 
 @api.errorhandler(ConsoleResourceLookupError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
 def _handle_console_resource_lookup_error(error: ConsoleResourceLookupError):
     """Translate workspace lookups only; public and catalog lookups keep their own contracts."""
     got_request_exception.send(current_app, exception=error)
     if isinstance(error, ConsoleResourceQuotaDisabledError):
+        details = (
+            QuotaDisabledResourceDetails(
+                id=error.resource.id,
+                name=error.resource.name,
+                icon_type=error.resource.icon_type,
+                icon=error.resource.icon,
+                icon_background=error.resource.icon_background,
+                icon_url=build_icon_url(error.resource.icon_type, error.resource.icon),
+            )
+            if error.resource is not None
+            else None
+        )
         response = (
-            AgentQuotaDisabledError() if error.resource_type == ResourceKind.ROSTER_AGENT else AppQuotaDisabledError()
+            AgentQuotaDisabledError(details=details)
+            if error.resource_type == ResourceKind.ROSTER_AGENT
+            else AppQuotaDisabledError(details=details)
         )
         return response.data, response.code
     missing = AppNotFoundError(str(error) or None)

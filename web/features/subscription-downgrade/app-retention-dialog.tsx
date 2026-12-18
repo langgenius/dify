@@ -15,8 +15,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { noop } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAppModeLabel } from '@/app/components/app-sidebar/app-info/app-mode-labels'
@@ -78,8 +77,25 @@ function AppRetentionForm({
     )
   })
   const [category, setCategory] = useState<AppListUrlQuery['category']>('all')
+  const [tagIds, setTagIds] = useState<string[]>([])
+  const [creatorIds, setCreatorIds] = useState<string[]>([])
   const [sortOrder, setSortOrder] = useState<SortOrder>('lastUsed')
   const [search, setSearch] = useState('')
+  const { tagOptions, creatorOptions } = useMemo(() => {
+    const tags = new Map<string, string>()
+    const creators = new Map<string, string>()
+    for (const candidate of candidates) {
+      for (const tag of candidate.tags ?? []) tags.set(tag.id, tag.name)
+      const { created_by: creatorId, author_name: authorName } = candidate
+      if (creatorId && authorName && !creators.has(creatorId)) creators.set(creatorId, authorName)
+    }
+    return {
+      tagOptions: Array.from(tags, ([id, name]) => ({ id, name })),
+      creatorOptions: Array.from(creators, ([id, name]) => ({ id, name, avatarUrl: null })).sort(
+        (left, right) => left.name.localeCompare(right.name, locale),
+      ),
+    }
+  }, [candidates, locale])
   const isAtLimit = selectedIds.size >= limit
   const categories = APP_TYPES.filter((mode) =>
     candidates.some((app) => candidateMode(app) === mode),
@@ -95,6 +111,8 @@ function AppRetentionForm({
   const visibleCandidates = candidates.filter(
     (app) =>
       (category === 'all' || candidateMode(app) === category) &&
+      tagIds.every((tagId) => app.tags?.some(({ id }) => id === tagId)) &&
+      (!creatorIds.length || (app.created_by != null && creatorIds.includes(app.created_by))) &&
       app.name.toLocaleLowerCase(locale).includes(searchTerm),
   )
   if (sortOrder !== 'lastUsed') {
@@ -142,18 +160,20 @@ function AppRetentionForm({
             onValueChange={setCategory}
             categories={['all', ...categories]}
           />
-          {/* The retention endpoint does not yet include tag or creator metadata. */}
           <TagFilterControl
             type="app"
-            value={[]}
-            options={[]}
-            onChange={noop}
-            disabled
+            value={tagIds}
+            options={tagOptions}
+            onChange={setTagIds}
             showTagManagement={false}
             showLeadingIcon={false}
             triggerClassName="min-w-0"
           />
-          <CreatorsFilterControl value={[]} options={[]} onChange={noop} disabled />
+          <CreatorsFilterControl
+            value={creatorIds}
+            options={creatorOptions}
+            onChange={setCreatorIds}
+          />
           <AppSortSelect
             label={t(($) => $['endUser.sortBy'], { ns: 'app' })}
             value={sortOrder}

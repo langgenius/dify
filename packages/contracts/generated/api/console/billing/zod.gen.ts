@@ -210,10 +210,21 @@ export const zAppRetentionViewStatus = z.enum(['confirmed', 'expired', 'open', '
 export const zResourceKind = z.enum(['agent', 'app'])
 
 /**
+ * Tag
+ */
+export const zTag = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+})
+
+/**
  * AppRetentionCandidateResponse
  */
 export const zAppRetentionCandidateResponse = z.object({
+  author_name: z.string().nullish(),
   created_at: z.iso.datetime(),
+  created_by: z.string().nullish(),
   enabled: z.boolean(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
@@ -225,6 +236,7 @@ export const zAppRetentionCandidateResponse = z.object({
   mode: z.string(),
   name: z.string(),
   status: z.string(),
+  tags: z.array(zTag).optional(),
   updated_at: z.iso.datetime(),
 })
 
@@ -251,7 +263,9 @@ export const zAppRetentionAdjustmentResponse = z.object({
  * AppRetentionCandidateResponse
  */
 export const zAppRetentionCandidateResponseWritable = z.object({
+  author_name: z.string().nullish(),
   created_at: z.iso.datetime(),
+  created_by: z.string().nullish(),
   enabled: z.boolean(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
@@ -262,6 +276,7 @@ export const zAppRetentionCandidateResponseWritable = z.object({
   mode: z.string(),
   name: z.string(),
   status: z.string(),
+  tags: z.array(zTag).optional(),
   updated_at: z.iso.datetime(),
 })
 

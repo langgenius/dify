@@ -426,6 +426,25 @@ const zTracingRetryNotAllowedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zQuotaDisabledResourceDetails = /* @__PURE__ */ (() =>
+  z.object({
+    icon: z.string().nullish(),
+    icon_background: z.string().nullish(),
+    icon_type: z.string().nullish(),
+    icon_url: z.string().nullish(),
+    id: z.string(),
+    name: z.string(),
+  }))()
+
+const zAgentDisabledError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('agent_disabled'),
+      details: zQuotaDisabledResourceDetails.optional(),
+      status: z.literal(403),
+    }),
+  ))()
+
 export const get2Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
 export const postErrors = {
@@ -802,7 +821,10 @@ export const get40Errors = { agent_not_found_error: { status: 404, data: zAgentN
 
 export const delete7Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
-export const get41Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const get41Errors = {
+  agent_disabled: { status: 403, data: zAgentDisabledError },
+  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+}
 
 export const put4Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },

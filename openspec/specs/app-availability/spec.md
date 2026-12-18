@@ -15,6 +15,7 @@ The Console SHALL use the workspace App's availability to prevent users from ope
 - **WHEN** a user follows a direct link to a quota-locked workspace App or an already open App becomes quota-locked
 - **THEN** the Console presents the locked view and provides a way back to the App list
 - **AND** the editor and its navigation are unavailable while the App is locked
+- **AND** the view shows the App name and icon when the Console receives its authorized display identity
 
 #### Scenario: Show full-page loading during initial App access check
 

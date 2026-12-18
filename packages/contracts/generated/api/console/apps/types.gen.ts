@@ -158,6 +158,12 @@ export type WorkflowOnlineUsersResponse = {
   data: Array<WorkflowOnlineUsersByApp>
 }
 
+export type AppDisabledError = ErrorResponse & {
+  code: 'app_disabled'
+  details?: QuotaDisabledResourceDetails
+  status: 403
+}
+
 export type UpdateAppPayload = {
   description?: string | null
   icon?: string | null
@@ -2061,6 +2067,15 @@ export type RecentAppResponse = {
 export type WorkflowOnlineUsersByApp = {
   app_id: string
   users: Array<WorkflowOnlineUser>
+}
+
+export type QuotaDisabledResourceDetails = {
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
+  id: string
+  name: string
 }
 
 export type AdvancedChatWorkflowRunForListResponse = {
@@ -5581,6 +5596,7 @@ export type GetAppsByAppIdData = {
 }
 
 export type GetAppsByAppIdErrors = {
+  403: AppDisabledError | ErrorResponse
   default: ErrorResponse
 }
 

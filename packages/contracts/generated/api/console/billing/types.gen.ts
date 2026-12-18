@@ -119,7 +119,9 @@ export type BillingUnprocessableEntityErrorResponse = {
 }
 
 export type AppRetentionCandidateResponse = {
+  author_name?: string | null
   created_at: string
+  created_by?: string | null
   enabled: boolean
   icon?: string | null
   icon_background?: string | null
@@ -131,12 +133,19 @@ export type AppRetentionCandidateResponse = {
   mode: string
   name: string
   status: string
+  tags?: Array<Tag>
   updated_at: string
 }
 
 export type AppRetentionViewStatus = 'confirmed' | 'expired' | 'open' | 'unavailable'
 
 export type ResourceKind = 'agent' | 'app'
+
+export type Tag = {
+  id: string
+  name: string
+  type: string
+}
 
 export type AppRetentionAdjustmentResponseWritable = {
   active_count: number
@@ -155,7 +164,9 @@ export type AppRetentionAdjustmentResponseWritable = {
 }
 
 export type AppRetentionCandidateResponseWritable = {
+  author_name?: string | null
   created_at: string
+  created_by?: string | null
   enabled: boolean
   icon?: string | null
   icon_background?: string | null
@@ -166,6 +177,7 @@ export type AppRetentionCandidateResponseWritable = {
   mode: string
   name: string
   status: string
+  tags?: Array<Tag>
   updated_at: string
 }
 

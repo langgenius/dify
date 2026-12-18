@@ -1,6 +1,7 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
@@ -12,14 +13,14 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import Link from '@/next/link'
 
 type AppPlanLockedDetailsProps = Readonly<{
-  app?: AppDetailWithSite
-  canExport?: boolean
+  resource?: Pick<AppDetailWithSite, 'name'> & NonNullable<AppIconProps['icon']>
+  exportableApp?: AppDetailWithSite
   returnToAgents?: boolean
 }>
 
 export function AppPlanLockedDetails({
-  app,
-  canExport,
+  resource,
+  exportableApp,
   returnToAgents,
 }: AppPlanLockedDetailsProps) {
   const { t } = useTranslation(['app', 'common', 'agentRoster'])
@@ -29,13 +30,13 @@ export function AppPlanLockedDetails({
   const canUpgrade = deploymentEdition === 'CLOUD' && isWorkspaceManager
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background-body">
-      {app && (
+      {resource && (
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-4 md:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <AppIcon size="large" icon={app} />
+            <AppIcon size="large" icon={resource} />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="truncate system-md-semibold text-text-primary" title={app.name}>
-                {app.name}
+              <p className="truncate system-md-semibold text-text-primary" title={resource.name}>
+                {resource.name}
               </p>
               <p className="flex items-center gap-1.5 system-xs-regular text-text-tertiary">
                 <span aria-hidden className="i-ri-lock-line size-3 shrink-0" />
@@ -43,12 +44,14 @@ export function AppPlanLockedDetails({
               </p>
             </div>
           </div>
-          {canExport && (
+          {exportableApp && (
             <Button
               variant="secondary"
               className="shrink-0"
               loading={isExporting}
-              onClick={() => void exportAppDsl({ appId: app.id, appName: app.name })}
+              onClick={() =>
+                void exportAppDsl({ appId: exportableApp.id, appName: exportableApp.name })
+              }
             >
               {t(($) => $['operation.export'], { ns: 'common' })}
             </Button>

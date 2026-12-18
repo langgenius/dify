@@ -17,6 +17,7 @@ import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/wor
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { AppPlanLockedDetails } from '@/features/subscription-downgrade/app-plan-locked-details'
 import {
+  getQuotaLockedConsoleResourceDetails,
   isQuotaLockedConsoleResource,
   retryConsoleResourceDetail,
 } from '@/features/subscription-downgrade/locked-resource-error'
@@ -121,9 +122,11 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     appDetail && isPermissionContextReady
       ? getAppDetailRedirectPath(appDetail, pathname, permissionOptions)
       : undefined
+  const lockedResource = getQuotaLockedConsoleResourceDetails(appDetailError, 'app_disabled', appId)
+  const resourceName = lockedResource?.name ?? appDetail?.name
 
   useDocumentTitle(
-    `${pageTitle} · ${appDetail?.name || t(($) => $['menus.appDetail'], { ns: 'navigation' })}`,
+    `${pageTitle} · ${resourceName || t(($) => $['menus.appDetail'], { ns: 'navigation' })}`,
   )
 
   if (isQuotaLockedConsoleResource(appDetailError)) {
@@ -131,7 +134,12 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
       appDetail &&
       isPermissionContextReady &&
       getAppACLCapabilities(appDetail.permission_keys, permissionOptions).canImportExportDSL
-    return <AppPlanLockedDetails app={appDetail} canExport={canExport} />
+    return (
+      <AppPlanLockedDetails
+        resource={lockedResource ?? appDetail}
+        exportableApp={canExport ? appDetail : undefined}
+      />
+    )
   }
   if (appDetailError && !appDetail) {
     if (isNotFoundError(appDetailError)) redirect('/apps')

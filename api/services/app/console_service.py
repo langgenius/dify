@@ -48,6 +48,7 @@ from services.errors import app as app_errors
 from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
+ConsoleDisabledResourceIdentity = app_errors.ConsoleDisabledResourceIdentity
 ConsoleResourceLookupError = app_errors.ConsoleResourceLookupError
 ConsoleResourceQuotaDisabledError = app_errors.ConsoleResourceQuotaDisabledError
 
@@ -100,6 +101,16 @@ class ConsoleAppAccess(Protocol):
     def access_mode(self, app_id: str) -> str | None: ...
 
     def can_export_version(self, workspace_id: str) -> bool: ...
+
+    def require_disabled_app_identity_access(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+        bound_agent_creator: str | None = None,
+    ) -> None: ...
 
 
 class ConsoleApps(Protocol):
@@ -454,7 +465,18 @@ class ConsoleAppService:
         return [replace(app, permission_keys=keys.get(app.id, [])) for app in apps]
 
     def get(self, context: RequestContext, app_id: str) -> AppRecord:
-        app = self._lifecycle.present(context, self._apps.get(context, app_id), mask_credentials=True)
+        try:
+            loaded = self._apps.get(context, app_id)
+        except ConsoleResourceQuotaDisabledError as error:
+            self._access.require_disabled_app_identity_access(
+                context,
+                app_id,
+                maintainer=error.maintainer,
+                bound_agent_id=error.bound_agent_id,
+                bound_agent_creator=error.bound_agent_creator,
+            )
+            raise
+        app = self._lifecycle.present(context, loaded, mask_credentials=True)
         access_mode = self._access.access_mode(app.id)
         keys = self._access.permissions(context, app_id=app.id).keys_for([app.id])
         return replace(app, access_mode=access_mode, permission_keys=keys.get(app.id, []))

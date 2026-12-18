@@ -230,6 +230,35 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
         return ConsoleAppPermissions(permissions, access_filter)
 
     @override
+    def require_disabled_app_identity_access(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+        bound_agent_creator: str | None = None,
+    ) -> None:
+        if not dify_config.RBAC_ENABLED:
+            return
+        if bound_agent_id is not None:
+            if bound_agent_creator == context.account_id:
+                return
+            allowed = rbac_service.RBACService.CheckAccess.check(
+                context.active_workspace_id,
+                context.account_id,
+                scene=RBACPermission.AGENT_PREVIEW,
+                resource_type=RBACResourceScope.AGENT,
+                resource_id=bound_agent_id,
+            )
+            if not allowed:
+                raise NoPermissionError("You do not have permission to access this Agent.")
+            return
+        access_filter = self.permissions(context).access_filter
+        if not access_filter.is_app_accessible(app_id, maintainer, context.account_id):
+            raise NoPermissionError("You do not have permission to access this App.")
+
+    @override
     def created_permissions(self, context: RequestContext, app_id: str) -> list[str]:
         keys = self._members.resource_permissions(
             context.active_workspace_id, context.account_id, rbac_contracts.RBACResourceType.APP, [app_id]

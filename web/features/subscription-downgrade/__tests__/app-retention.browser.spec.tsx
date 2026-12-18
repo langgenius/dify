@@ -4,6 +4,7 @@ import type {
 } from '@dify/contracts/api/console/billing/types.gen'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -19,6 +20,7 @@ const appId = '10000000-0000-4000-8000-000000000001'
 const workflowId = '10000000-0000-4000-8000-000000000002'
 const agentId = '10000000-0000-4000-8000-000000000003'
 const adjustmentId = '10000000-0000-4000-8000-000000000004'
+const aliceId = '10000000-0000-4000-8000-000000000005'
 const windowStarted = new Date()
 const deadline = new Date(windowStarted.getTime() + 6 * 24 * 60 * 60 * 1000)
 
@@ -54,9 +56,24 @@ const openAdjustment: AppRetentionAdjustmentResponse = {
   selected_app_ids: [appId, workflowId],
   selected_agent_ids: [],
   candidates: [
-    candidate(appId, 'Support Assistant', 'chat', true),
-    candidate(workflowId, 'Sales Workflow', 'workflow', true),
-    candidate(agentId, 'Research Agent', 'agent', false),
+    {
+      ...candidate(appId, 'Support Assistant', 'chat', true),
+      created_by: aliceId,
+      author_name: 'Alice',
+      tags: [{ id: '10000000-0000-4000-8000-000000000006', name: 'Customer Support', type: 'app' }],
+    },
+    {
+      ...candidate(workflowId, 'Sales Workflow', 'workflow', true),
+      created_by: null,
+      author_name: null,
+      tags: [],
+    },
+    {
+      ...candidate(agentId, 'Research Agent', 'agent', false),
+      created_by: aliceId,
+      author_name: 'Alice',
+      tags: [{ id: '10000000-0000-4000-8000-000000000007', name: 'Research', type: 'agent' }],
+    },
   ],
 }
 
@@ -141,8 +158,6 @@ it('uses the service defaults and preserves selections through type filtering an
   const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
   await expect.element(dialog.getByRole('checkbox', { name: /Sales Workflow/ })).toBeChecked()
   await expect.element(dialog.getByRole('checkbox', { name: /Research Agent/ })).toBeDisabled()
-  await expect.element(dialog.getByRole('combobox', { name: 'Tags' })).toBeDisabled()
-  await expect.element(dialog.getByRole('combobox', { name: 'Creators' })).toBeDisabled()
   await dialog.getByRole('checkbox', { name: /Support Assistant/ }).click()
   await dialog.getByRole('combobox', { name: 'Types' }).click()
   await screen.getByRole('option', { name: 'Agent' }).click()
@@ -152,6 +167,45 @@ it('uses the service defaults and preserves selections through type filtering an
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect.element(trigger).toHaveFocus()
   expect(fake.console.billing.appRetentionAdjustment.confirm.post).not.toHaveBeenCalled()
+})
+
+// spec: app-availability/filter-a-retention-selection-without-losing-choices
+it('filters Apps and Agents by tag and creator while retaining hidden choices', async () => {
+  const screen = await renderRetention()
+  await screen.getByRole('button', { name: 'Choose apps to keep' }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
+  const tags = dialog.getByRole('combobox', { name: 'Tags' })
+  const researchAgent = dialog.getByRole('checkbox', { name: /Research Agent/ })
+  const supportApp = dialog.getByRole('checkbox', { name: /Support Assistant/ })
+  const salesApp = dialog.getByRole('checkbox', { name: /Sales Workflow/ })
+
+  await tags.click()
+  await screen.getByRole('option', { name: 'Customer Support' }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(supportApp).toBeChecked()
+  await expect.element(researchAgent).not.toBeInTheDocument()
+  await dialog.getByRole('button', { name: 'Clear', exact: true }).click()
+
+  await tags.click()
+  await screen.getByRole('option', { name: 'Research', exact: true }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(researchAgent).toBeDisabled()
+  await expect.element(supportApp).not.toBeInTheDocument()
+  await expect.element(dialog.getByText('2 of 2 selected')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Clear', exact: true }).click()
+
+  await dialog.getByRole('combobox', { name: 'Creators' }).click()
+  await screen.getByRole('option', { name: 'Alice' }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(salesApp).not.toBeInTheDocument()
+  await supportApp.click()
+  await researchAgent.click()
+  await dialog.getByRole('button', { name: 'Confirm selection' }).click()
+
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(fake.console.billing.appRetentionAdjustment.confirm.post).toHaveBeenCalledExactlyOnceWith({
+    body: { adjustment_id: adjustmentId, app_ids: [workflowId], agent_ids: [agentId] },
+  })
 })
 
 // spec: app-availability/confirm-a-shared-retention-selection-once

@@ -8,7 +8,10 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAgentDefaultSection, getAgentSectionAccess } from '@/features/agent-v2/acl'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { AppPlanLockedDetails } from '@/features/subscription-downgrade/app-plan-locked-details'
-import { isQuotaLockedConsoleResource } from '@/features/subscription-downgrade/locked-resource-error'
+import {
+  getQuotaLockedConsoleResourceDetails,
+  isQuotaLockedConsoleResource,
+} from '@/features/subscription-downgrade/locked-resource-error'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { usePathname, useRouter } from '@/next/navigation'
 import { isNotFoundError } from '@/service/http-error'
@@ -37,7 +40,13 @@ export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps)
             ? 'monitoring'
             : 'configure'
   const sectionTitle = t(($) => $[`agentDetail.sections.${section}`])
-  const agentTitle = agentQuery.data?.name ?? t(($) => $['agentDetail.documentTitle'])
+  const lockedResource = getQuotaLockedConsoleResourceDetails(
+    agentQuery.error,
+    'agent_disabled',
+    agentId,
+  )
+  const agentTitle =
+    lockedResource?.name ?? agentQuery.data?.name ?? t(($) => $['agentDetail.documentTitle'])
   const canAccessSection = getAgentSectionAccess(capabilities)[section]
   const defaultSection = getAgentDefaultSection(capabilities)
   const redirectPath = shouldRedirectToRoster
@@ -56,7 +65,7 @@ export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps)
 
   if (agentQuery.isPending) return <LoadingPlaceholder className="h-full" />
   if (isQuotaLockedConsoleResource(agentQuery.error)) {
-    return <AppPlanLockedDetails returnToAgents />
+    return <AppPlanLockedDetails resource={lockedResource} returnToAgents />
   }
   if (redirectPath) return null
   if (agentQuery.isError) {
