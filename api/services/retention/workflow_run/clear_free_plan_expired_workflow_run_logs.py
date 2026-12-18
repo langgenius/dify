@@ -24,7 +24,6 @@ from repositories.api_workflow_run_repository import (
     WorkflowRunCleanupRef,
 )
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.billing_client.billing import SubscriptionPlanItem
 from services.billing_service import BillingService
 from services.external_agents.retention import ExternalDeletionKind
@@ -279,6 +278,45 @@ class WorkflowRunCleanupTriggerLogRepository(Protocol):
         ...
 
 
+class WorkflowRunCleanupNodeExecutionRepository(Protocol):
+    """
+    Node execution cleanup operations required by WorkflowRunCleanup.
+
+    The API workflow node execution repository structurally satisfies this protocol. Tests may
+    supply a lightweight fake implementing only these cleanup-facing methods.
+    """
+
+    def count_by_runs(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
+        """
+        Count node executions and offloads for the given workflow run identifiers.
+
+        Postconditions: returns (node_execution_count, offload_count).
+        """
+        ...
+
+    def delete_by_runs(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
+        """
+        Delete node executions and offloads for the given workflow run identifiers.
+
+        Postconditions: returns (deleted_node_execution_count, deleted_offload_count).
+        """
+        ...
+
+
+def _create_node_execution_repository(session: Session) -> WorkflowRunCleanupNodeExecutionRepository:
+    """
+    Build the default API workflow node execution repository for cleanup operations.
+
+    Preconditions: session is bound to a SQLAlchemy engine.
+    Postconditions: returns a repository whose session maker is bound to the same engine.
+    """
+    from repositories.workflow.factory import WorkflowRepositoryFactory
+
+    return WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
+        session_maker=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+    )
+
+
 class WorkflowRunCleanupBillingService(Protocol):
     """
     Billing operations required by WorkflowRunCleanup.
@@ -327,6 +365,7 @@ class WorkflowRunCleanup:
         cleanup_whitelist: Callable[[], set[str]] | None = None,
         billing_service: WorkflowRunCleanupBillingService | None = None,
         trigger_log_repo_factory: Callable[[Session], WorkflowRunCleanupTriggerLogRepository] | None = None,
+        node_execution_repo_factory: Callable[[Session], WorkflowRunCleanupNodeExecutionRepository] | None = None,
         *,
         sleep: Callable[[float], None] = time.sleep,
     ):
@@ -336,11 +375,12 @@ class WorkflowRunCleanup:
         Preconditions: batch_size is positive; start_from and end_before are both set or both omitted,
         with end_before greater than start_from when both are present. free_tenant_filter overrides tenant
         eligibility, cleanup_whitelist overrides the whitelist source when supplied, billing_service
-        overrides the billing service used for cloud-edition eligibility decisions, and sleep overrides
+        overrides the billing service used for cloud-edition eligibility decisions, trigger_log_repo_factory
+        and node_execution_repo_factory override the related-record repositories, and sleep overrides
         the wait function used between batches.
         Postconditions: the instance is bound to workflow_run_repo (or a default repository),
-        billing_service (or BillingService), and sleep (or time.sleep), with an initialized metrics
-        recorder and an unpopulated whitelist cache.
+        billing_service (or BillingService), the injected or default related-record repository factories,
+        and sleep (or time.sleep), with an initialized metrics recorder and an unpopulated whitelist cache.
         """
         if (start_from is None) ^ (end_before is None):
             raise ValueError("start_from and end_before must be both set or both omitted.")
@@ -366,6 +406,11 @@ class WorkflowRunCleanup:
             trigger_log_repo_factory
             if trigger_log_repo_factory is not None
             else lambda session: SQLAlchemyWorkflowTriggerLogRepository(session)
+        )
+        self._node_execution_repo_factory: Callable[[Session], WorkflowRunCleanupNodeExecutionRepository] = (
+            node_execution_repo_factory
+            if node_execution_repo_factory is not None
+            else _create_node_execution_repository
         )
         self._sleep: Callable[[float], None] = sleep
         self.dry_run = dry_run
@@ -750,13 +795,7 @@ class WorkflowRunCleanup:
         return ref.created_at, ref.id
 
     def _count_node_executions_by_run_ids(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
-        repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-            session_maker=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        )
-        return repo.count_by_runs(session, run_ids)
+        return self._node_execution_repo_factory(session).count_by_runs(session, run_ids)
 
     def _delete_node_executions_by_run_ids(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
-        repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-            session_maker=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        )
-        return repo.delete_by_runs(session, run_ids)
+        return self._node_execution_repo_factory(session).delete_by_runs(session, run_ids)

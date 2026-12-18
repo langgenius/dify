@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any, override
-from unittest.mock import patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -458,24 +457,30 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
 
     class TestNodeExecutionMethods:
         @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-        def test_count_node_executions(self, cleanup: WorkflowRunCleanup, sqlite_session: Session) -> None:
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.WorkflowRepositoryFactory"
-            ) as factory:
-                repo = factory.create_api_workflow_node_execution_repository.return_value
-                repo.count_by_runs.return_value = (10, 2)
-                result = cleanup._count_node_executions_by_run_ids(sqlite_session, ["r1"])
+        def test_count_node_executions(self, repo: FakeRepo, sqlite_session: Session) -> None:
+            node_execution_repo = FakeNodeExecutionRepository(count_result=(10, 2))
+            cleanup = WorkflowRunCleanup(
+                days=30,
+                batch_size=10,
+                workflow_run_repo=repo,
+                node_execution_repo_factory=lambda session: node_execution_repo,
+            )
+            result = cleanup._count_node_executions_by_run_ids(sqlite_session, ["r1"])
             assert result == (10, 2)
+            assert node_execution_repo.counted == [["r1"]]
 
         @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-        def test_delete_node_executions(self, cleanup: WorkflowRunCleanup, sqlite_session: Session) -> None:
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.WorkflowRepositoryFactory"
-            ) as factory:
-                repo = factory.create_api_workflow_node_execution_repository.return_value
-                repo.delete_by_runs.return_value = (5, 1)
-                result = cleanup._delete_node_executions_by_run_ids(sqlite_session, ["r1"])
+        def test_delete_node_executions(self, repo: FakeRepo, sqlite_session: Session) -> None:
+            node_execution_repo = FakeNodeExecutionRepository(delete_result=(5, 1))
+            cleanup = WorkflowRunCleanup(
+                days=30,
+                batch_size=10,
+                workflow_run_repo=repo,
+                node_execution_repo_factory=lambda session: node_execution_repo,
+            )
+            result = cleanup._delete_node_executions_by_run_ids(sqlite_session, ["r1"])
             assert result == (5, 1)
+            assert node_execution_repo.deleted == [["r1"]]
 
 
 def _services_clear_free_plan_expired_workflow_run_logs_make_ref(
@@ -543,6 +548,30 @@ class FakeTriggerLogRepository:
     def count_by_run_ids(self, run_ids: Sequence[str]) -> int:
         self.counted.append(list(run_ids))
         return self.count_result
+
+
+class FakeNodeExecutionRepository:
+    """
+    In-memory WorkflowRunCleanupNodeExecutionRepository for retention cleanup tests.
+
+    Preconditions: count_result/delete_result configure the result of each operation.
+    Postconditions: count_by_runs and delete_by_runs record their requested run IDs and return
+    the configured results.
+    """
+
+    def __init__(self, count_result: tuple[int, int] = (0, 0), delete_result: tuple[int, int] = (0, 0)) -> None:
+        self.count_result = count_result
+        self.delete_result = delete_result
+        self.counted: list[list[str]] = []
+        self.deleted: list[list[str]] = []
+
+    def count_by_runs(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
+        self.counted.append(list(run_ids))
+        return self.count_result
+
+    def delete_by_runs(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
+        self.deleted.append(list(run_ids))
+        return self.delete_result
 
 
 class FakeSleep:
