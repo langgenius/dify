@@ -196,6 +196,33 @@ class WorkflowRunCleanupMetrics:
 _RELATED_RECORD_KEYS = ("node_executions", "offloads", "app_logs", "trigger_logs", "pauses", "pause_reasons")
 
 
+class WorkflowRunCleanupMetricsRecorder(Protocol):
+    """
+    Metrics operations required by WorkflowRunCleanup.
+
+    WorkflowRunCleanupMetrics structurally satisfies this protocol. Tests may supply a lightweight fake
+    recording the emitted batch and completion metrics.
+    """
+
+    def record_batch(
+        self,
+        *,
+        batch_rows: int,
+        targeted_runs: int,
+        skipped_runs: int,
+        deleted_runs: int,
+        related_counts: dict[str, int] | None,
+        related_action: str | None,
+        batch_duration_seconds: float,
+    ) -> None:
+        """Record one processed batch."""
+        ...
+
+    def record_completion(self, *, status: str, job_duration_seconds: float) -> None:
+        """Record the terminal job outcome."""
+        ...
+
+
 class WorkflowRunCleanupRepository(Protocol):
     """
     Repository operations required by WorkflowRunCleanup.
@@ -368,6 +395,7 @@ class WorkflowRunCleanup:
         node_execution_repo_factory: Callable[[Session], WorkflowRunCleanupNodeExecutionRepository] | None = None,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        metrics_recorder: WorkflowRunCleanupMetricsRecorder | None = None,
     ):
         """
         Configure a cleanup run.
@@ -376,11 +404,12 @@ class WorkflowRunCleanup:
         with end_before greater than start_from when both are present. free_tenant_filter overrides tenant
         eligibility, cleanup_whitelist overrides the whitelist source when supplied, billing_service
         overrides the billing service used for cloud-edition eligibility decisions, trigger_log_repo_factory
-        and node_execution_repo_factory override the related-record repositories, and sleep overrides
-        the wait function used between batches.
+        and node_execution_repo_factory override the related-record repositories, sleep overrides
+        the wait function used between batches, and metrics_recorder overrides the metrics recorder.
         Postconditions: the instance is bound to workflow_run_repo (or a default repository),
         billing_service (or BillingService), the injected or default related-record repository factories,
-        and sleep (or time.sleep), with an initialized metrics recorder and an unpopulated whitelist cache.
+        sleep (or time.sleep), and the injected or default metrics recorder, with an unpopulated
+        whitelist cache.
         """
         if (start_from is None) ^ (end_before is None):
             raise ValueError("start_from and end_before must be both set or both omitted.")
@@ -414,10 +443,14 @@ class WorkflowRunCleanup:
         )
         self._sleep: Callable[[float], None] = sleep
         self.dry_run = dry_run
-        self._metrics = WorkflowRunCleanupMetrics(
-            dry_run=dry_run,
-            has_window=bool(start_from),
-            task_label=task_label,
+        self._metrics: WorkflowRunCleanupMetricsRecorder = (
+            metrics_recorder
+            if metrics_recorder is not None
+            else WorkflowRunCleanupMetrics(
+                dry_run=dry_run,
+                has_window=bool(start_from),
+                task_label=task_label,
+            )
         )
         self.free_plan_grace_period_days = dify_config.SANDBOX_EXPIRED_RECORDS_CLEAN_GRACEFUL_PERIOD
         self.workflow_run_repo: WorkflowRunCleanupRepository
