@@ -224,7 +224,7 @@ it('restores the keyboard card action after cancellation and keeps it keyboard-o
     trigger.element().focus()
     await userEvent.keyboard('{Enter}')
     await expect
-      .element(screen.getByRole('menuitem', { name: 'Open Sidebar Web App', exact: true }))
+      .element(screen.getByRole('menuitem', { name: 'Open in Published apps', exact: true }))
       .toHaveFocus()
     await userEvent.keyboard('{End}')
     await expect

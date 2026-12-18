@@ -280,7 +280,7 @@
   "noAccessResourcePermission": "इस संसाधन तक पहुँचने की अनुमति नहीं है",
   "noUserInputNode": "उपयोगकर्ता इनपुट नोड गायब है",
   "notPublishedYet": "ऐप अभी प्रकाशित नहीं हुआ है",
-  "openInExplore": "साइडबार Web App खोलें",
+  "openInExplore": "प्रकाशित ऐप्स में खोलें",
   "publishApp.notSet": "अनुबंधित नहीं किया गया",
   "removeOriginal": "मूल ऐप हटाएँ",
   "structOutput.configure": "कॉन्फ़िगर करें",

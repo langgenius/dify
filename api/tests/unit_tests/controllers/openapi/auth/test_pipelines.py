@@ -17,6 +17,7 @@ from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi._errors import CatalogStale, OpenApiErrorCode, ServiceApiDisabled, WorkspaceMemberDisabled
 from controllers.openapi.auth import loaders
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, get_auth_ctx
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.pipelines import (
     _PIPELINES,
@@ -37,7 +38,6 @@ from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Endpoin
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject, Subject
 from enums import DeploymentEdition
 from enums.account import TenantAccountJoinStatus, TenantAccountRole
-from libs.oauth_bearer import AuthContext, try_get_auth_ctx
 from machinery.context import AppRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED
 from services.app_service import AppService
@@ -63,6 +63,14 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
 MOUNT = "controllers.openapi.auth.pipelines._mount_flask_login"
 FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features"
 ACCESS_MODE = "controllers.openapi.auth.requirements.EnterpriseService.WebAppAuth.get_app_access_mode_by_id"
+
+
+def _published_auth() -> AuthContext | None:
+    """The auth context the pipeline published for this request; None when nothing is published."""
+    try:
+        return get_auth_ctx()
+    except LookupError:
+        return None
 
 
 class _Recorded(Requirement):
@@ -153,7 +161,7 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
     seen: list[AuthContext | None] = []
 
     def call(**_kwargs: object) -> None:
-        seen.append(try_get_auth_ctx())
+        seen.append(_published_auth())
         if view_raises:
             raise RuntimeError("boom")
 
@@ -165,7 +173,7 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
         _run(_NoFixed(), subject, ctx, sqlite_session, call=call)
 
     assert seen == [subject.auth]
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None
 
 
 def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
@@ -185,7 +193,7 @@ def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
         with pytest.raises(Unauthorized, match="account not found"):
             _run(AccountPipeline(), subject, make_ctx(sqlite_session, subject), sqlite_session)
 
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None
 
 
 def test_the_requirements_that_share_a_datum_fetch_it_once(
@@ -309,7 +317,7 @@ def test_context_injection_and_admission_session_lifetime(
         assert checkouts
         assert bool(connections) is (context_kind == "orm")
         assert sqlite_session.in_transaction() is (context_kind == "orm")
-        assert try_get_auth_ctx() == subject.auth
+        assert _published_auth() == subject.auth
         if handler_raises:
             raise RuntimeError("import failed")
         return "imported"
@@ -343,7 +351,7 @@ def test_context_injection_and_admission_session_lifetime(
                 assert run() == "imported"
         sqlite_session.close()
         assert not connections
-        assert try_get_auth_ctx() is None
+        assert _published_auth() is None
     finally:
         event.remove(sqlite_engine, "checkout", checkout)
         event.remove(sqlite_engine, "checkin", checkin)
@@ -389,7 +397,7 @@ def test_personal_access_check_skips_oauth_without_loading_resources(
     sqlite_session: Session, policy: PersonalAccessTokenPolicy | None
 ) -> None:
     subject = account_subject()
-    ctx = Context(subject, sqlite_session, {}, pat_policy=policy)
+    ctx = Context(subject, sqlite_session, {}, pat_policy=policy, grant_scopes=frozenset())
 
     # No Flask request, account, or resource is needed for a non-PAT credential.
     CheckPersonalAccess().run(subject, ctx, sqlite_session)
@@ -407,7 +415,7 @@ def test_account_pipeline_denies_pat_without_policy_before_loading_resources(
         with pytest.raises(Forbidden, match="personal_access_token_not_supported"):
             _run(AccountPipeline(), subject, ctx, sqlite_session, call=never_reached)
 
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None
 
 
 def test_account_pipeline_rejects_disabled_workspace_member_for_pat_with_403(
@@ -425,7 +433,13 @@ def test_account_pipeline_rejects_disabled_workspace_member_for_pat_with_403(
     persist(sqlite_session, make_app(), make_tenant(), make_account(), disabled_join)
     monkeypatch.setattr(MOUNT, never_reached)
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(subject, sqlite_session, {"app_id": APP_ID}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS)
+    ctx = Context(
+        subject,
+        sqlite_session,
+        {"app_id": APP_ID},
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
+        grant_scopes=frozenset(),
+    )
 
     with app.test_request_context(f"/openapi/v1/apps/{APP_ID}", headers=_current_catalog(app)):
         with pytest.raises(WorkspaceMemberDisabled) as caught:
@@ -440,7 +454,7 @@ def test_account_pipeline_rejects_disabled_workspace_member_for_pat_with_403(
 
     assert caught.value.code == 403
     assert caught.value.error_code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None
 
 
 def test_account_app_guards_reject_disabled_member_before_service_api_disabled(
@@ -472,4 +486,4 @@ def test_account_app_guards_reject_disabled_member_before_service_api_disabled(
 
     assert caught.value.code == 403
     assert caught.value.error_code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None

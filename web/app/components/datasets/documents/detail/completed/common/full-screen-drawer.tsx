@@ -6,6 +6,7 @@ import { CompletedDrawer } from './drawer'
 type DocumentDetailDrawerProps = {
   open: boolean
   onClose?: () => void
+  onOpenChangeComplete?: (open: boolean) => void
   fullScreen: boolean
   modal?: boolean
   children: ReactNode
@@ -14,6 +15,7 @@ type DocumentDetailDrawerProps = {
 export function DocumentDetailDrawer({
   open,
   onClose = noop,
+  onOpenChangeComplete,
   fullScreen,
   children,
   modal = false,
@@ -22,6 +24,7 @@ export function DocumentDetailDrawer({
     <CompletedDrawer
       open={open}
       onClose={onClose}
+      onOpenChangeComplete={onOpenChangeComplete}
       panelClassName={cn(
         fullScreen
           ? 'w-full data-[swipe-direction=left]:w-full data-[swipe-direction=right]:w-full'

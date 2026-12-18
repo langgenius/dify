@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../../icon-button'
@@ -70,6 +70,34 @@ describe('Drawer wrapper', () => {
     })
   })
 
+  describe('Rendering', () => {
+    it('should size the backdrop to the viewport rather than a document taller than it', async () => {
+      const relativeBody = document.createElement('style')
+      relativeBody.textContent = 'body { position: relative }'
+      document.head.append(relativeBody)
+      onTestFinished(() => relativeBody.remove())
+      const screen = await render(
+        <div>
+          <div style={{ height: window.innerHeight * 3 }} />
+          <Drawer open>
+            <DrawerPortal>
+              <DrawerBackdrop data-testid="drawer-backdrop" />
+              <DrawerViewport>
+                <DrawerPopup>
+                  <DrawerTitle>Scrolled page</DrawerTitle>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        </div>,
+      )
+
+      expect(document.body.scrollHeight).toBeGreaterThan(window.innerHeight)
+      const backdrop = screen.getByTestId('drawer-backdrop').element()
+      expect(backdrop.getBoundingClientRect().height).toBe(window.innerHeight)
+    })
+  })
+
   describe('accessibility', () => {
     it('should have no violations in light and dark themes when open', async () => {
       await expectA11yThemes({
@@ -79,7 +107,7 @@ describe('Drawer wrapper', () => {
               Open drawer
             </DrawerTrigger>
             <DrawerPortal>
-              <DrawerBackdrop className="fixed" />
+              <DrawerBackdrop />
               <DrawerViewport>
                 <DrawerPopup>
                   <DrawerContent>

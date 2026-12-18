@@ -211,6 +211,42 @@ Get account avatar url
 | 200 | Success | **application/json**: [AccountIntegrateListResponse](#accountintegratelistresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /account/mcp-server
+**Where an agent connects to the openapi MCP server, and whether it is on in this deployment**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountMcpServerResponse](#accountmcpserverresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /account/mcp-server/connections
+**The agents signed in to the openapi MCP server as this account, newest first**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountMcpConnectionsResponse](#accountmcpconnectionsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [DELETE] /account/mcp-server/connections/{grant_id}
+**Disconnect one of this account's agents; its tokens stop working at once**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| grant_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 204 | Disconnected |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /account/password
 **Change admitted Account credentials only while password login is enabled**
 
@@ -350,9 +386,9 @@ payload validation or credential writes; failures leave credentials unchanged.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /account/profile
-**Return the profile for an admitted Console workspace without provisioning one**
+**Return the profile and current workspace seat status without provisioning or Billing lookups**
 
-Get the Console Account profile. A session without an active workspace returns 401.
+Get the Console Account profile, including current workspace member availability. A session without an active workspace returns 401.
 
 #### Responses
 
@@ -654,7 +690,7 @@ name/pagination filters; the response contains detached Agent tags.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /agent/{agent_id}/audio-to-text
-**Resolve APP-scoped RBAC and transcribe using the selected Agent debug draft**
+**Transcribe with the admitted Agent's existing runtime and selected draft**
 
 Transcribe audio using the current Agent debug configuration
 
@@ -675,7 +711,7 @@ Transcribe audio using the current Agent debug configuration
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Audio transcription successful | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
-| 400 | Bad request - Speech to text disabled or unsupported audio | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportSpeechToTextError](#providernotsupportspeechtotexterror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad request - Speech to text disabled or unsupported audio | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Agent or build draft not found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Audio file too large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -1860,8 +1896,8 @@ Preview an Agent TTS voice or read an Agent chat message
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Generated audio bytes in the provider audio format | **audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
-| 400 | Invalid text or voice | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportTextToSpeechError](#providernotsupporttexttospeecherror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 200 | Generated audio bytes in the provider audio format | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
+| 400 | Invalid text or voice | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Agent not found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -3385,6 +3421,8 @@ Enable or disable app API
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/audio-to-text
+**Transcribe multipart audio for a visible chat App**
+
 Transcript audio to text for chat messages
 
 #### Parameters
@@ -3404,7 +3442,7 @@ Transcript audio to text for chat messages
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Audio transcription successful | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
-| 400 | Bad request - No audio uploaded or unsupported type | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportSpeechToTextError](#providernotsupportspeechtotexterror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad request - No audio uploaded or unsupported type | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Audio file too large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -4505,6 +4543,8 @@ Get user satisfaction rate statistics for an application
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/text-to-audio
+**Serialize provider audio or the existing null response for an unavailable message**
+
 Convert text to speech for chat messages
 
 #### Parameters
@@ -4523,12 +4563,14 @@ Convert text to speech for chat messages
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Text to speech conversion successful |  |
-| 400 | Bad request - Invalid parameters | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportTextToSpeechError](#providernotsupporttexttospeecherror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 200 | Text to speech conversion successful | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
+| 400 | Bad request - Invalid parameters | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/text-to-audio/voices
+**List available voices for a visible App and requested language**
+
 Get available TTS voices for a specific language
 
 #### Parameters
@@ -6922,6 +6964,42 @@ Delete an API key for an app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /billing/app-retention-adjustment
+**Return workspace retention adjustment state and preset-ordered candidates with enabled status**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AppRetentionAdjustmentResponse](#appretentionadjustmentresponse)<br> |
+| 403 | Forbidden | **application/json**: [AppRetentionSelectionForbiddenError](#appretentionselectionforbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not available | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 502 | Billing operation failed | **application/json**: [BillingOperationFailedErrorResponse](#billingoperationfailederrorresponse)<br>[BillingOperationFailedError](#billingoperationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Billing unavailable | **application/json**: [BillingUnavailableErrorResponse](#billingunavailableerrorresponse)<br>[BillingUnavailableError](#billingunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /billing/app-retention-adjustment/confirm
+**Confirm the complete workspace App & Roster Agent retention list once for the current plan change**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ConfirmAppRetentionAdjustmentPayload](#confirmappretentionadjustmentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AppRetentionAdjustmentResponse](#appretentionadjustmentresponse)<br> |
+| 403 | Forbidden | **application/json**: [AppRetentionSelectionForbiddenError](#appretentionselectionforbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not available | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Adjustment stale, expired, unavailable, or already confirmed | **application/json**: [AppRetentionAdjustmentAlreadyConfirmedError](#appretentionadjustmentalreadyconfirmederror)<br>[AppRetentionAdjustmentExpiredError](#appretentionadjustmentexpirederror)<br>[AppRetentionAdjustmentStaleError](#appretentionadjustmentstaleerror)<br>[AppRetentionAdjustmentUnavailableError](#appretentionadjustmentunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid selection or limit exceeded | **application/json**: [AppRetentionSelectionInvalidError](#appretentionselectioninvaliderror)<br>[AppRetentionSelectionLimitExceededError](#appretentionselectionlimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Billing operation failed | **application/json**: [BillingOperationFailedErrorResponse](#billingoperationfailederrorresponse)<br>[BillingOperationFailedError](#billingoperationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Billing unavailable | **application/json**: [BillingUnavailableErrorResponse](#billingunavailableerrorresponse)<br>[BillingUnavailableError](#billingunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /billing/invoices
@@ -10048,9 +10126,9 @@ No installation state changes on success or failure.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
-| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportSpeechToTextError](#providernotsupportspeechtotexterror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [AccessDeniedError](#accessdeniederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[InstalledAppNotFoundError](#installedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [InstalledAppNotFoundError](#installedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [WebAppAccessUnavailableError](#webappaccessunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -10552,10 +10630,10 @@ Check explicit Workspace credential choices without saving them or starting a Ru
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success | **audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
-| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportTextToSpeechError](#providernotsupporttexttospeecherror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 200 | Success | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
+| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [AccessDeniedError](#accessdeniederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[InstalledAppNotFoundError](#installedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [InstalledAppNotFoundError](#installedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [WebAppAccessUnavailableError](#webappaccessunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -10660,45 +10738,6 @@ Get instruction generation template
 | 200 | Your agent connections | **application/json**: [KnowledgeAgentMineResponse](#knowledgeagentmineresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /knowledge-fs/agent-access/authorize
-**Validate an agent's authorization request for the consent page**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| client_id | query |  | No | string |
-| code_challenge | query |  | No | string |
-| code_challenge_method | query |  | No | string |
-| redirect_uri | query |  | No | string |
-| resource | query |  | No | string |
-| response_type | query |  | No | string |
-| scope | query |  | No | string |
-| state | query |  | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Authorization request | **application/json**: [KnowledgeAgentAuthorizationResponse](#knowledgeagentauthorizationresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /knowledge-fs/agent-access/authorize
-**Approve (with chosen knowledge bases) or deny; returns the agent's redirect URI**
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [KnowledgeAgentAuthorizationPayload](#knowledgeagentauthorizationpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Where the browser goes next | **application/json**: [KnowledgeAgentAuthorizationDecisionResponse](#knowledgeagentauthorizationdecisionresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
 ### [DELETE] /knowledge-fs/agent-access/grants/{grant_id}
 **Disconnect: yours, or any member's for workspace admins**
 
@@ -10792,6 +10831,8 @@ Get which Agent Knowledge Base capabilities this deployment offers
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /knowledge-fs/query-stream
+**Validate the presented capability headers and query before forwarding a single stream request**
+
 #### Request Body
 
 | Required | Schema |
@@ -13749,6 +13790,7 @@ Called by /signin in the Account origin before showing a login form and after su
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Existing Account session | **application/json**: [WebAppAccountSessionResponse](#webappaccountsessionresponse)<br> |
+| 403 | Forbidden | **application/json**: [WebappDisabledError](#webappdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [WebLoginUnavailableError](#webloginunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -13777,6 +13819,45 @@ Called by /signin in the Account origin before showing a login form and after su
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /mcp/authorize
+**Validate an agent's authorization request for the consent page**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| client_id | query |  | No | string |
+| code_challenge | query |  | No | string |
+| code_challenge_method | query |  | No | string |
+| redirect_uri | query |  | No | string |
+| resource | query |  | No | string |
+| response_type | query |  | No | string |
+| scope | query |  | No | string |
+| state | query |  | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Authorization request | **application/json**: [McpAuthorizationResponse](#mcpauthorizationresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /mcp/authorize
+**Approve with the member's answers, or deny; returns the agent's redirect URI**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [McpAuthorizationPayload](#mcpauthorizationpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Where the browser goes next | **application/json**: [McpAuthorizationDecisionResponse](#mcpauthorizationdecisionresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /mcp/oauth/callback
@@ -16432,9 +16513,9 @@ Remove one or more tag bindings from a target.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
-| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportSpeechToTextError](#providernotsupportspeechtotexterror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -16459,6 +16540,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success |  |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotChatAppError](#notchatapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [RateLimitError](#ratelimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16477,6 +16559,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | 400 | Bad Request | **application/json**: [NotChatAppError](#notchatapperror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /trial-apps/{app_id}/completion-messages
@@ -16499,6 +16582,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success |  |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotCompletionAppError](#notcompletionapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [RateLimitError](#ratelimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16561,6 +16645,7 @@ Remove one or more tag bindings from a target.
 | 201 | File uploaded successfully | **application/json**: [FileResponse](#fileresponse)<br> |
 | 400 | Bad Request | **application/json**: [FileExtensionBlockedError](#fileextensionblockederror)<br>[FilenameNotExistsError](#filenamenotexistserror)<br>[NoFileUploadedError](#nofileuploadederror)<br>[TooManyFilesError](#toomanyfileserror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [FileTooLargeError](#filetoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedFileTypeError](#unsupportedfiletypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -16580,7 +16665,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success | **application/json**: [SuggestedQuestionsResponse](#suggestedquestionsresponse)<br> |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotChatAppError](#notchatapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [AppSuggestedQuestionsAfterAnswerDisabledError](#appsuggestedquestionsafteranswerdisablederror)<br>[TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /trial-apps/{app_id}/parameters
@@ -16623,7 +16708,7 @@ Remove one or more tag bindings from a target.
 | 201 | File uploaded successfully | **application/json**: [FileWithSignedUrl](#filewithsignedurl)<br> |
 | 400 | Bad Request | **application/json**: [FileExtensionBlockedError](#fileextensionblockederror)<br>[RemoteFileAccessDeniedError](#remotefileaccessdeniederror)<br>[RemoteFileInvalidUrlError](#remotefileinvalidurlerror)<br>[RemoteFileUrlBlockedError](#remotefileurlblockederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [RemoteFileNotFoundError](#remotefilenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[RemoteFileNotFoundError](#remotefilenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [FileTooLargeError](#filetoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedFileTypeError](#unsupportedfiletypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 502 | Bad Gateway | **application/json**: [RemoteFileInvalidResponseError](#remotefileinvalidresponseerror)<br>[RemoteFileUnavailableError](#remotefileunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -16666,10 +16751,10 @@ Returns the site configuration for the application including theme, icons, and t
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success | **audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
-| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportTextToSpeechError](#providernotsupporttexttospeecherror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 200 | Success | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
+| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /trial-apps/{app_id}/workflows
@@ -16712,6 +16797,7 @@ Returns the site configuration for the application including theme, icons, and t
 | 200 | Success |  |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotWorkflowAppError](#notworkflowapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [RateLimitError](#ratelimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16731,7 +16817,8 @@ Returns the site configuration for the application including theme, icons, and t
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | 400 | Bad Request | **application/json**: [NotWorkflowAppError](#notworkflowapperror)<br>[ErrorResponse](#errorresponse)<br> |
-| 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /trial-models
@@ -16980,6 +17067,22 @@ Returns information about why and where the workflow is paused.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [TenantListResponse](#tenantlistresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [CreateWorkspacePayload](#createworkspacepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Workspace created | **application/json**: [WorkspaceTenantResultResponse](#workspacetenantresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [AccountNotFoundError](#accountnotfounderror)<br>[LimitExceededError](#limitexceedederror)<br>[NotAllowedCreateWorkspaceError](#notallowedcreateworkspaceerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ActiveWorkspaceAlreadyExistsError](#activeworkspacealreadyexistserror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/activate
@@ -18529,6 +18632,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Model updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/model-providers/{provider}/models/credentials
@@ -22264,6 +22368,32 @@ This email account has been deleted within the past 30 days and is temporarily u
 | link | string |  | No |
 | provider | string |  | Yes |
 
+#### AccountMcpConnectionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| expires_at | string | Ends unless the agent refreshes before then | Yes |
+| id | string |  | Yes |
+| last_used_at | string |  | No |
+| name | string | The agent's name when it signed in | Yes |
+| scopes | [ string ] |  | Yes |
+| workspace_id | string | Absent: every workspace of the account | Yes |
+
+#### AccountMcpConnectionsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AccountMcpConnectionResponse](#accountmcpconnectionresponse) ] |  | Yes |
+| limit | integer | How many agents the account may have signed in at once | Yes |
+
+#### AccountMcpServerResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| mcp_enabled | boolean | Whether the openapi MCP server is on in this deployment | Yes |
+| mcp_url | string | Where an agent connects to the openapi MCP server | Yes |
+
 #### AccountNotFoundError
 
 Account not found.
@@ -22305,6 +22435,9 @@ Account not link tenant.
 | avatar | string |  | No |
 | avatar_url | string |  | Yes |
 | created_at | integer |  | No |
+| current_workspace_id | string | Identifier of the resolved current normal workspace, or null when none is in scope. | No |
+| current_workspace_member_status | [TenantAccountJoinStatus](#tenantaccountjoinstatus) | Plan-based seat availability in the resolved current workspace ('active' or 'disabled'). Null when no workspace membership is in scope. | No |
+| current_workspace_name | string | Display name of the resolved current normal workspace, or null when none is in scope. | No |
 | email | string |  | Yes |
 | first_workspace_created_at | integer | First owned workspace creation time or migrated legacy Builder baseline; null if neither is recorded. | No |
 | has_owned_tenant | boolean | Whether the Account owns an existing tenant, including archived tenants. Null means unavailable. | No |
@@ -22423,6 +22556,14 @@ FE can show "auto-continuing...".
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | result | string | Operation result | Yes |
+
+#### ActiveWorkspaceAlreadyExistsError
+
+An active workspace already exists for this account.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ActiveWorkspaceAlreadyExistsError |  | An active workspace already exists for this account. |  |
 
 #### AddPlatformContactsRequest
 
@@ -22701,6 +22842,7 @@ default (the config form sends the full desired feature state on save).
 | app_icon_type | string |  | No |
 | app_id | string |  | Yes |
 | app_name | string |  | Yes |
+| app_status | [AppStatus](#appstatus) |  | Yes |
 
 #### AgentAppUpdatePayload
 
@@ -24045,6 +24187,7 @@ Publish the Agent before enabling Web App or API access.
 | app_id | string |  | Yes |
 | app_mode | string |  | Yes |
 | app_name | string |  | Yes |
+| app_status | [AppStatus](#appstatus) |  | Yes |
 | app_updated_at | integer |  | No |
 | node_ids | [ string ] |  | No |
 | workflow_id | string |  | Yes |
@@ -24060,6 +24203,7 @@ Publish the Agent before enabling Web App or API access.
 | app_id | string |  | Yes |
 | app_mode | string |  | Yes |
 | app_name | string |  | Yes |
+| app_status | [AppStatus](#appstatus) |  | Yes |
 | app_updated_at | integer |  | No |
 | node_ids | [ string ] |  | No |
 | workflow_id | string |  | Yes |
@@ -24443,7 +24587,7 @@ Soft lifecycle state for Agent records.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentStatus | string, <br>**Available values:** "active", "archived" | Soft lifecycle state for Agent records. |  |
+| AgentStatus | string, <br>**Available values:** "active", "archived", "disabled" | Soft lifecycle state for Agent records. |  |
 
 #### AgentStrategyEntity
 
@@ -25733,7 +25877,7 @@ Publication state of a Dify app exposed as an MCP server; only ACTIVE servers ac
 | id | string |  | No |
 | metadata_id | string |  | No |
 | name | string |  | Yes |
-| value | string<br>[ string ]<br>integer<br>number |  | No |
+| value | string<br>integer<br>number<br>[ string ] |  | No |
 
 #### AppMetadataConditionResponse
 
@@ -25992,6 +26136,8 @@ The app preview owner is unavailable.
 
 #### AppPartial
 
+Studio app list item including persisted quota status ('normal' or 'disabled').
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | access_mode | [WebAppAccessMode](#webappaccessmode) |  | No |
@@ -26015,6 +26161,7 @@ The app preview owner is unavailable.
 | model_config | [ModelConfigPartial](#modelconfigpartial) |  | No |
 | name | string |  | Yes |
 | permission_keys | [ string ] |  | No |
+| status | [AppStatus](#appstatus) |  | Yes |
 | tags | [ [Tag](#tag) ] |  | No |
 | updated_at | integer |  | No |
 | updated_by | string |  | No |
@@ -26075,6 +26222,104 @@ The app preview owner is unavailable.
 | ---- | ---- | ----------- | -------- |
 | reranking_model_name | string |  | No |
 | reranking_provider_name | string |  | No |
+
+#### AppRetentionAdjustmentAlreadyConfirmedError
+
+This workspace has already confirmed its retention selection for the current plan change.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentAlreadyConfirmedError |  | This workspace has already confirmed its retention selection for the current plan change. |  |
+
+#### AppRetentionAdjustmentExpiredError
+
+The seven-day retention adjustment window has expired.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentExpiredError |  | The seven-day retention adjustment window has expired. |  |
+
+#### AppRetentionAdjustmentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| active_count | integer |  | Yes |
+| adjustment_id | string |  | No |
+| can_confirm | boolean |  | Yes |
+| candidates | [ [AppRetentionCandidateResponse](#appretentioncandidateresponse) ] |  | Yes |
+| confirmed_at | string |  | No |
+| deadline_at | string |  | No |
+| disabled_count | integer |  | Yes |
+| limit | integer |  | Yes |
+| selected_agent_ids | [ string ] |  | Yes |
+| selected_app_ids | [ string ] |  | Yes |
+| status | [AppRetentionViewStatus](#appretentionviewstatus) |  | Yes |
+| total_count | integer |  | Yes |
+| window_started_at | string |  | No |
+
+#### AppRetentionAdjustmentStaleError
+
+This retention adjustment is no longer current. Refresh and try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentStaleError |  | This retention adjustment is no longer current. Refresh and try again. |  |
+
+#### AppRetentionAdjustmentUnavailableError
+
+Retention adjustment is not available because there are no quota-disabled resources.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentUnavailableError |  | Retention adjustment is not available because there are no quota-disabled resources. |  |
+
+#### AppRetentionCandidateResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| enabled | boolean |  | Yes |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | Yes |
+| id | string |  | Yes |
+| kind | [ResourceKind](#resourcekind) |  | Yes |
+| last_run_at | string |  | No |
+| mode | string |  | Yes |
+| name | string |  | Yes |
+| status | string |  | Yes |
+| updated_at | dateTime |  | Yes |
+
+#### AppRetentionSelectionForbiddenError
+
+Only the workspace owner can perform this action.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionSelectionForbiddenError |  | Only the workspace owner can perform this action. |  |
+
+#### AppRetentionSelectionInvalidError
+
+The submitted retention selection contains invalid, duplicate, or out-of-scope resources.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionSelectionInvalidError |  | The submitted retention selection contains invalid, duplicate, or out-of-scope resources. |  |
+
+#### AppRetentionSelectionLimitExceededError
+
+The submitted retention selection exceeds the current workspace app limit.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionSelectionLimitExceededError |  | The submitted retention selection exceeds the current workspace app limit. |  |
+
+#### AppRetentionViewStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionViewStatus | string, <br>**Available values:** "confirmed", "expired", "open", "unavailable" |  |  |
 
 #### AppRetrievalWeightsPayload
 
@@ -26186,6 +26431,14 @@ The app preview site is unavailable.
 | show_workflow_steps | boolean |  | No |
 | title | string |  | No |
 | use_icon_as_answer_icon | boolean |  | No |
+
+#### AppStatus
+
+App Status Enum
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppStatus | string, <br>**Available values:** "disabled", "normal" | App Status Enum |  |
 
 #### AppSuggestedQuestionsAfterAnswerDisabledError
 
@@ -27078,6 +27331,12 @@ Create child chunk index failed: {message}
 | ---- | ---- | ----------- | -------- |
 | content | string | Child chunk text content. | Yes |
 
+#### ClientKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ClientKind | string, <br>**Available values:** "cimd", "dcr" |  |  |
+
 #### CloudPlan
 
 Enum representing user plan types in the cloud platform.
@@ -27341,6 +27600,14 @@ Enum class for configurate method of provider model.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ConfigurateMethod | string, <br>**Available values:** "customizable-model", "predefined-model" | Enum class for configurate method of provider model. |  |
+
+#### ConfirmAppRetentionAdjustmentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| adjustment_id | string (uuid) | Opaque identifier for the current retention adjustment window | Yes |
+| agent_ids | [ string (uuid) ] | Native Roster Agent IDs to keep active | No |
+| app_ids | [ string (uuid) ] | Ordinary App IDs to keep normal | No |
 
 #### ConflictError
 
@@ -28089,6 +28356,12 @@ Payload for creating a new snippet.
 | input_fields | [ [InputFieldDefinition](#inputfielddefinition) ] |  | No |
 | name | string |  | Yes |
 | type | string, <br>**Available values:** "group", "node", <br>**Default:** node | *Enum:* `"group"`, `"node"` | No |
+
+#### CreateWorkspacePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
 
 #### CreatorUserRole
 
@@ -30291,7 +30564,7 @@ Workflow graph might have been modified, please refresh and resubmit.
 
 #### DslImportWarning
 
-Portable DSL reference that could not be restored in the target workspace.
+Something an import could not carry over as written, such as a reference missing in the target workspace.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -31318,6 +31591,7 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | mode | string |  | Yes |
 | name | string |  | Yes |
 | node_ids | [ string ] |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 
 #### ExternalAgentAssetResponse
 
@@ -32417,6 +32691,20 @@ Response body for reading the latest IM sync run summary.
 | ---- | ---- | ----------- | -------- |
 | run | [IMSyncRun](#imsyncrun) | Latest sync run summary. | Yes |
 
+#### GrantKind
+
+How a connection was made: an OAuth sign-in, or a personal token minted in the Console.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| GrantKind | string, <br>**Available values:** "oauth", "personal" | How a connection was made: an OAuth sign-in, or a personal token minted in the Console. |  |
+
+#### GrantScope
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| GrantScope | string, <br>**Available values:** "knowledge:read", "openapi:read", "openapi:write" |  |  |
+
 #### HitTestingChildChunk
 
 | Name | Type | Description | Required |
@@ -33153,6 +33441,7 @@ Sandbox inspector is unavailable.
 | id | string |  | Yes |
 | mode | [AppMode](#appmode) |  | Yes |
 | name | string |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 | use_icon_as_answer_icon | boolean |  | Yes |
 
 #### InstalledAppListMode
@@ -33592,73 +33881,6 @@ Attributes:
 | conditions | [ [JudgmentCondition](#judgmentcondition) ] |  | No |
 | logical_operator | string, <br>**Available values:** "and", "or", <br>**Default:** and | *Enum:* `"and"`, `"or"` | No |
 
-#### KnowledgeAgentAuthorizationClientResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| kind | [KnowledgeAgentClientKind](#knowledgeagentclientkind) |  | Yes |
-| name | string |  | Yes |
-| redirect_host | string |  | Yes |
-
-#### KnowledgeAgentAuthorizationDecisionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| redirect_to | string |  | Yes |
-
-#### KnowledgeAgentAuthorizationPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| approve | boolean |  | Yes |
-| client_id | string |  | No |
-| code_challenge | string |  | No |
-| code_challenge_method | string |  | No |
-| knowledge_base_ids | [ string ] |  | No |
-| redirect_uri | string |  | No |
-| resource | string |  | No |
-| response_type | string |  | No |
-| scope | string |  | No |
-| state | string |  | No |
-
-#### KnowledgeAgentAuthorizationQuery
-
-The OAuth authorization request the agent opened the consent page with.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| client_id | string |  | No |
-| code_challenge | string |  | No |
-| code_challenge_method | string |  | No |
-| redirect_uri | string |  | No |
-| resource | string |  | No |
-| response_type | string |  | No |
-| scope | string |  | No |
-| state | string |  | No |
-
-#### KnowledgeAgentAuthorizationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_access_enabled | boolean |  | Yes |
-| blocked_knowledge_base_ids | [ string ] |  | Yes |
-| client | [KnowledgeAgentAuthorizationClientResponse](#knowledgeagentauthorizationclientresponse) |  | Yes |
-| scopes | [ string ] |  | Yes |
-| workspace | [KnowledgeAgentAuthorizationWorkspaceResponse](#knowledgeagentauthorizationworkspaceresponse) |  | Yes |
-
-#### KnowledgeAgentAuthorizationWorkspaceResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| name | string |  | Yes |
-
-#### KnowledgeAgentClientKind
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| KnowledgeAgentClientKind | string, <br>**Available values:** "cimd", "dcr" |  |  |
-
 #### KnowledgeAgentGrantAccountResponse
 
 | Name | Type | Description | Required |
@@ -33666,12 +33888,6 @@ The OAuth authorization request the agent opened the consent page with.
 | email | string |  | Yes |
 | id | string |  | Yes |
 | name | string |  | Yes |
-
-#### KnowledgeAgentGrantKind
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| KnowledgeAgentGrantKind | string, <br>**Available values:** "oauth", "personal" |  |  |
 
 #### KnowledgeAgentGrantResponse
 
@@ -33682,7 +33898,7 @@ The OAuth authorization request the agent opened the consent page with.
 | created_at | dateTime |  | Yes |
 | expires_at | string | Absent for a token that never expires | No |
 | id | string |  | Yes |
-| kind | [KnowledgeAgentGrantKind](#knowledgeagentgrantkind) |  | Yes |
+| kind | [GrantKind](#grantkind) |  | Yes |
 | knowledge_base_ids | [ string ] |  | Yes |
 | last_used_at | string |  | No |
 | name | string |  | Yes |
@@ -33732,6 +33948,19 @@ The OAuth authorization request the agent opened the consent page with.
 | ---- | ---- | ----------- | -------- |
 | agent_access_enabled | boolean |  | Yes |
 | grants | [ [KnowledgeAgentGrantResponse](#knowledgeagentgrantresponse) ] |  | Yes |
+
+#### KnowledgeBasesConsentAnswer
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| knowledge_base_ids | [ string ] |  | Yes |
+
+#### KnowledgeBasesConsentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_access_enabled | boolean | The workspace switch | Yes |
+| blocked_knowledge_base_ids | [ string ] | Bases the member can read but agents may not | Yes |
 
 #### KnowledgeChoiceDisabledReason
 
@@ -33799,6 +34028,7 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | knowledgeSpaceId | string |  | Yes |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
@@ -35700,10 +35930,13 @@ granted when the caller holds the dataset permission it maps to (see
 
 #### KnowledgeFSQueryCreatePayload
 
+Public interactive query. Filters narrow one request and confer no permission.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
 | queryImages | [ [KnowledgeFSQueryImageReference](#knowledgefsqueryimagereference) ] |  | No |
@@ -35918,6 +36151,39 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | ---- | ---- | ----------- | -------- |
 | document_id | string |  | Yes |
 | revision | integer |  | Yes |
+
+#### KnowledgeFSRetrievalCustomMetadataCondition
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| comparisonOperator | string, <br>**Available values:** "<", "=", ">", "after", "before", "contains", "empty", "end with", "in", "is", "is not", "not contains", "not empty", "not in", "start with", "≠", "≤", "≥" | *Enum:* `"<"`, `"="`, `">"`, `"after"`, `"before"`, `"contains"`, `"empty"`, `"end with"`, `"in"`, `"is"`, `"is not"`, `"not contains"`, `"not empty"`, `"not in"`, `"start with"`, `"≠"`, `"≤"`, `"≥"` | Yes |
+| fieldType | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| name | string |  | Yes |
+| value | string<br>integer<br>number |  | No |
+
+#### KnowledgeFSRetrievalCustomMetadataFilter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| conditions | [ [KnowledgeFSRetrievalCustomMetadataCondition](#knowledgefsretrievalcustommetadatacondition) ] |  | No |
+| logicalOperator | string, <br>**Available values:** "and", "or", <br>**Default:** and | *Enum:* `"and"`, `"or"` | No |
+
+#### KnowledgeFSRetrievalMetadataFilters
+
+Accept workflow field names and public aliases, emitting only supplied filters on admission.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| createdAfter | string |  | No |
+| createdBefore | string |  | No |
+| customMetadata | [KnowledgeFSRetrievalCustomMetadataFilter](#knowledgefsretrievalcustommetadatafilter) |  | No |
+| documentTypes | [ string ] |  | No |
+| entities | [ string ] |  | No |
+| freshnessStatuses | [ string ] |  | No |
+| languages | [ string ] |  | No |
+| nodeKinds | [ string, <br>**Available values:** "chunk", "image", "section", "summary", "table" ] |  | No |
+| sourceIds | [ string ] |  | No |
+| tags | [ string ] |  | No |
 
 #### KnowledgeFSRetrievalMode
 
@@ -37790,6 +38056,85 @@ The API key limit has been reached.
 | ---- | ---- | ----------- | -------- |
 | MaxKeysExceededError |  | The API key limit has been reached. |  |
 
+#### McpAuthorizationClientResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| kind | [ClientKind](#clientkind) |  | Yes |
+| name | string |  | Yes |
+| redirect_host | string |  | Yes |
+
+#### McpAuthorizationDecisionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| redirect_to | string |  | Yes |
+
+#### McpAuthorizationPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| approve | boolean |  | Yes |
+| client_id | string |  | No |
+| code_challenge | string |  | No |
+| code_challenge_method | string |  | No |
+| knowledge_bases | [KnowledgeBasesConsentAnswer](#knowledgebasesconsentanswer) | Required by the knowledge server, refused by every other | No |
+| reach | [Reach](#reach) | Absent: this workspace | No |
+| redirect_uri | string |  | No |
+| resource | string |  | No |
+| response_type | string |  | No |
+| scope | string |  | No |
+| scopes | [ string ] | Absent: the server's least access | No |
+| state | string |  | No |
+| workspace_id | string | The workspace the page showed; refused unless it is still the active one | Yes |
+
+#### McpAuthorizationQuery
+
+The OAuth authorization request the agent opened the consent page with.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_id | string |  | No |
+| code_challenge | string |  | No |
+| code_challenge_method | string |  | No |
+| redirect_uri | string |  | No |
+| resource | string |  | No |
+| response_type | string |  | No |
+| scope | string |  | No |
+| state | string |  | No |
+
+#### McpAuthorizationResourceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| path | string |  | Yes |
+| scopes | [ [GrantScope](#grantscope) ] | From least to most access | Yes |
+
+#### McpAuthorizationResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client | [McpAuthorizationClientResponse](#mcpauthorizationclientresponse) |  | Yes |
+| form | [McpConsentFormResponse](#mcpconsentformresponse) |  | Yes |
+| knowledge_bases | [KnowledgeBasesConsentResponse](#knowledgebasesconsentresponse) | The knowledge server's own field; null for other servers | Yes |
+| resource | [McpAuthorizationResourceResponse](#mcpauthorizationresourceresponse) | The MCP server the agent asks to connect to | Yes |
+| scopes | [ [GrantScope](#grantscope) ] | The scopes the agent asked for | Yes |
+| workspace | [McpAuthorizationWorkspaceResponse](#mcpauthorizationworkspaceresponse) |  | Yes |
+
+#### McpAuthorizationWorkspaceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+
+#### McpConsentFormResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| reaches | [ [Reach](#reach) ] | The first is the default; one alone is not a choice | Yes |
+
 #### MemberActionResponse
 
 | Name | Type | Description | Required |
@@ -38174,6 +38519,7 @@ Enum class for llm feature.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | configs | [ [ModelLoadBalancingConfigResponse](#modelloadbalancingconfigresponse) ] |  | Yes |
+| effective_enabled | boolean |  | Yes |
 | enabled | boolean |  | Yes |
 
 #### ModelParameterRuleListResponse
@@ -38395,6 +38741,7 @@ Network access groups are not available for this workspace.
 | id | string |  | Yes |
 | mode | string |  | Yes |
 | name | string |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 
 #### NetworkAccessGroupBoundError
 
@@ -40681,22 +41028,6 @@ No valid model provider credentials found. Please go to Settings -> Model Provid
 | ---- | ---- | ----------- | -------- |
 | ProviderNotInitializeError |  | No valid model provider credentials found. Please go to Settings -> Model Provider to complete your provider credentials. |  |
 
-#### ProviderNotSupportSpeechToTextError
-
-Provider not support speech to text.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ProviderNotSupportSpeechToTextError |  | Provider not support speech to text. |  |
-
-#### ProviderNotSupportTextToSpeechError
-
-Provider does not support text to speech.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ProviderNotSupportTextToSpeechError |  | Provider does not support text to speech. |  |
-
 #### ProviderQuery
 
 | Name | Type | Description | Required |
@@ -41001,6 +41332,14 @@ Rate Limit Error
 | ---- | ---- | ----------- | -------- |
 | RateLimitError |  | Rate Limit Error |  |
 
+#### Reach
+
+Which workspaces a connection covers.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| Reach | string, <br>**Available values:** "all", "workspace" | Which workspaces a connection covers. |  |
+
 #### ReasoningChunkStreamResponseData
 
 Data entity
@@ -41032,6 +41371,7 @@ Data entity
 | mode | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | *Enum:* `"advanced-chat"`, `"agent-chat"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
 | name | string |  | Yes |
 | permission_keys | [ string ] |  | No |
+| status | [AppStatus](#appstatus) |  | Yes |
 | updated_at | integer |  | Yes |
 
 #### RecommendedAgentExportQuery
@@ -41162,6 +41502,7 @@ A configured credential whose stored value is omitted.
 | id | string |  | Yes |
 | mode | [AppMode](#appmode) |  | Yes |
 | name | string |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 
 #### RemoteFileAccessDeniedError
 
@@ -41434,6 +41775,14 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | ---- | ---- | ----------- | -------- |
 | name | string |  | Yes |
 | resources | [ [ResourceAccessTokenResourcePayload](#resourceaccesstokenresourcepayload) ] |  | Yes |
+
+#### ResourceKind
+
+The two resource kinds counted against the Apps quota.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ResourceKind | string, <br>**Available values:** "agent", "app" | The two resource kinds counted against the Apps quota. |  |
 
 #### ResourceOption
 
@@ -43133,6 +43482,7 @@ Plan-based seat availability, independent of role and account or tenant lifecycl
 | current | boolean |  | Yes |
 | id | string |  | Yes |
 | last_opened_at | integer |  | No |
+| member_status | [TenantAccountJoinStatus](#tenantaccountjoinstatus) | Plan-based seat availability for the current account in this workspace ('active' or 'disabled'). | No |
 | name | string |  | No |
 | plan | [CloudPlan](#cloudplan) |  | No |
 | status | string |  | No |
@@ -43282,7 +43632,7 @@ Data entity
 | message_id | string | Message ID. Takes priority over `text` when both are provided. | No |
 | streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
 | text | string | Speech content to convert. | No |
-| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. Omit to use the app's configured voice when available; that value is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
+| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. TTS must be enabled. Omit the voice or send an empty string to use the app's configured voice. The configured voice is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
 
 #### TextToSpeechPayload
 
@@ -43542,6 +43892,7 @@ removes TOOLS_SELECTOR from PluginParameterType
 | type | [ToolProviderType](#toolprovidertype) |  | Yes |
 | updated_at | integer |  | No |
 | workflow_app_id | string | The app id of the workflow tool | No |
+| workflow_app_status | [AppStatus](#appstatus) | The app status of the workflow tool | No |
 
 #### ToolProviderCredentialApiEntity
 
@@ -44634,6 +44985,14 @@ Web App login is temporarily unavailable. Please retry.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | WebLoginUnavailableError |  | Web App login is temporarily unavailable. Please retry. |  |
+
+#### WebappDisabledError
+
+App unavailable
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebappDisabledError |  | App unavailable |  |
 
 #### WebhookTriggerNotFoundError
 
@@ -46289,6 +46648,7 @@ Data entity
 | synced | boolean |  | Yes |
 | tool | [ToolApiEntity](#toolapientity) |  | Yes |
 | workflow_app_id | string |  | Yes |
+| workflow_app_status | [AppStatus](#appstatus) |  | Yes |
 | workflow_tool_id | string |  | Yes |
 
 #### WorkflowToolGetQuery

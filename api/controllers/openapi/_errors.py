@@ -36,6 +36,7 @@ from werkzeug.exceptions import HTTPException
 
 from controllers.openapi._models import Hint
 from libs.external_api import http_status_message
+from services.workflow_test_credentials import TestCredentialNotReadyError, TestCredentialStatus
 
 REQUEST_VALIDATION_FAILED: Final = "Request validation failed"
 
@@ -69,6 +70,7 @@ class OpenApiErrorCode(StrEnum):
     # classes raised on the openapi surface)
     APP_UNAVAILABLE = "app_unavailable"
     AGENT_NOT_PUBLISHED = "agent_not_published"
+    APP_NOT_PUBLISHED = "app_not_published"
     CONVERSATION_COMPLETED = "conversation_completed"
     PROVIDER_NOT_INITIALIZE = "provider_not_initialize"
     PROVIDER_QUOTA_EXCEEDED = "provider_quota_exceeded"
@@ -429,6 +431,13 @@ class RequestOverRouteLimits(OpenApiError):  # noqa: N818
     description = "Request is over this route's limits"
 
 
+class AppNotPublished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_NOT_PUBLISHED
+    description = "This app has never been published, so it has no version to run."
+    hint = "Publish the draft with publish.console_app, or test the draft with the test.console_app op for its mode."
+
+
 class RunNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.RUN_NOT_FOUND
@@ -636,6 +645,21 @@ class TestCredentialsNotReady(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.TEST_CREDENTIALS_NOT_READY
     description = "Every EndUser tool node needs a ready test credential before a draft test can run."
     hint = "Choose a test credential for each listed node in the Dify console draft, then retest."
+
+    @classmethod
+    def listing(cls, error: TestCredentialNotReadyError) -> "TestCredentialsNotReady":
+        """One detail per node whose test credential is not connected."""
+        return cls(
+            details=[
+                ErrorDetail(
+                    type=state.status,
+                    loc=["credentials", state.node_id],
+                    msg=f"Test credential is {state.status}.",
+                )
+                for state in error.result.credentials
+                if state.status is not TestCredentialStatus.CONNECTED
+            ]
+        )
 
 
 class EndUserAuthInTriggerWorkflow(OpenApiError):  # noqa: N818

@@ -14,13 +14,13 @@ import { DrawerPayloadDemo } from './demos/payload'
 
 ## Usage guidelines
 
-- Use `Drawer` for a side panel or bottom sheet that follows the drawer model: it slides in from an edge and the user can swipe it away. A centered modal task uses `Dialog`.
-- Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height side panels, and `DrawerPopup` styles each direction from `data-swipe-direction`.
+- Use `Drawer` when the panel needs gestures: the user swipes it away or drags it between snap points, as with a bottom sheet or mobile navigation. A panel that slides in from a screen edge without gestures is a positioned `Dialog`.
+- Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height panels, and `DrawerPopup` styles each direction from `data-swipe-direction`.
 - Compose `DrawerPortal`, `DrawerBackdrop`, `DrawerViewport` and `DrawerPopup` explicitly. Put the panel's content in `DrawerContent`, which scrolls and lets mouse users select text without starting a swipe.
 - Every drawer has a `DrawerTitle`, which names it. Add a `DrawerDescription` when a sentence of context helps.
-- `DrawerClose` is unstyled. Compose it with `IconButton` and an `aria-label` for the corner close icon of a side panel, or with `Button` for a footer action. A bottom sheet with a handle needs no visible close icon; keep a visually hidden `DrawerClose` so screen reader users, who cannot swipe, still have a way out.
+- `DrawerClose` is unstyled. Compose it with `IconButton` and an `aria-label` for the corner close icon of a side drawer, or with `Button` for a footer action. A bottom sheet with a handle needs no visible close icon; keep a visually hidden `DrawerClose` so screen reader users, who cannot swipe, still have a way out.
 - Use `DrawerTrigger` under the root for a dedicated button. Items of a list open one drawer at the list by passing `payload`; a trigger outside the root connects through `createDrawerHandle`, and controlled `open` is for open state another owner must observe.
-- Set `modal={false}` for a panel the user works beside, such as a detail view next to the page. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
+- Set `modal={false}` when the page behind the drawer stays usable while it is open. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
 
 ## Anatomy
 

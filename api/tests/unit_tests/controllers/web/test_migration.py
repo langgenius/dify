@@ -33,6 +33,8 @@ from core.app.app_config.entities import (
 )
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
 from core.app.entities.app_invoke_entities import InvokeFrom as AppInvokeFrom
+from enums import WebAppAccessMode
+from extensions.ext_application_services import build_webapp_access
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.passport import PassportService
 from models.account import Account, AccountStatus
@@ -48,6 +50,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.web_migration_repository import WebMigrationRepository
 from repositories.web_passport_repository import WebPassportRepository
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.app_task_service import AppTaskControlService
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionConflictError
@@ -58,7 +61,7 @@ from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService
 from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_migration_service import WebMigrationService
-from services.web_passport_gateways import DeploymentWebPassportAuthGateway, PassportTokenGateway
+from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebAppAuthType, WebPassportService
 from services.webapp_access_query_service import WebAppQuotaDisabledError
 from tests.helpers.end_user_api_key import PROVIDER
@@ -72,7 +75,7 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 class MigrationServices:
     connection_selections: ConnectionSelectionService
     web_identity: WebIdentityService
-    web_passport: WebPassportService
+    web_passport: WebPassportService[tuple[App, EndUser]]
     end_user_connections: ConnectionService
     web_migration: WebMigrationService
     web_login_handoff: WebLoginHandoffService
@@ -183,14 +186,12 @@ def harness(
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     identity = WebIdentityService(accounts=accounts, allow_console_login=True, allow_webapp_login=False)
     tokens = PassportTokenGateway(passport=signer)
+    repository = WebPassportRepository(session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4()))
     passports = WebPassportService(
-        passports=WebPassportRepository(
-            session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())
-        ),
-        auth=DeploymentWebPassportAuthGateway(
+        passports=repository,
+        auth=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
             webapp_auth_enabled=False,
-            get_app_access_mode=lambda _: pytest.fail("No Cloud App ACL"),
-            is_user_allowed=lambda _user, _app: pytest.fail("No Cloud App ACL"),
         ),
         tokens=tokens,
         identities=identity,
@@ -213,9 +214,7 @@ def harness(
         web_login_handoff=WebLoginHandoffService(
             grants=RedisWebLoginGrantStore(redis=redis_client),
             onboarding=accounts,
-            apps=WebPassportRepository(
-                session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())
-            ),
+            apps=repository,
             identities=identity,
             tokens=tokens,
             enabled=True,
@@ -226,7 +225,6 @@ def harness(
     )
     for module in (wraps, migration, connections, passport, console_login):
         monkeypatch.setattr(module, "application_services", lambda: services)
-    monkeypatch.setattr(wraps.SystemFeatureService, "is_webapp_auth_enabled", lambda: False)
     monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
     guest_token = passports.issue(WebPassportRequest(oauth.app_code, guest_session, None)).access_token
     app = Flask(__name__)
@@ -801,10 +799,10 @@ def test_discovery_and_batch_claim_are_scoped_across_apps(
         patch.setattr(auth, "is_webapp_auth_enabled", lambda: True)
         patch.setattr(
             auth,
-            "get_app_auth_type",
-            lambda app_id: WebAppAuthType.PUBLIC if app_id == base.context.app_id else WebAppAuthType.INTERNAL,
+            "get_configured_access_mode",
+            lambda app_id: WebAppAccessMode.PUBLIC if app_id == base.context.app_id else WebAppAccessMode.PRIVATE,
         )
-        patch.setattr(auth, "is_account_allowed", lambda _app, _account: False)
+        patch.setattr(auth, "is_user_allowed", lambda **_kwargs: False)
         response = harness.client.post(
             "/api/migration/claim",
             headers={"Authorization": f"Bearer {harness.proof}"},
@@ -1075,8 +1073,14 @@ def test_batch_claim_preserves_enterprise_app_admission(
     selected = base.service.create_api_key(base.context, base.command())
     auth = harness.services.web_passport._auth
     monkeypatch.setattr(auth, "is_webapp_auth_enabled", lambda: True)
-    monkeypatch.setattr(auth, "get_app_auth_type", lambda _app: auth_type)
-    monkeypatch.setattr(auth, "is_account_allowed", lambda _app, _account: False)
+    monkeypatch.setattr(
+        auth,
+        "get_configured_access_mode",
+        lambda **_kwargs: (
+            WebAppAccessMode.PRIVATE if auth_type == WebAppAuthType.INTERNAL else WebAppAccessMode.SSO_VERIFIED
+        ),
+    )
+    monkeypatch.setattr(auth, "is_user_allowed", lambda **_kwargs: False)
     response = harness.claim()
     assert response.status_code == 400
     assert response.get_json()["code"] == "connection_claim_preflight_failed"
@@ -1282,6 +1286,7 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
     from models.model import Message, MessageFeedback
     from models.web import PinnedConversation, SavedMessage
     from models.workflow import WorkflowRun
+    from repositories.app.audio import speech_source
     from repositories.conversation_access import (
         ConversationAccessDeniedError,
         may_read_conversation_run,
@@ -1290,8 +1295,6 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
     from repositories.conversation_variable_repository import ConversationVariableRepository
     from repositories.message_repository import MessageRepository
     from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
-    from services.app_ref_service import AppRef, MessageRef
-    from services.audio_service import AudioService
     from services.conversation_service import ConversationService
     from services.entities.conversation_entities import EndUserConversationRef
     from services.entities.message_entities import MessageEndUser
@@ -1359,15 +1362,19 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
                 message_id=message_id,
             )
         assert (
-            AudioService._get_message_by_ref(
-                session, MessageRef(AppRef(app.tenant_id, app.id), message_id, end_user_id=account.id, is_web_app=True)
-            )
-            is not None
+            speech_source(
+                session, app=app, actor=MessageEndUser(account.id, is_web_app=True), message_id=message_id
+            ).message_answer
+            == "original"
         )
         assert (
-            AudioService._get_message_by_ref(
-                session, MessageRef(AppRef(app.tenant_id, app.id), message_id, end_user_id=guest.id, is_web_app=True)
-            )
+            speech_source(
+                session, app=app, actor=MessageEndUser(guest.id, is_web_app=True), message_id=message_id
+            ).message_answer
+            is None
+        )
+        assert (
+            speech_source(session, app=app, actor=MessageEndUser(account.id), message_id=message_id).message_answer
             is None
         )
         assert may_read_conversation_run(

@@ -12,8 +12,9 @@ from sqlalchemy import select
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from controllers.common.access_response import MISSING_BEARER_MESSAGE
-from controllers.common.errors import UnauthorizedError
+from controllers.common.errors import InvalidArgumentError, UnauthorizedError
 from controllers.common.resource_access_token_errors import resource_access_token_errors
+from controllers.service_api.app import error as http_errors
 from controllers.service_api.schema import (
     USER_FETCH_FROM_ATTR,
     USER_FORM_PARAM,
@@ -33,9 +34,18 @@ from services.api_token_service import (
     fetch_token_with_single_flight,
     record_token_usage,
 )
-from services.app_definition_query_service import AppExecutionUnavailableError, ServiceApiEndUserAuthError
+from services.app_definition_query_service import (
+    AppDefinitionUnavailableError,
+    AppExecutionUnavailableError,
+    ServiceApiAppRecord,
+    ServiceApiEndUserAuthError,
+)
 from services.app_service import AppService
+from services.auth.api_key_contracts import ServiceApiCredential
 from services.auth.resource_access_token_contracts import is_resource_access_token
+from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
+from services.errors.app_model_config import AppModelConfigBrokenError
+from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -91,6 +101,23 @@ def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg
     )
 
 
+def resolve_service_api_app_token() -> tuple[str | None, str | None, ServiceApiCredential]:
+    """Resolve one app scope for either token family, including older keys without a tenant."""
+    auth_token = peek_service_api_bearer_token()
+    if auth_token and is_resource_access_token(auth_token):
+        grant = application_services().resource_access_tokens.resolve_app_for_service_api(
+            token=auth_token,
+            requested_app_id=request.headers.get("X-Dify-App-ID"),
+        )
+        return (
+            grant.tenant_id,
+            next(iter(grant.app_ids)),
+            ServiceApiCredential(token_id=grant.token_id, is_resource_token=True),
+        )
+    token = validate_and_get_api_token("app")
+    return token.tenant_id, token.app_id, ServiceApiCredential(token_id=token.id, is_resource_token=False)
+
+
 @overload
 def validate_app_token[**P, R](view: Callable[P, R]) -> Callable[P, R]: ...
 
@@ -107,21 +134,19 @@ def validate_app_token[**P, R](
     def decorator(view_func: Callable[P, R]) -> Callable[P, R]:
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
-            auth_token = peek_service_api_bearer_token()
-            if auth_token and is_resource_access_token(auth_token):
-                with resource_access_token_errors():
-                    grant = application_services().resource_access_tokens.resolve_app_for_service_api(
-                        token=auth_token,
-                        requested_app_id=request.headers.get("X-Dify-App-ID"),
-                    )
-                app_model = AppService.get_app_in_workspace(
-                    tenant_id=grant.tenant_id,
-                    app_id=next(iter(grant.app_ids)),
-                    session=db.session(),
-                )
-            else:
-                api_token = validate_and_get_api_token("app")
-                app_model = AppService.get_app_by_id(api_token.app_id, session=db.session())
+            with resource_access_token_errors():
+                tenant_id, app_id, credential = resolve_service_api_app_token()
+            session = db.session()
+            with session.no_autoflush:
+                try:
+                    if tenant_id is not None and app_id is not None:
+                        app_model = AppService.get_app_in_workspace(tenant_id=tenant_id, app_id=app_id, session=session)
+                    else:
+                        app_model = AppService.get_app_by_id(app_id, session=session)
+                except ValueError:
+                    # ORM-backed handlers load the entire App. Historical enum values can
+                    # fail decoding before the status check and must stay out of HTTP and logs.
+                    raise Forbidden("The app's status is abnormal.") from None
             if not app_model:
                 raise Forbidden("The app no longer exists.")
 
@@ -143,9 +168,10 @@ def validate_app_token[**P, R](
                 # End-user provisioning and the handler open their own sessions; the
                 # request-scoped session must not keep a pooled connection across them.
                 _release_request_session_connection()
-                kwargs["end_user"] = resolve_service_api_end_user(
+                kwargs["end_user"], _, _ = resolve_service_api_end_user(
                     tenant_id=app_model.tenant_id,
                     app_id=app_model.id,
+                    credential=credential,
                     fetch_user_arg=fetch_user_arg,
                 )
             else:
@@ -208,34 +234,80 @@ def _release_request_session_connection() -> None:
         session.expire_on_commit = expire_on_commit
 
 
-def resolve_service_api_end_user(*, tenant_id: str, app_id: str, fetch_user_arg: FetchUserArg) -> EndUser:
-    """Resolve an admitted app's API user only when its publication permits impersonation.
+def resolve_service_api_end_user[M](
+    *,
+    tenant_id: str | None,
+    app_id: str | None,
+    credential: ServiceApiCredential,
+    fetch_user_arg: FetchUserArg,
+    parse: Callable[[], M] | None = None,
+) -> tuple[EndUser, M | None, ServiceApiAppRecord]:
+    """Run policy before reading input and finish validation before provisioning.
 
-    Both admission paths reject personal tool authentication with 403 before
-    parsing user input, provisioning an EndUser, or updating Flask login state.
-    On success, retain the existing user parsing, provisioning and login behavior.
+    A workflow can be republished during a slow upload. Reauthorize it after
+    parsing and bind later configuration reads to the checked publication.
     """
-    services = application_services()
-    try:
-        services.app_definitions.require_service_api_end_user_access(tenant_id, app_id)
-    except ServiceApiEndUserAuthError as error:
-        raise Forbidden(str(error)) from error
-
-    user_id = None
+    app = admit_service_api_app(
+        tenant_id=tenant_id, app_id=app_id, for_end_user=True, credential=credential if parse is not None else None
+    )
     match fetch_user_arg.fetch_from:
         case WhereisUserArg.QUERY:
             user_id = request.args.get("user")
         case WhereisUserArg.JSON:
-            user_id = request.get_json().get("user")
+            body = request.get_json()
+            if not isinstance(body, dict):
+                raise InvalidArgumentError("Expected a JSON object.")
+            user_id = body.get("user")
+            if parse is not None and "user" in body and not isinstance(user_id, str):
+                raise InvalidArgumentError("Expected a string user identifier.")
         case WhereisUserArg.FORM:
             user_id = request.form.get("user")
 
     if not user_id and fetch_user_arg.required:
         raise ValueError("Arg user must be provided.")
-    if user_id:
-        user_id = str(user_id)
+    payload = parse() if parse is not None else None
+    if parse is not None:
+        app = admit_service_api_app(
+            tenant_id=app.tenant_id, app_id=app.app_id, for_end_user=True, credential=credential
+        )
+    end_user = provision_service_api_end_user(
+        tenant_id=app.tenant_id, app_id=app.app_id, user_id=str(user_id) if user_id else None
+    )
+    return end_user, payload, app
 
-    end_user = services.app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
+
+def admit_service_api_app(
+    *,
+    tenant_id: str | None,
+    app_id: str | None,
+    for_end_user: bool = False,
+    credential: ServiceApiCredential | None = None,
+) -> ServiceApiAppRecord:
+    try:
+        return application_services().app_definitions.get_service_api_app(
+            app_id, tenant_id=tenant_id, for_end_user=for_end_user, credential=credential
+        )
+    except AppModelConfigBrokenError:
+        raise http_errors.AppUnavailableError() from None
+    except AppExecutionUnavailableError as error:
+        raise http_errors.AppAbnormalStatusError() from error
+    except AppDefinitionUnavailableError as error:
+        raise http_errors.AppNotFoundError() from error
+    except AppAbnormalStatusError as error:
+        raise http_errors.AppAbnormalStatusError() from error
+    except AppApiDisabledError as error:
+        raise http_errors.AppApiDisabledError() from error
+    except WorkspaceNotFoundError as error:
+        raise http_errors.WorkspaceNotFoundError() from error
+    except WorkspaceArchivedError as error:
+        raise http_errors.WorkspaceArchivedError() from error
+    except ServiceApiEndUserAuthError as error:
+        raise Forbidden(str(error)) from error
+
+
+def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str | None) -> EndUser:
+    """Provision and attach the caller only after policy and input validation succeed."""
+    end_user = application_services().app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
     current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore
     user_logged_in.send(current_app._get_current_object(), user=end_user)  # type: ignore
     return end_user

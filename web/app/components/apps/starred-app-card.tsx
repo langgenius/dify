@@ -102,9 +102,16 @@ export const StarredAppCard = memo(
             {app.name}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
-            {publishStatusId && <AppPublishStatus id={publishStatusId} />}
-            {publishStatusId && (app.author_name || editTimeText) && <span aria-hidden>·</span>}
-            {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
+            {app.author_name && (
+              <span
+                className={cn(
+                  'max-w-full shrink-0 truncate',
+                  editTimeText && '[@media(hover:none)]:max-w-1/2',
+                )}
+              >
+                {app.author_name}
+              </span>
+            )}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
           </div>
@@ -122,6 +129,7 @@ export const StarredAppCard = memo(
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
+        {publishStatusId && <AppPublishStatus id={publishStatusId} />}
         {isLocked ? (
           <AppCardInteractions
             app={app}
@@ -135,6 +143,7 @@ export const StarredAppCard = memo(
               className={cn(
                 cardClassName,
                 'pe-10 text-start opacity-60 focus-visible:-outline-offset-2',
+                publishStatusId && '[@media(hover:none)]:pe-22',
               )}
             >
               {cardContent}
@@ -167,7 +176,11 @@ export const StarredAppCard = memo(
               aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cn(cardClassName, 'outline-hidden')}
+              className={cn(
+                cardClassName,
+                'outline-hidden',
+                publishStatusId && '[@media(hover:none)]:pe-22',
+              )}
               {...intentHandlers}
             >
               {cardContent}
@@ -177,7 +190,10 @@ export const StarredAppCard = memo(
         {isLocked && (
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-e-3 bottom-3 i-ri-lock-line size-4 text-text-tertiary"
+            className={cn(
+              'pointer-events-none absolute inset-e-3 bottom-3 i-ri-lock-line size-4 text-text-tertiary',
+              publishStatusId && '[@media(hover:none)]:inset-e-13',
+            )}
           />
         )}
       </li>

@@ -967,13 +967,13 @@ def test_item_admission_precedes_management_actions_and_preserves_errors(
 
 
 @pytest.mark.parametrize(("method", "item"), [("GET", False), ("GET", True), ("PATCH", True)])
-def test_management_dependency_failure_preserves_cause_and_request_context(
+def test_management_dependency_failure_redacts_cause_and_preserves_request_context(
     management: _Management,
     caplog: pytest.LogCaptureFixture,
     method: str,
     item: bool,
 ) -> None:
-    """Given a failed management dependency, retain its exception and log the request identifiers."""
+    """Log request identifiers without exposing the upstream response or exception chain."""
     failure = WebAppAccessUnavailableError("private upstream response containing credentials")
     if item:
         management.harness.state.permission_error = failure
@@ -1003,12 +1003,12 @@ def test_management_dependency_failure_preserves_cause_and_request_context(
     assert "WWW-Authenticate" not in response.headers
     assert "private upstream" not in response.get_data(as_text=True)
     assert len(exceptions) == 1
-    assert exceptions[0].__cause__ is failure
+    assert exceptions[0].__cause__ is None
+    assert "private upstream" not in caplog.text
     management.assert_sessions_closed()
     records = [record for record in caplog.records if record.name.startswith("controllers.console.explore.")]
     assert len(records) == 1
-    assert isinstance(records[0].exc_info, tuple)
-    assert records[0].exc_info[1] is failure
+    assert records[0].exc_info is None
     assert management.harness.installed_app.tenant_id in records[0].getMessage()
     assert management.harness.account.id in records[0].getMessage()
     assert "request-1" in records[0].getMessage()

@@ -57,6 +57,12 @@ When Web App auth is disabled, omitting an app reference SHALL return `public`, 
 - **WHEN** a caller queries permission without an internal authenticated Passport or for an unpermitted user
 - **THEN** an unauthenticated caller is rejected as requiring Web App authentication and an unpermitted user receives `result: false`
 
+#### Scenario: EE - Invalid access policy responses cannot grant access
+
+- **GIVEN** a Web App requires Enterprise access checks
+- **WHEN** the access mode is unknown, a required permission decision is missing or non-boolean, or the SSO update time is invalid or lacks a time zone
+- **THEN** access remains blocked and the caller learns that access verification is unavailable without receiving internal diagnostics
+
 ### Requirement: Issue standard and Enterprise Web App Passports
 
 Standard Passport issuance SHALL require an active, published, site-enabled app matching the app code and return uncached credentials. When Web App auth is disabled or the app is `public`, it SHALL resolve an existing non-account browser end user for the supplied session identifier or create an anonymous one. When auth is enabled on a non-public app, it SHALL require a valid login token matching `internal` or `external` auth type and permitted access.
@@ -88,6 +94,13 @@ Account (`end_user`) Passport issuance (forbidden if disabled) SHALL require an 
 - **GIVEN** an Account-enabled deployment with Web App authentication enabled and an `sso_verified` app
 - **WHEN** an Account requests an `end_user` Passport on the `sso_verified` app
 - **THEN** the request is rejected as requiring external login
+
+#### Scenario: EE - Account Passport requires an explicit decision for restricted apps
+
+- **GIVEN** an Account requests a Passport for a restricted app
+- **WHEN** the app requires internal login
+- **THEN** issuance requires explicit permission for that Account and app
+- **AND** a missing or invalid access policy prevents issuance without exposing diagnostic details
 
 ### Requirement: Authenticate Web App users and report login status
 

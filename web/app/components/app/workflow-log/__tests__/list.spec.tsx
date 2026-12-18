@@ -283,7 +283,7 @@ describe('WorkflowAppLogList', () => {
         } else {
           await user.click(screen.getAllByRole('row')[2]!)
         }
-        const dialog = await screen.findByRole('dialog')
+        const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.workflowTitle' })
         await user.click(within(dialog).getByRole('tab', { name: 'runLog.tracing' }))
         expect(await within(dialog).findByText('Execution for run-1')).toBeInTheDocument()
         expect(fetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'test-app-id' }, 'run-1')

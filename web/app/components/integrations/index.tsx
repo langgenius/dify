@@ -383,7 +383,7 @@ export default function IntegrationsPage({
             </span>
           </DrawerTrigger>
           <DrawerPortal>
-            <DrawerBackdrop className="fixed" />
+            <DrawerBackdrop />
             <DrawerViewport>
               <DrawerPopup className="data-[swipe-direction=left]:w-80 data-[swipe-direction=left]:max-w-full">
                 <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">

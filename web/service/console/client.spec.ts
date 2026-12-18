@@ -5,7 +5,7 @@ import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.
 import type { MutationFunctionContext, QueryFunctionContext } from '@tanstack/react-query'
 import type { consoleQuery as ConsoleQuery } from '@/service/console'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createDeferred } from '@/test/deferred'
@@ -385,7 +385,7 @@ describe('consoleQuery transport context', () => {
     expect(outgoing.url).toContain('/agent/agent-1/text-to-audio')
     expect(outgoing.method).toBe('POST')
     expect(await outgoing.json()).toEqual({ text: 'Preview this voice', voice: 'echo' })
-    expect(audio).toBeInstanceOf(Blob)
+    assert(audio instanceof Blob)
     expect(audio.type).toBe('audio/wav')
     expect(new Uint8Array(await audio.arrayBuffer())).toEqual(bytes)
   })

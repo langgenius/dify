@@ -1,6 +1,7 @@
 """Trial execution admission for handlers using a detached app reference."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from functools import wraps
 from typing import Concatenate
 
@@ -29,6 +30,21 @@ def trial_feature_enable[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return document_errors(decorated, TrialAppFeatureDisabledError)
 
 
+@contextmanager
+def trial_access_errors() -> Generator[None]:
+    """Keep unavailable resources private and expose trial allowance failures from reads or reservations."""
+    try:
+        yield
+    except AppExecutionUnavailableError as error:
+        raise AppNotFoundError() from error
+    except AppDefinitionUnavailableError as error:
+        raise AppUnavailableError() from error
+    except TrialAppUnavailableError as error:
+        raise TrialAppNotAllowed() from error
+    except TrialAppUsageLimitExceededError as error:
+        raise TrialAppLimitExceeded() from error
+
+
 def get_trial_app[T, **P, R](
     view: Callable[Concatenate[T, RequestContext, TrialAppRef, P], R],
     *,
@@ -41,19 +57,11 @@ def get_trial_app[T, **P, R](
         app_id = kwargs.pop("app_id", None)
         if app_id is None:
             raise RuntimeError("The trial app admission route must provide app_id")
-        try:
+        with trial_access_errors():
             trial_app = application_services().trial_apps.access.get_access(
                 app_id=str(app_id), account_id=request_context.account_id, check_usage=check_usage
             )
             return view(self, request_context, trial_app, *args, **kwargs)
-        except AppExecutionUnavailableError as error:
-            raise AppNotFoundError() from error
-        except AppDefinitionUnavailableError as error:
-            raise AppUnavailableError() from error
-        except TrialAppUnavailableError as error:
-            raise TrialAppNotAllowed() from error
-        except TrialAppUsageLimitExceededError as error:
-            raise TrialAppLimitExceeded() from error
 
     documented = (TrialAppNotAllowed, TrialAppLimitExceeded) if check_usage else (TrialAppNotAllowed,)
     return trial_feature_enable(document_errors(decorated, AppNotFoundError, *documented))

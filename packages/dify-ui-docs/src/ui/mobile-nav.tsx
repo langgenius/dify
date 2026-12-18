@@ -136,7 +136,7 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
         <DrawerPortal>
           <DrawerBackdrop
             className={cn(
-              'fixed inset-0 min-h-dvh overflow-hidden overscroll-contain',
+              'overflow-hidden overscroll-contain',
               // Keep a soft 0.6x scrim at the initial peek stop, deepening to 1x when
               // expanded and fading cleanly to 0 on enter/exit (Base UI sets swipe-progress to 1
               // at the lower snap stop).

@@ -66,14 +66,6 @@ const zProviderNotInitializeError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zProviderNotSupportSpeechToTextError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('provider_not_support_speech_to_text'),
-      status: z.literal(400),
-    }),
-  ))()
-
 const zProviderQuotaExceededError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -111,14 +103,6 @@ const zTrialAppNotAllowedError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('trial_app_not_allowed'),
       status: z.literal(403),
-    }),
-  ))()
-
-const zAgentVersionNotFoundError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('agent_version_not_found_error'),
-      status: z.literal(404),
     }),
   ))()
 
@@ -242,6 +226,14 @@ const zAppSuggestedQuestionsAfterAnswerDisabledError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAgentVersionNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('agent_version_not_found_error'),
+      status: z.literal(404),
+    }),
+  ))()
+
 const zRemoteFileAccessDeniedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -295,14 +287,6 @@ const zAppOwnerUnavailableError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('app_owner_unavailable'),
       status: z.literal(403),
-    }),
-  ))()
-
-const zProviderNotSupportTextToSpeechError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('provider_not_support_text_to_speech'),
-      status: z.literal(400),
     }),
   ))()
 
@@ -365,7 +349,6 @@ export const get10Errors = {
 }
 
 export const postErrors = {
-  agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   audio_too_large: { status: 413, data: zAudioTooLargeError },
@@ -373,7 +356,6 @@ export const postErrors = {
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-  provider_not_support_speech_to_text: { status: 400, data: zProviderNotSupportSpeechToTextError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
   trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
@@ -486,13 +468,11 @@ export const get15Errors = {
 }
 
 export const post7Errors = {
-  agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-  provider_not_support_text_to_speech: { status: 400, data: zProviderNotSupportTextToSpeechError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
   trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
@@ -517,7 +497,6 @@ export const post9Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   not_workflow_app: { status: 400, data: zNotWorkflowAppError },
   trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
-  trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
   trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
 }
 

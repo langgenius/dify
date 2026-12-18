@@ -9,10 +9,13 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
 from libs.helper import escape_like_pattern
+from models.account import TenantAccountJoin
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, InstalledApp
 from models.workflow import Workflow
 from repositories.app.availability import available_app
+from repositories.workspace.workspace_repository import active_member_query
+from services.account_errors import AccountNotFoundError
 from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppAccessStore, InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_generation_service import InstalledAppUsageRecorder
@@ -24,6 +27,31 @@ from services.installed_app_service import (
     InstalledAppSortCursor,
     InstalledAppStore,
 )
+
+
+def find_installed_target(
+    session: Session, *, installation_id: str, tenant_id: str, app_id: str, account_id: str
+) -> App | None:
+    """Recheck installation and active membership before returning a quota-available target."""
+    row = session.execute(
+        active_member_query(tenant_id, account_id)
+        .outerjoin(
+            InstalledApp,
+            and_(
+                InstalledApp.tenant_id == TenantAccountJoin.tenant_id,
+                InstalledApp.id == installation_id,
+                InstalledApp.app_id == app_id,
+            ),
+        )
+        .outerjoin(App, and_(App.id == InstalledApp.app_id, available_app()))
+        .with_only_columns(InstalledApp.id, App)
+    ).one_or_none()
+    if row is None:
+        raise AccountNotFoundError(f"Account {account_id} is unavailable in this workspace")
+    installation, app = row
+    if installation is None:
+        raise InstalledAppNotFoundError("Installed app not found")
+    return app
 
 
 def _published_app_filter() -> ColumnElement[bool]:

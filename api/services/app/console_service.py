@@ -11,7 +11,6 @@ from uuid import uuid4
 
 import yaml
 
-from domain.app_quota import ResourceKind
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -45,25 +44,14 @@ from services.entities.dsl_entities import (
     dsl_app_mode,
     ensure_import_listed,
 )
+from services.errors import app as app_errors
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
+ConsoleResourceLookupError = app_errors.ConsoleResourceLookupError
+ConsoleResourceQuotaDisabledError = app_errors.ConsoleResourceQuotaDisabledError
+
 logger = logging.getLogger(__name__)
-
-
-class ConsoleResourceLookupError(Exception):
-    """A scoped resource lookup failed before the requested operation could proceed."""
-
-
-class ConsoleAppNotFoundError(ConsoleResourceLookupError):
-    """The App is absent or not visible to the caller."""
-
-
-class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
-    """A visible resource is locked by quota rather than missing."""
-
-    def __init__(self, resource_type: ResourceKind = ResourceKind.APP) -> None:
-        self.resource_type = resource_type
-        super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):

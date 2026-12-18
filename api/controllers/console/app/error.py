@@ -162,18 +162,6 @@ class UnsupportedAudioTypeError(BaseHTTPException):
     code = 415
 
 
-class ProviderNotSupportSpeechToTextError(BaseHTTPException):
-    error_code = "provider_not_support_speech_to_text"
-    description = "Provider not support speech to text."
-    code = 400
-
-
-class ProviderNotSupportTextToSpeechError(BaseHTTPException):
-    error_code = "provider_not_support_text_to_speech"
-    description = "Provider does not support text to speech."
-    code = 400
-
-
 class SpeechToTextDisabledError(BaseHTTPException):
     error_code = "speech_to_text_disabled"
     description = "Speech to text is disabled."

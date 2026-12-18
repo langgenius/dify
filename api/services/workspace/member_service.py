@@ -137,6 +137,8 @@ class WorkspaceMemberStore(Protocol):
         self, workspace_id: str, account_id: str | None
     ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None: ...
 
+    def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None: ...
+
     def owner_id(self, workspace_id: str) -> str | None: ...
 
     def upsert_member(
@@ -225,6 +227,13 @@ class WorkspaceMemberService:
     @property
     def rbac_enabled(self) -> bool:
         return self._access.rbac_enabled
+
+    def require_active_role(self, workspace_id: str, account_id: str) -> TenantAccountRole:
+        """For an admitted identity, return its current role or reject an inactive account, membership or workspace."""
+        role = self._workspaces.active_member_role(workspace_id, account_id)
+        if role is None:
+            raise AccountNotFoundError()
+        return role
 
     def get_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         return self._workspaces.member_role(workspace_id, account_id)

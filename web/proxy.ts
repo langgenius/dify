@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer'
 import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { getWebAppDocumentResponse } from '@/features/app-access-error/document-response'
+import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
 import {
   canUseLogExportDownloadFrame,
   LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
@@ -23,7 +24,6 @@ const EMBEDDABLE_PATH_SEGMENTS = [
   '/webapp-signin',
   '/workflow',
 ]
-const NON_EMBEDDABLE_PATH_SEGMENTS = ['/device']
 const FRAME_ANCESTORS_NONE = "'none'"
 
 const getHttpOrigin = (value: string | undefined) => {
@@ -55,7 +55,7 @@ const appendFrameAncestors = (response: NextResponse, frameOrigin: string) => {
 const wrapResponseWithFrameProtection = (response: NextResponse, pathname: string) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
-    matchesPathSegment(pathname, NON_EMBEDDABLE_PATH_SEGMENTS) ||
+    matchesPathSegment(pathname, CONSENT_PAGE_PATHS) ||
     (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
 
   if (preventEmbedding) {

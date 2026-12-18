@@ -97,7 +97,7 @@ workspace filter. This handler is read-only and does not change membership.
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
+| mode | query | Only list apps of this type | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
 | name | query | Filter by a name substring; an app id returns that one app and ignores `mode` | No | string |
 | page | query |  | No | integer, <br>**Default:** 1 |
 | workspace_id | query | Only the apps of this workspace; leave it out to list the apps of every workspace | No | string (uuid) |
@@ -1372,10 +1372,14 @@ for any other unparsable message; 413 with a JSON-RPC error when the body is abo
 before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
 cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
 read, when an ``Origin`` header is present and is neither this server's own nor in
-``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
-answer as any request on this surface does, with its error body and headers: 401 for a missing
-or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
-when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skill`` have no login check.
+``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on
+``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge
+that points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs
+answers the op's 403 with its challenge, so the client can sign in again for that access; an op's other
+403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any
+request on this surface does, with its error body and headers: 429 with Retry-After above the
+per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
+``dify_find`` and ``dify_skill`` have no login check.
 
 #### Responses
 
@@ -1490,7 +1494,7 @@ when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skil
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
+| mode | query | Only list apps of this type | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
 | name | query |  | No | string |
 | page | query |  | No | integer, <br>**Default:** 1 |
 
@@ -2826,13 +2830,15 @@ the entry with `inherit` true reuses the active credential.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [PUT] /workspaces/{workspace_id}/model-providers/{provider}/models/settings
-**Replace a model's enabled flag and load-balancing entries**
+**Set a model's enabled flag and optionally replace its load-balancing entries**
 
-The list is declarative: load-balancing entries the workspace has but
-the request omits are deleted. An entry with a null `credential_id`
-reuses the active credential; at most one such entry is allowed, and
-duplicate credential ids answer 422. Load-balancing entries always
-reference saved credentials — inline credential values are not
+Omit `load_balancing` (or send null) to update only `enabled` without
+touching stored load-balancing entries or the switch. When
+`load_balancing` is provided, the list is declarative: entries the
+workspace has but the request omits are deleted. An entry with a null
+`credential_id` reuses the active credential; at most one such entry is
+allowed, and duplicate credential ids answer 422. Load-balancing entries
+always reference saved credentials — inline credential values are not
 accepted.
 
 #### Parameters
@@ -2853,6 +2859,7 @@ accepted.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Model settings | **application/json**: [ModelSettingsResponse](#modelsettingsresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -3451,8 +3458,8 @@ gone.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
-| inputs | object | Overrides for what the last draft run saved, keyed by variable reference such as #llm.text# | No |
-| query | string | The user message the node sees as sys.query | No |
+| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local variable name such as arg1 for a template transform. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
+| query | string | The user message the node sees as sys.query. | No |
 
 #### AdvancedChatRunPayload
 
@@ -3781,7 +3788,7 @@ mode is a closed enum of listable app types.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | limit | integer, <br>**Default:** 20 |  | No |
-| mode | [SupportedAppType](#supportedapptype) |  | No |
+| mode | [SupportedAppType](#supportedapptype) | Only list apps of this type | No |
 | name | string | Filter by a name substring; an app id returns that one app and ignores `mode` | No |
 | page | integer, <br>**Default:** 1 |  | No |
 | workspace_id | string | Only the apps of this workspace; leave it out to list the apps of every workspace | No |
@@ -4355,7 +4362,7 @@ Chunking shape of a document.
 
 #### DslImportWarning
 
-Portable DSL reference that could not be restored in the target workspace.
+Something an import could not carry over as written, such as a reference missing in the target workspace.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -4401,15 +4408,11 @@ Portable DSL reference that could not be restored in the target workspace.
 
 #### EnvVariableValueType
 
-Value types the draft environment-variable ``set`` op accepts.
-
-A curated subset of ``SegmentType``: what the console's environment-variable editor
-allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
-Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
+Value types a draft environment variable can hold.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EnvVariableValueType | string, <br>**Available values:** "number", "secret", "string" | Value types the draft environment-variable ``set`` op accepts.  A curated subset of ``SegmentType``: what the console's environment-variable editor allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py). Members reference ``SegmentType.*.value`` so the subset relationship is type-checked. |  |
+| EnvVariableValueType | string, <br>**Available values:** "number", "secret", "string" | Value types a draft environment variable can hold. |  |
 
 #### ErrorBody
 
@@ -4932,6 +4935,7 @@ List direct children in stable Agent Knowledge Base traversal order.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| effective_enabled | boolean | Whether load balancing is currently active under the workspace's plan and saved toggle | Yes |
 | enabled | boolean |  | Yes |
 | entries | [ [LoadBalancingEntry](#loadbalancingentry) ] |  | Yes |
 
@@ -5193,7 +5197,7 @@ The model a credential or settings op addresses, as query parameters.
 | ---- | ---- | ----------- | -------- |
 | config_from | [ModelConfigFrom](#modelconfigfrom) | predefined-model: entries point at provider credentials; custom-model: at the model's own | Yes |
 | enabled | boolean |  | Yes |
-| load_balancing | [LoadBalancingPayload](#loadbalancingpayload) | Load-balancing settings to replace the stored ones | Yes |
+| load_balancing | [LoadBalancingPayload](#loadbalancingpayload) | Load-balancing settings to replace the stored ones; omit or send null to leave them unchanged | No |
 | model | string | Model name, as in get.model | Yes |
 | model_type | [ModelType](#modeltype) |  | Yes |
 
@@ -5244,7 +5248,7 @@ Enum class for model type.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
-| inputs | object | Overrides for what the last draft run saved, keyed by variable reference such as #llm.text# | No |
+| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local variable name such as arg1 for a template transform. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
 
 #### NodeTypeDetailResponse
 
@@ -5272,7 +5276,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_mode_mismatch", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "paid_plan_required", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled", "workspace_member_disabled" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -5309,7 +5313,7 @@ Strict (extra='forbid').
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | limit | integer, <br>**Default:** 20 |  | No |
-| mode | [SupportedAppType](#supportedapptype) |  | No |
+| mode | [SupportedAppType](#supportedapptype) | Only list apps of this type | No |
 | name | string |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
 
@@ -5801,25 +5805,15 @@ Default configuration for form inputs.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SubjectType | string, <br>**Available values:** "account", "external_sso", "knowledge_agent", "resource_access" |  |  |
+| SubjectType | string, <br>**Available values:** "account", "external_sso", "resource_access" |  |  |
 
 #### SupportedAppType
 
-App types the ``app`` usage face (``get app``) lists and filters.
-
-A curated subset of :class:`AppMode`: the real, user-facing app categories.
-Excludes runtime-only mode tags that are not standalone apps
-(``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
-roster-owned ``agent`` type (surfaced through the roster, not this list).
-
-Members reference ``AppMode.*.value`` so the subset relationship is
-type-checked: dropping a member from ``AppMode`` breaks this at import.
-This is the single source for the listable set — params, filters, and the
-generated CLI whitelist all derive from it.
+App types you can list and filter by.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SupportedAppType | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. |  |
+| SupportedAppType | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | App types you can list and filter by. |  |
 
 #### TaskStopResponse
 

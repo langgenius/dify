@@ -332,6 +332,11 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     }
     assert "Bearer" not in inner_payload["components"]["securitySchemes"]
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
+    binding = inner_payload["paths"]["/knowledge-fs/tidb-binding"]["post"]
+    assert any(
+        param["name"] == "X-Knowledge-FS-Signature" and param["in"] == "header" and param["required"]
+        for param in binding["parameters"]
+    )
 
 
 def test_console_only_export_matches_the_full_export() -> None:
@@ -530,20 +535,27 @@ def test_finalize_openapi_payload_only_marks_explicit_binary_responses() -> None
 def test_console_file_and_audio_responses_declare_binary_success_and_json_errors(generated_specs: list[Path]) -> None:
     payload = json.loads((generated_specs[0].parent / "console-openapi.json").read_text(encoding="utf-8"))
     audio_media = {"audio/aac", "audio/flac", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm"}
+    web = json.loads((generated_specs[0].parent / "web-openapi.json").read_text(encoding="utf-8"))
+    web_content = web["paths"]["/text-to-audio"]["post"]["responses"]["200"]["content"]
+    assert set(web_content) == audio_media | {"application/json"}
+    assert web_content["application/json"] == {"schema": {"type": "null"}}
     avatar_path = "/accounts/{account_id}/avatars/{file_id}"
     operations = [
         (avatar_path, "get", {"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"}),
         ("/workspaces/current/plugin/asset", "get", {"application/octet-stream"}),
         ("/workspaces/current/plugin/icon", "get", {"*/*"}),
         ("/workspaces/current/skills/{skill_id}/files/content", "get", {"*/*"}),
+        ("/apps/{app_id}/text-to-audio", "post", audio_media),
+        ("/agent/{agent_id}/text-to-audio", "post", audio_media),
         ("/installed-apps/{installed_app_id}/text-to-audio", "post", audio_media),
         ("/trial-apps/{app_id}/text-to-audio", "post", audio_media),
     ]
     for path, method, media_types in operations:
         responses = payload["paths"][path][method]["responses"]
-        assert responses["200"]["content"] == {
-            media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types
-        }, path
+        expected = {media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types}
+        if path.endswith("/text-to-audio"):
+            expected["application/json"] = {"schema": {"type": "null"}}
+        assert responses["200"]["content"] == expected, path
         errors = {status: response for status, response in responses.items() if status.startswith(("4", "5"))}
         assert errors, path
         for status, response in errors.items():

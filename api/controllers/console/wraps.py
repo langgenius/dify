@@ -663,6 +663,11 @@ def validate_request[M: BaseModel](model: type[M]) -> M:
     else:
         raw = request.get_json(silent=True) or {}
 
+    return validate_payload(model, raw)
+
+
+def validate_payload[M: BaseModel](model: type[M], raw: object) -> M:
+    """Serialize only public validation details for request data."""
     try:
         return model.model_validate(raw)
     except ValidationError as exc:

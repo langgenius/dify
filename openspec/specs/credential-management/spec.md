@@ -147,6 +147,40 @@ When invoked, expired or expiring OAuth tool and datasource credentials SHALL re
 - **WHEN** the document is synced or re-read
 - **THEN** credential resolution fails rather than falling back to another workspace credential
 
+### Requirement: Limit App user authorization to app editors
+
+Knowledge pipeline and snippet editors SHALL exclude App user authentication from tool authorization choices, including connections reused from other nodes. Opening a tool node SHALL leave its saved authorization unchanged.
+
+#### Scenario: Knowledge pipelines and snippets exclude App user authorization
+
+- **GIVEN** end-user authentication is enabled and a tool node in a knowledge pipeline or snippet has a saved App user connection
+- **WHEN** a member opens the node's authorization settings
+- **THEN** Workspace is shown without modifying the saved connection, and App user is absent
+- **AND** the member can select a workspace connection or reuse a compatible workspace node
+
+### Requirement: Reset App user authorization when transferring tools into knowledge pipelines or snippets
+
+Pasting or importing tools into a knowledge pipeline or snippet in Studio, including creating a snippet from a selection and inserting a snippet into a pipeline, SHALL reset App user authorization to the workspace default in the destination. The transfer SHALL discard the user authorization settings and test connection, preserve workspace connections and references between transferred nodes, and leave the source unchanged.
+
+#### Scenario: Paste tools into a knowledge pipeline or snippet
+
+- **GIVEN** a copied tool uses App user authorization
+- **WHEN** a member pastes it into a knowledge pipeline or snippet
+- **THEN** it uses the workspace default without the App user settings or test connection
+- **AND** pasting the same tool into an app retains its App user authorization
+
+#### Scenario: Transfer tools through a snippet
+
+- **WHEN** a member creates a snippet from selected tools or inserts a published snippet into a knowledge pipeline
+- **THEN** any tool using App user authorization switches to the workspace default in the copy
+- **AND** tools that reuse it still refer to the transferred source
+
+#### Scenario: Import tools into a knowledge pipeline or snippet
+
+- **WHEN** a member imports a knowledge pipeline or snippet in Studio containing tools with App user and workspace authorization
+- **THEN** Studio resets only the imported draft's App user connections to the workspace default and discards their test connections and user settings
+- **AND** Studio skips the additional save when no App user tools are present
+
 ### Requirement: Validate and resolve end-user tool authentication
 
 Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth, or both) or explicitly reuse another tool node's authentication for the same provider in the workflow. When invoked by an end user, tool execution SHALL resolve that end user's own connection rather than workspace credentials. In all editions, publishing a workflow SHALL reject incomplete end-user or reuse configurations and SHALL reject combining end-user tool authentication with trigger nodes.

@@ -211,7 +211,7 @@ it('renders real starred links before the workspace catalog', async () => {
   const starredLink = within(lists[0]!).getByRole('link', { name: 'Starred app' })
   expect(starredLink).toHaveAttribute('href', '/app/starred/workflow')
   expect(starredLink).toHaveAccessibleDescription('workflow.common.unpublished')
-  expect(within(starredLink).getByText('workflow.common.unpublished')).toBeVisible()
+  expect(within(lists[0]!).getByText('workflow.common.unpublished')).toBeVisible()
   expect(within(lists[1]!).getByRole('link', { name: 'Workflow app' })).toHaveAttribute(
     'href',
     '/app/app-2/workflow',
