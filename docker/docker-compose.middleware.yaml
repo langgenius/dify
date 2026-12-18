@@ -170,7 +170,7 @@ services:
 
   # plugin daemon
   plugin_daemon:
-    image: langgenius/dify-plugin-daemon:0.6.17-local
+    image: langgenius/dify-plugin-daemon:0.6.19-local
     restart: always
     depends_on:
       init_permissions:
