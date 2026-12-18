@@ -2240,6 +2240,7 @@ export default interface Resources {
     'usagePage.appRuns': 'App Runs'
     'usagePage.appRunsTooltip': 'Each app execution counts as one run when it starts. For chat apps, each user message starts a new run. Test runs and failed or canceled runs also count. Runs are shared across your workspace.'
     'usagePage.buildApps': 'Apps'
+    'usagePage.buildAppsIncludingAgents': 'Apps (include Agents)'
     'usagePage.documentProcessing': 'Document Processing'
     'usagePage.documentProcessingPriority.priority': 'Priority'
     'usagePage.documentProcessingPriority.standard': 'Standard'

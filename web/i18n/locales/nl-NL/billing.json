@@ -132,6 +132,7 @@
   "usagePage.appRuns": "App-uitvoeringen",
   "usagePage.appRunsTooltip": "Elke app-uitvoering telt als één uitvoering zodra deze start. Bij chat-apps start elk gebruikersbericht een nieuwe uitvoering. Testuitvoeringen en mislukte of geannuleerde uitvoeringen tellen ook mee. Uitvoeringen worden gedeeld binnen je werkruimte.",
   "usagePage.buildApps": "Apps",
+  "usagePage.buildAppsIncludingAgents": "Apps (inclusief agents)",
   "usagePage.documentProcessing": "Documentverwerking",
   "usagePage.documentProcessingPriority.priority": "Prioriteit",
   "usagePage.documentProcessingPriority.standard": "Standaard",

@@ -128,8 +128,9 @@ The first saved model provider credential SHALL become active and switch the pro
 #### Scenario: Save dismisses read-only model settings on a restricted Cloud plan
 
 - **GIVEN** a Cloud workspace's plan does not support load balancing and a model uses the provider-managed credential
-- **WHEN** a member opens the model settings and selects Save
-- **THEN** Save dismisses the settings with the same effect as Cancel
+- **WHEN** a member opens the model settings
+- **THEN** the settings hide the action to add a load-balancing credential and show any saved load-balancing credential switches as disabled
+- **AND** selecting Save dismisses the settings with the same effect as Cancel
 
 ### Requirement: Refresh and resolve credentials when used
 

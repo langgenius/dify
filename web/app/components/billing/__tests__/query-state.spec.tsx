@@ -16,6 +16,8 @@ vi.mock('@/service/base', () => ({
 }))
 vi.mock('../upgrade-btn', () => ({ default: () => null }))
 
+const appUsageLabel = 'billing.usagePage.buildAppsIncludingAgents'
+
 it('reveals the plan and all usage together when both billing queries have data', async () => {
   const queryClient = createConsoleQueryClient()
   const { wrapper } = createConsoleQueryWrapper({
@@ -25,9 +27,7 @@ it('reveals the plan and all usage together when both billing queries have data'
   render(<Billing />, { wrapper })
   expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
   expect(screen.queryByText('billing.plans.sandbox.name')).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('group', { name: 'billing.usagePage.buildApps' }),
-  ).not.toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: appUsageLabel })).not.toBeInTheDocument()
   await act(async () => {
     seedFeatures(queryClient, {
       billing: { subscription: { plan: 'professional' } },
@@ -35,9 +35,7 @@ it('reveals the plan and all usage together when both billing queries have data'
     })
   })
   expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
-  expect(
-    screen.queryByRole('group', { name: 'billing.usagePage.buildApps' }),
-  ).not.toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: appUsageLabel })).not.toBeInTheDocument()
   await act(async () => {
     queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
       size: 256,
@@ -45,7 +43,7 @@ it('reveals the plan and all usage together when both billing queries have data'
       usage_unknown: false,
     })
   })
-  const apps = await screen.findByRole('group', { name: 'billing.usagePage.buildApps' })
+  const apps = await screen.findByRole('group', { name: appUsageLabel })
   expect(within(apps).getByText('17')).toBeInTheDocument()
   expect(within(apps).getByText('50')).toBeInTheDocument()
   expect(screen.getByText('billing.plans.professional.name')).toBeInTheDocument()
@@ -110,7 +108,7 @@ it.each([
       expect(quota.queryByText('billing.plansCommon.unlimited')).not.toBeInTheDocument()
     }
 
-    const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))
+    const apps = within(screen.getByRole('group', { name: appUsageLabel }))
     expect(apps.getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
   },
 )
@@ -127,7 +125,7 @@ it('renders unlimited trigger event and App Runs quotas without a meter when lim
     expect(quota.queryByRole('meter')).not.toBeInTheDocument()
   }
 
-  const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))
+  const apps = within(screen.getByRole('group', { name: appUsageLabel }))
   expect(apps.getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
 })
 
@@ -140,7 +138,7 @@ it('orders the Cloud plan usage cards as in the Billing usage design', async () 
     .map((card) => document.getElementById(card.getAttribute('aria-labelledby') ?? '')?.textContent)
   expect(cardNames).toEqual([
     'billing.usagePage.teamMembers',
-    'billing.usagePage.buildApps',
+    appUsageLabel,
     'billing.usagePage.appRuns',
     'billing.usagePage.knowledgeDocuments',
     'billing.usagePage.vectorSpace',

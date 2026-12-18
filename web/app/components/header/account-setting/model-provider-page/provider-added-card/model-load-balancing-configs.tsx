@@ -158,13 +158,13 @@ const ModelLoadBalancingConfigs = ({
 
   const handleRemove = useCallback(
     (credentialId: string) => {
-      const index = draftConfig?.configs.findIndex(
+      const index = validDraftConfigList.findIndex(
         (item) => item.credential_id === credentialId && item.name !== '__inherit__',
       )
-      if (typeof index === 'number' && index > -1) updateConfigEntry(index, () => undefined)
+      if (index !== -1) updateConfigEntry(index, () => undefined)
       onRemove?.(credentialId)
     },
-    [draftConfig?.configs, updateConfigEntry, onRemove],
+    [validDraftConfigList, updateConfigEntry, onRemove],
   )
 
   if (!draftConfig) return null
@@ -279,34 +279,32 @@ const ModelLoadBalancingConfigs = ({
                   </div>
                   <div className="flex items-center gap-1">
                     {!isProviderManaged && (
-                      <>
-                        <div className="flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <IconButton
-                                  size="lg"
-                                  aria-labelledby={`${removeLabelId} ${entryLabelId}`}
-                                  className="bg-components-button-secondary-bg text-text-tertiary hover:bg-components-button-secondary-bg-hover"
-                                  onClick={() => updateConfigEntry(index, () => undefined)}
-                                  data-testid={`load-balancing-remove-${config.id || index}`}
-                                >
-                                  <span
-                                    aria-hidden="true"
-                                    className="i-ri-indeterminate-circle-line size-4"
-                                  />
-                                </IconButton>
-                              }
-                            />
-                            <TooltipContent>
-                              {t(($) => $['operation.remove'], { ns: 'common' })}
-                            </TooltipContent>
-                          </Tooltip>
-                          <span id={removeLabelId} className="sr-only">
+                      <div className="flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <IconButton
+                                size="lg"
+                                aria-labelledby={`${removeLabelId} ${entryLabelId}`}
+                                className="bg-components-button-secondary-bg text-text-tertiary hover:bg-components-button-secondary-bg-hover"
+                                onClick={() => updateConfigEntry(index, () => undefined)}
+                                data-testid={`load-balancing-remove-${config.id || index}`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="i-ri-indeterminate-circle-line size-4"
+                                />
+                              </IconButton>
+                            }
+                          />
+                          <TooltipContent>
                             {t(($) => $['operation.remove'], { ns: 'common' })}
-                          </span>
-                        </div>
-                      </>
+                          </TooltipContent>
+                        </Tooltip>
+                        <span id={removeLabelId} className="sr-only">
+                          {t(($) => $['operation.remove'], { ns: 'common' })}
+                        </span>
+                      </div>
                     )}
                     {(config.credential_id || config.name === '__inherit__') && (
                       <>
@@ -317,7 +315,7 @@ const ModelLoadBalancingConfigs = ({
                           size="md"
                           className="justify-self-end"
                           onCheckedChange={(value) => toggleConfigEntryEnabled(index, value)}
-                          disabled={credential?.not_allowed_to_use}
+                          disabled={restrictedByPlan || credential?.not_allowed_to_use}
                           data-testid={`load-balancing-switch-${config.id || index}`}
                         />
                       </>
@@ -326,18 +324,20 @@ const ModelLoadBalancingConfigs = ({
                 </div>
               )
             })}
-            <AddCredentialInLoadBalancing
-              provider={provider}
-              model={model}
-              configurationMethod={configurationMethod}
-              currentCustomConfigurationModelFixedFields={
-                currentCustomConfigurationModelFixedFields
-              }
-              modelCredential={modelCredential}
-              onSelectCredential={addConfigEntry}
-              onUpdate={onUpdate}
-              onRemove={handleRemove}
-            />
+            {!restrictedByPlan && (
+              <AddCredentialInLoadBalancing
+                provider={provider}
+                model={model}
+                configurationMethod={configurationMethod}
+                currentCustomConfigurationModelFixedFields={
+                  currentCustomConfigurationModelFixedFields
+                }
+                modelCredential={modelCredential}
+                onSelectCredential={addConfigEntry}
+                onUpdate={onUpdate}
+                onRemove={handleRemove}
+              />
+            )}
           </div>
         )}
         {draftConfig.enabled && validDraftConfigList.length < 2 && (

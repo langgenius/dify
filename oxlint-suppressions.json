@@ -2648,14 +2648,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-load-balancing-configs.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-load-balancing-modal.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1

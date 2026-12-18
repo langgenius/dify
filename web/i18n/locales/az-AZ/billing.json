@@ -132,6 +132,7 @@
   "usagePage.appRuns": "Tətbiq icraları",
   "usagePage.appRunsTooltip": "Hər tətbiq icrası başladığı anda bir icra kimi sayılır. Söhbət tətbiqlərində istifadəçinin hər mesajı yeni icra başladır. Test icraları, uğursuz və ya ləğv edilmiş icralar da sayılır. İcralar bütün iş sahəsi üzrə ortaqdır.",
   "usagePage.buildApps": "Tətbiqlər",
+  "usagePage.buildAppsIncludingAgents": "Tətbiqlər (agentlər daxil olmaqla)",
   "usagePage.documentProcessing": "Sənəd emalı",
   "usagePage.documentProcessingPriority.priority": "Prioritetli",
   "usagePage.documentProcessingPriority.standard": "Standart",

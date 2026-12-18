@@ -132,6 +132,7 @@
   "usagePage.appRuns": "Uygulama Çalıştırmaları",
   "usagePage.appRunsTooltip": "Her uygulama yürütmesi başladığında bir çalıştırma olarak sayılır. Sohbet uygulamalarında her kullanıcı mesajı yeni bir çalıştırma başlatır. Test çalıştırmaları ile başarısız veya iptal edilen çalıştırmalar da sayılır. Çalıştırmalar tüm çalışma alanında ortaktır.",
   "usagePage.buildApps": "Uygulamalar",
+  "usagePage.buildAppsIncludingAgents": "Uygulamalar (ajanlar dahil)",
   "usagePage.documentProcessing": "Belge İşleme",
   "usagePage.documentProcessingPriority.priority": "Öncelikli",
   "usagePage.documentProcessingPriority.standard": "Standart",

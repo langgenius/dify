@@ -132,6 +132,7 @@
   "usagePage.appRuns": "アプリ実行回数",
   "usagePage.appRunsTooltip": "アプリの実行開始時に 1 回とカウントします。チャットアプリでは、ユーザーがメッセージを送るたびに新しい実行が始まります。テスト実行、失敗またはキャンセルされた実行も対象です。実行回数は、ワークスペース内のすべてのアプリを合算して数えます。",
   "usagePage.buildApps": "アプリ",
+  "usagePage.buildAppsIncludingAgents": "アプリ（エージェントを含む）",
   "usagePage.documentProcessing": "ドキュメント処理",
   "usagePage.documentProcessingPriority.priority": "優先",
   "usagePage.documentProcessingPriority.standard": "標準",

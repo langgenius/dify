@@ -134,6 +134,7 @@
   "usagePage.appRuns": "Запуски приложений",
   "usagePage.appRunsTooltip": "Каждое выполнение приложения засчитывается как один запуск в момент старта. В чат-приложениях каждое сообщение пользователя запускает новый запуск. Тестовые, неудачные и отменённые запуски также учитываются. Запуски общие для всего рабочего пространства.",
   "usagePage.buildApps": "Приложения",
+  "usagePage.buildAppsIncludingAgents": "Приложения (включая агентов)",
   "usagePage.documentProcessing": "Обработка документов",
   "usagePage.documentProcessingPriority.priority": "Приоритетная",
   "usagePage.documentProcessingPriority.standard": "Стандартная",

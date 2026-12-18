@@ -132,6 +132,7 @@
   "usagePage.appRuns": "Eksekusi Aplikasi",
   "usagePage.appRunsTooltip": "Setiap eksekusi aplikasi dihitung sebagai satu eksekusi saat dimulai. Pada aplikasi chat, setiap pesan pengguna memulai eksekusi baru. Eksekusi uji coba serta eksekusi yang gagal atau dibatalkan juga dihitung. Eksekusi digunakan bersama di seluruh workspace.",
   "usagePage.buildApps": "Aplikasi",
+  "usagePage.buildAppsIncludingAgents": "Aplikasi (termasuk agen)",
   "usagePage.documentProcessing": "Pemrosesan Dokumen",
   "usagePage.documentProcessingPriority.priority": "Prioritas",
   "usagePage.documentProcessingPriority.standard": "Standar",

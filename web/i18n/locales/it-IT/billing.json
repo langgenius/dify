@@ -132,6 +132,7 @@
   "usagePage.appRuns": "Esecuzioni delle app",
   "usagePage.appRunsTooltip": "Ogni esecuzione di un'app viene conteggiata all'avvio. Nelle app di chat, ogni messaggio dell'utente avvia una nuova esecuzione. Vengono conteggiate anche le esecuzioni di test e quelle non riuscite o annullate. Le esecuzioni sono condivise in tutto lo spazio di lavoro.",
   "usagePage.buildApps": "App",
+  "usagePage.buildAppsIncludingAgents": "App (inclusi gli agenti)",
   "usagePage.documentProcessing": "Elaborazione dei documenti",
   "usagePage.documentProcessingPriority.priority": "Prioritaria",
   "usagePage.documentProcessingPriority.standard": "Standard",

@@ -39,6 +39,7 @@ export function SegmentAdd({
     }),
   )
   const isPlanUnavailable = deploymentEdition === 'CLOUD' && plan === undefined
+  const isPlanRestricted = deploymentEdition === 'CLOUD' && plan === 'sandbox'
 
   const textColor = embedding
     ? 'text-components-button-secondary-accent-text-disabled'
@@ -46,7 +47,7 @@ export function SegmentAdd({
 
   const openSegmentDialog = (openDialog: () => void) => {
     if (isPlanUnavailable) return
-    if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
+    if (isPlanRestricted) {
       setIsPlanUpgradeModalOpen(true)
       return
     }
@@ -142,7 +143,10 @@ export function SegmentAdd({
         onClick={() => openSegmentDialog(showNewSegmentModal)}
         disabled={embedding || isPlanUnavailable}
       >
-        <span aria-hidden className={cn('i-ri-add-line size-4', textColor)} />
+        <span
+          aria-hidden
+          className={cn('size-4', isPlanRestricted ? 'i-ri-lock-line' : 'i-ri-add-line', textColor)}
+        />
         <span
           className={cn('ms-0.5 px-0.5 text-[13px] leading-4 font-medium capitalize', textColor)}
         >

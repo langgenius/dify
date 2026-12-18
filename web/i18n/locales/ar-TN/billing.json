@@ -136,6 +136,7 @@
   "usagePage.appRuns": "عمليات تشغيل التطبيقات",
   "usagePage.appRunsTooltip": "يُحتسب كل تنفيذ للتطبيق عملية تشغيل واحدة عند بدئه. في تطبيقات الدردشة، تبدأ كل رسالة من المستخدم عملية تشغيل جديدة. تُحتسب أيضًا عمليات التشغيل التجريبية والفاشلة أو الملغاة. تتم مشاركة عمليات التشغيل عبر مساحة العمل بأكملها.",
   "usagePage.buildApps": "التطبيقات",
+  "usagePage.buildAppsIncludingAgents": "التطبيقات (بما في ذلك الوكلاء)",
   "usagePage.documentProcessing": "معالجة المستندات",
   "usagePage.documentProcessingPriority.priority": "ذات أولوية",
   "usagePage.documentProcessingPriority.standard": "قياسية",

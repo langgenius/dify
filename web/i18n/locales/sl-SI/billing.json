@@ -134,6 +134,7 @@
   "usagePage.appRuns": "Zagoni aplikacij",
   "usagePage.appRunsTooltip": "Vsaka izvedba aplikacije se ob zagonu šteje kot en zagon. V klepetalnih aplikacijah vsako sporočilo uporabnika začne nov zagon. Štejejo se tudi testni zagoni ter neuspešni ali preklicani zagoni. Zagoni so skupni za celoten delovni prostor.",
   "usagePage.buildApps": "Aplikacije",
+  "usagePage.buildAppsIncludingAgents": "Aplikacije (vključno z agenti)",
   "usagePage.documentProcessing": "Obdelava dokumentov",
   "usagePage.documentProcessingPriority.priority": "Prednostna",
   "usagePage.documentProcessingPriority.standard": "Standardna",

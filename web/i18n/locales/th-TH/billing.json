@@ -132,6 +132,7 @@
   "usagePage.appRuns": "จำนวนการรันแอป",
   "usagePage.appRunsTooltip": "ทุกครั้งที่แอปเริ่มทำงานจะนับเป็นหนึ่งการรัน สำหรับแอปแชต ข้อความแต่ละข้อความของผู้ใช้จะเริ่มการรันใหม่ การรันทดสอบและการรันที่ล้มเหลวหรือถูกยกเลิกจะถูกนับด้วย จำนวนการรันใช้ร่วมกันทั้งพื้นที่ทำงาน",
   "usagePage.buildApps": "แอป",
+  "usagePage.buildAppsIncludingAgents": "แอป (รวมถึงเอเจนต์)",
   "usagePage.documentProcessing": "การประมวลผลเอกสาร",
   "usagePage.documentProcessingPriority.priority": "ลำดับความสำคัญสูง",
   "usagePage.documentProcessingPriority.standard": "มาตรฐาน",

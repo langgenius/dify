@@ -132,6 +132,7 @@
   "usagePage.appRuns": "應用執行次數",
   "usagePage.appRunsTooltip": "應用每啟動一次即計一次執行。對話應用中，每則使用者訊息都會啟動一次新的執行。除錯、失敗或取消的執行也會計數。次數由整個工作空間共享。",
   "usagePage.buildApps": "應用程式",
+  "usagePage.buildAppsIncludingAgents": "應用程式（包括代理）",
   "usagePage.documentProcessing": "文件處理優先順序",
   "usagePage.documentProcessingPriority.priority": "優先",
   "usagePage.documentProcessingPriority.standard": "標準",

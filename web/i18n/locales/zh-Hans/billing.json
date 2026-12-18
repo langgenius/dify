@@ -132,6 +132,7 @@
   "usagePage.appRuns": "应用运行次数",
   "usagePage.appRunsTooltip": "应用每启动一次即计一次运行。对话应用中，每条用户消息都会启动一次新运行。调试、失败或取消的运行也计数。次数由整个工作空间共享。",
   "usagePage.buildApps": "应用数",
+  "usagePage.buildAppsIncludingAgents": "应用数（包括智能体）",
   "usagePage.documentProcessing": "文档处理优先级",
   "usagePage.documentProcessingPriority.priority": "优先",
   "usagePage.documentProcessingPriority.standard": "标准",

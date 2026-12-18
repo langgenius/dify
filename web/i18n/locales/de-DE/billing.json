@@ -132,6 +132,7 @@
   "usagePage.appRuns": "App-Ausführungen",
   "usagePage.appRunsTooltip": "Eine App-Ausführung wird gezählt, sobald sie startet. In Chat-Apps startet jede Nutzernachricht eine neue Ausführung. Auch Testläufe sowie fehlgeschlagene oder abgebrochene Ausführungen zählen mit. Das Kontingent gilt für den gesamten Arbeitsbereich.",
   "usagePage.buildApps": "Apps",
+  "usagePage.buildAppsIncludingAgents": "Apps (einschließlich Agenten)",
   "usagePage.documentProcessing": "Dokumentenverarbeitung",
   "usagePage.documentProcessingPriority.priority": "Bevorzugt",
   "usagePage.documentProcessingPriority.standard": "Standard",

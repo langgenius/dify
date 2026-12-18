@@ -134,6 +134,7 @@
   "usagePage.appRuns": "Запуски застосунків",
   "usagePage.appRunsTooltip": "Кожне виконання застосунку зараховується як один запуск у момент старту. У чат-застосунках кожне повідомлення користувача починає новий запуск. Тестові, невдалі та скасовані запуски також враховуються. Запуски спільні для всього робочого простору.",
   "usagePage.buildApps": "Додатки",
+  "usagePage.buildAppsIncludingAgents": "Додатки (включно з агентами)",
   "usagePage.documentProcessing": "Обробка документів",
   "usagePage.documentProcessingPriority.priority": "Пріоритетна",
   "usagePage.documentProcessingPriority.standard": "Стандартна",

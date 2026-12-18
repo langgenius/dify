@@ -132,6 +132,7 @@
   "usagePage.appRuns": "Execuções de aplicativos",
   "usagePage.appRunsTooltip": "Cada execução de aplicativo conta como uma execução quando é iniciada. Em aplicativos de chat, cada mensagem do usuário inicia uma nova execução. Execuções de teste e execuções com falha ou canceladas também contam. As execuções são compartilhadas em todo o workspace.",
   "usagePage.buildApps": "Apps",
+  "usagePage.buildAppsIncludingAgents": "Apps (incluindo agentes)",
   "usagePage.documentProcessing": "Processamento de documentos",
   "usagePage.documentProcessingPriority.priority": "Prioritário",
   "usagePage.documentProcessingPriority.standard": "Padrão",

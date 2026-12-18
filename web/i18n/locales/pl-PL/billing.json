@@ -134,6 +134,7 @@
   "usagePage.appRuns": "Uruchomienia aplikacji",
   "usagePage.appRunsTooltip": "Każde wykonanie aplikacji jest liczone jako jedno uruchomienie w chwili startu. W aplikacjach czatu każda wiadomość użytkownika rozpoczyna nowe uruchomienie. Liczą się także uruchomienia testowe oraz zakończone błędem lub anulowane. Uruchomienia są współdzielone w całym obszarze roboczym.",
   "usagePage.buildApps": "Aplikacje",
+  "usagePage.buildAppsIncludingAgents": "Aplikacje (w tym agentów)",
   "usagePage.documentProcessing": "Przetwarzanie dokumentów",
   "usagePage.documentProcessingPriority.priority": "Priorytetowe",
   "usagePage.documentProcessingPriority.standard": "Standardowe",

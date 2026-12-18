@@ -151,7 +151,7 @@ export function PlanComp({ loc }: Props) {
         />
         <UsageInfo
           iconClassName="i-ri-apps-2-line"
-          name={t(($) => $['usagePage.buildApps'], { ns: 'billing' })}
+          name={t(($) => $['usagePage.buildAppsIncludingAgents'], { ns: 'billing' })}
           quota={getCountQuota(features.apps)}
         />
         {features.app_runs && (

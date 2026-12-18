@@ -132,6 +132,7 @@
   "usagePage.appRuns": "اجراهای برنامه",
   "usagePage.appRunsTooltip": "هر اجرای برنامه در لحظه شروع یک اجرا محسوب می‌شود. در برنامه‌های گفتگو، هر پیام کاربر یک اجرای جدید را آغاز می‌کند. اجراهای آزمایشی و اجراهای ناموفق یا لغوشده نیز شمرده می‌شوند. اجراها در کل فضای کاری مشترک هستند.",
   "usagePage.buildApps": "برنامه‌ها",
+  "usagePage.buildAppsIncludingAgents": "برنامه‌ها (از جمله عامل‌ها)",
   "usagePage.documentProcessing": "پردازش اسناد",
   "usagePage.documentProcessingPriority.priority": "دارای اولویت",
   "usagePage.documentProcessingPriority.standard": "استاندارد",

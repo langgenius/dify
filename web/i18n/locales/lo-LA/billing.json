@@ -132,6 +132,7 @@
   "usagePage.appRuns": "ຈຳນວນການແລ່ນແອັບ",
   "usagePage.appRunsTooltip": "ການເຮັດວຽກຂອງແອັບແຕ່ລະຄັ້ງຈະນັບເປັນການແລ່ນໜຶ່ງຄັ້ງເມື່ອເລີ່ມຕົ້ນ. ສຳລັບແອັບແຊັດ, ແຕ່ລະຂໍ້ຄວາມຂອງຜູ້ໃຊ້ຈະເລີ່ມການແລ່ນໃໝ່. ການແລ່ນທົດສອບ ແລະ ການແລ່ນທີ່ລົ້ມເຫຼວ ຫຼື ຖືກຍົກເລີກກໍ່ຖືກນັບນຳ. ຈຳນວນການແລ່ນໃຊ້ຮ່ວມກັນທົ່ວພື້ນທີ່ເຮັດວຽກ.",
   "usagePage.buildApps": "ແອັບ",
+  "usagePage.buildAppsIncludingAgents": "ແອັບ (ລວມທັງເອເຈັນ)",
   "usagePage.documentProcessing": "ການປະມວນຜົນເອກະສານ",
   "usagePage.documentProcessingPriority.priority": "ບຸລິມະສິດ",
   "usagePage.documentProcessingPriority.standard": "ມາດຕະຖານ",

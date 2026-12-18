@@ -132,6 +132,7 @@
   "usagePage.appRuns": "Lượt chạy ứng dụng",
   "usagePage.appRunsTooltip": "Mỗi lần thực thi ứng dụng được tính là một lượt chạy khi bắt đầu. Với ứng dụng chat, mỗi tin nhắn của người dùng bắt đầu một lượt chạy mới. Lượt chạy thử nghiệm và lượt chạy thất bại hoặc bị hủy cũng được tính. Số lượt chạy được dùng chung trong toàn bộ không gian làm việc.",
   "usagePage.buildApps": "Ứng dụng",
+  "usagePage.buildAppsIncludingAgents": "Ứng dụng (bao gồm cả tác nhân)",
   "usagePage.documentProcessing": "Xử lý tài liệu",
   "usagePage.documentProcessingPriority.priority": "Ưu tiên",
   "usagePage.documentProcessingPriority.standard": "Tiêu chuẩn",

@@ -132,6 +132,7 @@
   "usagePage.appRuns": "앱 실행 횟수",
   "usagePage.appRunsTooltip": "앱 실행이 시작될 때마다 1회로 집계합니다. 채팅 앱에서는 사용자 메시지마다 새 실행이 시작됩니다. 테스트 실행과 실패 또는 취소된 실행도 포함됩니다. 실행 횟수는 워크스페이스 전체에서 함께 사용됩니다.",
   "usagePage.buildApps": "앱",
+  "usagePage.buildAppsIncludingAgents": "앱(에이전트 포함)",
   "usagePage.documentProcessing": "문서 처리 우선순위",
   "usagePage.documentProcessingPriority.priority": "우선",
   "usagePage.documentProcessingPriority.standard": "표준",

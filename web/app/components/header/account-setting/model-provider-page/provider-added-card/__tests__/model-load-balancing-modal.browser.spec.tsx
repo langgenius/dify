@@ -37,7 +37,7 @@ function ModelSettings() {
 }
 
 // spec: credential-management/save-dismisses-read-only-model-settings-on-a-restricted-cloud-plan
-it('closes read-only Cloud model settings from Save without writing model settings', async () => {
+it('shows saved Cloud load balancing as read-only and closes from Save without writing', async () => {
   onTestFinished(
     installFakeApi({
       console: {
@@ -50,8 +50,24 @@ it('closes read-only Cloud model settings from Save without writing model settin
                     get: async () =>
                       zModelCredentialResponse.parse({
                         credentials: {},
-                        load_balancing: { configs: [], enabled: false, effective_enabled: false },
-                        available_credentials: [],
+                        load_balancing: {
+                          configs: [
+                            {
+                              id: 'config-1',
+                              credential_id: 'credential-1',
+                              name: 'Saved credential',
+                              credentials: {},
+                              enabled: true,
+                              in_cooldown: false,
+                              ttl: 0,
+                            },
+                          ],
+                          enabled: true,
+                          effective_enabled: false,
+                        },
+                        available_credentials: [
+                          { credential_id: 'credential-1', credential_name: 'Saved credential' },
+                        ],
                       }),
                   },
                 },
@@ -66,6 +82,7 @@ it('closes read-only Cloud model settings from Save without writing model settin
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { model_load_balancing_enabled: false },
     currentWorkspace: { role: 'owner' },
+    workspacePermissionKeys: ['credential.use'],
   })
 
   await render(
@@ -77,6 +94,13 @@ it('closes read-only Cloud model settings from Save without writing model settin
 
   const dialog = page.getByRole('dialog')
   await expect.element(dialog.getByRole('note')).toBeVisible()
+  await expect
+    .element(dialog.getByText('modelProvider.modelProvider.auth.addCredential', { exact: true }))
+    .not.toBeInTheDocument()
+  const savedSwitch = dialog.getByRole('switch', { name: 'Saved credential', includeHidden: true })
+  await expect.element(savedSwitch).toBeVisible()
+  await expect.element(savedSwitch).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(savedSwitch).toBeChecked()
   await dialog.getByRole('button', { name: 'common.operation.save' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
 })

@@ -132,6 +132,7 @@
   "usagePage.appRuns": "ऐप रन",
   "usagePage.appRunsTooltip": "हर ऐप निष्पादन शुरू होते ही एक रन के रूप में गिना जाता है। चैट ऐप्स में, उपयोगकर्ता का हर संदेश एक नया रन शुरू करता है। टेस्ट रन और विफल या रद्द किए गए रन भी गिने जाते हैं। रन पूरे वर्कस्पेस में साझा होते हैं।",
   "usagePage.buildApps": "ऐप्स",
+  "usagePage.buildAppsIncludingAgents": "ऐप्स (एजेंटों सहित)",
   "usagePage.documentProcessing": "दस्तावेज़ प्रसंस्करण",
   "usagePage.documentProcessingPriority.priority": "प्राथमिकता",
   "usagePage.documentProcessingPriority.standard": "मानक",
