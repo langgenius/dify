@@ -1,10 +1,13 @@
+import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
 from types import SimpleNamespace
 from typing import override
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Blueprint, Flask
+from flask import Blueprint, Flask, g
 from flask_login import LoginManager, UserMixin
 from flask_restx import Api, Namespace, Resource
 from pydantic import BaseModel
@@ -28,8 +31,8 @@ from controllers.console.wraps import (
     RBACResourceScope,
     _is_setup_completed,
     account_initialization_required,
+    check_knowledge_rate_limit,
     cloud_edition_billing_paid_plan_required,
-    cloud_edition_billing_rate_limit_check,
     cloud_edition_billing_resource_check,
     cloud_utm_record,
     enterprise_license_required,
@@ -54,13 +57,13 @@ from libs.external_api import ExternalApi, register_external_error_handlers
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from machinery.errors import ActiveWorkspaceRequiredError
-from models import Account, DifySetup
+from models import Account, DifySetup, Tenant
 from models.account import AccountStatus, TenantAccountRole
 from models.dataset import RateLimitLog
-from services.entities.feature_entities import LicenseStatus
+from services.entities.feature_entities import KnowledgeRateLimitModel, LicenseStatus
 from services.errors.billing import BillingUpstreamUnavailableError
+from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.unit_tests.database_fixtures import BoundDatabase
 
 
 @pytest.fixture(autouse=True)
@@ -1367,80 +1370,88 @@ class TestBillingResourceLimits:
                     assert exc_info.value.code == 403
 
 
+@dataclass
+class InMemorySortedSets:
+    """In-memory Redis sorted sets with the operations the knowledge rate limit uses."""
+
+    sets: dict[str | bytes, dict[str | bytes | int | float, float]] = field(default_factory=dict)
+
+    def zadd(self, name: str | bytes, mapping: dict[str | bytes | int | float, float | int | str | bytes]) -> int:
+        members = self.sets.setdefault(name, {})
+        added = sum(1 for member in mapping if member not in members)
+        members.update({member: float(score) for member, score in mapping.items()})
+        return added
+
+    def zremrangebyscore(self, name: str | bytes, min: float | str, max: float | str) -> int:
+        members = self.sets.get(name, {})
+        expired = [member for member, score in members.items() if float(min) <= score <= float(max)]
+        for member in expired:
+            del members[member]
+        return len(expired)
+
+    def zcard(self, name: str | bytes) -> int:
+        return len(self.sets.get(name, {}))
+
+
+def _account_in_tenant(tenant_id: str) -> Account:
+    account = make_account()
+    tenant = Tenant(name="Test Workspace")
+    tenant.id = tenant_id
+    account._current_tenant = tenant
+    return account
+
+
 class TestRateLimiting:
-    """Test rate limiting decorator"""
+    """Test the console knowledge rate limit with real Redis-shaped state and a real SQLite session."""
 
-    @patch("controllers.console.wraps.redis_client")
-    def test_should_allow_requests_within_rate_limit(self, mock_redis: MagicMock):
-        """Test that requests within rate limit are allowed"""
-        # Arrange
-        mock_rate_limit = MagicMock()
-        mock_rate_limit.enabled = True
-        mock_rate_limit.limit = 10
-        mock_redis.zcard.return_value = 5  # 5 requests in window
+    @staticmethod
+    def _enforcer(redis: InMemorySortedSets, session_maker: sessionmaker[Session]) -> Callable[[str], None]:
+        return partial(
+            enforce_knowledge_rate_limit,
+            redis=redis,
+            session_maker=session_maker,
+            get_knowledge_rate_limit=lambda _tenant_id: KnowledgeRateLimitModel(
+                enabled=True, limit=10, subscription_plan="professional"
+            ),
+        )
 
-        @cloud_edition_billing_rate_limit_check("knowledge")
-        def knowledge_request():
-            return "knowledge_success"
-
-        # Act
-        with patch(
-            "controllers.console.wraps.current_account_with_tenant", return_value=(MockUser("test_user"), "tenant123")
-        ):
-            with patch(
-                "controllers.console.wraps.FeatureService.get_knowledge_rate_limit", return_value=mock_rate_limit
-            ):
-                result = knowledge_request()
-
-        # Assert
-        assert result == "knowledge_success"
-        mock_redis.zadd.assert_called_once()
-        mock_redis.zremrangebyscore.assert_called_once()
-
-    @patch("controllers.console.wraps.redis_client")
-    @pytest.mark.parametrize("sqlite_session", [(RateLimitLog,)], indirect=True)
-    def test_should_reject_requests_over_rate_limit(
-        self,
-        mock_redis: MagicMock,
-        sqlite_session: Session,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        """Test that requests over rate limit are rejected and logged"""
-        # Arrange
+    def test_should_allow_requests_within_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
+        redis = InMemorySortedSets()
         app = create_app_with_login()
-        mock_rate_limit = MagicMock()
-        mock_rate_limit.enabled = True
-        mock_rate_limit.limit = 10
-        mock_rate_limit.subscription_plan = "pro"
-        mock_redis.zcard.return_value = 11  # Over limit
 
-        monkeypatch.setattr("controllers.console.wraps.db", SimpleNamespace(session=sqlite_session))
-
-        @cloud_edition_billing_rate_limit_check("knowledge")
-        def knowledge_request():
-            return "knowledge_success"
-
-        # Act & Assert
         with app.test_request_context():
-            with patch(
-                "controllers.console.wraps.current_account_with_tenant",
-                return_value=(MockUser("test_user"), "tenant123"),
-            ):
-                with patch(
-                    "controllers.console.wraps.FeatureService.get_knowledge_rate_limit", return_value=mock_rate_limit
-                ):
-                    with pytest.raises(HTTPException) as exc_info:
-                        knowledge_request()
+            g._login_user = _account_in_tenant("tenant123")
+            check_knowledge_rate_limit(self._enforcer(redis, sqlite_session_factory))
 
-                    # Verify error
-                    assert exc_info.value.code == 403
-                    assert "rate limit" in str(exc_info.value.description)
+        assert redis.zcard("rate_limit_tenant123") == 1
+        with sqlite_session_factory() as session:
+            assert session.scalars(select(RateLimitLog)).all() == []
 
-                    rate_limit_log = sqlite_session.scalar(select(RateLimitLog))
-                    assert rate_limit_log is not None
-                    assert rate_limit_log.tenant_id == "tenant123"
-                    assert rate_limit_log.subscription_plan == "pro"
-                    assert rate_limit_log.operation == "knowledge"
+    def test_should_reject_requests_over_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
+        """Over-limit requests are rejected and logged without committing the request session."""
+        now = int(time.time() * 1000)
+        redis = InMemorySortedSets(sets={"rate_limit_tenant123": {f"earlier-{i}": float(now - i) for i in range(10)}})
+        app = create_app_with_login()
+
+        with sqlite_session_factory() as request_session:
+            # Unrelated pending work on the request-scoped session must not be committed by the audit write.
+            request_session.add(RateLimitLog(tenant_id="pending", subscription_plan="team", operation="knowledge"))
+
+            with app.test_request_context():
+                g._login_user = _account_in_tenant("tenant123")
+                with pytest.raises(HTTPException) as exc_info:
+                    check_knowledge_rate_limit(self._enforcer(redis, sqlite_session_factory))
+
+            assert exc_info.value.code == 403
+            assert "rate limit" in str(exc_info.value.description)
+
+        with sqlite_session_factory() as verify_session:
+            rate_limit_logs = verify_session.scalars(select(RateLimitLog)).all()
+
+        assert len(rate_limit_logs) == 1
+        assert rate_limit_logs[0].tenant_id == "tenant123"
+        assert rate_limit_logs[0].subscription_plan == "professional"
+        assert rate_limit_logs[0].operation == "knowledge"
 
 
 class TestCloudUtmRecord:
@@ -1508,8 +1519,7 @@ class TestSystemSetup:
             return "admin_success"
 
         # Act
-        with patch("controllers.console.wraps.db.session", sqlite_session):
-            result = admin_view()
+        result = admin_view()
 
         # Assert
         assert result == "admin_success"
@@ -1522,12 +1532,10 @@ class TestSystemSetup:
         def admin_view():
             return "admin_success"
 
-        with patch("controllers.console.wraps.db.session", sqlite_session):
-            assert admin_view() == "admin_success"
-            sqlite_session.delete(setup)
-            sqlite_session.commit()
-            assert admin_view() == "admin_success"
-
+        assert admin_view() == "admin_success"
+        sqlite_session.delete(setup)
+        sqlite_session.commit()
+        assert admin_view() == "admin_success"
         assert sqlite_session.get(DifySetup, "1.0") is None
 
     def test_should_not_cache_missing_setup(self, sqlite_session: Session):
@@ -1537,13 +1545,10 @@ class TestSystemSetup:
         def admin_view():
             return "admin_success"
 
-        with (
-            patch("controllers.console.wraps.db.session", sqlite_session),
-        ):
-            with pytest.raises(NotSetupError):
-                admin_view()
-            self._complete_setup(sqlite_session)
-            assert admin_view() == "admin_success"
+        with pytest.raises(NotSetupError):
+            admin_view()
+        self._complete_setup(sqlite_session)
+        assert admin_view() == "admin_success"
 
     def test_should_raise_not_init_validate_error_with_init_password(
         self, sqlite_session: Session, config_overrides: Callable[..., None]
@@ -1555,9 +1560,8 @@ class TestSystemSetup:
             return "admin_success"
 
         config_overrides(INIT_PASSWORD="some_password")
-        with patch("controllers.console.wraps.db.session", sqlite_session):
-            with pytest.raises(NotInitValidateError):
-                admin_view()
+        with pytest.raises(NotInitValidateError):
+            admin_view()
 
     def test_should_raise_not_setup_error_without_init_password(self, sqlite_session: Session):
         """Test NotSetupError when no INIT_PASSWORD and setup not complete"""
@@ -1567,32 +1571,26 @@ class TestSystemSetup:
             return "admin_success"
 
         # Act & Assert
-        with patch("controllers.console.wraps.db.session", sqlite_session):
-            with pytest.raises(NotSetupError):
-                admin_view()
+        with pytest.raises(NotSetupError):
+            admin_view()
 
     @staticmethod
-    def _request_session(
-        sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-    ) -> scoped_session[Session]:
-        """The request-scoped ``db.session`` the wrapped view and later wrappers share."""
-        registry = scoped_session(sqlite_session_factory)
-        monkeypatch.setattr(wraps_module, "db", BoundDatabase(registry))
-        return registry
+    def _request_session(sqlite_session_factory: sessionmaker[Session]) -> scoped_session[Session]:
+        """The request-scoped session the wrapped view and later wrappers share."""
+        return scoped_session(sqlite_session_factory)
 
     @pytest.mark.parametrize("complete", [True, False], ids=["complete", "missing"])
     def test_uncached_setup_read_leaves_no_request_transaction(
         self,
         sqlite_session_factory: sessionmaker[Session],
         sqlite_engine: Engine,
-        monkeypatch: pytest.MonkeyPatch,
         complete: bool,
     ) -> None:
         """The setup read ends before the wrapped view and the later wrappers' external checks."""
         if complete:
             with sqlite_session_factory.begin() as session:
                 session.add(DifySetup(version="1.0"))
-        registry = self._request_session(sqlite_session_factory, monkeypatch)
+        registry = self._request_session(sqlite_session_factory)
         opened: list[int] = []
         event.listen(sqlite_engine, "begin", lambda _conn: opened.append(1))
         event.listen(sqlite_engine, "commit", lambda _conn: opened.append(-1))
@@ -1616,12 +1614,12 @@ class TestSystemSetup:
 
     @pytest.mark.parametrize("write", ["orm_flushed", "core_dml"])
     def test_setup_read_never_touches_a_callers_request_transaction(
-        self, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, write: str
+        self, sqlite_session_factory: sessionmaker[Session], write: str
     ) -> None:
         """A request transaction already holding another owner's write is left exactly as it was."""
         with sqlite_session_factory.begin() as session:
             session.add(DifySetup(version="1.0"))
-        registry = self._request_session(sqlite_session_factory, monkeypatch)
+        registry = self._request_session(sqlite_session_factory)
         scoped = registry()
         if write == "orm_flushed":
             scoped.add(DifySetup(version="caller-write"))

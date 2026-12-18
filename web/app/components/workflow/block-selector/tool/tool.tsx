@@ -259,7 +259,7 @@ function Tool({
           onSelectMultiple && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="pointer-events-none absolute inset-e-1 top-1/2 -translate-y-1/2 text-components-button-secondary-accent-text opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
               onClick={(event) => {
                 event.stopPropagation()

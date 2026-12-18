@@ -163,11 +163,7 @@ export const CheckboxList = ({
                     <span className="system-sm-regular text-text-secondary">
                       {t(($) => $['operation.noSearchResults'], { ns: 'common', content: title })}
                     </span>
-                    <Button
-                      variant="secondary-accent"
-                      size="small"
-                      onClick={() => setSearchQuery('')}
-                    >
+                    <Button variant="secondary-accent" size="sm" onClick={() => setSearchQuery('')}>
                       {t(($) => $['operation.resetKeywords'], { ns: 'common' })}
                     </Button>
                   </div>

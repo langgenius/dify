@@ -230,10 +230,7 @@ export function AgentWorkingDirectoryPanel({
 }: AgentWorkingDirectoryPanelProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        backdropProps={{ forceRender: true, className: 'fixed' }}
-        className="h-180 w-240 overflow-hidden"
-      >
+      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
         <AgentWorkingDirectoryContent source={source} open={open} />
       </DialogContent>
     </Dialog>

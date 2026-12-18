@@ -91,7 +91,7 @@ export function AccessControlStatusPanel({
             : t(($) => $['studio.accessControl.entryLabel'], { ns: 'deployments' })}
         </PopoverTitle>
         {!readOnly && (
-          <Button type="button" variant="ghost" size="small" disabled={updating} onClick={onEdit}>
+          <Button type="button" variant="ghost" size="sm" disabled={updating} onClick={onEdit}>
             {t(($) => $['operation.edit'], { ns: 'common' })}
           </Button>
         )}

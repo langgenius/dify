@@ -358,7 +358,7 @@ export function ContactImBindingContent({
                     <FieldLabel>{fieldLabels[field]}</FieldLabel>
                     {isSecret && !required && canRetainField(field) && (
                       <Button
-                        size="small"
+                        size="sm"
                         variant="ghost"
                         disabled={credentialsDisabled}
                         aria-label={`${fieldLabels[field]}: ${

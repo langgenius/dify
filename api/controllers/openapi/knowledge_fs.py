@@ -23,6 +23,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 from werkzeug.exceptions import NotFound
 
+from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.openapi import openapi_ns
@@ -42,7 +43,6 @@ from controllers.openapi.auth.requirements import CheckScope, CheckSubject, Chec
 from controllers.openapi.auth.subjects import AccountSubject
 from core.db.session_factory import session_factory
 from fields.base import ResponseModel
-from libs.oauth_bearer import Scope
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError

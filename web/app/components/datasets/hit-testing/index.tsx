@@ -333,7 +333,6 @@ const HitTestingPage = ({ datasetId }: Props) => {
                   <ModifyRetrievalModal
                     indexMethod={currentDataset?.indexing_technique || ''}
                     value={retrievalConfig}
-                    isShow={isShowModifyRetrievalModal}
                     onHide={() => setIsShowModifyRetrievalModal(false)}
                     onSave={(value) => {
                       setRetrievalConfig(value)

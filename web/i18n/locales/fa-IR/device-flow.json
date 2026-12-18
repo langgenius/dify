@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl از طریق SSO درخواست دسترسی دارد. اگر این کار را از ترمینال خود شروع نکرده‌اید، این تب را ببندید.",
   "authorize.title": "تأیید difyctl",
   "authorize.viaSSO": "از طریق SSO",
-  "authorize.workspace": "فضای کاری:",
   "chooser.signInAccount": "ورود با حساب Dify",
   "chooser.signInSSO": "ورود با SSO",
   "chooser.subtitle": "کد <codeTag>{{code}}</codeTag> معتبر است. نحوه ورود را انتخاب کنید.",

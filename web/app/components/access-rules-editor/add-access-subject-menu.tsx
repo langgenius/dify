@@ -171,7 +171,7 @@ function AddAccessSubjectMenu({
           render={
             <Button
               variant="primary"
-              size="medium"
+              size="md"
               disabled={disabled}
               loading={!disabled && isLoadingExisting}
             />

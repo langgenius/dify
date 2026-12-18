@@ -54,7 +54,7 @@ export function selectSingleModeTypeContract(
       }}
     >
       <SelectLabel>Region</SelectLabel>
-      <SelectTrigger ref={triggerRef} size="medium">
+      <SelectTrigger ref={triggerRef} size="md">
         <SelectValue<Region>>
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<Region | null>()
@@ -81,7 +81,7 @@ export function selectSingleModeTypeContract(
         expectTypeOf(value).toEqualTypeOf<Region | null>()
       }}
     >
-      <SelectTrigger size="small">
+      <SelectTrigger size="sm">
         <SelectValue<Region>
           className={(state) => {
             expectTypeOf(state.value).toEqualTypeOf<Region | null>()
@@ -159,7 +159,7 @@ export function selectMultipleModeTypeContract(
         expectTypeOf(details).toEqualTypeOf<SelectChangeEventDetails>()
       }}
     >
-      <SelectTrigger size="large">
+      <SelectTrigger size="lg">
         <SelectValue<Region, true>>
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<readonly Region[] | null>()
@@ -277,10 +277,7 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
         details.preventUnmountOnClose()
       }}
     >
-      <SelectTrigger
-        size="medium"
-        className={(state) => (state.open ? 'text-text-accent' : undefined)}
-      >
+      <SelectTrigger size="md" className={(state) => (state.open ? 'text-text-accent' : undefined)}>
         <SelectValue<ModelOption> />
         <SelectIcon />
       </SelectTrigger>
@@ -351,8 +348,8 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
   // @ts-expect-error SelectTrigger size does not accept null.
   const nullTriggerSize = <SelectTrigger size={null} />
 
-  // @ts-expect-error SelectTrigger size only accepts small, medium, or large.
-  const invalidTriggerSize = <SelectTrigger size="sm" />
+  // @ts-expect-error SelectTrigger size only accepts sm, md, or lg.
+  const invalidTriggerSize = <SelectTrigger size="xl" />
 
   // @ts-expect-error SelectItemIndicator owns its check icon and rejects children.
   const indicatorWithChildren = <SelectItemIndicator>*</SelectItemIndicator>

@@ -1,6 +1,5 @@
 import contextlib
 import json
-import time
 from collections.abc import Callable
 from functools import wraps
 from typing import Any, Concatenate, Protocol, cast, overload
@@ -20,18 +19,16 @@ from controllers.console.workspace.error import AccountNotInitializedError
 from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from libs.encryption import FieldEncryption
 from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import Account
 from models.account import AccountStatus
-from models.dataset import RateLimitLog
 from models.model import DifySetup
 from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.operation_service import OperationService, UtmInfo
 from services.system_feature_service import SystemFeatureService
 
@@ -339,27 +336,12 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
     return interceptor
 
 
-def check_knowledge_rate_limit() -> None:
+def check_knowledge_rate_limit(enforce: Callable[[str], None] = enforce_knowledge_rate_limit) -> None:
     _, current_tenant_id = current_account_with_tenant()
-    knowledge_rate_limit = FeatureService.get_knowledge_rate_limit(current_tenant_id)
-    if not knowledge_rate_limit.enabled:
-        return
-
-    current_time = int(time.time() * 1000)
-    key = f"rate_limit_{current_tenant_id}"
-    redis_client.zadd(key, {current_time: current_time})
-    redis_client.zremrangebyscore(key, 0, current_time - 60000)
-
-    if redis_client.zcard(key) > knowledge_rate_limit.limit:
-        db.session.add(  # guard-ignore: no-new-controller-sqlalchemy -- existing decorator audit write
-            RateLimitLog(
-                tenant_id=current_tenant_id,
-                subscription_plan=knowledge_rate_limit.subscription_plan,
-                operation="knowledge",
-            )
-        )
-        db.session.commit()
-        abort(403, "Sorry, you have reached the knowledge base request rate limit of your subscription.")
+    try:
+        enforce(current_tenant_id)
+    except KnowledgeRateLimitExceededError as error:
+        abort(403, str(error))
 
 
 def cloud_edition_billing_rate_limit_check[**P, R](resource: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
@@ -675,6 +657,11 @@ def validate_request[M: BaseModel](model: type[M]) -> M:
     else:
         raw = request.get_json(silent=True) or {}
 
+    return validate_payload(model, raw)
+
+
+def validate_payload[M: BaseModel](model: type[M], raw: object) -> M:
+    """Serialize only public validation details for request data."""
     try:
         return model.model_validate(raw)
     except ValidationError as exc:

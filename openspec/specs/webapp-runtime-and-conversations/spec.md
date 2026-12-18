@@ -36,6 +36,15 @@ Execution SHALL enforce app mode compatibility (`workflow`, `completion`, and `c
 - **WHEN** a visitor sends a chat request to the `workflow` app or a `blocking` chat request to the `agent` app
 - **THEN** the `workflow` app rejects the chat request as not a chat app and the `agent` app rejects blocking mode
 
+In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL preserve rendered attachments, including their download destinations, and keep the answer readable.
+
+#### Scenario: Legacy Agent tool attachments remain available when the tool step completes
+
+- **GIVEN** a legacy Agent tool returns a file during a streamed answer
+- **WHEN** the tool step completes
+- **THEN** the file remains available for download from that step
+- **AND** the answer continues to display
+
 ### Requirement: Stream workflow execution events for end-user runs
 
 Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-user-created runs owned by the caller in that app (reporting unowned or missing runs as not found), returning a single terminal finish event for completed runs or live/snapshot-prefixed SSE events for active runs (remaining open across pauses when `continue_on_pause` is true).
@@ -72,6 +81,27 @@ Chat-mode Web Apps (`chat`, `agent-chat`, `advanced-chat`, `agent`) SHALL let an
 - **WHEN** Visitor A lists conversations on the `workflow` app, or Visitor B attempts to rename, pin, or delete Visitor A's conversation
 - **THEN** the `workflow` app rejects the request as not a chat app and Visitor B's operations report the conversation as not found
 
+#### Scenario: Switching back preserves the latest exchange
+
+- **GIVEN** a visitor has received a new answer in an existing conversation with a single thread
+- **WHEN** the visitor switches to another conversation and immediately returns
+- **THEN** the Web App immediately shows the latest question and answer while checking for updates
+- **AND** the visitor can draft a follow-up without losing the draft when history refreshes
+- **AND** the follow-up continues from that answer
+
+#### Scenario: Switching back after a resumed answer completes
+
+- **GIVEN** a visitor reopens a paused conversation and the workflow resumes and finishes
+- **WHEN** the visitor switches away and returns while history is refreshing
+- **THEN** the completed answer remains visible and the Web App does not resume the finished workflow again
+
+#### Scenario: Editing a paused question keeps the new branch visible
+
+- **GIVEN** a visitor edits a question whose answer is paused
+- **WHEN** the edited question receives a completed answer
+- **THEN** the Web App stays on the new answer until the visitor selects another branch
+- **AND** the visitor can still select the original branch to resume the paused workflow
+
 ### Requirement: Inspect messages, submit feedback, and generate follow-up questions
 
 Chat-mode Web Apps SHALL support cursor-paginated message listing (`first_id`, `limit`), submitting or updating `like`/`dislike` feedback (or revoking existing feedback when rating is omitted, failing if absent), and generating suggested follow-up questions when enabled (failing when disabled or on model token-counting errors, while returning an empty list if no usable question-generation model resolves or question generation fails).
@@ -101,3 +131,38 @@ End users SHALL be able to upload one file per request (rejecting missing, multi
 - **GIVEN** a published Web App
 - **WHEN** an end user uploads two files in one multipart request or uploads an image with `source=datasets`
 - **THEN** the multi-file request fails as too many files and the non-document upload under `datasets` fails as an unsupported file type
+
+### Requirement: Enforce published speech settings and message ownership
+
+Published speech features MUST use the application's own published settings. A requested voice may override the configured voice only when text-to-speech is enabled. A message must belong to the caller's live conversation, including valid transferred guest history.
+
+#### Scenario: Speech recognition accepts common audio media types
+
+- **GIVEN** an end user has access to an app with speech recognition enabled
+- **WHEN** they upload an MP3, WAV or M4A recording as `audio/mpeg`, `audio/x-wav` or `audio/mp4` respectively
+- **THEN** they can transcribe the recording without overriding the media type
+
+#### Scenario: Web audio rechecks passport access after input parsing
+
+- **GIVEN** a valid Web App passport for a published app
+- **WHEN** the site is disabled, its code changes or the end user no longer belongs to the app while a speech request is parsed
+- **THEN** the request returns app not found without invoking the model, even if a new publication enables speech
+
+#### Scenario: EE - Web App speech requires current user permission
+
+- **GIVEN** an Enterprise passport admitted before speech input is parsed
+- **WHEN** the user's permission is revoked, the access mode changes or the SSO settings invalidate the grant
+- **THEN** the request is denied without invoking a speech model
+
+#### Scenario: A voice cannot enable disabled Web App speech
+
+- **GIVEN** a published Web App with text-to-speech disabled
+- **WHEN** an end user requests speech with a voice, an empty voice, or no voice
+- **THEN** the request fails without calling the model
+
+#### Scenario: Empty replies produce no speech
+
+- **WHEN** the caller requests speech for a missing, inaccessible or whitespace-only reply
+- **THEN** the result is null and the model is not invoked
+- **AND** an interrupted reply with usable text can still be spoken
+- **AND** the player returns to the Play action on a null response and can retry without replaying cached JSON

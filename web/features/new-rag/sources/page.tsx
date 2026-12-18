@@ -336,7 +336,7 @@ function SourcesTable({
             >
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 onClick={() => onSortChange(sort === 'name-asc' ? 'name-desc' : 'name-asc')}
                 className="h-auto gap-1 rounded px-0 text-[11px] leading-4 font-medium tracking-[0.3px]"
               >

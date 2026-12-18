@@ -22,7 +22,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
@@ -62,9 +62,11 @@ function getServerMessage(error: unknown) {
 }
 
 function AgentFileDropzone({
+  describedBy,
   disabled,
   onAdd,
 }: {
+  describedBy?: string
   disabled: boolean
   onAdd: (files: File[]) => void
 }) {
@@ -83,7 +85,10 @@ function AgentFileDropzone({
         <span aria-hidden className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
         <div className="text-text-tertiary">
           {t(($) => $['agentDetail.configure.files.upload.dropzone'])}
-          <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent">
+          <FileDropTrigger
+            aria-describedby={describedBy}
+            className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+          >
             {t(($) => $['agentDetail.configure.files.upload.browse'])}
           </FileDropTrigger>
         </div>
@@ -96,6 +101,7 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
   const { t } = useTranslation(['agentV2'])
   const { t: tAppDebug } = useTranslation(['appDebug'])
   const { t: tCommon } = useTranslation(['common'])
+  const limitTipId = useId()
   const { data: fileUploadConfig } = useQuery(consoleQuery.files.upload.get.queryOptions())
   const { imgSizeLimit, docSizeLimit, audioSizeLimit, videoSizeLimit } =
     getFileSizeLimit(fileUploadConfig)
@@ -158,7 +164,7 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
         <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
       </DialogHeader>
       <DialogBody>
-        <AgentFileDropzone disabled={isUploading} onAdd={handleAdd} />
+        <AgentFileDropzone describedBy={limitTipId} disabled={isUploading} onAdd={handleAdd} />
         {pendingFiles.length > 0 && (
           <ul className="mt-2 space-y-2">
             {pendingFiles.map(({ id, file }) => {
@@ -182,10 +188,16 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
                     </span>
                     <div className="flex h-3 items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase">
                       <span>{t(($) => $['agentDetail.configure.files.upload.fileType'])}</span>
-                      <span className="text-text-quaternary">·</span>
+                      <span aria-hidden="true" className="text-text-quaternary">
+                        ·
+                      </span>
                       <span>{formatFileSize(file.size)}</span>
                     </div>
-                    {error && <p className="system-xs-regular text-text-destructive">{error}</p>}
+                    {error && (
+                      <p role="alert" className="system-xs-regular text-text-destructive">
+                        {error}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center pe-3">
                     <Tooltip>
@@ -212,7 +224,7 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
             })}
           </ul>
         )}
-        <p className="mt-2 system-xs-regular text-text-tertiary">
+        <p id={limitTipId} className="mt-2 system-xs-regular text-text-tertiary">
           {tAppDebug(($) => $['variableConfig.maxNumberTip'], {
             docLimit: formatFileSize(docSizeLimit),
             imgLimit: formatFileSize(imgSizeLimit),
@@ -305,7 +317,7 @@ export function AgentFileUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true, className: 'fixed' }}>
+      <DialogContent backdropProps={{ forceRender: true }}>
         <AgentFileUploadPanel uploadFiles={uploadFiles} />
       </DialogContent>
     </Dialog>

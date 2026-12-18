@@ -197,7 +197,7 @@ export function OutputEditForm({
                   })}
                 </FieldLabel>
                 <Textarea
-                  size="small"
+                  size="sm"
                   value={draft.defaultValue}
                   placeholder={t(($) => $['nodes.agent.outputVars.defaultValuePlaceholder'], {
                     ns: 'workflowAgent',
@@ -223,7 +223,7 @@ export function OutputEditForm({
             })}
           </p>
           {parentOutput && (
-            <Button type="button" size="small" variant="tertiary" onClick={parentOutput.onEdit}>
+            <Button type="button" size="sm" variant="tertiary" onClick={parentOutput.onEdit}>
               {t(($) => $['nodes.agent.outputVars.edit'], {
                 ns: 'workflowAgent',
                 name: parentOutput.name,
@@ -233,10 +233,10 @@ export function OutputEditForm({
         </div>
       )}
       <div className="flex h-12 items-center justify-end gap-x-2 px-3">
-        <Button type="button" size="small" variant="secondary" onClick={onCancel}>
+        <Button type="button" size="sm" variant="secondary" onClick={onCancel}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
-        <Button type="submit" size="small" variant="primary" disabled={confirmDisabled}>
+        <Button type="submit" size="sm" variant="primary" disabled={confirmDisabled}>
           {t(($) => $['nodes.agent.outputVars.confirm'], { ns: 'workflowAgent' })}
           <ConfirmHotkeyHint />
         </Button>

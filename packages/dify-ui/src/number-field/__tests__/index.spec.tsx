@@ -166,11 +166,11 @@ describe('NumberField wrapper', () => {
           <span id="increment-label">Increment from label</span>
           <span id="decrement-label">Decrement from label</span>
           <NumberField defaultValue={8}>
-            <NumberFieldGroup size="medium">
-              <NumberFieldInput aria-label="Amount" size="medium" />
+            <NumberFieldGroup size="md">
+              <NumberFieldInput aria-label="Amount" size="md" />
               <NumberFieldControls>
-                <NumberFieldIncrement aria-labelledby="increment-label" size="medium" />
-                <NumberFieldDecrement aria-labelledby="decrement-label" size="medium" />
+                <NumberFieldIncrement aria-labelledby="increment-label" size="md" />
+                <NumberFieldDecrement aria-labelledby="decrement-label" size="md" />
               </NumberFieldControls>
             </NumberFieldGroup>
           </NumberField>
@@ -259,12 +259,12 @@ describe('accessibility', () => {
           <Field name="maxTokens">
             <FieldLabel>Max tokens</FieldLabel>
             <NumberField defaultValue={512} min={1} max={4000} step={32}>
-              <NumberFieldGroup size="large">
-                <NumberFieldInput size="large" />
-                <NumberFieldUnit size="large">tokens</NumberFieldUnit>
+              <NumberFieldGroup size="lg">
+                <NumberFieldInput size="lg" />
+                <NumberFieldUnit size="lg">tokens</NumberFieldUnit>
                 <NumberFieldControls>
-                  <NumberFieldIncrement size="large" />
-                  <NumberFieldDecrement size="large" />
+                  <NumberFieldIncrement size="lg" />
+                  <NumberFieldDecrement size="lg" />
                 </NumberFieldControls>
               </NumberFieldGroup>
             </NumberField>

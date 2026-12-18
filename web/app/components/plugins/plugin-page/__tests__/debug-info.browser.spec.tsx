@@ -8,7 +8,7 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 
 type DebugKey = Awaited<ReturnType<typeof consoleClient.workspaces.current.plugin.debuggingKey.get>>
 
@@ -23,16 +23,16 @@ async function setup(
   })
   onTestFinished(fake)
   const { wrapper: Providers } = createConsoleQueryWrapper(options)
-  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  const onUrlUpdate = vi.fn()
   const screen = await render(
     <Providers>
-      <UrlProvider>
+      <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
         <IntegrationSidebarUtilityActions
           canDebugger
           showPermissionQuickPanel={false}
           onPermissionChange={() => {}}
         />
-      </UrlProvider>
+      </QueryTestingAdapter>
       <button type="button">After debug info</button>
     </Providers>,
   )

@@ -155,7 +155,7 @@ function SkillDetailDeleteDialog({
                   <InputGroupAddon align="inline-end">
                     <Button
                       variant="tertiary"
-                      size="small"
+                      size="sm"
                       onClick={() => setConfirmDeleteInput(detail.display_name)}
                     >
                       {tCommon(($) => $['operation.fill'])}
