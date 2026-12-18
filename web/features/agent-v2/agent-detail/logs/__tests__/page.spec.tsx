@@ -240,12 +240,16 @@ const getLatestLogsQueryInput = () => {
 
 describe('AgentLogsPage', () => {
   beforeEach(() => {
+    // The rolling date range is part of the query key and changes at each minute boundary.
+    vi.useFakeTimers({ toFake: ['Date'] })
     vi.resetAllMocks()
     mocks.logsQueryFn.mockResolvedValue(emptyLogsResponse)
     mocks.logSourcesQueryFn.mockResolvedValue(logSourcesResponse)
     mocks.messagesQueryFn.mockResolvedValue(messagesResponse)
     mocks.feedbackMutationFn.mockResolvedValue({ result: 'success' })
   })
+
+  afterEach(() => vi.useRealTimers())
 
   describe('Query contract', () => {
     it('should request logs with generated contract filters by default', async () => {
