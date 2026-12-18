@@ -23,7 +23,7 @@ export function DiagramPreview({ source }: { source: string }) {
         aria-label="Mermaid"
         className={cn(
           diagramTheme,
-          'fixed inset-0 flex w-full min-w-0 flex-col wrap-anywhere transition-opacity data-closed:pointer-events-none data-ending-style:scale-100 data-starting-style:scale-100',
+          'fixed inset-0 flex w-full min-w-0 flex-col wrap-anywhere transition-opacity duration-150 data-closed:pointer-events-none data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none',
         )}
       >
         <div ref={diagram.stageRef} className="flex min-h-0 flex-1 items-center">

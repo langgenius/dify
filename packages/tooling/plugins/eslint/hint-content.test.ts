@@ -194,17 +194,24 @@ it('checks Infotip class helpers and same-file props without restricting unrelat
   expect(diagnostics.some(({ message }) => message.includes('"p-2"'))).toBe(true)
 })
 
-it('keeps centered dialogs on DialogContent while DialogPopup places custom surfaces', () => {
+it('keeps centered dialogs on DialogContent and side panels on Sheet while DialogPopup places custom surfaces', () => {
   const diagnostics = lintFixture(`
     import { DialogContent, DialogPopup } from '@langgenius/dify-ui/dialog'
     const examples = <>
       <DialogContent className="w-160 overflow-hidden" />
-      <DialogPopup className="fixed top-2 right-2 bottom-2 flex w-160 flex-col overflow-hidden rounded-xl" />
+      <DialogPopup className="fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8" />
+      <DialogPopup className="fixed inset-y-2 inset-e-2 flex w-120 flex-col overflow-hidden rounded-xl" />
       <DialogPopup className="fixed top-1/2 left-1/2 w-120 -translate-x-1/2 -translate-y-1/2" />
     </>
   `)
-  expect(diagnostics).toHaveLength(4)
-  for (const className of ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2'])
+  expect(diagnostics).toHaveLength(5)
+  for (const className of [
+    'inset-y-2',
+    'top-1/2',
+    'left-1/2',
+    '-translate-x-1/2',
+    '-translate-y-1/2',
+  ])
     expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
 })
 

@@ -664,7 +664,7 @@ export const stylingContractRules = {
             'h-screen',
           ],
           message:
-            '"{{className}}" is outside the {{component}} styling contract. The surface owns position, chrome and scrolling, and keeps itself within the viewport. Size it with w-* and h-* (h-dvh fills the viewport). Change the viewport margin with max-w-[calc(100vw-Nrem)] or max-h-[calc(100dvh-Nrem)], and bound a height cap or floor by the viewport, e.g. max-h-[80dvh] or min-h-[min(20rem,calc(100dvh-2rem))]. Compose DialogPortal, DialogBackdrop and DialogPopup for a custom surface.',
+            '"{{className}}" is outside the {{component}} styling contract. The surface owns position, chrome and scrolling within the viewport. Size it with w-* and h-* (h-dvh fills the viewport), adjust margin with max-w-[calc(100vw-Nrem)] or max-h-[calc(100dvh-Nrem)], and bound height caps by the viewport (e.g. max-h-[80dvh]). Use Sheet for a side panel, or compose DialogPortal, DialogBackdrop and DialogPopup for a custom surface.',
         },
         {
           pattern: '^SheetContent$',
@@ -676,9 +676,9 @@ export const stylingContractRules = {
         {
           pattern: '^DialogPopup$',
           allow: ['*'],
-          deny: ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2'],
+          deny: ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2', 'inset-y'],
           message:
-            '"{{className}}" recreates the DialogContent centering. Use DialogContent for a centered dialog; DialogPopup is the bare dialog element for a surface that places and dresses itself.',
+            '"{{className}}" recreates DialogContent centering or Sheet edge docking. Use DialogContent for a centered dialog and Sheet for a side panel; DialogPopup is the bare dialog element for a custom surface (such as fullscreen, media preview, or workspace-positioned overlays).',
         },
         {
           pattern: 'Backdrop$',
