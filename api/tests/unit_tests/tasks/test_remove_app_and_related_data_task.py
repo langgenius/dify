@@ -687,14 +687,13 @@ def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: p
         retry_calls.append((exc, countdown))
         raise retry_error
 
-    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fail_fence)
-
     with pytest.raises(RuntimeError, match="parent retry scheduled"):
         remove_app_task_module.remove_app_and_related_data_task.run(
             tenant_id="tenant-1",
             app_id="app-1",
             retry=retry,
             schedule_binding_cleanup=schedule_binding_cleanup,
+            fence_external_parent=fail_fence,
         )
 
     assert retry_calls == [(fence_error, 60)]
@@ -710,9 +709,12 @@ def test_parent_uses_celery_retry_when_no_stand_in_is_passed(monkeypatch: pytest
         del tenant_id, kind, owner_id
         raise fence_error
 
-    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fail_fence)
     with pytest.raises(RuntimeError, match="external fence unavailable"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            fence_external_parent=fail_fence,
+        )
 
 
 @pytest.mark.parametrize("sqlite_session", [(AppStar,)], indirect=True)

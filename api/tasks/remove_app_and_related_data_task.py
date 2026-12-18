@@ -247,6 +247,7 @@ def remove_app_and_related_data_task(
     *,
     retry: _TaskRetry | None = None,
     schedule_binding_cleanup: Callable[[str, str], None] | None = None,
+    fence_external_parent: Callable[[str, ExternalDeletionKind, str], None] | None = None,
 ) -> None:
     """Delete everything an already-deleted App owned.
 
@@ -254,7 +255,10 @@ def remove_app_and_related_data_task(
     reach rows this task leaves behind. Cleanup starts only after the external
     invocation fence commits. If fencing fails, retry before any cleanup step.
     ``retry``, when passed, replaces Celery's ``self.retry``. ``schedule_binding_cleanup``,
-    when passed, replaces binding-cleanup scheduling. Workers omit both.
+    when passed, replaces binding-cleanup scheduling. ``fence_external_parent``
+    None means ``external_agent_lifecycle.fence_external_parent``, read on each
+    call. A caller passes a fence to record or fail that step directly. Workers
+    omit all three.
     Postconditions: after fencing, every cleanup step whose retry evidence is
     intact is attempted, even after earlier failures. Cleanup failures cause
     a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
@@ -265,7 +269,10 @@ def remove_app_and_related_data_task(
     """
     logger.info(click.style(f"Start deleting app and related data: {tenant_id}:{app_id}", fg="green"))
     start_at = time.perf_counter()
-    from extensions.application_services.external_agent_lifecycle import fence_external_parent
+    if fence_external_parent is None:
+        from extensions.application_services import external_agent_lifecycle
+
+        fence_external_parent = external_agent_lifecycle.fence_external_parent
 
     # Every cleanup step depends on the external invocation fence being durable.
     try:
