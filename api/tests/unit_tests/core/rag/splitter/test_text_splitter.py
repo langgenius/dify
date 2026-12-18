@@ -131,8 +131,9 @@ import logging
 import string
 import sys
 import types
+from collections.abc import Collection
 from collections.abc import Set as AbstractSet
-from typing import Literal
+from typing import Literal, override
 from unittest.mock import Mock, patch
 
 import pytest
@@ -612,35 +613,50 @@ class TestRecursiveCharacterTextSplitter:
         assert "def hello_world" in combined or "hello_world" in combined
 
 
+class _FakePreTrainedTokenizerBase:
+    """Fake tokenizer base implementing the production tokenizer Protocol."""
+
+    def encode(self, text: str) -> list[int]:
+        raise NotImplementedError
+
+
+class _FakeTokenizer(_FakePreTrainedTokenizerBase):
+    @override
+    def encode(self, text: str) -> list[int]:
+        return [ord(c) for c in text]
+
+
 class TestTextSplitterBasePaths:
     """Target uncovered base TextSplitter paths."""
 
     def test_from_huggingface_tokenizer_success_path(self) -> None:
-        """Cover from_huggingface_tokenizer success branch with mocked transformers."""
+        """Cover from_huggingface_tokenizer success branch with an injected tokenizer base."""
 
-        class _FakePreTrainedTokenizerBase:
-            pass
+        def _fake_tokenizer_base_provider() -> type[_FakePreTrainedTokenizerBase]:
+            return _FakePreTrainedTokenizerBase
 
-        class _FakeTokenizer(_FakePreTrainedTokenizerBase):
-            def encode(self, text: str) -> list[int]:
-                return [ord(c) for c in text]
-
-        fake_transformers = types.SimpleNamespace(PreTrainedTokenizerBase=_FakePreTrainedTokenizerBase)
-        with patch.dict(sys.modules, {"transformers": fake_transformers}):
-            splitter = RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
-                tokenizer=_FakeTokenizer(),
-                chunk_size=5,
-                chunk_overlap=1,
-            )
+        splitter = RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
+            tokenizer=_FakeTokenizer(),
+            tokenizer_base_provider=_fake_tokenizer_base_provider,
+            chunk_size=5,
+            chunk_overlap=1,
+        )
 
         chunks = splitter.split_text("abcdef")
         assert chunks
 
     def test_from_huggingface_tokenizer_import_error(self) -> None:
-        """Cover from_huggingface_tokenizer import-error branch."""
-        with patch.dict(sys.modules, {"transformers": None}):
-            with pytest.raises(ValueError, match="Could not import transformers"):
-                RecursiveCharacterTextSplitter.from_huggingface_tokenizer(tokenizer=object(), chunk_size=5)
+        """Cover from_huggingface_tokenizer import-error branch with an injected failure."""
+
+        def _raising_tokenizer_base_provider() -> type[_FakePreTrainedTokenizerBase]:
+            raise ImportError("transformers is not installed")
+
+        with pytest.raises(ValueError, match="Could not import transformers"):
+            RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
+                tokenizer=object(),
+                tokenizer_base_provider=_raising_tokenizer_base_provider,
+                chunk_size=5,
+            )
 
     def test_atransform_documents_raises_not_implemented(self) -> None:
         """Cover atransform_documents NotImplemented branch."""
@@ -722,8 +738,9 @@ class TestTokenTextSplitter:
             def encode(
                 self,
                 text: str,
+                *,
                 allowed_special: Literal["all"] | AbstractSet[str] = frozenset(),
-                disallowed_special: Literal["all"] | AbstractSet[str] = "all",
+                disallowed_special: Literal["all"] | Collection[str] = "all",
             ) -> list[int]:
                 return [ord(c) for c in text]
 
@@ -745,8 +762,9 @@ class TestTokenTextSplitter:
             def encode(
                 self,
                 text: str,
+                *,
                 allowed_special: Literal["all"] | AbstractSet[str] = frozenset(),
-                disallowed_special: Literal["all"] | AbstractSet[str] = "all",
+                disallowed_special: Literal["all"] | Collection[str] = "all",
             ) -> list[int]:
                 return [ord(c) for c in text]
 
