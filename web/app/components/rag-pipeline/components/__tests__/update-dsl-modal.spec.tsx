@@ -148,6 +148,31 @@ it('enables import for an uploaded pipeline and disables it again after removal'
   expect(mockImportDSL).not.toHaveBeenCalled()
 })
 
+it('waits for the selected pipeline to finish reading before allowing import', async () => {
+  const { user, onImport } = setup()
+  const readAsText = FileReader.prototype.readAsText
+  const read = createDeferred<void>()
+  const spy = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementationOnce(function (
+    this: FileReader,
+    file,
+  ) {
+    void read.promise.then(() => readAsText.call(this, file))
+  })
+  try {
+    await user.upload(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['pipeline: updated'], 'updated.pipeline', { type: 'text/yaml' }),
+    )
+    expect(importButton()).toBeDisabled()
+    read.resolve()
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    await user.click(importButton())
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce())
+  } finally {
+    spy.mockRestore()
+  }
+})
+
 it('imports the uploaded contents and completes only after dependencies are checked', async () => {
   const pending = createDeferred<void>()
   mockHandleCheckPluginDependencies.mockReturnValue(pending.promise)
