@@ -66,7 +66,6 @@ project-excludes = [
   "services/agent/test_config_service.py",
   "services/retention/workflow_run/test_clear_free_plan_expired_workflow_run_logs.py",
   "services/retention/workflow_run/test_restore_archived_workflow_run.py",
-  "services/test_billing_service.py",
   "services/test_workflow_service.py",
   "tasks/app_generate/test_workflow_execute_task.py",
 ]
