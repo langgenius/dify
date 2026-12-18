@@ -137,7 +137,7 @@ export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDeta
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <ApiKeyEditModalContent
           onClose={onClose}
           subscription={subscription}

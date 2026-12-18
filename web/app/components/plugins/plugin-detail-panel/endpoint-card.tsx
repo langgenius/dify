@@ -131,7 +131,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
                   </IconButton>
                 }
               />
-              <AlertDialogContent backdropProps={{ forceRender: true }}>
+              <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
                     {t(($) => $['detailPanel.endpointDeleteTip'], { ns: 'plugin' })}
@@ -221,7 +221,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
         open={isShowDisableConfirm}
         onOpenChange={(open) => !open && setIsShowDisableConfirm(false)}
       >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $['detailPanel.endpointDisableTip'], { ns: 'plugin' })}

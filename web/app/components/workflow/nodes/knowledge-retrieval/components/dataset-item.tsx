@@ -3,7 +3,6 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
 import type { MouseEvent } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
   DrawerBackdrop,
@@ -28,23 +27,9 @@ type Props = {
   onChange: (dataSet: DatasetDetailWithPartialMembersResponse) => void
   readonly?: boolean
   editable?: boolean
-  settingsDrawerBackdropClassName?: string
-  settingsDrawerBackdropForceRender?: boolean
-  settingsDrawerPopupClassName?: string
-  settingsModalHeight?: string
 }
 
-const DatasetItem = ({
-  payload,
-  onRemove,
-  onChange,
-  readonly,
-  editable = true,
-  settingsDrawerBackdropClassName,
-  settingsDrawerBackdropForceRender,
-  settingsDrawerPopupClassName,
-  settingsModalHeight,
-}: Props) => {
+const DatasetItem = ({ payload, onRemove, onChange, readonly, editable = true }: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const [isDeleteHovered, setIsDeleteHovered] = useState(false)
@@ -104,25 +89,12 @@ const DatasetItem = ({
                 }
               />
               <DrawerPortal>
-                <DrawerBackdrop
-                  forceRender={settingsDrawerBackdropForceRender}
-                  className={cn(
-                    !settingsDrawerBackdropClassName && 'sm:bg-transparent',
-                    settingsDrawerBackdropClassName,
-                  )}
-                />
+                <DrawerBackdrop className="sm:bg-transparent" />
                 <DrawerViewport>
-                  <DrawerPopup
-                    className={cn(
-                      'p-0! data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl',
-                      settingsDrawerPopupClassName ??
-                        'data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:bottom-3',
-                    )}
-                  >
+                  <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl">
                     <DrawerContent className="h-full">
                       <SettingsModal
                         currentDataset={payload}
-                        height={settingsModalHeight}
                         onCancel={() => settingsDrawerActionsRef.current?.close()}
                         onSave={handleSave}
                       />
