@@ -9,7 +9,7 @@ import datetime
 import logging
 import random
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
 import click
@@ -214,6 +214,7 @@ class WorkflowRunCleanup:
         workflow_run_repo: APIWorkflowRunRepository | None = None,
         dry_run: bool = False,
         task_label: str = "custom",
+        free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
     ):
         if (start_from is None) ^ (end_before is None):
             raise ValueError("start_from and end_before must be both set or both omitted.")
@@ -229,6 +230,7 @@ class WorkflowRunCleanup:
             raise ValueError("batch_size must be greater than 0.")
 
         self.batch_size = batch_size
+        self._free_tenant_filter = free_tenant_filter
         self._cleanup_whitelist: set[str] | None = None
         self.dry_run = dry_run
         self._metrics = WorkflowRunCleanupMetrics(
@@ -482,6 +484,9 @@ class WorkflowRunCleanup:
             )
 
     def _filter_free_tenants(self, tenant_ids: Iterable[str]) -> set[str]:
+        if self._free_tenant_filter is not None:
+            return self._free_tenant_filter(tenant_ids)
+
         tenant_id_list = sorted(set(tenant_ids))
 
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:

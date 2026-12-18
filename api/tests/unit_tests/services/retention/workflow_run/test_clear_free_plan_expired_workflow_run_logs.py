@@ -1,5 +1,5 @@
 import datetime
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, override
 from unittest.mock import MagicMock, patch
 
@@ -320,8 +320,15 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
     # ---------------------------------------------------------------------------
 
     class TestRunDeleteMode:
-        def _make_cleanup(self, mock_repo: MagicMock) -> WorkflowRunCleanup:
-            return WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=mock_repo)
+        def _make_cleanup(
+            self,
+            mock_repo: MagicMock,
+            *,
+            free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
+        ) -> WorkflowRunCleanup:
+            return WorkflowRunCleanup(
+                days=30, batch_size=10, workflow_run_repo=mock_repo, free_tenant_filter=free_tenant_filter
+            )
 
         def test_no_rows_stops_immediately(self, mock_repo: MagicMock) -> None:
             mock_repo.get_cleanup_refs_batch_by_time_range.return_value = list[WorkflowRunCleanupRef]()
@@ -332,9 +339,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
         def test_all_paid_skips_delete(self, mock_repo: MagicMock) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
             mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], list[WorkflowRunCleanupRef]()]
-            c = self._make_cleanup(mock_repo)
-            # Override the non-Cloud default to exercise the no-deletion path.
-            c._filter_free_tenants = MagicMock(return_value=set())  # pyrefly: ignore[method-assign] - test double.
+            c = self._make_cleanup(mock_repo, free_tenant_filter=lambda tenant_ids: set())
             c.run()
             mock_repo.delete_runs_with_related_by_ids.assert_not_called()
 
@@ -379,12 +384,18 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
     # ---------------------------------------------------------------------------
 
     class TestRunDryRunMode:
-        def _make_dry_cleanup(self, mock_repo: MagicMock) -> WorkflowRunCleanup:
+        def _make_dry_cleanup(
+            self,
+            mock_repo: MagicMock,
+            *,
+            free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
+        ) -> WorkflowRunCleanup:
             return WorkflowRunCleanup(
                 days=30,
                 batch_size=10,
                 workflow_run_repo=mock_repo,
                 dry_run=True,
+                free_tenant_filter=free_tenant_filter,
             )
 
         def test_dry_run_no_delete_called(self, mock_repo: MagicMock) -> None:
@@ -419,8 +430,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
         def test_dry_run_all_paid_skips_count(self, mock_repo: MagicMock) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
             mock_repo.get_cleanup_refs_batch_by_time_range.side_effect = [[ref], list[WorkflowRunCleanupRef]()]
-            c = self._make_dry_cleanup(mock_repo)
-            c._filter_free_tenants = MagicMock(return_value=set())  # pyrefly: ignore[method-assign] - test double.
+            c = self._make_dry_cleanup(mock_repo, free_tenant_filter=lambda tenant_ids: set())
             c.run()
             mock_repo.count_runs_with_related_by_ids.assert_not_called()
 
