@@ -461,6 +461,20 @@ describe('Sheet', () => {
       expect(sheet.scrollHeight).toBe(sheet.clientHeight)
       expect(getRect(sheet).bottom).toBe(window.innerHeight - 8)
     })
+
+    it('should keep scrolling in SheetBody from chaining to the page behind a non-modal sheet', async () => {
+      const screen = await render(
+        <Sheet open modal={false}>
+          <SheetContent>
+            <SheetTitle>Row details</SheetTitle>
+            <SheetBody role="region" aria-label="Row fields" />
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const region = screen.getByRole('region', { name: 'Row fields' }).element()
+      expect(getComputedStyle(region).overscrollBehaviorY).toBe('contain')
+    })
   })
 
   describe('accessibility', () => {
