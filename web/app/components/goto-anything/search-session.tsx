@@ -13,6 +13,7 @@ import {
   AutocompleteInputGroup,
 } from '@langgenius/dify-ui/autocomplete'
 import { cn } from '@langgenius/dify-ui/cn'
+// oxlint-disable-next-line no-restricted-imports -- Mobile GotoAnything renders search results inside a swipe-down DrawerContent.
 import { DrawerContent } from '@langgenius/dify-ui/drawer'
 import {
   ScrollArea,
