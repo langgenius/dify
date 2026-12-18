@@ -621,20 +621,22 @@ class TestAuthorizationFlow:
             **expected_optional_fields,
         }
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_register_client_rejected_by_server(self, mock_post: MagicMock) -> None:
+    def test_register_client_rejected_by_server(self) -> None:
         """A rejected dynamic registration must raise ValueError, not httpx.HTTPStatusError.
 
         `auth()` lets anything that is not a RequestError propagate, and the
         console MCP auth endpoint only turns MCPError/ValueError into a 4xx, so
         a raw HTTPStatusError here surfaces as an opaque 500.
         """
-        mock_response = httpx.Response(
-            400,
-            text='{"error":"invalid_redirect_uri"}',
-            request=httpx.Request("POST", "https://auth.example.com/register"),
-        )
-        mock_post.return_value = mock_response
+        requests: list[httpx.Request] = []
+
+        def handle_registration(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(
+                400,
+                text="{\"error\":\"invalid_redirect_uri\"}",
+                request=request,
+            )
 
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -644,14 +646,22 @@ class TestAuthorizationFlow:
         )
         client_metadata = OAuthClientMetadata(client_name="Dify", redirect_uris=["https://redirect.example.com"])
 
-        with pytest.raises(
-            ValueError, match=('Client registration failed: HTTP 400, Response: \\{"error":"invalid_redirect_uri"\\}')
-        ) as exc_info:
-            register_client("https://api.example.com", metadata, client_metadata)
+        with httpx.Client(transport=httpx.MockTransport(handle_registration)) as client:
+            with pytest.raises(
+                ValueError, match=('Client registration failed: HTTP 400, Response: \\{"error":"invalid_redirect_uri"\\}')
+            ) as exc_info:
+                register_client(
+                    "https://api.example.com",
+                    metadata,
+                    client_metadata,
+                    http_post=client.post,
+                )
 
         message = str(exc_info.value)
         assert "400" in message
         assert "invalid_redirect_uri" in message
+        assert len(requests) == 1
+        assert str(requests[0].url) == "https://auth.example.com/register"
 
     def test_register_client_no_endpoint(self) -> None:
         """Test client registration when no endpoint available."""

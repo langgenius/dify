@@ -4,7 +4,7 @@ import json
 import os
 import secrets
 import urllib.parse
-from typing import Protocol
+from typing import Protocol, overload
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -37,9 +37,15 @@ class _HttpGet(Protocol):
 
 
 class _HttpPost(Protocol):
-    """The HTTP POST boundary used by OAuth token exchange; ssrf_proxy.post and httpx.Client.post satisfy it."""
+    """OAuth HTTP POST boundary for token exchange and dynamic client registration."""
 
+    @overload
     def __call__(self, url: str, *, data: dict[str, str]) -> httpx.Response: ...
+
+    @overload
+    def __call__(
+        self, url: str, *, json: object, headers: dict[str, str]
+    ) -> httpx.Response: ...
 
 
 class _RedisStateClient(Protocol):
@@ -613,8 +619,19 @@ def register_client(
     server_url: str,
     metadata: OAuthMetadata | None,
     client_metadata: OAuthClientMetadata,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthClientInformationFull:
-    """Performs OAuth 2.0 Dynamic Client Registration."""
+    """Register OAuth client metadata with the authorization server.
+
+    If metadata provides a registration endpoint, use it; otherwise resolve
+    /register relative to server_url. Send client_metadata and return validated
+    client information on success. Raise ValueError when no registration endpoint
+    is available or the response is unsuccessful; propagate transport errors.
+    Use the SSRF-safe ssrf_proxy.post by default, or the supplied http_post
+    callable when provided. Existing callers may keep using the original three
+    positional arguments.
+    """
     if metadata:
         if not metadata.registration_endpoint:
             raise ValueError("Incompatible auth server: does not support dynamic client registration")
@@ -622,7 +639,8 @@ def register_client(
     else:
         registration_url = urljoin(server_url, "/register")
 
-    response = ssrf_proxy.post(
+    post = ssrf_proxy.post if http_post is None else http_post
+    response = post(
         registration_url,
         json=client_metadata.model_dump(exclude_none=True),
         headers={"Content-Type": "application/json"},
