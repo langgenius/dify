@@ -11,7 +11,7 @@ and Agent Soul knowledge config is mapped into the same fixed
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 
@@ -69,7 +69,10 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
-from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
+from services.agent.knowledge_runtime_config import (
+    KnowledgeModelFactoryProvider,
+    build_knowledge_fs_layer_config,
+)
 from services.agent.prompt_mentions import expand_prompt_mentions
 
 
@@ -174,26 +177,25 @@ class AgentAppRuntimeRequestBuilder:
         skill_configs_loader: RuntimeAgentSkillConfigsLoader | None = None,
         model_profile_resolver: ModelRuntimeProfileResolver | None = None,
         prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
+        knowledge_model_factory: KnowledgeModelFactoryProvider | None = None,
+        token_decryptor: Callable[[str, str], str] | None = None,
     ) -> None:
         """Initialize the request builder with optional dependency overrides.
 
         Preconditions: Optional override callables match their respective
         protocols (``RuntimeAgentSkillConfigsLoader``,
-        ``ModelRuntimeProfileResolver``, ``FilePromptMessageContentBuilder``).
+        ``ModelRuntimeProfileResolver``, ``FilePromptMessageContentBuilder``,
+        ``KnowledgeModelFactoryProvider``, and ``(tenant_id, ciphertext) -> str``).
         Postconditions: Unspecified dependencies default to their standard
         production implementations.
         """
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
-        self._skill_configs_loader: RuntimeAgentSkillConfigsLoader = (
-            skill_configs_loader or load_runtime_agent_skill_configs
-        )
-        self._model_profile_resolver: ModelRuntimeProfileResolver = (
-            model_profile_resolver or model_access.resolve_model_runtime_profile
-        )
-        self._prompt_message_content_builder: FilePromptMessageContentBuilder = (
-            prompt_message_content_builder or file_manager.to_prompt_message_content
-        )
+        self._skill_configs_loader = skill_configs_loader
+        self._model_profile_resolver = model_profile_resolver
+        self._prompt_message_content_builder = prompt_message_content_builder
+        self._knowledge_model_factory = knowledge_model_factory
+        self._token_decryptor = token_decryptor
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
         """Prepare one admitted turn's native input and detached display labels.
@@ -228,7 +230,8 @@ class AgentAppRuntimeRequestBuilder:
                 "cli_tool_count": len(agent_soul.tools.cli_tools),
             }
 
-        runtime_config_skills = self._skill_configs_loader(
+        skill_configs_loader = self._skill_configs_loader or load_runtime_agent_skill_configs
+        runtime_config_skills = skill_configs_loader(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent_id,
             config_snapshot_id=(
@@ -248,10 +251,15 @@ class AgentAppRuntimeRequestBuilder:
             runtime_config_skills=runtime_config_skills,
         )
         try:
-            knowledge_fs_config = build_knowledge_fs_layer_config(agent_soul, run_context=context.dify_context)
+            knowledge_fs_config = build_knowledge_fs_layer_config(
+                agent_soul,
+                run_context=context.dify_context,
+                model_factory=self._knowledge_model_factory,
+            )
         except KnowledgeFsError as exc:
             raise AgentAppRuntimeRequestBuildError(exc.code, exc.message) from exc
-        model_profile = self._model_profile_resolver(
+        model_profile_resolver = self._model_profile_resolver or model_access.resolve_model_runtime_profile
+        model_profile = model_profile_resolver(
             run_context=context.dify_context,
             provider_name=agent_soul.model.model_provider,
             model_name=agent_soul.model.model,
@@ -272,6 +280,7 @@ class AgentAppRuntimeRequestBuilder:
             agent_soul,
             tenant_id=context.dify_context.tenant_id,
             difyctl_pat_encrypted=context.difyctl_pat_encrypted,
+            token_decryptor=self._token_decryptor,
         )
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
@@ -423,9 +432,10 @@ def _build_user_image(
     file: File,
     *,
     image_detail_config: ImagePromptMessageContent.DETAIL | None,
-    prompt_message_content_builder: FilePromptMessageContentBuilder = file_manager.to_prompt_message_content,
+    prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
 ) -> DifyUserPromptImageConfig:
-    content = prompt_message_content_builder(file, image_detail_config=image_detail_config)
+    resolved_builder = prompt_message_content_builder or file_manager.to_prompt_message_content
+    content = resolved_builder(file, image_detail_config=image_detail_config)
     if not isinstance(content, ImagePromptMessageContent):
         raise AgentAppRuntimeRequestBuildError(
             "agent_user_file_unsupported",

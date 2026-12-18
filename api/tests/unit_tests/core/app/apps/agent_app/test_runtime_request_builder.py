@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -64,6 +65,7 @@ from models.agent_config_entities import (
     AgentSoulDifyToolConfig,
     AppVariableConfig,
 )
+from services.agent.knowledge_runtime_config import KnowledgeModelFactoryProvider
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
@@ -109,6 +111,8 @@ def _builder(
     dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
     model_profile_resolver: ModelRuntimeProfileResolver | None = None,
     prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
+    knowledge_model_factory: KnowledgeModelFactoryProvider | None = None,
+    token_decryptor: Callable[[str, str], str] | None = None,
 ) -> AgentAppRuntimeRequestBuilder:
     return AgentAppRuntimeRequestBuilder(
         request_builder=request_builder,
@@ -116,6 +120,8 @@ def _builder(
         skill_configs_loader=_empty_skill_configs,
         model_profile_resolver=model_profile_resolver or _default_model_profile,
         prompt_message_content_builder=prompt_message_content_builder,
+        knowledge_model_factory=knowledge_model_factory,
+        token_decryptor=token_decryptor,
     )
 
 
@@ -526,7 +532,6 @@ class TestAgentAppRuntimeRequestBuilder:
             return ModelRuntimeProfile(32_768, ["vision"] if vision else [])
 
         model_factory = RecordingModelFactory(schema=llm_schema(features=[ModelFeature.VISION] if vision else []))
-        monkeypatch.setattr("services.agent.knowledge_runtime_config.DifyModelFactory", model_factory)
 
         def image_content(
             file: File,
@@ -579,6 +584,7 @@ class TestAgentAppRuntimeRequestBuilder:
             dify_tools_builder=_NoToolsBuilder(),
             model_profile_resolver=resolve_profile,
             prompt_message_content_builder=image_content,
+            knowledge_model_factory=model_factory,
         ).build(_ctx(soul, query="Search knowledge using these images.", files=files))
         layers = {layer.name: layer for layer in result.request.composition.layers}
         assert "knowledge_fs" in layers
@@ -926,10 +932,7 @@ class TestAgentAppRuntimeRequestBuilder:
 
     def test_build_runs_classic_and_agent_knowledge_together(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
-        monkeypatch.setattr(
-            "services.agent.knowledge_runtime_config.DifyModelFactory",
-            RecordingModelFactory(schema=llm_schema(features=[])),
-        )
+        model_factory = RecordingModelFactory(schema=llm_schema(features=[]))
         soul = _soul_with_model()
         soul.knowledge = AgentSoulConfig.model_validate(
             {
@@ -960,7 +963,7 @@ class TestAgentAppRuntimeRequestBuilder:
         ).knowledge
 
         tool_builder = _NoToolsBuilder()
-        result = _builder(dify_tools_builder=tool_builder).build(_ctx(soul))
+        result = _builder(dify_tools_builder=tool_builder, knowledge_model_factory=model_factory).build(_ctx(soul))
         layers = {layer.name: layer for layer in result.request.composition.layers}
         assert DifyKnowledgeBaseLayerConfig.model_validate(layers["knowledge"].config).sets[0].id == "classic"
         assert DifyKnowledgeFsLayerConfig.model_validate(layers["knowledge_fs"].config).spaces[0].id == "new"
@@ -1286,22 +1289,16 @@ class TestAgentAppConfigLayer:
             "mention_target_missing",
         ]
 
-    def test_agent_app_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
+    def test_agent_app_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(self) -> None:
         decrypt_calls: list[tuple[str, str]] = []
 
         def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
             decrypt_calls.append((tenant_id, ciphertext))
             return "dpat_agent_app_decrypted_secret"
 
-        monkeypatch.setattr(
-            "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
-            fake_decrypt,
-        )
         builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
+            token_decryptor=fake_decrypt,
         )
 
         without_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted=None))
