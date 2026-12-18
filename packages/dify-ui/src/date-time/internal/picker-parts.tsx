@@ -31,7 +31,11 @@ import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { ownerDocument, ownerWindow } from '@base-ui/utils/owner'
 import { activeElement, contains, getTarget } from '@base-ui/utils/shadowDom'
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden'
+import {
+  visuallyHidden,
+  visuallyHiddenInput,
+  visuallyHiddenInputPinned,
+} from '@base-ui/utils/visuallyHidden'
 import * as React from 'react'
 import { cn } from '../../cn'
 import { formLabelClassName } from '../../internal/form-control'
@@ -374,7 +378,7 @@ function PickerRoot({
       <input
         {...field.validation.getValidationProps(disabled)}
         ref={mergedInputRef}
-        style={name ? visuallyHiddenInput : visuallyHidden}
+        style={name ? visuallyHiddenInput : visuallyHiddenInputPinned}
         aria-hidden="true"
         tabIndex={-1}
         type="text"
