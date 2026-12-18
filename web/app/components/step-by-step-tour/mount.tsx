@@ -151,6 +151,7 @@ export default function StepByStepTourMount({
   const uncompleteTask = useSetAtom(uncompleteStepByStepTourTaskAtom)
   const [checklistMinimized, setChecklistMinimized] = useAtom(stepByStepTourChecklistMinimizedAtom)
   const checklistCloseButtonRef = useRef<HTMLButtonElement>(null)
+  const tourActionFocusRef = useRef(false)
   const lastRequestedIntegrationRouteRef = useRef<string | undefined>(undefined)
   const previousSkippedRef = useRef(skipped)
   const permissionFallbackAnalyticsKeyRef = useRef<string | undefined>(undefined)
@@ -481,6 +482,7 @@ export default function StepByStepTourMount({
               })
             }
 
+            tourActionFocusRef.current = true
             resetSession()
             setChecklistMinimized(false)
           }
@@ -540,6 +542,7 @@ export default function StepByStepTourMount({
                   onSuccess: (completedTaskIds) =>
                     trackTaskCompleted(completedTaskIds, activeTask.id),
                 })
+                tourActionFocusRef.current = true
                 resetSession()
                 setChecklistMinimized(false)
                 return
@@ -566,6 +569,7 @@ export default function StepByStepTourMount({
               taskId: activeTask.id,
               onSuccess: (completedTaskIds) => trackTaskCompleted(completedTaskIds, activeTask.id),
             })
+            tourActionFocusRef.current = true
             resetSession()
             setChecklistMinimized(false)
           }
@@ -707,7 +711,10 @@ export default function StepByStepTourMount({
               {visible && (!allTasksCompleted || completionPromptVisible) && (
                 <TourChecklist
                   open={checklistOpen}
-                  onOpenChange={(open) => setChecklistMinimized(!open)}
+                  onOpenChange={(open) => {
+                    if (open) tourActionFocusRef.current = true
+                    setChecklistMinimized(!open)
+                  }}
                 >
                   {/* Preserve the clicked anchor while the checklist waits for its host. */}
                   <TourChecklistTrigger
@@ -725,7 +732,11 @@ export default function StepByStepTourMount({
                     )}
                   />
                   <TourChecklistContent
-                    initialFocus={checklistCloseButtonRef}
+                    initialFocus={() => {
+                      const focusChecklist = tourActionFocusRef.current
+                      tourActionFocusRef.current = false
+                      return focusChecklist && checklistCloseButtonRef.current
+                    }}
                     restoreFocus={() =>
                       !activeGuide ||
                       !document.querySelector(getStepByStepTourTargetSelector(activeGuide.target))
