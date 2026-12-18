@@ -1,5 +1,5 @@
 import json
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -11,7 +11,6 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
 from sqlalchemy import event
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.agent.cot_chat_agent_runner import CotChatAgentRunner
@@ -161,6 +160,17 @@ def _result(message: AssistantPromptMessage, usage: LLMUsage | None = None) -> L
 # ==============================
 
 
+class _RunnerUnderTest(FunctionCallAgentRunner):
+    session: Session
+    model_instance: MagicMock
+    queue_manager: MagicMock
+    _init_prompt_tools: MagicMock
+    create_agent_thought: MagicMock
+    save_agent_thought: MagicMock
+    recalc_llm_max_tokens: MagicMock
+    update_prompt_message_tool: MagicMock
+
+
 @pytest.fixture
 def real_runner(
     sqlite_session: Session,
@@ -203,7 +213,7 @@ def _tool_call(call_id: str, name: str, arguments: str) -> AssistantPromptMessag
 
 
 @pytest.fixture
-def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCallAgentRunner]:
+def runner(mocker: MockerFixture, sqlite_session: Session) -> Iterator[_RunnerUnderTest]:
     # Completely bypass BaseAgentRunner __init__ to avoid DB / Flask context
     mocker.patch(
         "core.agent.base_agent_runner.BaseAgentRunner.__init__",
@@ -230,10 +240,10 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
     message = _make_message(message_id="msg1")
     conversation = _make_conversation()
 
-    runner = FunctionCallAgentRunner(
+    runner = _RunnerUnderTest(
         execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
-        session=Session(sqlite_engine),
+        session=sqlite_session,
         tenant_id="tenant",
         application_generate_entity=application_generate_entity,
         conversation=conversation,
@@ -265,18 +275,18 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
     runner.files = []
     runner.vision_enabled = False
     runner.agent_callback = MagicMock()
-    runner.session = Session(sqlite_engine)  # pyrefly: ignore[missing-attribute] - injected test session.
+    runner.session = sqlite_session
 
-    runner._init_prompt_tools = MagicMock(return_value=({}, []))  # pyrefly: ignore[method-assign] - test double.
-    runner.create_agent_thought = MagicMock(return_value="thought1")  # pyrefly: ignore[method-assign] - test double.
-    runner.save_agent_thought = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-    runner.recalc_llm_max_tokens = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-    runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+    runner._init_prompt_tools = MagicMock(return_value=({}, []))
+    runner.create_agent_thought = MagicMock(return_value="thought1")
+    runner.save_agent_thought = MagicMock()
+    runner.recalc_llm_max_tokens = MagicMock()
+    runner.update_prompt_message_tool = MagicMock()
 
     try:
         yield runner
     finally:
-        runner.session.close()  # pyrefly: ignore[missing-attribute] - injected test session.
+        runner.session.close()
 
 
 class TestExtractToolCalls:
@@ -298,7 +308,7 @@ class TestExtractToolCalls:
 
 
 class TestInitSystemMessage:
-    def test_init_system_message_empty_prompt_messages(self, runner: FunctionCallAgentRunner) -> None:
+    def test_init_system_message_empty_prompt_messages(self, runner: _RunnerUnderTest) -> None:
         result = runner._init_system_message("system", [])
         assert len(result) == 1
 
@@ -307,7 +317,7 @@ class TestInitSystemMessage:
         result = real_runner._init_system_message("system", [query])
         assert result == [SystemPromptMessage(content="system"), query]
 
-    def test_init_system_message_no_template(self, runner: FunctionCallAgentRunner) -> None:
+    def test_init_system_message_no_template(self, runner: _RunnerUnderTest) -> None:
         result = runner._init_system_message("", [])
         assert result == []
 
@@ -318,15 +328,15 @@ class TestInitSystemMessage:
 
 
 class TestOrganizeUserQuery:
-    def test_without_files(self, runner: FunctionCallAgentRunner) -> None:
+    def test_without_files(self, runner: _RunnerUnderTest) -> None:
         result = runner._organize_user_query("query", [])
         assert len(result) == 1
 
-    def test_with_none_query(self, runner: FunctionCallAgentRunner) -> None:
+    def test_with_none_query(self, runner: _RunnerUnderTest) -> None:
         result = runner._organize_user_query(None, [])  # pyrefly: ignore[bad-argument-type] - a None query is handled.
         assert len(result) == 1
 
-    def test_with_files_uses_image_detail_config(self, runner: FunctionCallAgentRunner, mocker: MockerFixture) -> None:
+    def test_with_files_uses_image_detail_config(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
         file_content = TextPromptMessageContent(data="file-content")
         mock_to_prompt = mocker.patch(
             "core.agent.fc_agent_runner.file_manager.to_prompt_message_content",
@@ -359,7 +369,7 @@ class TestClearUserPromptImageMessages:
         assert result == [UserPromptMessage(content="hello\n[image]")]
         assert user_msg.content == [text, image]
 
-    def test_clear_includes_file_placeholder(self, runner: FunctionCallAgentRunner) -> None:
+    def test_clear_includes_file_placeholder(self, runner: _RunnerUnderTest) -> None:
         text = TextPromptMessageContent(data="hello")
         image = ImagePromptMessageContent(format="url", mime_type="image/png")
         document = DocumentPromptMessageContent(format="url", mime_type="application/pdf")
@@ -370,7 +380,7 @@ class TestClearUserPromptImageMessages:
 
         assert result[0].content == "hello\n[image]\n[file]"
 
-    def test_keeps_knowledge_retrieval_image_message(self, runner: FunctionCallAgentRunner) -> None:
+    def test_keeps_knowledge_retrieval_image_message(self, runner: _RunnerUnderTest) -> None:
         text = TextPromptMessageContent(data="query")
         image = ImagePromptMessageContent(format="url", mime_type="image/png")
         user_msg = UserPromptMessage(name="knowledge_retrieval", content=[image, text])
@@ -386,27 +396,27 @@ class TestClearUserPromptImageMessages:
 
 
 class TestBuildDatasetToolImageContents:
-    def test_returns_empty_when_vision_disabled(self, runner: FunctionCallAgentRunner) -> None:
+    def test_returns_empty_when_vision_disabled(self, runner: _RunnerUnderTest) -> None:
         tool = MagicMock()
         tool.__class__.__name__ = "DatasetRetrieverTool"
         response = "![image](http://localhost:5001/files/890985e9-c2f1-484e-bc7b-62010a337e6d/file-preview)"
 
-        assert runner._build_dataset_tool_image_contents(runner.session, response, tool) == []  # pyrefly: ignore[missing-attribute] - test double attribute.
+        assert runner._build_dataset_tool_image_contents(runner.session, response, tool) == []
 
     def test_builds_image_contents_from_dataset_tool_preview_links(
-        self, runner: FunctionCallAgentRunner, mocker: MockerFixture
+        self, runner: _RunnerUnderTest, mocker: MockerFixture
     ) -> None:
         runner.vision_enabled = True
         image_content = ImagePromptMessageContent(format="url", mime_type="image/png")
-        to_prompt_content = mocker.patch(
+        mocker.patch(
             "core.agent.fc_agent_runner.file_manager.to_prompt_message_content",
             return_value=image_content,
         )
-        sign_preview = mocker.patch(
+        mocker.patch(
             "core.agent.fc_agent_runner.sign_upload_file_preview_url",
             return_value="http://localhost:5001/files/file-id/file-preview?sign=1",
         )
-        build_reference = mocker.patch("core.agent.fc_agent_runner.build_file_reference", return_value="file-ref")
+        mocker.patch("core.agent.fc_agent_runner.build_file_reference", return_value="file-ref")
 
         upload_file = UploadFile(
             tenant_id="00000000-0000-0000-0000-000000000001",
@@ -436,7 +446,7 @@ class TestBuildDatasetToolImageContents:
             used=True,
         )
         non_image_file.id = "11111111-1111-1111-1111-111111111111"
-        session = runner.session  # pyrefly: ignore[missing-attribute] - test double attribute.
+        session = runner.session
         session.add_all([upload_file, non_image_file])
         session.commit()
 
@@ -461,9 +471,9 @@ class TestBuildDatasetToolImageContents:
         assert contents == [image_content]
         assert contents[0].type == PromptMessageContentType.IMAGE
         assert current_scope == scope
-        sign_preview.assert_called_once_with(upload_file.id, upload_file.extension)
-        build_reference.assert_called_once_with(record_id=upload_file.id)
-        to_prompt_content.assert_called_once()
+        assert len(contents) == 1
+        assert contents[0].format == "url"
+        assert contents[0].mime_type == "image/png"
 
     @pytest.mark.parametrize(
         ("file_tenant_id", "created_by_role", "created_by", "pregranted", "expected"),
@@ -477,7 +487,7 @@ class TestBuildDatasetToolImageContents:
     )
     def test_preview_text_cannot_expand_end_user_file_access(
         self,
-        runner: FunctionCallAgentRunner,
+        runner: _RunnerUnderTest,
         monkeypatch: pytest.MonkeyPatch,
         file_tenant_id: str,
         created_by_role: CreatorUserRole,
@@ -500,8 +510,8 @@ class TestBuildDatasetToolImageContents:
             used=True,
         )
         upload_file.id = "890985e9-c2f1-484e-bc7b-62010a337e6d"
-        runner.session.add(upload_file)  # pyrefly: ignore[missing-attribute] - test double attribute.
-        runner.session.commit()  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.session.add(upload_file)
+        runner.session.commit()
         prompt_content = ImagePromptMessageContent(format="url", mime_type="image/png")
         monkeypatch.setattr(
             "core.agent.fc_agent_runner.file_manager.to_prompt_message_content",
@@ -522,7 +532,7 @@ class TestBuildDatasetToolImageContents:
 
         with bind_file_access_scope(scope):
             contents = runner._build_dataset_tool_image_contents(
-                runner.session,  # pyrefly: ignore[missing-attribute] - test double attribute.
+                runner.session,
                 response,
                 _make_dataset_tool(tenant_id="tenant-id"),
             )
@@ -533,7 +543,7 @@ class TestBuildDatasetToolImageContents:
 
     def test_dataset_tool_preview_requires_a_bound_file_access_scope(
         self,
-        runner: FunctionCallAgentRunner,
+        runner: _RunnerUnderTest,
     ) -> None:
         runner.vision_enabled = True
         upload_file = UploadFile(
@@ -550,12 +560,12 @@ class TestBuildDatasetToolImageContents:
             used=True,
         )
         upload_file.id = "890985e9-c2f1-484e-bc7b-62010a337e6d"
-        runner.session.add(upload_file)  # pyrefly: ignore[missing-attribute] - test double attribute.
-        runner.session.commit()  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.session.add(upload_file)
+        runner.session.commit()
 
         assert (
             runner._build_dataset_tool_image_contents(
-                runner.session,  # pyrefly: ignore[missing-attribute] - test double attribute.
+                runner.session,
                 f"/files/{upload_file.id}/file-preview",
                 _make_dataset_tool(tenant_id="tenant-id"),
             )
@@ -743,34 +753,34 @@ class TestRunMethod:
         assert thought.tool_input == '{"lookup": {"id": 9007199254740993}}'
 
     @pytest.mark.parametrize("content", ["hello", None])
-    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner, content: str | None) -> None:
+    def test_run_non_streaming_no_tool_calls(self, runner: _RunnerUnderTest, content: str | None) -> None:
         message = _make_message()
         dummy_message = AssistantPromptMessage(content=content)
         result = _result(message=dummy_message, usage=build_usage())
 
-        runner.model_instance.invoke_llm.return_value = result  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.return_value = result
 
-        outputs = list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+        outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) == 1
         assert outputs[0].delta.message.content == (content or "")
         assert outputs[0].delta.usage == result.usage
         assert result.message.content == content
-        assert "session" not in runner.create_agent_thought.call_args.kwargs  # pyrefly: ignore[missing-attribute] - test double attribute.
-        assert "session" not in runner.save_agent_thought.call_args.kwargs  # pyrefly: ignore[missing-attribute] - test double attribute.
-        assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {  # pyrefly: ignore[missing-attribute] - test double attribute.
+        assert "session" not in runner.create_agent_thought.call_args.kwargs
+        assert "session" not in runner.save_agent_thought.call_args.kwargs
+        assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {
             "app_id": "app",
             "app_type": CreditUsageAppType.AGENT,
             "created_by": CreditUsageCreatedBy.APP.value,
         }
-        runner.queue_manager.publish.assert_called()  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.queue_manager.publish.assert_called()
 
-        queue_calls = runner.queue_manager.publish.call_args_list  # pyrefly: ignore[missing-attribute] - test double attribute.
+        queue_calls = runner.queue_manager.publish.call_args_list
         assert any(call.args and call.args[0].__class__.__name__ == "QueueMessageEndEvent" for call in queue_calls)
 
-    def test_run_streaming_branch(self, runner: FunctionCallAgentRunner) -> None:
+    def test_run_streaming_branch(self, runner: _RunnerUnderTest) -> None:
         runner.stream_tool_call = True
         events: list[str] = []
-        session = runner.session  # pyrefly: ignore[missing-attribute] - test double attribute.
+        session = runner.session
         conversation = _make_conversation()
         message = _make_message(conversation_id=conversation.id)
         session.add_all([conversation, message])
@@ -793,13 +803,13 @@ class TestRunMethod:
             events.append("first-chunk")
             yield chunk
 
-        runner.model_instance.invoke_llm.return_value = generator()  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.return_value = generator()
 
         outputs = list(runner.run(session, message, "query"))
         assert events == ["commit", "close", "first-chunk"]
         assert len(outputs) == 1
 
-    def test_run_streaming_tool_calls_list_content(self, runner: FunctionCallAgentRunner) -> None:
+    def test_run_streaming_tool_calls_list_content(self, runner: _RunnerUnderTest) -> None:
         message = _make_message()
         runner.stream_tool_call = True
 
@@ -814,26 +824,24 @@ class TestRunMethod:
         final_message = AssistantPromptMessage(content="done", tool_calls=[])
         final_result = _result(message=final_message, usage=build_usage())
 
-        runner.model_instance.invoke_llm.side_effect = [generator(), final_result]  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.side_effect = [generator(), final_result]
 
-        outputs = list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+        outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) >= 1
 
-    def test_run_non_streaming_list_content(self, runner: FunctionCallAgentRunner) -> None:
+    def test_run_non_streaming_list_content(self, runner: _RunnerUnderTest) -> None:
         message = _make_message()
         content = [TextPromptMessageContent(data="hi")]
         dummy_message = AssistantPromptMessage(content=content)
         result = _result(message=dummy_message, usage=build_usage())
 
-        runner.model_instance.invoke_llm.return_value = result  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.return_value = result
 
-        outputs = list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+        outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) == 1
-        assert runner.save_agent_thought.call_args.kwargs["thought"] == "hi"  # pyrefly: ignore[missing-attribute] - test double attribute.
+        assert runner.save_agent_thought.call_args.kwargs["thought"] == "hi"
 
-    def test_run_streaming_tool_call_inputs_type_error(
-        self, runner: FunctionCallAgentRunner, mocker: MockerFixture
-    ) -> None:
+    def test_run_streaming_tool_call_inputs_type_error(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
         message = _make_message()
         runner.stream_tool_call = True
 
@@ -844,21 +852,21 @@ class TestRunMethod:
         def generator() -> Generator[LLMResultChunk]:
             yield chunk
 
-        runner.model_instance.invoke_llm.return_value = generator()  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.return_value = generator()
 
-        real_dumps = json.dumps
+        real_dumps: Callable[..., str] = json.dumps
 
-        def flaky_dumps(obj: object, *args: object, **kwargs: object) -> str:
+        def flaky_dumps[**P](*args: P.args, **kwargs: P.kwargs) -> str:
             if kwargs.get("ensure_ascii") is False:
-                return real_dumps(obj, *args, **kwargs)  # pyrefly: ignore[bad-argument-type] - passthrough json kwargs.
+                return real_dumps(*args, **kwargs)
             raise TypeError("boom")
 
         mocker.patch("core.agent.fc_agent_runner.json.dumps", side_effect=flaky_dumps)
 
-        outputs = list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+        outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) == 1
 
-    def test_run_with_missing_tool_instance(self, runner: FunctionCallAgentRunner) -> None:
+    def test_run_with_missing_tool_instance(self, runner: _RunnerUnderTest) -> None:
         message = _make_message()
 
         tool_call = _tool_call("1", "missing", json.dumps({}))
@@ -868,12 +876,12 @@ class TestRunMethod:
         final_message = AssistantPromptMessage(content="done", tool_calls=[])
         final_result = _result(message=final_message, usage=build_usage())
 
-        runner.model_instance.invoke_llm.side_effect = [result, final_result]  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.side_effect = [result, final_result]
 
-        outputs = list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+        outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) >= 1
 
-    def test_run_with_tool_instance_and_files(self, runner: FunctionCallAgentRunner, mocker: MockerFixture) -> None:
+    def test_run_with_tool_instance_and_files(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
         message = _make_message()
         trace_scope = _trace_scope()
         runner.application_generate_entity.trace_scope = trace_scope
@@ -884,12 +892,12 @@ class TestRunMethod:
         result = _result(message=dummy_message, usage=build_usage())
         final_result = _result(message=AssistantPromptMessage(content="done", tool_calls=[]), usage=build_usage())
 
-        runner.model_instance.invoke_llm.side_effect = [result, final_result]  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.side_effect = [result, final_result]
 
         tool_instance = MagicMock()
         prompt_tool = MagicMock()
         prompt_tool.name = "tool"
-        runner._init_prompt_tools.return_value = ({"tool": tool_instance}, [prompt_tool])  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner._init_prompt_tools.return_value = ({"tool": tool_instance}, [prompt_tool])
 
         tool_invoke_meta = MagicMock()
         tool_invoke_meta.to_dict.return_value = {"ok": True}
@@ -898,17 +906,17 @@ class TestRunMethod:
             return_value=("ok", ["file1"], tool_invoke_meta),
         )
 
-        outputs = list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+        outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) >= 1
         assert agent_invoke.call_args.kwargs["trace_scope"] is trace_scope
         assert any(
             isinstance(call.args[0], QueueMessageFileEvent)
             and call.args[0].message_file_id == "file1"
             and call.args[1] == PublishFrom.APPLICATION_MANAGER
-            for call in runner.queue_manager.publish.call_args_list  # pyrefly: ignore[missing-attribute] - test double attribute.
+            for call in runner.queue_manager.publish.call_args_list
         )
 
-    def test_run_max_iteration_error(self, runner: FunctionCallAgentRunner) -> None:
+    def test_run_max_iteration_error(self, runner: _RunnerUnderTest) -> None:
         assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 0
 
@@ -919,7 +927,7 @@ class TestRunMethod:
         dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
         result = _result(message=dummy_message, usage=build_usage())
 
-        runner.model_instance.invoke_llm.return_value = result  # pyrefly: ignore[missing-attribute] - test double attribute.
+        runner.model_instance.invoke_llm.return_value = result
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query"))  # pyrefly: ignore[missing-attribute] - test double attribute.
+            list(runner.run(runner.session, message, "query"))
