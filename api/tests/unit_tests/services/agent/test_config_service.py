@@ -32,8 +32,10 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigSnapshot,
+    AgentKind,
     AgentScope,
     AgentSource,
+    AgentStatus,
 )
 from models.agent_config_entities import (
     AgentConfigFileRefConfig,
@@ -42,8 +44,8 @@ from models.agent_config_entities import (
     AgentFileRefConfig,
     AgentSoulConfig,
 )
-from models.enums import CreatorUserRole
-from models.model import UploadFile
+from models.enums import AppStatus, CreatorUserRole
+from models.model import App, AppMode, UploadFile
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.file_grant_repository import FileGrantRepository
@@ -1864,3 +1866,83 @@ def test_upload_skill_for_console_persists_normalized_file(
     sqlite_session.expire_all()
     sqlite_session.get_one(ToolFile, tool_file_id)
     create_storage.save.assert_called_once()
+
+
+@pytest.mark.parametrize("kind", list(AgentConfigVersionKind))
+@pytest.mark.parametrize("sqlite_session", [(*AGENT_CONFIG_TABLES, App, ToolFile)], indirect=True)
+def test_config_service_blocks_preview_and_mutations_for_disabled_roster_agent_without_side_effects(
+    kind: AgentConfigVersionKind,
+    sqlite_session: Session,
+) -> None:
+    """Quota-disabled native Roster Agents reject config preview and edits even when backing App is normal."""
+    backing_app = App(
+        id="12121212-1212-1212-1212-121212121212",
+        tenant_id=TENANT,
+        name="Backing App",
+        mode=AppMode.AGENT,
+        status=AppStatus.NORMAL,
+        enable_api=False,
+        enable_site=False,
+    )
+    agent = _agent()
+    agent.status = AgentStatus.DISABLED
+    agent.app_id = backing_app.id
+    agent.backing_app_id = backing_app.id
+    initial_prompt = "initial prompt"
+    soul = _soul(prompt={"system_prompt": initial_prompt})
+    version = (
+        _snapshot(soul=soul)
+        if kind == AgentConfigVersionKind.SNAPSHOT
+        else _draft(
+            version_id=BUILD_DRAFT if kind == AgentConfigVersionKind.BUILD_DRAFT else DRAFT,
+            soul=soul,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD
+            if kind == AgentConfigVersionKind.BUILD_DRAFT
+            else AgentConfigDraftType.DRAFT,
+            account_id=USER if kind == AgentConfigVersionKind.BUILD_DRAFT else None,
+        )
+    )
+    sqlite_session.add_all([backing_app, agent, version])
+    sqlite_session.commit()
+
+    service = _service(sqlite_session)
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "config_version_id": version.id,
+        "config_version_kind": kind,
+        "user_id": USER,
+    }
+    with pytest.raises(AgentConfigServiceError) as read_err:
+        service.get_prompt(**target)
+    assert read_err.value.status_code == HTTPStatus.FORBIDDEN
+    assert read_err.value.code == "agent_disabled"
+
+    with pytest.raises(AgentConfigServiceError) as manifest_err:
+        service.manifest(**target)
+    assert manifest_err.value.status_code == HTTPStatus.FORBIDDEN
+    assert manifest_err.value.code == "agent_disabled"
+
+    if kind != AgentConfigVersionKind.SNAPSHOT:
+        with pytest.raises(AgentConfigServiceError) as write_err:
+            service.update_prompt(**target, prompt="mutated prompt")
+        assert write_err.value.status_code == HTTPStatus.FORBIDDEN
+        assert write_err.value.code == "agent_disabled"
+
+        archive = _zip_bytes({"SKILL.md": b"---\nname: research\ndescription: Research skill.\n---\n# Research\n"})
+        with patch("core.tools.tool_file_manager.storage") as create_storage:
+            with pytest.raises(AgentConfigServiceError) as skill_err:
+                service.upload_skill_for_console(**target, content=archive, filename="research.zip")
+            assert skill_err.value.status_code == HTTPStatus.FORBIDDEN
+            assert skill_err.value.code == "agent_disabled"
+            create_storage.save.assert_not_called()
+
+        sqlite_session.expire_all()
+        persisted = sqlite_session.get_one(AgentConfigDraft, version.id)
+        assert persisted.config_snapshot.prompt.system_prompt == initial_prompt
+        assert sqlite_session.scalar(select(ToolFile.id)) is None
+
+    # External A2A exemption: setting agent_kind=EXTERNAL_A2A restores access without mutating status.
+    agent.agent_kind = AgentKind.EXTERNAL_A2A
+    sqlite_session.commit()
+    assert service.get_prompt(**target) == {"prompt": initial_prompt}

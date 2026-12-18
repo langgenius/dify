@@ -2025,3 +2025,136 @@ class TestWorkflowAgentDraftBindingSync:
         assert old_inline_replaced_by_inline.agent_id == "inline-new"
         assert old_inline_replaced_by_inline.current_snapshot_id == "snapshot-inline-new"
         assert retirement_candidates == {"inline-removed", "inline-old-roster", "inline-old-inline"}
+
+
+def test_draft_sync_preserves_existing_disabled_roster_binding_and_blocks_new_one(sqlite_session: Session) -> None:
+    workflow = _workflow(workflow_id="workflow-disabled-roster")
+    disabled_existing = Agent(
+        id="roster-disabled-existing",
+        tenant_id="tenant-1",
+        name="Existing Disabled Roster",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.DISABLED,
+        active_config_snapshot_id="snapshot-disabled-existing",
+    )
+    disabled_new = Agent(
+        id="roster-disabled-new",
+        tenant_id="tenant-1",
+        name="New Disabled Roster",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.DISABLED,
+        active_config_snapshot_id="snapshot-disabled-new",
+    )
+    external_a2a = Agent(
+        id="roster-external-a2a",
+        tenant_id="tenant-1",
+        name="External A2A",
+        agent_kind=AgentKind.EXTERNAL_A2A,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.DISABLED,
+        active_config_snapshot_id="snapshot-external-a2a",
+    )
+    existing_binding = WorkflowAgentNodeBinding(
+        id="binding-existing-disabled",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id=workflow.id,
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id="node-existing",
+        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+        agent_id=disabled_existing.id,
+        current_snapshot_id="snapshot-disabled-existing",
+        node_job_config=WorkflowNodeJobConfig(),
+    )
+    sqlite_session.add_all(
+        [
+            disabled_existing,
+            disabled_new,
+            external_a2a,
+            _snapshot(snapshot_id="snapshot-disabled-existing", agent_id=disabled_existing.id),
+            _snapshot(snapshot_id="snapshot-disabled-new", agent_id=disabled_new.id),
+            _snapshot(snapshot_id="snapshot-external-a2a", agent_id=external_a2a.id),
+            existing_binding,
+        ]
+    )
+    sqlite_session.commit()
+
+    # Preserving an existing disabled roster binding and adding an External A2A binding both succeed.
+    workflow.graph = json.dumps(
+        {
+            "nodes": [
+                {
+                    "id": "node-existing",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "agent_node_kind": "dify_agent",
+                        "agent_binding": {"binding_type": "roster_agent", "agent_id": disabled_existing.id},
+                    },
+                },
+                {
+                    "id": "node-external",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "agent_node_kind": "dify_agent",
+                        "agent_binding": {"binding_type": "roster_agent", "agent_id": external_a2a.id},
+                    },
+                },
+            ],
+            "edges": [],
+        }
+    )
+    WorkflowAgentPublishService.sync_agent_bindings_for_draft(
+        session=sqlite_session, draft_workflow=workflow, account_id="account-1"
+    )
+    sqlite_session.flush()
+    published = _workflow(workflow_id="workflow-disabled-roster-pub", version="2026-12-18")
+    WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
+        session=sqlite_session, draft_workflow=workflow, published_workflow=published
+    )
+    sqlite_session.flush()
+    published_existing = sqlite_session.scalar(
+        select(WorkflowAgentNodeBinding).where(
+            WorkflowAgentNodeBinding.workflow_id == published.id,
+            WorkflowAgentNodeBinding.node_id == "node-existing",
+        )
+    )
+    assert published_existing is not None
+    assert published_existing.agent_id == disabled_existing.id
+
+    # Adding a NEW disabled native roster binding on a new node is rejected.
+    workflow.graph = json.dumps(
+        {
+            "nodes": [
+                {
+                    "id": "node-existing",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "agent_node_kind": "dify_agent",
+                        "agent_binding": {"binding_type": "roster_agent", "agent_id": disabled_existing.id},
+                    },
+                },
+                {
+                    "id": "node-new-disabled",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "agent_node_kind": "dify_agent",
+                        "agent_binding": {"binding_type": "roster_agent", "agent_id": disabled_new.id},
+                    },
+                },
+            ],
+            "edges": [],
+        }
+    )
+    with pytest.raises(ValueError, match="unavailable or unpublished roster agent"):
+        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
+            session=sqlite_session, draft_workflow=workflow, account_id="account-1"
+        )

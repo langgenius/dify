@@ -4,16 +4,20 @@ These checks do not grant access, determine publication or change settings. A
 Roster Agent owns its quota state even when its runtime App is still normal.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, aliased, scoped_session
 from sqlalchemy.sql.elements import ColumnElement
 
+from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.db.session_factory import session_factory
 from models.agent import Agent, AgentKind, AgentScope, AgentStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
+from models.tools import WorkflowToolProvider
 
 
 def agent_quota_disabled() -> ColumnElement[bool]:
@@ -60,15 +64,29 @@ def app_quota_disabled() -> ColumnElement[bool]:
     return or_(App.status == AppStatus.DISABLED, ~available_agent_binding())
 
 
+def app_availability_status(
+    tenant_id: str, app_id: str, *, sessions: Callable[[], Session] = session_factory.create_session
+) -> Literal["available", "disabled", "missing"]:
+    """Classify a persisted execution target's availability without leaking internal details."""
+    with sessions() as session:
+        row = session.execute(
+            select(available_app(), app_quota_disabled()).where(App.tenant_id == tenant_id, App.id == app_id)
+        ).one_or_none()
+        if row is None:
+            return "missing"
+        is_available, is_disabled = row
+        if is_available:
+            return "available"
+        if is_disabled:
+            return "disabled"
+        return "missing"
+
+
 def is_app_available(
     tenant_id: str, app_id: str, *, sessions: Callable[[], Session] = session_factory.create_session
 ) -> bool:
     """Recheck a persisted execution target in a short read, even if the caller holds an old ORM row."""
-    with sessions() as session:
-        return (
-            session.scalar(select(App.id).where(App.tenant_id == tenant_id, App.id == app_id, available_app()))
-            is not None
-        )
+    return app_availability_status(tenant_id, app_id, sessions=sessions) == "available"
 
 
 def app_allows_use(session: Session | scoped_session, app: App) -> bool:
@@ -81,3 +99,123 @@ def app_allows_use(session: Session | scoped_session, app: App) -> bool:
         session.scalar(select(App.id).where(App.id == app.id, App.tenant_id == app.tenant_id, available_app()))
         is not None
     )
+
+
+def find_disabled_workflow_tool_provider_ids(
+    session: Session,
+    *,
+    tenant_id: str,
+    provider_ids: Sequence[str],
+) -> set[str]:
+    """Return workflow tool provider IDs in the tenant whose owning App is quota-disabled."""
+    ids = tuple(sorted({provider_id for provider_id in provider_ids if provider_id}))
+    if not ids:
+        return set()
+    return set(
+        session.scalars(
+            select(WorkflowToolProvider.id)
+            .join(App, App.id == WorkflowToolProvider.app_id)
+            .where(
+                WorkflowToolProvider.tenant_id == tenant_id,
+                WorkflowToolProvider.id.in_(ids),
+                App.tenant_id == tenant_id,
+                app_quota_disabled(),
+            )
+        ).all()
+    )
+
+
+DependencyAvailabilityStatus = Literal["available", "disabled", "missing"]
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyAvailabilityRecord:
+    """Resolved live availability metadata for one referenced dependency."""
+
+    app_id: str | None
+    name: str | None
+    status: DependencyAvailabilityStatus
+
+
+def load_workflow_tool_availability(
+    session: Session,
+    *,
+    tenant_id: str,
+    provider_ids: Sequence[str],
+) -> dict[str, DependencyAvailabilityRecord]:
+    """Batch-load live availability for workflow tool providers in the tenant."""
+    ids = tuple(sorted({provider_id for provider_id in provider_ids if provider_id}))
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(
+            WorkflowToolProvider.id,
+            WorkflowToolProvider.label,
+            WorkflowToolProvider.app_id,
+            App.id,
+            available_app(),
+            app_quota_disabled(),
+        )
+        .outerjoin(App, and_(App.id == WorkflowToolProvider.app_id, App.tenant_id == tenant_id))
+        .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id.in_(ids))
+    ).all()
+    records: dict[str, DependencyAvailabilityRecord] = {}
+    for provider_id, label, provider_app_id, existing_app_id, is_available, is_disabled in rows:
+        if existing_app_id is None:
+            status: DependencyAvailabilityStatus = "missing"
+            resolved_app_id: str | None = None
+        elif is_available:
+            status = "available"
+            resolved_app_id = provider_app_id
+        elif is_disabled:
+            status = "disabled"
+            resolved_app_id = provider_app_id
+        else:
+            status = "missing"
+            resolved_app_id = provider_app_id
+        records[provider_id] = DependencyAvailabilityRecord(
+            app_id=resolved_app_id,
+            name=label,
+            status=status,
+        )
+    return records
+
+
+def load_roster_agent_availability(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_ids: Sequence[str],
+) -> dict[str, DependencyAvailabilityRecord]:
+    """Batch-load live availability for Roster Agents in the tenant."""
+    ids = tuple(sorted({agent_id for agent_id in agent_ids if agent_id}))
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(
+            Agent.id,
+            Agent.name,
+            Agent.app_id,
+            Agent.status,
+            agent_quota_disabled(),
+            workflow_callable_active_snapshot_filter(),
+        ).where(
+            Agent.tenant_id == tenant_id,
+            Agent.id.in_(ids),
+            Agent.scope == AgentScope.ROSTER,
+        )
+    ).all()
+    records: dict[str, DependencyAvailabilityRecord] = {}
+    for agent_id, name, app_id, agent_status, is_disabled, is_callable in rows:
+        if is_disabled:
+            status: DependencyAvailabilityStatus = "disabled"
+        elif agent_status == AgentStatus.ARCHIVED or not is_callable:
+            status = "missing"
+        else:
+            status = "available"
+        records[agent_id] = DependencyAvailabilityRecord(
+            app_id=app_id,
+            name=name,
+            status=status,
+        )
+    return records

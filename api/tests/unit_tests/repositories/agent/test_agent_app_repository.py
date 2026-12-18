@@ -10,6 +10,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from machinery.context import RequestContext
 from models.agent import (
     Agent,
+    AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
@@ -18,9 +19,14 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
 )
+from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, Tag
+from models.tools import WorkflowToolProvider
+from models.workflow import Workflow
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
@@ -29,7 +35,7 @@ from services.entities.agent_entities import AgentSoulConfig
 from services.entities.app_entities import AppListParams, UpdateAppParams
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.agent_model_factories import agent_soul_with_model, make_test_agent, make_test_agent_snapshot
-from tests.helpers.unit.model_factories import make_app
+from tests.helpers.unit.model_factories import make_app, make_workflow
 
 
 class Resolver(StrEnum):
@@ -396,3 +402,189 @@ def test_save_agent_app_composer_keeps_published_when_draft_matches_active_snaps
     session.refresh(agent)
     assert agent.active_config_is_published is True
     assert result.active_config_is_published is True
+
+
+def test_save_agent_app_composer_preserves_existing_disabled_workflow_tool_and_blocks_new_one(
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
+    existing_disabled_app = make_app(
+        app_id="wf-tool-disabled-existing",
+        tenant_id="tenant-1",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    new_disabled_app = make_app(
+        app_id="wf-tool-disabled-new",
+        tenant_id="tenant-1",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    active_app = make_app(
+        app_id="wf-tool-active",
+        tenant_id="tenant-1",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+    )
+    existing_provider = WorkflowToolProvider(
+        tenant_id="tenant-1",
+        app_id=existing_disabled_app.id,
+        user_id="account-1",
+        name="existing_disabled",
+        label="Existing Disabled",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    existing_provider.id = "wf-provider-existing"
+    new_provider = WorkflowToolProvider(
+        tenant_id="tenant-1",
+        app_id=new_disabled_app.id,
+        user_id="account-1",
+        name="new_disabled",
+        label="New Disabled",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    new_provider.id = "wf-provider-new"
+    active_provider = WorkflowToolProvider(
+        tenant_id="tenant-1",
+        app_id=active_app.id,
+        user_id="account-1",
+        name="active_wf",
+        label="Active WF",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    active_provider.id = "wf-provider-active"
+
+    def _soul_with_tools(*provider_ids: str, prompt: str = "hello") -> AgentSoulConfig:
+        payload = agent_soul_with_model().model_dump(mode="json")
+        payload["prompt"]["system_prompt"] = prompt
+        payload["tools"]["dify_tools"] = [
+            {
+                "provider_type": "workflow",
+                "provider_id": provider_id,
+                "provider": provider_id,
+                "tool_name": provider_id,
+                "enabled": True,
+            }
+            for provider_id in provider_ids
+        ]
+        return AgentSoulConfig.model_validate(payload)
+
+    agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.active_config_snapshot_id = "version-1"
+    snapshot = make_test_agent_snapshot(
+        snapshot_id="version-1",
+        agent_soul=_soul_with_tools(existing_provider.id, prompt="initial"),
+    )
+    sqlite_session.add_all(
+        [
+            existing_disabled_app,
+            new_disabled_app,
+            active_app,
+            existing_provider,
+            new_provider,
+            active_provider,
+            agent,
+            snapshot,
+        ]
+    )
+    sqlite_session.commit()
+
+    # Preserving the existing disabled workflow tool while editing prompt and adding an active tool succeeds.
+    saved = agent_app_repo.save_composer(
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=_soul_with_tools(existing_provider.id, active_provider.id, prompt="updated"),
+    )
+    assert saved.agent_soul["prompt"]["system_prompt"] == "updated"
+
+    # Adding a NEW disabled workflow tool is rejected without modifying the draft.
+    with pytest.raises(ValueError, match="Cannot add a disabled workflow tool"):
+        agent_app_repo.save_composer(
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=_soul_with_tools(existing_provider.id, active_provider.id, new_provider.id, prompt="blocked"),
+        )
+    refreshed = agent_app_repo.get_composer(tenant_id="tenant-1", agent_id=agent.id)
+    assert refreshed.agent_soul["prompt"]["system_prompt"] == "updated"
+
+
+@pytest.mark.parametrize(
+    ("version_id", "build", "for_write"),
+    [
+        ("snapshot-1", False, False),
+        (None, True, False),
+        (None, True, True),
+        (None, False, False),
+        (None, False, True),
+    ],
+)
+def test_resolve_workflow_config_selection_blocks_disabled_roster_agent_even_with_normal_backing_app(
+    sqlite_session_factory: sessionmaker[Session],
+    agent_app_repo: AgentAppRepository,
+    version_id: str | None,
+    build: bool,
+    for_write: bool,
+) -> None:
+    """Explicit snapshot and personal debug_build selection must not bypass a disabled native Roster Agent."""
+    with sqlite_session_factory.begin() as session:
+        parent_app = make_app(app_id="workflow-app", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
+        backing_app = make_app(
+            app_id="roster-backing-app",
+            tenant_id="tenant-1",
+            mode=AppMode.AGENT,
+            status=AppStatus.NORMAL,
+        )
+        workflow = make_workflow(workflow_id="workflow-1", app_id=parent_app.id, version=Workflow.VERSION_DRAFT)
+        roster_agent = make_test_agent(
+            agent_id="roster-agent-disabled",
+            tenant_id="tenant-1",
+            source=AgentSource.AGENT_APP,
+            app_id=backing_app.id,
+        )
+        roster_agent.status = AgentStatus.DISABLED
+        roster_agent.backing_app_id = backing_app.id
+        roster_agent.active_config_snapshot_id = "snapshot-1"
+        snapshot = make_test_agent_snapshot(snapshot_id="snapshot-1", agent_id=roster_agent.id)
+        build_draft = AgentConfigDraft(
+            id="build-draft-1",
+            tenant_id="tenant-1",
+            agent_id=roster_agent.id,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            account_id="account-1",
+            draft_owner_key="account-1",
+            config_snapshot=AgentSoulConfig(),
+        )
+        binding = WorkflowAgentNodeBinding(
+            id="binding-1",
+            tenant_id="tenant-1",
+            app_id=parent_app.id,
+            workflow_id=workflow.id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+            agent_id=roster_agent.id,
+            current_snapshot_id=snapshot.id,
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+        session.add_all([parent_app, backing_app, workflow, roster_agent, snapshot, build_draft, binding])
+
+    context = RequestContext("test", None, "account-1", "tenant-1")
+    with pytest.raises(ConsoleResourceQuotaDisabledError, match="Agent disabled"):
+        agent_app_repo.resolve_workflow_config_selection(
+            context,
+            "workflow-app",
+            node_id="node-1",
+            version_id=version_id,
+            build=build,
+            for_write=for_write,
+        )
