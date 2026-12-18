@@ -80,33 +80,26 @@ class _FakeUnexpectedStatusCodeError(Exception):
         self.status_code = status_code
 
 
+@pytest.fixture(autouse=True)
+def _isolate_weaviate_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep constructors from reusing a live client or leaking a fake into the next test."""
+    monkeypatch.setattr(weaviate_vector_module, "_weaviate_client", None)
+
+
 def _make_vector() -> tuple[WeaviateVector, MagicMock]:
-    """Build a ``WeaviateVector`` without invoking ``__init__`` so we
-    never reach ``_init_client`` (which would try to connect).
-
-    Only ``_client`` and ``_collection_name`` are touched by the
-    production code paths exercised here (``_get_uuids`` and
-    ``delete_by_ids``), so the rest of the instance dict is left bare.
-
-    Returns the ``WeaviateVector`` together with its mocked client so
-    tests can reach ``client.collections.use(...).data`` (the same
-    path the production code walks) without pyrefly tripping over
-    chained ``.return_value`` access through the dynamic ``_client``
-    instance attribute.
-    """
-    # pyrefly cannot resolve chained ``.return_value`` access through
-    # dynamically-attached attributes (it infers ``v._client`` as the
-    # missing-on-class attribute and falls through to the stdlib
-    # ``collections`` module), so keep the mocked client in a local
-    # variable whose type pyrefly can see.
+    """Build a vector with an isolated client cache and return the client for assertions."""
     client: MagicMock = MagicMock()
+    client.is_ready.return_value = True
     client.collections.exists.return_value = True
     client.collections.use.return_value = client.data
 
-    v = WeaviateVector.__new__(WeaviateVector)
-    v._collection_name = "Test_Collection"
-    v._client = client
-    return v, client
+    with patch("weaviate.connect_to_custom", return_value=client):
+        vector = WeaviateVector(
+            collection_name="Test_Collection",
+            config=WeaviateConfig(endpoint="http://localhost:8080"),
+            attributes=["doc_id"],
+        )
+    return vector, client
 
 
 def _collection(client: MagicMock) -> MagicMock:
@@ -340,12 +333,7 @@ class TestInitClientRegistersIntegration(unittest.TestCase):
 
     @override
     def setUp(self):
-        weaviate_vector_module._weaviate_client = None
         self.config = WeaviateConfig(endpoint="http://localhost:8080", api_key="test-key")
-
-    @override
-    def tearDown(self):
-        weaviate_vector_module._weaviate_client = None
 
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
     def test_init_client_registers_integration(self, mock_weaviate_module):
@@ -378,7 +366,6 @@ class TestWeaviateVector(unittest.TestCase):
 
     @override
     def setUp(self):
-        weaviate_vector_module._weaviate_client = None
         self.config = WeaviateConfig(
             endpoint="http://localhost:8080",
             api_key="test-key",
@@ -386,10 +373,6 @@ class TestWeaviateVector(unittest.TestCase):
         )
         self.collection_name = "Test_Collection_Node"
         self.attributes = ["doc_id", "dataset_id", "document_id", "doc_hash", "doc_type"]
-
-    @override
-    def tearDown(self):
-        weaviate_vector_module._weaviate_client = None
 
     def test_config_requires_endpoint(self):
         with pytest.raises(ValueError, match="config WEAVIATE_ENDPOINT is required"):
@@ -427,11 +410,9 @@ class TestWeaviateVector(unittest.TestCase):
         cached_client.is_ready.return_value = True
         weaviate_vector_module._weaviate_client = cached_client
 
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
-        client = wv._init_client(self.config)
-
-        assert client is cached_client
+        assert wv._client is cached_client
         mock_connect.assert_not_called()
 
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate.connect_to_custom")
@@ -440,11 +421,9 @@ class TestWeaviateVector(unittest.TestCase):
         cached_client.is_ready.side_effect = [False, True]
         weaviate_vector_module._weaviate_client = cached_client
 
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
-        client = wv._init_client(self.config)
-
-        assert client is cached_client
+        assert wv._client is cached_client
         mock_connect.assert_not_called()
 
     @patch("dify_vdb_weaviate.weaviate_vector.Auth.api_key", return_value="auth-token")
@@ -454,7 +433,6 @@ class TestWeaviateVector(unittest.TestCase):
         mock_client.is_ready.return_value = True
         mock_connect.return_value = mock_client
 
-        wv = WeaviateVector.__new__(WeaviateVector)
         config = WeaviateConfig(
             endpoint="https://weaviate.example.com",
             grpc_endpoint="grpc.example.com:6000",
@@ -462,9 +440,9 @@ class TestWeaviateVector(unittest.TestCase):
             batch_size=50,
         )
 
-        client = wv._init_client(config)
+        wv = WeaviateVector(self.collection_name, config, self.attributes)
 
-        assert client is mock_client
+        assert wv._client is mock_client
         assert mock_connect.call_args.kwargs == {
             "http_host": "weaviate.example.com",
             "http_port": 443,
@@ -483,10 +461,8 @@ class TestWeaviateVector(unittest.TestCase):
         mock_client.is_ready.return_value = False
         mock_connect.return_value = mock_client
 
-        wv = WeaviateVector.__new__(WeaviateVector)
-
         with pytest.raises(ConnectionError, match="Vector database is not ready"):
-            wv._init_client(self.config)
+            WeaviateVector(self.collection_name, self.config, self.attributes)
 
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
     def test_init(self, mock_weaviate_module):
@@ -505,8 +481,7 @@ class TestWeaviateVector(unittest.TestCase):
         assert "doc_type" in wv._attributes
 
     def test_get_type_and_to_index_struct(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
+        wv, _ = self._create_weaviate_vector()
 
         assert wv.get_type() == weaviate_vector_module.VectorType.WEAVIATE
         assert wv.to_index_struct() == {
@@ -516,20 +491,20 @@ class TestWeaviateVector(unittest.TestCase):
 
     def test_get_collection_name_uses_existing_class_prefix_and_appends_suffix(self):
         dataset = Dataset(id="ds-1", index_struct=json.dumps({"vector_store": {"class_prefix": "ExistingCollection"}}))
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv, _ = self._create_weaviate_vector()
 
         assert wv.get_collection_name(dataset) == "ExistingCollection_Node"
 
     def test_get_collection_name_generates_name_from_dataset_id(self):
         dataset = Dataset(id="ds-2")
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv, _ = self._create_weaviate_vector()
 
         with patch.object(weaviate_vector_module.Dataset, "gen_collection_name_by_id", return_value="Generated_Node"):
             assert wv.get_collection_name(dataset) == "Generated_Node"
 
     def test_create_calls_collection_setup_then_add_texts(self):
         doc = Document(page_content="hello", metadata={})
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv, _ = self._create_weaviate_vector()
         wv._create_collection = MagicMock()
         wv.add_texts = MagicMock()
 
@@ -595,14 +570,12 @@ class TestWeaviateVector(unittest.TestCase):
         mock_redis.lock.return_value = mock_lock
         mock_redis.get.return_value = 1
 
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
+        wv, client = self._create_weaviate_vector()
         wv._ensure_properties = MagicMock()
 
         wv._create_collection()
 
-        wv._client.collections.exists.assert_not_called()
+        client.collections.exists.assert_not_called()
         wv._ensure_properties.assert_not_called()
         mock_redis.set.assert_not_called()
 
@@ -614,10 +587,8 @@ class TestWeaviateVector(unittest.TestCase):
         mock_redis.lock.return_value = mock_lock
         mock_redis.get.return_value = None
 
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.side_effect = RuntimeError("create failed")
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.side_effect = RuntimeError("create failed")
 
         with (
             patch.object(weaviate_vector_module.logger, "exception") as mock_exception,
@@ -1179,50 +1150,42 @@ class TestWeaviateVector(unittest.TestCase):
         assert call_kwargs.kwargs["properties"]["created_at"] == created_at.isoformat()
 
     def test_is_uuid_handles_invalid_values(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv, _ = self._create_weaviate_vector()
 
         assert wv._is_uuid("123e4567-e89b-12d3-a456-426614174000") is True
         assert wv._is_uuid("not-a-uuid") is False
 
     def test_delete_by_metadata_field_returns_when_collection_is_missing(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.return_value = False
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.return_value = False
 
         wv.delete_by_metadata_field("doc_id", "segment-1")
 
-        wv._client.collections.use.assert_not_called()
+        client.collections.use.assert_not_called()
 
     def test_delete_by_metadata_field_deletes_matching_objects(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.return_value = True
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.return_value = True
         mock_col = MagicMock()
-        wv._client.collections.use.return_value = mock_col
+        client.collections.use.return_value = mock_col
 
         wv.delete_by_metadata_field("doc_id", "segment-1")
 
         mock_col.data.delete_many.assert_called_once()
 
     def test_delete_removes_collection_when_present(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.return_value = True
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.return_value = True
 
         wv.delete()
 
-        wv._client.collections.delete.assert_called_once_with(self.collection_name)
+        client.collections.delete.assert_called_once_with(self.collection_name)
 
     def test_text_exists_handles_missing_and_present_documents(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.side_effect = [False, True]
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.side_effect = [False, True]
         mock_col = MagicMock()
-        wv._client.collections.use.return_value = mock_col
+        client.collections.use.return_value = mock_col
         mock_col.query.fetch_objects.return_value = SimpleNamespace(objects=[SimpleNamespace()])
 
         assert wv.text_exists("segment-1") is False
@@ -1234,12 +1197,10 @@ class TestWeaviateVector(unittest.TestCase):
                 super().__init__(f"status={status_code}")
                 self.status_code = status_code
 
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.side_effect = [False, True]
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.side_effect = [False, True]
         mock_col = MagicMock()
-        wv._client.collections.use.return_value = mock_col
+        client.collections.use.return_value = mock_col
         mock_col.data.delete_by_id.side_effect = [FakeUnexpectedStatusCodeError(404), None]
 
         with patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", FakeUnexpectedStatusCodeError):
@@ -1254,12 +1215,10 @@ class TestWeaviateVector(unittest.TestCase):
                 super().__init__(f"status={status_code}")
                 self.status_code = status_code
 
-        wv = WeaviateVector.__new__(WeaviateVector)
-        wv._collection_name = self.collection_name
-        wv._client = MagicMock()
-        wv._client.collections.exists.return_value = True
+        wv, client = self._create_weaviate_vector()
+        client.collections.exists.return_value = True
         mock_col = MagicMock()
-        wv._client.collections.use.return_value = mock_col
+        client.collections.use.return_value = mock_col
         mock_col.data.delete_by_id.side_effect = FakeUnexpectedStatusCodeError(500)
 
         with (
@@ -1269,7 +1228,7 @@ class TestWeaviateVector(unittest.TestCase):
             wv.delete_by_ids(["bad-id"])
 
     def test_json_serializable_converts_datetime(self):
-        wv = WeaviateVector.__new__(WeaviateVector)
+        wv, _ = self._create_weaviate_vector()
         created_at = datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
 
         assert wv._json_serializable(created_at) == created_at.isoformat()
