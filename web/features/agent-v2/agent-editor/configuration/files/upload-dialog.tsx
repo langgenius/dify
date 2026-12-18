@@ -256,10 +256,11 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
 
 export function AgentFileUploadDialog({
   apiContext,
+  handle,
   open,
   onOpenChange,
   onUploaded,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+}: Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
   apiContext: AgentConfigApiContext
   onUploaded: (files: AgentFileNode[]) => void
 }) {
@@ -310,6 +311,7 @@ export function AgentFileUploadDialog({
 
   return (
     <Dialog
+      handle={handle}
       open={open}
       actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
@@ -317,7 +319,10 @@ export function AgentFileUploadDialog({
           details.cancel()
           return
         }
-        onOpenChange(nextOpen, details)
+        onOpenChange?.(nextOpen, details)
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) uploadFiles.reset()
       }}
       disablePointerDismissal
     >

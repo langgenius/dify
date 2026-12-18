@@ -2,6 +2,7 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { DrawerHandle } from '@langgenius/dify-ui/drawer'
 import { DrawerTrigger } from '@langgenius/dify-ui/drawer'
 import { useTranslation } from 'react-i18next'
 import {
@@ -32,7 +33,8 @@ type AgentLogsTableBodyProps = {
   isPending: boolean
   isPlaceholderData: boolean
   selectedLogId?: string
-  onOpenLog: (log: AgentLogConversationItemResponse) => void
+  logDrawer: DrawerHandle<AgentLogConversationItemResponse>
+  onSelectLog: (log: AgentLogConversationItemResponse) => void
   isError?: boolean
   onRefresh: () => void
 }
@@ -82,7 +84,8 @@ function AgentLogsTableBody({
   isPending,
   isPlaceholderData,
   selectedLogId,
-  onOpenLog,
+  logDrawer,
+  onSelectLog,
   isError,
   onRefresh,
 }: AgentLogsTableBodyProps) {
@@ -111,7 +114,9 @@ function AgentLogsTableBody({
             <LogTitleButton
               value={log.title}
               fallbackId={log.conversation_id}
-              render={<DrawerTrigger onClick={() => onOpenLog(log)} />}
+              render={
+                <DrawerTrigger handle={logDrawer} payload={log} onClick={() => onSelectLog(log)} />
+              }
             />
           </td>
           <td>
