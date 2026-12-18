@@ -67,6 +67,21 @@ def _config(module: ModuleType) -> Any:
     )
 
 
+def _build_pool(module: ModuleType) -> Any:
+    """Build a pool from the reloaded provider without starting its cleanup thread."""
+    with patch.object(module.ClickzettaConnectionPool, "_start_cleanup_thread"):
+        return module.ClickzettaConnectionPool()
+
+
+def _build_vector(module: ModuleType) -> Any:
+    """Build a vector with the fixture's fake client, leaving both background workers stopped."""
+    with (
+        patch.object(module.ClickzettaConnectionPool, "_start_cleanup_thread"),
+        patch.object(module.ClickzettaVector, "_init_write_queue"),
+    ):
+        return module.ClickzettaVector("table_1", _config(module))
+
+
 @pytest.mark.parametrize(
     ("field", "error_message"),
     [
@@ -87,7 +102,7 @@ def test_clickzetta_config_validation(clickzetta_module: ModuleType, field: str,
 
 
 def test_parse_metadata_handles_valid_double_encoded_and_invalid_json(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
+    vector = _build_vector(clickzetta_module)
 
     parsed = vector._parse_metadata('{"document_id":"doc-1"}', "row-1")
     assert parsed["doc_id"] == "row-1"
@@ -103,7 +118,7 @@ def test_parse_metadata_handles_valid_double_encoded_and_invalid_json(clickzetta
 
 
 def test_safe_doc_id_and_vector_format_helpers(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
+    vector = _build_vector(clickzetta_module)
 
     assert vector._format_vector_simple([0.1, 0.2, 0.3]) == "0.1,0.2,0.3"
     assert vector._safe_doc_id("abc-123_DEF") == "abc-123_DEF"
@@ -112,9 +127,7 @@ def test_safe_doc_id_and_vector_format_helpers(clickzetta_module: ModuleType) ->
 
 
 def test_table_exists_returns_false_for_not_found_and_other_exceptions(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
 
     @contextmanager
     def _ctx_not_found() -> Generator[MagicMock]:
@@ -144,9 +157,7 @@ def test_table_exists_returns_false_for_not_found_and_other_exceptions(clickzett
 
 
 def test_text_exists_handles_missing_table_and_existing_rows(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
 
     vector._table_exists = MagicMock(return_value=False)
     assert vector.text_exists("doc-1") is False
@@ -168,9 +179,7 @@ def test_text_exists_handles_missing_table_and_existing_rows(clickzetta_module: 
 
 
 def test_delete_by_ids_and_delete_by_metadata_field_short_circuit(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     vector._execute_write = MagicMock()
 
     vector.delete_by_ids([])
@@ -185,9 +194,7 @@ def test_delete_by_ids_and_delete_by_metadata_field_short_circuit(clickzetta_mod
 
 
 def test_search_short_circuit_behaviors(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
 
     vector._table_exists = MagicMock(return_value=False)
     assert vector.search_by_vector([0.1, 0.2], top_k=2) == []
@@ -197,9 +204,7 @@ def test_search_short_circuit_behaviors(clickzetta_module: ModuleType) -> None:
 
 
 def test_search_by_like_returns_documents_with_default_score(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     vector._table_exists = MagicMock(return_value=True)
     vector._parse_metadata = MagicMock(return_value={"document_id": "doc-1", "doc_id": "seg-1"})
 
@@ -263,8 +268,7 @@ def test_connection_pool_singleton_and_config_key(
 def test_connection_pool_create_connection_retries_and_configures(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(clickzetta_module.ClickzettaConnectionPool, "_start_cleanup_thread", MagicMock())
-    pool = clickzetta_module.ClickzettaConnectionPool()
+    pool = _build_pool(clickzetta_module)
     config = _config(clickzetta_module)
     connection = MagicMock()
 
@@ -284,8 +288,7 @@ def test_connection_pool_create_connection_retries_and_configures(
 def test_connection_pool_create_connection_raises_after_retries(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(clickzetta_module.ClickzettaConnectionPool, "_start_cleanup_thread", MagicMock())
-    pool = clickzetta_module.ClickzettaConnectionPool()
+    pool = _build_pool(clickzetta_module)
     config = _config(clickzetta_module)
 
     monkeypatch.setattr(clickzetta_module.time, "sleep", lambda _s: None)
@@ -296,9 +299,7 @@ def test_connection_pool_create_connection_raises_after_retries(
 
 
 def test_connection_pool_configure_and_validate_connection(clickzetta_module: ModuleType) -> None:
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(clickzetta_module.ClickzettaConnectionPool, "_start_cleanup_thread", MagicMock())
-    pool = clickzetta_module.ClickzettaConnectionPool()
+    pool = _build_pool(clickzetta_module)
 
     cursor = MagicMock()
     cursor.__enter__.return_value = cursor
@@ -313,25 +314,20 @@ def test_connection_pool_configure_and_validate_connection(clickzetta_module: Mo
     bad_connection = MagicMock()
     bad_connection.cursor.side_effect = RuntimeError("bad connection")
     assert pool._is_connection_valid(bad_connection) is False
-    monkeypatch.undo()
 
 
 def test_connection_pool_configure_connection_swallows_errors(clickzetta_module: ModuleType) -> None:
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(clickzetta_module.ClickzettaConnectionPool, "_start_cleanup_thread", MagicMock())
-    pool = clickzetta_module.ClickzettaConnectionPool()
+    pool = _build_pool(clickzetta_module)
     connection = MagicMock()
     connection.cursor.side_effect = RuntimeError("cannot configure")
 
     pool._configure_connection(connection)
-    monkeypatch.undo()
 
 
 def test_connection_pool_get_return_cleanup_and_shutdown(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(clickzetta_module.ClickzettaConnectionPool, "_start_cleanup_thread", MagicMock())
-    pool = clickzetta_module.ClickzettaConnectionPool()
+    pool = _build_pool(clickzetta_module)
     config = _config(clickzetta_module)
     key = pool._get_config_key(config)
 
@@ -374,8 +370,7 @@ def test_connection_pool_get_return_cleanup_and_shutdown(
 def test_connection_pool_start_cleanup_thread_runs_worker_once(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pool = clickzetta_module.ClickzettaConnectionPool.__new__(clickzetta_module.ClickzettaConnectionPool)
-    pool._shutdown = False
+    pool = _build_pool(clickzetta_module)
     pool._cleanup_expired_connections = MagicMock(side_effect=lambda: setattr(pool, "_shutdown", True))
 
     monkeypatch.setattr(clickzetta_module.time, "sleep", lambda _s: None)
@@ -458,7 +453,7 @@ def test_write_queue_initialization_worker_and_execute_write(
     assert failed[0] is False
     assert isinstance(failed[1], RuntimeError)
 
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
+    vector = _build_vector(clickzetta_module)
     clickzetta_module.ClickzettaVector._write_queue = None
     with pytest.raises(RuntimeError, match="Write queue not initialized"):
         vector._execute_write(lambda: None)
@@ -488,9 +483,7 @@ def test_write_queue_initialization_worker_and_execute_write(
 
 
 def test_table_exists_true_and_create_invokes_write_and_add_texts(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
 
     @contextmanager
     def _ctx_exists() -> Generator[MagicMock]:
@@ -513,9 +506,7 @@ def test_table_exists_true_and_create_invokes_write_and_add_texts(clickzetta_mod
 
 
 def test_create_table_and_indexes_paths(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     vector._create_vector_index = MagicMock()
     vector._create_inverted_index = MagicMock()
 
@@ -548,9 +539,7 @@ def test_create_table_and_indexes_paths(clickzetta_module: ModuleType) -> None:
 
 
 def test_create_vector_index_branches(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     cursor = MagicMock()
 
     cursor.fetchall.return_value = [("idx_table_vector", "embedding_vector")]
@@ -575,9 +564,7 @@ def test_create_vector_index_branches(clickzetta_module: ModuleType) -> None:
 
 
 def test_create_inverted_index_branches(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     cursor = MagicMock()
 
     cursor.fetchall.return_value = [("idx_table_1_text", "INVERTED", "page_content")]
@@ -607,10 +594,8 @@ def test_create_inverted_index_branches(clickzetta_module: ModuleType) -> None:
 def test_add_texts_batches_and_insert_batch_behaviors(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
+    vector = _build_vector(clickzetta_module)
     vector._config.batch_size = 2
-    vector._table_name = "table_1"
     vector._execute_write = MagicMock()
     vector._safe_doc_id = MagicMock(side_effect=lambda doc_id: str(doc_id))
 
@@ -692,9 +677,7 @@ def test_add_texts_batches_and_insert_batch_behaviors(
 
 
 def test_delete_by_ids_and_metadata_impl_paths(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     vector._execute_write = MagicMock()
     vector._table_exists = MagicMock(return_value=True)
 
@@ -724,10 +707,8 @@ def test_delete_by_ids_and_metadata_impl_paths(clickzetta_module: ModuleType) ->
 
 
 def test_search_by_vector_covers_cosine_and_l2_paths(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
+    vector = _build_vector(clickzetta_module)
     vector._config.vector_distance_function = "cosine_distance"
-    vector._table_name = "table_1"
     vector._table_exists = MagicMock(return_value=True)
     vector._parse_metadata = MagicMock(return_value={"document_id": "doc-1", "doc_id": "seg-1"})
 
@@ -753,9 +734,7 @@ def test_search_by_vector_covers_cosine_and_l2_paths(clickzetta_module: ModuleTy
 
 
 def test_search_by_full_text_success_and_fallback(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     vector._table_exists = MagicMock(return_value=True)
 
     @contextmanager
@@ -794,9 +773,7 @@ def test_search_by_full_text_success_and_fallback(clickzetta_module: ModuleType)
 
 
 def test_search_by_like_missing_table_and_delete_table(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     vector._table_exists = MagicMock(return_value=False)
     assert vector._search_by_like("query", top_k=1) == []
 
@@ -814,13 +791,9 @@ def test_search_by_like_missing_table_and_delete_table(clickzetta_module: Module
 
 
 def test_clickzetta_pool_cleanup_and_shutdown_edge_paths(clickzetta_module: ModuleType) -> None:
-    pool = clickzetta_module.ClickzettaConnectionPool.__new__(clickzetta_module.ClickzettaConnectionPool)
-    pool._pools = dict[str, object]()
-    pool._pool_locks = dict[str, object]()
+    pool = _build_pool(clickzetta_module)
     pool._max_pool_size = 1
     pool._connection_timeout = 10
-    pool._lock = clickzetta_module.threading.Lock()
-    pool._shutdown = False
 
     config = _config(clickzetta_module)
     key = pool._get_config_key(config)
@@ -835,14 +808,13 @@ def test_clickzetta_pool_cleanup_and_shutdown_edge_paths(clickzetta_module: Modu
     pool._pools["missing-lock-key"] = [(MagicMock(), 0.0)]
     pool._cleanup_expired_connections()
     pool.shutdown()
-    assert pool._shutdown is True  # pyrefly: ignore[unnecessary-comparison]
+    assert pool._shutdown is True
 
 
 def test_clickzetta_pool_cleanup_thread_and_worker_exception_paths(
     clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pool = clickzetta_module.ClickzettaConnectionPool.__new__(clickzetta_module.ClickzettaConnectionPool)
-    pool._shutdown = False
+    pool = _build_pool(clickzetta_module)
 
     def _cleanup_then_fail() -> NoReturn:
         pool._shutdown = True
@@ -865,7 +837,7 @@ def test_clickzetta_pool_cleanup_thread_and_worker_exception_paths(
 
 
 def test_clickzetta_parse_metadata_and_write_worker_additional_branches(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
+    vector = _build_vector(clickzetta_module)
 
     parsed_non_dict = vector._parse_metadata("[1,2,3]", "row-1")
     assert parsed_non_dict["doc_id"] == "row-1"
@@ -890,9 +862,7 @@ def test_clickzetta_parse_metadata_and_write_worker_additional_branches(clickzet
 
 
 def test_clickzetta_inverted_index_existing_and_insert_non_dict_metadata(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
-    vector._table_name = "table_1"
+    vector = _build_vector(clickzetta_module)
     cursor = MagicMock()
     cursor.fetchall.return_value = [("idx_table_1_text", "INVERTED", "page_content")]
     cursor.execute.side_effect = [
@@ -926,10 +896,8 @@ def test_clickzetta_inverted_index_existing_and_insert_non_dict_metadata(clickze
 
 
 def test_clickzetta_full_text_table_missing_and_non_dict_metadata(clickzetta_module: ModuleType) -> None:
-    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
-    vector._config = _config(clickzetta_module)
+    vector = _build_vector(clickzetta_module)
     vector._config.enable_inverted_index = True
-    vector._table_name = "table_1"
 
     vector._table_exists = MagicMock(return_value=False)
     assert vector.search_by_full_text("query") == []
