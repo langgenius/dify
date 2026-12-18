@@ -467,6 +467,7 @@ def test_delete_commit_failure_preserves_document(
         assert session.get(Document, "document-1") is not None
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_cleanup_job_retains_pending_file_for_task_retry(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,

@@ -156,6 +156,7 @@ def test_image_identity_does_not_reuse_an_ordinary_upload_with_the_same_name(
 
 
 @pytest.mark.parametrize("commit_before_cleanup", [False, True])
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_concurrent_extraction_cleanup_preserves_other_committed_image(
     sqlite_session_factory: sessionmaker[Session], blobs: OpenDALStorage, commit_before_cleanup: bool
 ) -> None:

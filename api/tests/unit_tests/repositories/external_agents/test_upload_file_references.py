@@ -3,6 +3,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -15,6 +16,7 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from services.file_adapters import build_upload_file_reclaimer
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_reclaimer_checks_live_external_agent_leases(sqlite_session_factory: sessionmaker[Session]) -> None:
     """Reclaim released or unowned candidates and retain planned and committed leases."""
     tenant_id, foreign_tenant_id = str(uuid4()), str(uuid4())

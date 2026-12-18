@@ -58,6 +58,7 @@ from models.workflow import (
     WorkflowDraftVariable,
     WorkflowDraftVariableFile,
 )
+from repositories.file.upload_file_reclamation import defer_upload_file_reclamation
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.api_token_service import ApiTokenCache
 from services.app_storage_cleanup_service import cleanup_app_storage, cleanup_app_uploads
@@ -849,6 +850,8 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
     database commit then fails, the retry treats an already-missing blob as
     success and repeats the metadata deletion.
 
+    While paused, remove only the variable-file links and report zero reclaimed uploads.
+
     A blob that cannot be deleted does not stop the batch: every other blob is
     still deleted together with its metadata, the failing record keeps both of
     its rows as evidence, and ``_DraftVariableOffloadCleanupError`` reports the
@@ -857,6 +860,20 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
 
     unique_file_ids = tuple(dict.fromkeys(file_id for file_id in file_ids if file_id))
     if not unique_file_ids:
+        return 0
+    if not dify_config.ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION:
+        with session_factory.create_session() as session, session.begin():
+            links = session.execute(
+                select(WorkflowDraftVariableFile.tenant_id, WorkflowDraftVariableFile.upload_file_id).where(
+                    WorkflowDraftVariableFile.id.in_(unique_file_ids)
+                )
+            )
+            by_tenant: dict[str, list[str]] = {}
+            for tenant_id, upload_id in links:
+                by_tenant.setdefault(tenant_id, []).append(upload_id)
+            for tenant_id, candidates in by_tenant.items():
+                defer_upload_file_reclamation(tenant_id=tenant_id, file_ids=candidates)
+            session.execute(delete(WorkflowDraftVariableFile).where(WorkflowDraftVariableFile.id.in_(unique_file_ids)))
         return 0
     from extensions.ext_storage import storage
 

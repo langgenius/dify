@@ -120,6 +120,7 @@ def execution() -> ExecutionFixture:
         backend=ports.backend,
         indexing_locks=ports.indexing_locks,
         enforce_vector_space_admission=True,
+        enable_online_upload_file_reclamation=True,
         clock=iter([10, 13]).__next__,
     )
     return service, ports, document, chunks
@@ -186,6 +187,28 @@ def test_lost_owned_lease_does_not_persist_failure_or_completion(execution: Exec
     ports.documents.mark_splitting.assert_called_once()
     ports.documents.fail_indexing.assert_not_called()
     ports.documents.complete_indexing.assert_not_called()
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_paused_reclamation_keeps_pending_ids_and_completes_indexing(execution: ExecutionFixture, resume: bool) -> None:
+    _, ports, document, _ = execution
+    service = DocumentIndexingService(
+        documents=ports.documents,
+        segments=ports.segments,
+        backend=ports.backend,
+        indexing_locks=ports.indexing_locks,
+    )
+    ports.segments.save_for_indexing.return_value = ("old-image",)
+    ports.segments.get_pending_upload_cleanup_ids.return_value = ("old-image",)
+
+    if resume:
+        service.run_in_indexing_status(document.ref)
+    else:
+        service.run_in_splitting_status(document.ref)
+
+    ports.backend.reclaim_upload_files.assert_not_called()
+    ports.segments.acknowledge_upload_cleanup.assert_not_called()
+    ports.documents.complete_indexing.assert_called_once()
 
 
 def test_replacement_reclaims_old_files_only_after_new_segments_commit(execution: ExecutionFixture) -> None:

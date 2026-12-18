@@ -61,6 +61,7 @@ def test_storage_orphan_cleanup_rechecks_current_database_owners() -> None:
     assert fake_storage.deleted == ["upload_files/orphan"]
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_clear_orphaned_file_records_uses_registered_upload_owners(
     sqlite_session: Session,
     sqlite_engine: Engine,

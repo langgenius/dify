@@ -104,10 +104,12 @@ class DocumentIndexingService:
         backend: IndexingBackend,
         indexing_locks: KnowledgeIndexingLock,
         enforce_vector_space_admission: bool = False,
+        enable_online_upload_file_reclamation: bool = False,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._documents = documents
         self._segments = segments
+        self._enable_online_upload_file_reclamation = enable_online_upload_file_reclamation
         self._backend = backend
         self._indexing_locks = indexing_locks
         self._enforce_vector_space_admission = enforce_vector_space_admission
@@ -250,7 +252,11 @@ class DocumentIndexingService:
         *,
         lease: KnowledgeIndexingLease,
     ) -> None:
-        if not pending_file_ids:
+        """With the index lease held, acknowledge only a completed cleanup pass.
+
+        On pause or failure the document retains its pending IDs for a future pass.
+        """
+        if not pending_file_ids or not self._enable_online_upload_file_reclamation:
             return
         lease.assert_owned()
         self._backend.reclaim_upload_files(document, pending_file_ids)

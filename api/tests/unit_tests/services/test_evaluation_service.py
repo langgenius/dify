@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.evaluation.entities.config_entity import EvaluationFrameworkEnum
 from core.evaluation.entities.evaluation_entity import (
     AgentToolCall,
@@ -2054,11 +2055,14 @@ def test_stage_target_cleanup_removes_target_rows_and_preserves_evaluator_defaul
 
 
 @pytest.mark.parametrize("target_type", ["apps", "knowledge_base"])
-def test_stage_target_cleanup_deletes_result_file_after_target_deletion_commits(
+@pytest.mark.parametrize("enabled", [False, True])
+def test_stage_target_cleanup_reclaims_result_file_only_when_enabled_after_commit(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     target_type: str,
+    enabled: bool,
 ) -> None:
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", enabled)
     tenant_id = "10000000-0000-0000-0000-000000000010"
     target_id = "10000000-0000-0000-0000-000000000100"
     result_file = make_upload_file(
@@ -2100,12 +2104,13 @@ def test_stage_target_cleanup_deletes_result_file_after_target_deletion_commits(
     )
     sqlite_session.flush()
 
-    assert sqlite_session.get(type(result_file), result_file.id) is None
+    assert sqlite_session.get(EvaluationRun, run.id) is None
+    assert (sqlite_session.get(type(result_file), result_file.id) is None) is enabled
     assert deleted_keys == []
 
     sqlite_session.commit()
 
-    assert deleted_keys == ["evaluation_results/tenant/result.xlsx"]
+    assert deleted_keys == (["evaluation_results/tenant/result.xlsx"] if enabled else [])
 
 
 def test_stage_agent_target_cleanup_stops_backend_only_after_commit(

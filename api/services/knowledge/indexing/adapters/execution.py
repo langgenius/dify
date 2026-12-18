@@ -427,4 +427,5 @@ def build_document_indexing_service(
             website=build_website_pages_for_worker(database_client=session_factory),
         ),
         enforce_vector_space_admission=enforce_vector_space_admission,
+        enable_online_upload_file_reclamation=dify_config.ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION,
     )

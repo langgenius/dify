@@ -12,6 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -375,11 +376,15 @@ def test_delete_segment_cleans_document_scoped_summary_after_owner_row_is_gone(
 
 
 @pytest.mark.parametrize("is_multimodal", [False, True])
-def test_delete_segment_reclaims_unreferenced_attachment(
+@pytest.mark.parametrize("enabled", [False, True])
+def test_delete_segment_retains_pending_attachment_until_reclaimed(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session: Session,
     is_multimodal: bool,
+    enabled: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", enabled)
     dataset, document, segment = indexed_segment
     dataset.is_multimodal = is_multimodal
     attachment = UploadFile(
@@ -418,10 +423,15 @@ def test_delete_segment_reclaims_unreferenced_attachment(
     assert processor.clean.call_args.args[1] == ["node-1"]
     sqlite_session.expire_all()
     assert sqlite_session.get(SegmentAttachmentBinding, binding_id) is None
-    assert sqlite_session.get(UploadFile, attachment_id) is None
-    delete_blob.assert_called_once_with("attachments/segment-image.png")
+    assert (sqlite_session.get(UploadFile, attachment_id) is None) is enabled
+    assert pending_upload_cleanup_ids(document.data_source_info_dict) == (() if enabled else (attachment_id,))
+    if enabled:
+        delete_blob.assert_called_once_with("attachments/segment-image.png")
+    else:
+        delete_blob.assert_not_called()
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_delete_segment_preserves_attachment_shared_by_another_segment(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session: Session,
@@ -494,6 +504,7 @@ def test_delete_segment_preserves_attachment_shared_by_another_segment(
     delete_blob.assert_not_called()
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_delete_segment_fast_worker_retains_candidate_until_segment_row_is_deleted(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session: Session,
@@ -553,6 +564,7 @@ def test_delete_segment_fast_worker_retains_candidate_until_segment_row_is_delet
     delete_blob.assert_called_once_with("attachments/segment-content-image.png")
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_delete_segment_storage_failure_leaves_safe_orphan_after_metadata_commit(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session: Session,
@@ -604,6 +616,7 @@ def test_delete_segment_storage_failure_leaves_safe_orphan_after_metadata_commit
     assert "attachments/retry-segment-image.png" in caplog.text
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_delete_segment_retries_durable_attachment_cleanup_after_owner_contention(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
     sqlite_session: Session,

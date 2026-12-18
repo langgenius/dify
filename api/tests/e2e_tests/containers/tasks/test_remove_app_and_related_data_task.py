@@ -132,6 +132,7 @@ def _create_offload_data(db_session_with_containers, *, tenant_id: str, app_id: 
     }
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_node_execution_offload_storage_failure_preserves_rows_for_retry(
     db_session_with_containers: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -238,6 +239,7 @@ class TestDeleteDraftVariablesBatch:
         assert len(info_records) == 2
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 class TestDeleteDraftVariableOffloadData:
     """Test the Offload data cleanup functionality."""
 

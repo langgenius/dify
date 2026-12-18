@@ -163,6 +163,7 @@ def test_init_generate_records_sets_conversation_fields_for_chat_entity(sqlite_s
     assert conversation.id is not None
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_init_generate_records_rejects_file_removed_after_early_validation(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -219,6 +220,7 @@ def test_init_generate_records_revalidates_uploads_persisted_only_in_inputs(
         assert session.scalar(select(func.count()).select_from(Message)) == 0
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_init_generate_records_file_lock_serializes_cleanup_behind_message_commit(
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,

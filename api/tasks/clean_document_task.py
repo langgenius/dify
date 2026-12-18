@@ -22,6 +22,7 @@ from models.dataset import (
     SegmentAttachmentBinding,
 )
 from models.model import UploadFile
+from repositories.file.upload_file_reclamation import defer_upload_file_reclamation
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
 from services.file_adapters import build_upload_file_reclaimer
@@ -59,8 +60,15 @@ def _delete_unreferenced_files_in_session(
     session: Session,
     *,
     tenant_id: str,
+    dataset_id: str,
+    document_ids: Sequence[str],
     file_ids: Sequence[str],
 ) -> None:
+    """After removing document references, defer before reserving leases or stage cleanup in this transaction."""
+    if defer_upload_file_reclamation(
+        tenant_id=tenant_id, dataset_id=dataset_id, document_ids=document_ids, file_ids=file_ids
+    ):
+        return
     leased_file_ids = reserve_upgrade_file_cleanup(session, file_ids)
     session_maker = session_factory.get_session_maker()
     files = UploadFileRepository(session_factory=session_maker)
@@ -196,7 +204,8 @@ def _delete_document_rows_and_unreferenced_files(
 ) -> None:
     """Remove SQL references and reclaim only files with no global owner.
 
-    UploadFile rows stay locked until relational deletion commits. Only then
+    While paused only the references are removed. When enabled, UploadFile
+    rows stay locked until relational deletion commits. Only then
     may blob deletion run, so a database rollback preserves the physical files.
     Storage failures leave unowned blobs for the existing maintenance cleanup.
     """
@@ -265,6 +274,8 @@ def _delete_document_rows_and_unreferenced_files(
         _delete_unreferenced_files_in_session(
             session,
             tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            document_ids=document_ids,
             file_ids=candidate_file_ids,
         )
 
@@ -298,8 +309,8 @@ def _clean_documents(
     Precondition: ``final_attempt`` is ``True`` only when the calling task will
     not be retried after a non-lock failure. The default keeps a failed index
     cleanup retryable with every row intact.
-    Postconditions: on success the documents' relational rows and unreferenced
-    files are gone. When index cleanup fails terminally (``final_attempt``, or
+    Postconditions: on success relational rows are gone. Unreferenced files
+    are reclaimed only when enabled. When index cleanup fails terminally (``final_attempt``, or
     an error the tasks never retry), the failure is logged as a vector orphan
     and relational/storage cleanup still runs, so rows of an already-deleted
     document cannot outlive the task.

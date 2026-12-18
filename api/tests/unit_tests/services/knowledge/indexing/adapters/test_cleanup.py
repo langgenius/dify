@@ -1,6 +1,7 @@
 """Document cleanup keeps SQL transactions closed during external index deletion."""
 
 import json
+import logging
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ import pytest
 from sqlalchemy import delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import build_file_reference
 from models.dataset import ChildChunk, Dataset, DatasetKeywordTable, Document, DocumentSegment, DocumentSegmentSummary
@@ -133,6 +135,7 @@ def test_tasks_delete_summary_and_body_indexes_without_an_open_transaction(
     assert sqlite_session.get(DocumentSegment, ids[2]) is None
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_cleanup_infers_tenant_after_dataset_and_document_are_deleted(
     graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
     sqlite_session: Session,
@@ -163,7 +166,7 @@ def test_cleanup_infers_tenant_after_dataset_and_document_are_deleted(
 
 
 @pytest.mark.parametrize("kind", ["single", "batch", "notion", "dataset"])
-@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize(("shared", "enabled"), [(False, False), (False, True), (True, True)])
 @pytest.mark.parametrize("reference_kind", ["markdown", "canonical"])
 def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
     graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
@@ -172,9 +175,18 @@ def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
     shared: bool,
+    enabled: bool,
     reference_kind: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     import tasks.clean_dataset_task as dataset_task
+
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", enabled)
+    if not enabled:
+        caplog.set_level(logging.INFO, logger="repositories.file.upload_file_reclamation")
+        for module in ("tasks.clean_document_task", "tasks.clean_dataset_task"):
+            monkeypatch.setattr(f"{module}.reserve_upgrade_file_cleanup", lambda *_: pytest.fail("lease reservation"))
+            monkeypatch.setattr(f"{module}.build_upload_file_reclaimer", lambda **_: pytest.fail("reclamation"))
 
     dataset, document, _, _, child = graph
     upload_key = "uploads/child-only"
@@ -246,8 +258,11 @@ def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
     sqlite_session.expire_all()
     assert sqlite_session.get(ChildChunk, child_id) is None
     assert sqlite_session.get(Document, document_id) is None
-    assert (sqlite_session.get(UploadFile, file_id) is not None) is shared
-    assert deleted == ([] if shared else [upload_key])
+    retained = shared or not enabled
+    assert (sqlite_session.get(UploadFile, file_id) is not None) is retained
+    assert deleted == ([] if retained else [upload_key])
+    if not enabled:
+        assert all(value in caplog.text for value in (tenant_id, dataset_id, document_id, file_id))
 
 
 def test_cleanup_fails_closed_when_fallback_tenant_evidence_conflicts(
@@ -285,6 +300,7 @@ def test_failed_vector_cleanup_preserves_records_for_retry(
     assert sqlite_session.get(ChildChunk, child.id) is not None
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_parent_child_cleanup_refreshes_billing_before_relational_commit_failure_and_retry(
     graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
     sqlite_session: Session,

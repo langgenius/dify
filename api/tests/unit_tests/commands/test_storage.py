@@ -11,6 +11,20 @@ from models.model import UploadFile
 from tests.helpers.unit.model_factories import make_upload_file
 
 
+@pytest.mark.parametrize("args", [[], ["--force"]])
+def test_paused_cleanup_exits_before_confirmation_or_database_access(
+    args: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(storage.dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", False)
+    monkeypatch.setattr(type(storage.db), "engine", property(lambda _db: pytest.fail("unexpected database access")))
+
+    result = CliRunner().invoke(storage.clear_orphaned_file_records, args)
+
+    assert result.exit_code == 0
+    assert "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION is false" in result.output
+
+
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_clear_orphaned_file_records_keeps_files_used_as_segment_attachments(
     sqlite_session: Session,
     sqlite_engine: Engine,
