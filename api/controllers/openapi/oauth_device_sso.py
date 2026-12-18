@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import timedelta
 from http import HTTPStatus
 from typing import Never
 from urllib.parse import urlencode
@@ -21,6 +22,7 @@ from werkzeug.exceptions import (
     Unauthorized,
 )
 
+from configs import dify_config
 from controllers.openapi import bp
 from controllers.openapi._models import (
     DeviceApprovalContextResponse,
@@ -35,7 +37,7 @@ from libs.device_flow_security import (
     approval_grant_cookie_kwargs,
 )
 from libs.helper import dump_response
-from libs.rate_limit import LIMIT_SSO_INITIATE_PER_IP, rate_limit
+from libs.rate_limit import RateLimit, RateLimitScope, rate_limit
 from services.oauth_device_contracts import (
     AlreadyResolvedError,
     ApprovalInProgressError,
@@ -60,6 +62,11 @@ logger = logging.getLogger(__name__)
 
 _ALLOWED_SSO_ERRORS = frozenset({"sso_failed", "email_belongs_to_dify_account"})
 _USER_CODE_RE = re.compile(r"\A[A-Z0-9-]{1,16}\Z")
+LIMIT_SSO_INITIATE_PER_IP = RateLimit(
+    limit=dify_config.DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR,
+    window=timedelta(hours=1),
+    scopes=(RateLimitScope.IP,),
+)
 
 
 def _validate_json[M: BaseModel](model: type[M]) -> M:

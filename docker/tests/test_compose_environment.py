@@ -23,6 +23,11 @@ class ComposeEnvironmentTests(unittest.TestCase):
             target = self.project / source.relative_to(DOCKER_DIR)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
+        for source in (DOCKER_DIR / "envs/knowledge-fs-vectorstores").glob("*"):
+            if source.is_symlink():
+                target = self.project / source.relative_to(DOCKER_DIR)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(source.readlink(), target_is_directory=True)
         self.copy_template(
             ".env.example",
             ".env",
@@ -133,6 +138,138 @@ class ComposeEnvironmentTests(unittest.TestCase):
         for name in ("api", "worker", "worker_beat", "worker_external_agents"):
             self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_ENABLED"], "false", name)
             self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_QUEUE"], "root.external-agents", name)
+
+    def test_knowledge_fs_matches_selected_dify_vector_client_with_root_precedence(self):
+        clients = {
+            "weaviate": {"WEAVIATE_ENDPOINT": "https://custom.example:443", "WEAVIATE_API_KEY": ""},
+            "qdrant": {"QDRANT_URL": "http://custom:6333", "QDRANT_API_KEY": "custom-key"},
+            "pgvector": {
+                "PGVECTOR_HOST": "vectors.example",
+                "PGVECTOR_PORT": "6432",
+                "PGVECTOR_USER": "indexer",
+                "PGVECTOR_PASSWORD": "client-password",
+                "PGVECTOR_DATABASE": "vectors",
+                "PGVECTOR_MAX_CONNECTION": "7",
+                "PGVECTOR_PG_BIGM": "true",
+                "PGVECTOR_SSLMODE": "verify-full",
+            },
+            "elasticsearch": {
+                "ELASTICSEARCH_HOST": "custom.example",
+                "ELASTICSEARCH_PORT": "9201",
+                "ELASTICSEARCH_USERNAME": "indexer",
+                "ELASTICSEARCH_PASSWORD": "custom-password",
+                "ELASTICSEARCH_USE_CLOUD": "true",
+                "ELASTICSEARCH_CLOUD_URL": "https://cloud.example",
+                "ELASTICSEARCH_API_KEY": "cloud-key",
+            },
+        }
+        secrets = {
+            "SECRET_KEY": "app-private",
+            "TIDB_ON_QDRANT_API_KEY": "tidb-private",
+            "PGVECTOR_POSTGRES_PASSWORD": "pg-private",
+            "PGVECTOR_POSTGRES_DB": "admin-database",
+            "POSTGRES_PASSWORD": "postgres-private",
+            "WEAVIATE_AUTHENTICATION_APIKEY_ALLOWED_KEYS": "server-only-key",
+        }
+        self.override_root(secrets)
+        root = self.project / ".env"
+        original = root.read_text()
+
+        def check(provider, expected):
+            services = self.render()
+            api = services["api"]["environment"]
+            for name in (
+                "knowledge_fs",
+                "knowledge_fs_document_worker",
+                "knowledge_fs_source_worker",
+                "knowledge_fs_research_worker",
+                "knowledge_fs_maintenance_worker",
+                "knowledge_fs_dispatch_worker",
+            ):
+                values = services[name]["environment"]
+                self.assertEqual(values.get("VECTOR_STORE"), api["VECTOR_STORE"], name)
+                self.assertEqual(values["VECTOR_STORE"], provider, name)
+                if provider == "pgvector":
+                    for key in ("PGVECTOR_POSTGRES_PASSWORD", "PGVECTOR_POSTGRES_DB", "POSTGRES_PASSWORD"):
+                        self.assertFalse(values.get(key), f"{name}.{key}")
+                for key, value in expected.items():
+                    self.assertEqual(api[key], value, key)
+                    self.assertEqual(values[key], value, f"{name}.{key}")
+            node = services["knowledge_fs"]["environment"]
+            for key in secrets:
+                self.assertFalse(node.get(key), key)
+            self.assertFalse(node.get("AUTHENTICATION_APIKEY_ALLOWED_KEYS"))
+            for other, keys in clients.items():
+                if other != provider:
+                    self.assertFalse(node.keys() & keys.keys(), other)
+
+        check("weaviate", {"WEAVIATE_ENDPOINT": "http://weaviate:8080"})
+        for provider, custom in clients.items():
+            with self.subTest(provider=provider):
+                root.write_text(original)
+                self.override_root({"VECTOR_STORE": provider})
+                check(
+                    provider,
+                    {
+                        "qdrant": {"QDRANT_URL": "http://qdrant:6333"},
+                        "pgvector": {
+                            "PGVECTOR_HOST": "pgvector",
+                            "PGVECTOR_PORT": "5432",
+                            "PGVECTOR_PASSWORD": "pg-private",
+                        },
+                        "weaviate": {"WEAVIATE_ENDPOINT": "http://weaviate:8080"},
+                        "elasticsearch": {"ELASTICSEARCH_HOST": "elasticsearch"},
+                    }[provider],
+                )
+                path = self.project / f"envs/vectorstores/{provider}.env"
+                shutil.copyfile(path.with_suffix(".defaults"), path)
+                with path.open("a") as stream:
+                    stream.write("\n" + "\n".join(f"{key}={value}" for key, value in custom.items()) + "\n")
+                check(provider, custom)
+                overrides = {key: "root" for key in custom}
+                if provider == "elasticsearch":
+                    overrides.update(ELASTICSEARCH_PORT="9320", ELASTICSEARCH_USE_CLOUD="false")
+                if provider == "pgvector":
+                    overrides.update(
+                        PGVECTOR_PORT="5432",
+                        PGVECTOR_MAX_CONNECTION="3",
+                        PGVECTOR_SSLMODE="disable",
+                        PGVECTOR_PG_BIGM="false",
+                    )
+                self.override_root(overrides)
+                check(provider, overrides)
+
+    def test_knowledge_fs_uses_the_bundled_pgvector_client_defaults(self):
+        self.override_root({"VECTOR_STORE": "pgvector"})
+        services = self.render()
+        self.assertEqual(services["pgvector"]["image"], "pgvector/pgvector:pg16")
+        for name in ("knowledge_fs", "knowledge_fs_document_worker"):
+            node = services[name]["environment"]
+            for key in (
+                "PGVECTOR_HOST",
+                "PGVECTOR_PORT",
+                "PGVECTOR_USER",
+                "PGVECTOR_PASSWORD",
+                "PGVECTOR_DATABASE",
+                "PGVECTOR_PG_BIGM",
+            ):
+                self.assertEqual(node.get(key), services["api"]["environment"][key], f"{name}.{key}")
+            self.assertEqual(node.get("PGVECTOR_MAX_CONNECTION"), "5")
+            self.assertEqual(node.get("PGVECTOR_SSLMODE"), "disable")
+            self.assertFalse(node.get("POSTGRES_PASSWORD"))
+            self.assertFalse(node.get("PGVECTOR_POSTGRES_PASSWORD"))
+
+    def test_knowledge_fs_bridge_does_not_receive_vector_credentials(self):
+        for provider, key in (("tidb_on_qdrant", "TIDB_ON_QDRANT_API_KEY"), ("pgvecto-rs", "PGVECTO_RS_PASSWORD")):
+            with self.subTest(provider=provider):
+                self.override_root({"VECTOR_STORE": provider, key: "private", "QDRANT_API_KEY": "legacy-key"})
+                (self.project / f"envs/vectorstores/{provider}.env").write_text(f"{key}=file-secret\n")
+                services = self.render()
+                node = services["knowledge_fs"]["environment"]
+                self.assertEqual(node.get("VECTOR_STORE"), provider)
+                self.assertNotIn(key, node)
+                self.assertNotIn("QDRANT_API_KEY", node)
+                self.assertNotIn("WEAVIATE_API_KEY", node)
 
     def test_qdrant_nofile_limits_use_defaults_and_root_overrides(self):
         services = self.render()
@@ -663,6 +800,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 self.assertEqual(actual[name]["environment"].get(key), value, f"{name}.{key}")
 
     def test_api_and_weaviate_defaults_and_isolated_overrides(self):
+        self.assertEqual(self.render()["weaviate"]["working_dir"], "/go/pkg/mod")
         cases = [
             ("core-services/api-worker", "worker", "CELERY_WORKER_AMOUNT", "CELERY_WORKER_AMOUNT", "4", "2", "3"),
             (
@@ -675,6 +813,15 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 "gthread",
             ),
             ("core-services/api-worker", "api", "GUNICORN_TIMEOUT", "GUNICORN_TIMEOUT", "360", "120", "240"),
+            (
+                "vectorstores/weaviate",
+                "weaviate",
+                "WEAVIATE_ENABLE_TOKENIZER_GSE_CH",
+                "ENABLE_TOKENIZER_GSE_CH",
+                "true",
+                "false",
+                "true",
+            ),
             (
                 "vectorstores/weaviate",
                 "weaviate",

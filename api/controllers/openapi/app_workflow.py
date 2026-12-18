@@ -28,6 +28,7 @@ from controllers.openapi._errors import (
     SecretMaskNotSecret,
     SecretMaskUnknownId,
     ServiceApiDisabled,
+    TestCredentialsNotReady,
     VersionNotFound,
     VersionNotRestorable,
     require_uuid,
@@ -88,6 +89,7 @@ from services.workflow.tool_credentials import (
 )
 from services.workflow_run_service import WorkflowRunListArgs
 from services.workflow_service import WorkflowService
+from services.workflow_test_credentials import TestCredentialNotReadyError
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
 
 _RUN_READ_GUARDS: Final = account_app_guards(
@@ -160,6 +162,7 @@ class AppRunListApi(Resource):
 class AppRunDescribeApi(Resource):
     @endpoint(
         op="describe.run",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="One run: inputs, outputs, error, tokens and timing",
@@ -176,6 +179,7 @@ class AppRunDescribeApi(Resource):
 class AppRunNodeListApi(Resource):
     @endpoint(
         op="get.run.node",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Each node step of a run, to find the one that failed",
@@ -436,7 +440,8 @@ def run_draft_node(
         raise NodeNotFound() from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
-    if Workflow.get_node_type_from_node_config(node) in CONTAINER_NODE_TYPES:
+    node_type = Workflow.get_node_type_from_node_config(node)
+    if node_type in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
     actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
     tenant_id = ctx.workspace.id
@@ -452,7 +457,10 @@ def run_draft_node(
             user_inputs=user_inputs,
             account=ctx.account,
             query=query,
+            reject_unread_inputs=True,
         )
+    except TestCredentialNotReadyError as exc:
+        raise TestCredentialsNotReady.listing(exc) from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     return WorkflowRunNodeExecutionResponse.model_validate(
@@ -471,7 +479,7 @@ class WorkflowDraftNodeRunApi(Resource):
             Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>"}),
             Example(
                 title="Test a node with an upstream value overridden",
-                input={"app_id": "<app_id>", "node_id": "<node_id>", "inputs": {"#llm.text#": "Hello"}},
+                input={"app_id": "<app_id>", "node_id": "<node_id>", "inputs": {"#<llm_node_id>.text#": "Hello"}},
             ),
         ),
         requirements=_node_run_guards(AppMode.WORKFLOW),

@@ -36,6 +36,15 @@ Execution SHALL enforce app mode compatibility (`workflow`, `completion`, and `c
 - **WHEN** a visitor sends a chat request to the `workflow` app or a `blocking` chat request to the `agent` app
 - **THEN** the `workflow` app rejects the chat request as not a chat app and the `agent` app rejects blocking mode
 
+In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL preserve rendered attachments, including their download destinations, and keep the answer readable.
+
+#### Scenario: Legacy Agent tool attachments remain available when the tool step completes
+
+- **GIVEN** a legacy Agent tool returns a file during a streamed answer
+- **WHEN** the tool step completes
+- **THEN** the file remains available for download from that step
+- **AND** the answer continues to display
+
 ### Requirement: Stream workflow execution events for end-user runs
 
 Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-user-created runs owned by the caller in that app (reporting unowned or missing runs as not found), returning a single terminal finish event for completed runs or live/snapshot-prefixed SSE events for active runs (remaining open across pauses when `continue_on_pause` is true).
@@ -71,6 +80,27 @@ Chat-mode Web Apps (`chat`, `agent-chat`, `advanced-chat`, `agent`) SHALL let an
 - **GIVEN** a published `workflow` Web App and a published `chat` Web App with a conversation owned by Visitor A
 - **WHEN** Visitor A lists conversations on the `workflow` app, or Visitor B attempts to rename, pin, or delete Visitor A's conversation
 - **THEN** the `workflow` app rejects the request as not a chat app and Visitor B's operations report the conversation as not found
+
+#### Scenario: Switching back preserves the latest exchange
+
+- **GIVEN** a visitor has received a new answer in an existing conversation with a single thread
+- **WHEN** the visitor switches to another conversation and immediately returns
+- **THEN** the Web App immediately shows the latest question and answer while checking for updates
+- **AND** the visitor can draft a follow-up without losing the draft when history refreshes
+- **AND** the follow-up continues from that answer
+
+#### Scenario: Switching back after a resumed answer completes
+
+- **GIVEN** a visitor reopens a paused conversation and the workflow resumes and finishes
+- **WHEN** the visitor switches away and returns while history is refreshing
+- **THEN** the completed answer remains visible and the Web App does not resume the finished workflow again
+
+#### Scenario: Editing a paused question keeps the new branch visible
+
+- **GIVEN** a visitor edits a question whose answer is paused
+- **WHEN** the edited question receives a completed answer
+- **THEN** the Web App stays on the new answer until the visitor selects another branch
+- **AND** the visitor can still select the original branch to resume the paused workflow
 
 ### Requirement: Inspect messages, submit feedback, and generate follow-up questions
 

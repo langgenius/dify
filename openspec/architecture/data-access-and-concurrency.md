@@ -67,7 +67,7 @@ persisted, and a "missing" row is reported for data the same request just wrote.
 
 **Test case.** `api/tests/unit_tests/schedule/test_clean_workflow_runlogs_precise.py` ›
 `test_delete_batch_keeps_cascade_in_caller_transaction`;
-`api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
+`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
 `test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens`.
 
 ### DIFY-DATA-03 — Hold no transaction, pooled connection or lock across slow work
@@ -126,13 +126,12 @@ asked for again.
 - `docs/BACKEND_ARCHITECTURE.md` › Business rules ("Trigger side effects after the write commits")
   and the outbox paragraph.
 - `56b627899eb` — "a rotated access token is refused at once (cache invalidated after commit,
-  bearer compared with the current hash)"; `api/services/knowledge_agent/tokens.py` ›
+  bearer compared with the current hash)"; `api/repositories/oauth/grant_repository.py` ›
   `_invalidate_after_commit`.
 - `06b8640c4ae` fix(api): discard index entries of documents deleted during indexing (#44364) —
   the deletion signal now fires "only after the deletion commits", with the ids read beforehand.
 
-**Test case.** `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
-`test_the_old_bearer_leaves_the_cache_only_after_the_rotation_is_committed`,
+**Test case.** `api/tests/unit_tests/services/authorization_server/test_edges.py` ›
 `test_a_cache_outage_after_the_rotation_committed_neither_loses_the_new_tokens_nor_keeps_the_old_one`;
 `api/tests/unit_tests/services/knowledge/indexing/adapters/test_execution.py` ›
 `test_document_deleted_during_its_keyword_write_leaves_no_orphan_keywords`.
@@ -146,7 +145,8 @@ write that treats zero affected rows as a conflict; a row lock (`FOR UPDATE`) or
 held across both, with the state re-read after the lock is taken. A one-time value (authorisation
 code, OAuth state, proxy context) is consumed with a single atomic operation (`GETDEL`,
 `SET … NX`), never read and then deleted. Reads made before the lock are advisory. The port's
-documentation names the mechanism.
+documentation names the mechanism. Writers that lock several rows of one aggregate (a grant, its
+bearer row and its refresh tokens) lock its root row first, so they queue instead of deadlocking.
 
 **Why.** Check-then-write across two statements lets two requests both pass: a one-time code is
 redeemed twice, a revoked record is written to again, a per-tenant limit is exceeded.
@@ -167,11 +167,18 @@ redeemed twice, a revoked record is written to again, a per-tenant limit is exce
 
 **Test case.** `api/tests/e2e_tests/containers/services/plugin/test_oauth_proxy_context.py` ›
 `test_oauth_context_can_only_be_consumed_once_concurrently`;
+`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
+`test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker`;
 `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
-`test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker`,
 `test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_to`;
 `api/tests/unit_tests/services/tools/test_builtin_tools_manage_service.py` ›
-`test_checks_count_limit_inside_lock`; CI workflow
+`test_checks_count_limit_inside_lock`;
+`api/tests/unit_tests/services/authorization_server/test_authorization.py` ›
+`test_agents_approved_before_either_signed_in_cannot_pass_the_limit`;
+`api/tests/unit_tests/repositories/oauth/test_access_token_repository.py` ›
+`test_a_stale_expiry_never_retires_the_token_a_refresh_just_rotated_in`;
+`api/tests/unit_tests/repositories/oauth/test_grant_repository.py` ›
+`test_every_write_of_a_grant_takes_the_grant_row_first`; CI workflow
 `.github/workflows/mysql-transaction-tests.yml`.
 
 ### DIFY-DATA-06 — Serialise first-time creation of shared state, and tell the loser to retry
@@ -230,9 +237,11 @@ find the member it should offer.
 **Test case.** `api/tests/unit_tests/services/knowledge_agent/test_oauth_and_mcp.py` ›
 `test_list_knowledge_bases_looks_its_bases_up_by_id_so_a_large_workspace_hides_none`;
 `api/tests/unit_tests/repositories/workspace/test_workspace_repository.py` ›
-`test_member_pages_scope_search_and_resolve_only_page_roles`,
+`test_member_pages_scope_search_and_resolve_only_page_roles`;
 `api/tests/unit_tests/repositories/agent/test_agent_observability_repository.py` ›
-`test_list_logs_keeps_filter_ids_and_resolves_session_ids_within_each_source`.
+`test_list_logs_keeps_filter_ids_and_resolves_session_ids_within_each_source`;
+`api/tests/unit_tests/services/authorization_server/test_connections.py` ›
+`test_newer_sign_ins_on_another_server_never_hide_an_openapi_one`.
 
 ### DIFY-DATA-08 — Page over a total order, and count without sorting
 
@@ -283,7 +292,7 @@ and times out for the customers with real data.
 `api/tests/unit_tests/repositories/knowledge/test_dataset_read_repository.py` ›
 `test_document_page_load_is_bounded_and_serialization_performs_no_queries`;
 `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_a_tool_call_costs_two_statements_and_two_permission_lookups`.
+`test_a_tool_call_costs_three_statements_and_two_permission_lookups`.
 
 ### DIFY-DATA-10 — SQL and migrations run on every supported database
 
