@@ -50,6 +50,11 @@ class AppRetentionViewStatus(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class AppRetentionPhase(StrEnum):
+    POST_DOWNGRADE = "post_downgrade"
+    PRE_RENEWAL = "pre_renewal"
+
+
 class AppRetentionAdjustmentForbiddenHTTPError(BaseHTTPException):
     error_code = "app_retention_selection_forbidden"
     description = "Only the workspace owner can perform this action."
@@ -129,6 +134,7 @@ class AppRetentionCandidateResponse(ResponseModel):
 class AppRetentionAdjustmentResponse(ResponseModel):
     can_confirm: bool
     status: AppRetentionViewStatus
+    phase: AppRetentionPhase | None = None
     adjustment_id: str | None = None
     window_started_at: datetime | None = None
     deadline_at: datetime | None = None
