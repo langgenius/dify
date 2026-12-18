@@ -353,6 +353,8 @@
 /web/app/components/snippet-list/ @hyoban @WTW0313 @lyzno1
 /web/app/components/snippets/ @hyoban @lyzno1
 /web/app/components/step-by-step-tour/ @lyzno1 @hyoban
+/web/app/components/tools/ @hyoban @lyzno1 @CodingOnStar
+/web/app/components/tools/edit-custom-collection-modal/ @lyzno1 @hyoban @iamjoel
 /web/app/components/workflow-app/ @hyoban @lyzno1 @CodingOnStar
 /web/app/components/workflow-app/components/ @lyzno1 @hyoban @hjlarry
 /web/app/components/workflow-app/hooks/ @hyoban @iamjoel @CodingOnStar
@@ -471,8 +473,7 @@
 # Assigned by name. Each given to one person in a pull request made for that. (#31816, #37375, #42091, #29813)
 /.agents/skills/ @hyoban @lyzno1
 /.github/workflows/cli-tests.yml @GareArc @wylswz @hyoban
-/cli/ @GareArc
-/web/app/components/tools/ @iamjoel
+/cli/ @GareArc @wylswz
 /dify-agent/ @BeautyyuYanli @zyssyz123
 /docs/ @crazywoola @linw1995
 
