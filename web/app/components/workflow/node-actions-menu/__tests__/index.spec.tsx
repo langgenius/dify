@@ -129,7 +129,7 @@ describe('NodeActionsMenu', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
 
-    expect(onOpenChange).toHaveBeenCalledWith(true)
+    expect(onOpenChange).toHaveBeenCalledWith(true, expect.anything())
     expect(screen.getByText('workflow.panel.runThisStep')).toBeInTheDocument()
     expect(screen.getByText('Node description')).toBeInTheDocument()
 

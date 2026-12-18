@@ -10,7 +10,10 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { AgentWorkflowMetadataFilter } from './configuration/knowledge/metadata-filter-context'
 import type { AgentPreviewChatController } from './preview/chat-conversation'
+import type { AgentWorkingDirectorySource } from './preview/working-directory-panel'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -41,7 +44,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { AgentMetadataFilterContext } from './configuration/knowledge/metadata-filter-context'
-import { AgentConfigureClearSessionConfirmDialog } from './confirm-clear-session-dialog'
+import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
 import { useAgentPreviewEnabled } from './data'
 import { useAgentEditorModel } from './model'
 import { AgentBuildPanelBackground } from './preview/build-background'
@@ -49,7 +52,7 @@ import { AgentPreviewHeader } from './preview/header'
 import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
 import { AgentConfigurePreviewBody, AgentConfigurePreviewSurface } from './preview/surface'
 import { invalidateAgentWorkingDirectoryFiles } from './preview/working-directory-cache'
-import { AgentWorkingDirectoryPanel } from './preview/working-directory-panel'
+import { AgentWorkingDirectoryDialogContent } from './preview/working-directory-panel'
 import {
   agentConfigureConversationIdsAtom,
   agentConfigureRightPanelModeAtom,
@@ -196,7 +199,7 @@ function WorkflowInlineAgentEditorContent({
   const conversationIds = useAtomValue(agentConfigureConversationIdsAtom)
   const [rightPanelMode, setRightPanelMode] = useAtom(agentConfigureRightPanelModeAtom)
   const previewEnabled = agentPreviewEnabled === true
-  const [showWorkingDirectory, setShowWorkingDirectory] = useState(false)
+  const [workingDirectoryDialog] = useState(() => createDialogHandle<AgentWorkingDirectorySource>())
 
   const resetConversation = useSetAtom(resetAgentConfigureConversationAtom)
   const setConversationId = useSetAtom(setAgentConfigureConversationIdAtom)
@@ -317,11 +320,11 @@ function WorkflowInlineAgentEditorContent({
     changeMode,
     confirmSwitchToPreview: confirmSessionSwitchToPreview,
     finishBuildAction,
+    isConfirmingSwitchToPreview,
     isBuildCallbackCurrent,
     resetBuildSession: resetSessionController,
     runBuildPreparation,
-    setShowSwitchToPreviewConfirm,
-    showSwitchToPreviewConfirm,
+    switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   } = sessionController
   const resetBuildSession = useCallback(
@@ -578,7 +581,15 @@ function WorkflowInlineAgentEditorContent({
             mode={rightPanelMode}
             previewEnabled={previewEnabled}
             onModeChange={changeRightPanelMode}
-            onOpenWorkingDirectory={() => setShowWorkingDirectory(true)}
+            onOpenWorkingDirectory={() => {
+              if (!buildDraft.id) return
+              workingDirectoryDialog.openWithPayload({
+                type: 'agent',
+                agentId,
+                callerType: 'build_draft',
+                callerId: buildDraft.id,
+              })
+            }}
             onRefresh={restartCurrentChat}
             refreshDisabled={isRestartCurrentChatDisabled}
             showWorkingDirectoryAction={showWorkingDirectoryAction}
@@ -602,19 +613,24 @@ function WorkflowInlineAgentEditorContent({
           </AgentConfigurePreviewBody>
         </AgentConfigurePreviewSurface>
       </section>
-      {buildDraft.id && (
-        <AgentWorkingDirectoryPanel
-          source={{ type: 'agent', agentId, callerType: 'build_draft', callerId: buildDraft.id }}
-          open={showWorkingDirectory}
-          onOpenChange={setShowWorkingDirectory}
+      <Dialog handle={workingDirectoryDialog}>
+        {({ payload }) => <AgentWorkingDirectoryDialogContent source={payload} />}
+      </Dialog>
+      <AlertDialog
+        handle={switchToPreviewConfirmDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && isConfirmingSwitchToPreview)
+            details.cancel()
+        }}
+      >
+        <ClearSessionConfirmDialogContent
+          isConfirming={isConfirmingSwitchToPreview}
+          title={tAgent(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
+          onConfirm={() => {
+            void confirmSwitchToPreview()
+          }}
         />
-      )}
-      <AgentConfigureClearSessionConfirmDialog
-        open={showSwitchToPreviewConfirm}
-        title={tAgent(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
-        onOpenChange={setShowSwitchToPreviewConfirm}
-        onConfirm={confirmSwitchToPreview}
-      />
+      </AlertDialog>
     </>
   )
 }

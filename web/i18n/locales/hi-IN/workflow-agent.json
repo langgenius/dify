@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "इनलाइन सेटअप",
   "nodes.agent.roster.inlineSetup.type": "केवल इस नोड में",
   "nodes.agent.roster.makeCopy": "एक प्रति बनाएँ",
-  "nodes.agent.roster.more": "अधिक एजेंट क्रियाएँ",
   "nodes.agent.roster.openPanel": "{{name}} विवरण खोलें",
   "nodes.agent.roster.panelLabel": "{{name}} विवरण",
   "nodes.agent.sessionContinuity.description": "चालू होने पर, एजेंट इस चैट में अपना इतिहास बनाए रखता है। बंद होने पर, यह प्रत्येक उपयोगकर्ता संदेश के लिए एक नया सत्र शुरू करता है।",

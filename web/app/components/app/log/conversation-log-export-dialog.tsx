@@ -98,7 +98,7 @@ function ConversationLogExportSession({
         const status = task.filters.annotation_status
         const statusLabel =
           status === 'annotated'
-            ? t(($) => $['export.annotated'], { ns: 'appLog' })
+            ? t(($) => $['filter.annotated'], { ns: 'appLog' })
             : status === 'not_annotated'
               ? t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' })
               : undefined
@@ -128,7 +128,7 @@ function ConversationLogExportSession({
             allowCustom={filterOptions.allowCustom}
           />
           <LogSelectField
-            label={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
+            label={t(($) => $['filter.annotationStatus'], { ns: 'appLog' })}
             value={annotation_status ?? 'all'}
             items={filterOptions.annotations}
             onChange={(nextStatus) =>

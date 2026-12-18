@@ -6,8 +6,8 @@ import {
   getNodeInfoById,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
-  isSystemVar,
 } from '../_base/components/variable/utils'
+import { isSystemVar } from '../_base/components/variable/var-prefix'
 
 export function getVarSelectorsFromCase(caseItem: CaseItem): ValueSelector[] {
   const vars: ValueSelector[] = []
