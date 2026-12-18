@@ -388,8 +388,14 @@ def start_authorization(
     provider_id: str,
     tenant_id: str,
     scope: str | None = None,
+    redis_state: _RedisStateClient | None = None,
 ) -> tuple[str, str]:
-    """Begins the authorization flow with secure Redis state storage."""
+    """Begins the authorization flow with secure Redis state storage.
+
+    Precondition: `redis_state` is a state store implementing `_RedisStateClient`; `None` selects the
+    application Redis client.
+    Postcondition: the returned authorization URL carries the state key stored in `redis_state`.
+    """
     response_type = "code"
     code_challenge_method = "S256"
 
@@ -414,7 +420,7 @@ def start_authorization(
     )
 
     # Store state data in Redis and generate secure state key
-    state_key = _create_secure_redis_state(state_data)
+    state_key = _create_secure_redis_state(state_data, redis=redis_state)
 
     params = {
         "response_type": response_type,

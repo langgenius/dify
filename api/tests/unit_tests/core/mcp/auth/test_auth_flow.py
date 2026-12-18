@@ -347,10 +347,9 @@ class TestOAuthDiscovery:
 class TestAuthorizationFlow:
     """Test authorization flow functions."""
 
-    @patch("core.mcp.auth.auth_flow._create_secure_redis_state")
-    def test_start_authorization_with_metadata(self, mock_create_state: MagicMock) -> None:
+    def test_start_authorization_with_metadata(self) -> None:
         """Test starting authorization with metadata."""
-        mock_create_state.return_value = "secure-state-key"
+        redis = FakeRedisStateClient()
 
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -367,6 +366,7 @@ class TestAuthorizationFlow:
             "https://redirect.example.com",
             "provider-id",
             "tenant-id",
+            redis_state=redis,
         )
 
         # Verify URL format
@@ -376,36 +376,39 @@ class TestAuthorizationFlow:
         assert "code_challenge=" in auth_url
         assert "code_challenge_method=S256" in auth_url
         assert "redirect_uri=https%3A%2F%2Fredirect.example.com" in auth_url
-        assert "state=secure-state-key" in auth_url
+        assert len(redis.setex_calls) == 1
+        redis_key, expiry, stored = redis.setex_calls[0]
+        state_key = redis_key.removeprefix("oauth_state:")
+        assert "state=" + state_key in auth_url
+        assert expiry == 5 * 60
 
         # Verify code verifier
         assert len(code_verifier) > 40
 
         # Verify state was stored
-        mock_create_state.assert_called_once()
-        state_data = mock_create_state.call_args[0][0]
+        state_data = OAuthCallbackState.model_validate_json(stored)
         assert state_data.provider_id == "provider-id"
         assert state_data.tenant_id == "tenant-id"
         assert state_data.code_verifier == code_verifier
 
     def test_start_authorization_without_metadata(self) -> None:
         """Test starting authorization without metadata."""
-        with patch("core.mcp.auth.auth_flow._create_secure_redis_state") as mock_create_state:
-            mock_create_state.return_value = "secure-state-key"
+        redis = FakeRedisStateClient()
+        client_info = OAuthClientInformation(client_id="test-client-id")
 
-            client_info = OAuthClientInformation(client_id="test-client-id")
+        auth_url, code_verifier = start_authorization(
+            "https://api.example.com",
+            None,
+            client_info,
+            "https://redirect.example.com",
+            "provider-id",
+            "tenant-id",
+            redis_state=redis,
+        )
 
-            auth_url, code_verifier = start_authorization(
-                "https://api.example.com",
-                None,
-                client_info,
-                "https://redirect.example.com",
-                "provider-id",
-                "tenant-id",
-            )
-
-            # Should use default authorization endpoint
-            assert auth_url.startswith("https://api.example.com/authorize?")
+        # Should use default authorization endpoint
+        assert auth_url.startswith("https://api.example.com/authorize?")
+        assert len(redis.setex_calls) == 1
 
     def test_start_authorization_invalid_metadata(self) -> None:
         """Test starting authorization with invalid metadata."""
@@ -1218,23 +1221,25 @@ class TestAuthOrchestration:
             response_types_supported=["code"],
         )
         client_info = OAuthClientInformation(client_id="c1")
+        redis = FakeRedisStateClient()
 
-        with patch("core.mcp.auth.auth_flow._create_secure_redis_state") as mock_create:
-            mock_create.return_value = "state-key"
+        # Success with scope
+        url, verifier = start_authorization(
+            "https://api", metadata, client_info, "https://re", "p1", "t1", "read", redis_state=redis
+        )
+        assert "scope=read" in url
+        assert "state=" in url
 
-            # Success with scope
-            url, verifier = start_authorization("https://api", metadata, client_info, "https://re", "p1", "t1", "read")
-            assert "scope=read" in url
-            assert "state=state-key" in url
+        # Success without metadata
+        url, verifier = start_authorization(
+            "https://api", None, client_info, "https://re", "p1", "t1", redis_state=redis
+        )
+        assert "https://api/authorize" in url
 
-            # Success without metadata
-            url, verifier = start_authorization("https://api", None, client_info, "https://re", "p1", "t1")
-            assert "https://api/authorize" in url
-
-            # Failure: incompatible auth server
-            metadata.response_types_supported = ["implicit"]
-            with pytest.raises(ValueError, match="Incompatible auth server"):
-                start_authorization("https://api", metadata, client_info, "https://re", "p1", "t1")
+        # Failure: incompatible auth server
+        metadata.response_types_supported = ["implicit"]
+        with pytest.raises(ValueError, match="Incompatible auth server"):
+            start_authorization("https://api", metadata, client_info, "https://re", "p1", "t1", redis_state=redis)
 
     def test_parse_token_response(self) -> None:
         # Case 1: JSON
