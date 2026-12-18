@@ -4889,6 +4889,54 @@ Search identities in the visible logs of a Workflow app
 | 422 | Unprocessable Entity | **application/json**: [UnprocessableEntityError](#unprocessableentityerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [POST] /apps/{app_id}/workflow-dictation
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Transcribed instruction | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
+| 400 | Bad Request | **application/json**: [CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 413 | Request Entity Too Large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/workflow-fragment
+**Stream provisional batches for an editable app; failures never emit a commit event**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [FragmentPayload](#fragmentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Canvas edits | **text/event-stream**: [FragmentStreamEventResponse](#fragmentstreameventresponse)<br> |
+| 400 | Bad Request | **application/json**: [CompletionRequestError](#completionrequesterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/workflow-log-exports
 **Admit the app and caller and acknowledge the task after persisting the normalized filters**
 
@@ -26868,6 +26916,33 @@ You cannot transfer ownership to yourself.
 | ---- | ---- | ----------- | -------- |
 | CannotTransferOwnerToSelfError |  | You cannot transfer ownership to yourself. |  |
 
+#### CanvasLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| handle | string |  | Yes |
+| source | string |  | Yes |
+| target | string |  | Yes |
+
+#### CanvasNodeSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| handles | [ string ] |  | No |
+| id | string |  | Yes |
+| outputs | [ string ] |  | Yes |
+| parent | string |  | No |
+| position | [CanvasPoint](#canvaspoint) |  | Yes |
+| title | string |  | Yes |
+| type | string |  | Yes |
+
+#### CanvasPoint
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| x | number |  | Yes |
+| y | number |  | Yes |
+
 #### CardOption
 
 | Name | Type | Description | Required |
@@ -32461,6 +32536,104 @@ Enum class for form type.
 | ---- | ---- | ----------- | -------- |
 | FormType | string, <br>**Available values:** "radio", "secret-input", "select", "switch", "text-input" | Enum class for form type. |  |
 
+#### FragmentBatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| model | string |  | Yes |
+| plan | [ResolvedFragmentPlan](#resolvedfragmentplan) |  | Yes |
+| provider | string |  | Yes |
+
+#### FragmentDependency
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| identifier | string |  | Yes |
+| plugin_id | string |  | Yes |
+| provider | string |  | Yes |
+| tools | [ [FragmentTool](#fragmenttool) ] |  | Yes |
+
+#### FragmentFailure
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| message | string |  | Yes |
+
+#### FragmentField
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| type | string |  | Yes |
+
+#### FragmentInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| output | string, <br>**Default:** text |  | No |
+| source | string |  | No |
+| value | string |  | No |
+
+#### FragmentOperation
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | No |
+| config | object |  | No |
+| dx | integer |  | No |
+| dy | integer |  | No |
+| fields | [ [FragmentField](#fragmentfield) ] |  | No |
+| handle | string, <br>**Default:** source |  | No |
+| id | string |  | Yes |
+| inputs | [ [FragmentInput](#fragmentinput) ] |  | No |
+| kind | string |  | Yes |
+| node_type | string |  | No |
+| parent | string |  | No |
+| prompt | string |  | No |
+| provider | string |  | No |
+| target | string |  | No |
+| title | string |  | No |
+| tool | string |  | No |
+
+#### FragmentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| available_types | [ string ] |  | No |
+| focused_id | string |  | No |
+| focused_settings | object |  | No |
+| instruction | string |  | Yes |
+| links | [ [CanvasLink](#canvaslink) ] |  | Yes |
+| nodes | [ [CanvasNodeSummary](#canvasnodesummary) ] |  | Yes |
+| origin | [CanvasPoint](#canvaspoint) |  | Yes |
+
+#### FragmentResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| model | string |  | Yes |
+| plan | [ResolvedFragmentPlan](#resolvedfragmentplan) |  | Yes |
+| provider | string |  | Yes |
+
+#### FragmentStreamEventResponse
+
+Each batch replaces the previous provisional snapshot; only result authorizes a draft edit.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure) | Each batch replaces the previous provisional snapshot; only result authorizes a draft edit. |  |
+
+#### FragmentTool
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| parameters | [ [MarketplaceParameter](#marketplaceparameter) ] |  | Yes |
+
 #### GenerateSummaryPayload
 
 | Name | Type | Description | Required |
@@ -37852,6 +38025,15 @@ Data entity
 | provider | string |  | Yes |
 | tenant_id | [_UUIDString](#_uuidstring)<br>[UnchangedInput](#unchangedinput) |  | Yes |
 
+#### MarketplaceParameter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | string<br>integer<br>number<br>boolean |  | No |
+| form | string |  | Yes |
+| name | string |  | Yes |
+| type | string |  | Yes |
+
 #### MaxKeysExceededError
 
 The API key limit has been reached.
@@ -41477,6 +41659,16 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | legacy_form_content | string |  | Yes |
 | parts | [ [ResolvedPartResponse](#resolvedpartresponse) ] |  | Yes |
 | title | string |  | Yes |
+
+#### ResolvedFragmentPlan
+
+Only server-resolved dependencies reach the editor; these are never model input fields.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| clarification | string |  | No |
+| dependencies | [ [FragmentDependency](#fragmentdependency) ] |  | No |
+| operations | [ [FragmentOperation](#fragmentoperation) ] |  | Yes |
 
 #### ResolvedMarkdownResponse
 
