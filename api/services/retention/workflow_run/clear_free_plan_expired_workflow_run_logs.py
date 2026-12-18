@@ -10,6 +10,7 @@ import logging
 import random
 import time
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import click
@@ -42,6 +43,23 @@ class RelatedCountsDict(TypedDict):
     trigger_logs: int
     pauses: int
     pause_reasons: int
+
+
+@dataclass(frozen=True)
+class WorkflowRunCleanupBatchMetrics:
+    batch_rows: int
+    targeted_runs: int
+    skipped_runs: int
+    deleted_runs: int
+    related_counts: RelatedCountsDict | None
+    related_action: str | None
+    batch_duration_seconds: float
+
+
+@dataclass(frozen=True)
+class WorkflowRunCleanupCompletionMetrics:
+    status: str
+    job_duration_seconds: float
 
 
 class WorkflowRunCleanupMetrics:
@@ -158,42 +176,32 @@ class WorkflowRunCleanupMetrics:
         except Exception:
             logger.exception("workflow_run_cleanup_metrics: failed to record histogram value")
 
-    def record_batch(
-        self,
-        *,
-        batch_rows: int,
-        targeted_runs: int,
-        skipped_runs: int,
-        deleted_runs: int,
-        related_counts: dict[str, int] | None,
-        related_action: str | None,
-        batch_duration_seconds: float,
-    ) -> None:
+    def record_batch(self, metrics: WorkflowRunCleanupBatchMetrics) -> None:
         attributes = self._attrs()
         self._add(self._batches_total, 1, attributes)
-        self._add(self._runs_scanned_total, batch_rows, attributes)
-        self._add(self._runs_targeted_total, targeted_runs, attributes)
-        self._add(self._runs_skipped_total, skipped_runs, attributes)
-        self._add(self._runs_deleted_total, deleted_runs, attributes)
-        self._record(self._batch_duration_seconds, batch_duration_seconds, attributes)
+        self._add(self._runs_scanned_total, metrics.batch_rows, attributes)
+        self._add(self._runs_targeted_total, metrics.targeted_runs, attributes)
+        self._add(self._runs_skipped_total, metrics.skipped_runs, attributes)
+        self._add(self._runs_deleted_total, metrics.deleted_runs, attributes)
+        self._record(self._batch_duration_seconds, metrics.batch_duration_seconds, attributes)
 
-        if not related_counts or not related_action:
+        if not metrics.related_counts or not metrics.related_action:
             return
 
-        for record_type, count in related_counts.items():
+        for record_type, count in metrics.related_counts.items():
             self._add(
                 self._related_records_total,
                 count,
-                self._attrs(action=related_action, record_type=record_type),
+                self._attrs(action=metrics.related_action, record_type=record_type),
             )
 
-    def record_completion(self, *, status: str, job_duration_seconds: float) -> None:
-        attributes = self._attrs(status=status)
+    def record_completion(self, metrics: WorkflowRunCleanupCompletionMetrics) -> None:
+        attributes = self._attrs(status=metrics.status)
         self._add(self._job_runs_total, 1, attributes)
-        self._record(self._job_duration_seconds, job_duration_seconds, attributes)
+        self._record(self._job_duration_seconds, metrics.job_duration_seconds, attributes)
 
 
-_RELATED_RECORD_KEYS = ("node_executions", "offloads", "app_logs", "trigger_logs", "pauses", "pause_reasons")
+
 
 
 class WorkflowRunCleanupMetricsRecorder(Protocol):
@@ -204,21 +212,11 @@ class WorkflowRunCleanupMetricsRecorder(Protocol):
     recording the emitted batch and completion metrics.
     """
 
-    def record_batch(
-        self,
-        *,
-        batch_rows: int,
-        targeted_runs: int,
-        skipped_runs: int,
-        deleted_runs: int,
-        related_counts: dict[str, int] | None,
-        related_action: str | None,
-        batch_duration_seconds: float,
-    ) -> None:
+    def record_batch(self, metrics: WorkflowRunCleanupBatchMetrics) -> None:
         """Record one processed batch."""
         ...
 
-    def record_completion(self, *, status: str, job_duration_seconds: float) -> None:
+    def record_completion(self, metrics: WorkflowRunCleanupCompletionMetrics) -> None:
         """Record the terminal job outcome."""
         ...
 
@@ -554,13 +552,15 @@ class WorkflowRunCleanup:
                         )
                     )
                     self._metrics.record_batch(
-                        batch_rows=len(candidate_refs),
-                        targeted_runs=0,
-                        skipped_runs=paid_or_skipped,
-                        deleted_runs=0,
-                        related_counts=None,
-                        related_action=None,
-                        batch_duration_seconds=time.monotonic() - batch_start,
+                        WorkflowRunCleanupBatchMetrics(
+                            batch_rows=len(candidate_refs),
+                            targeted_runs=0,
+                            skipped_runs=paid_or_skipped,
+                            deleted_runs=0,
+                            related_counts=None,
+                            related_action=None,
+                            batch_duration_seconds=time.monotonic() - batch_start,
+                        )
                     )
                     continue
 
@@ -594,16 +594,22 @@ class WorkflowRunCleanup:
                         int((time.monotonic() - batch_start) * 1000),
                     )
                     self._metrics.record_batch(
-                        batch_rows=len(candidate_refs),
-                        targeted_runs=len(target_run_ids),
-                        skipped_runs=paid_or_skipped,
-                        deleted_runs=0,
-                        related_counts={
-                            k: batch_counts[k]  # type: ignore[literal-required]
-                            for k in _RELATED_RECORD_KEYS
-                        },
-                        related_action="would_delete",
-                        batch_duration_seconds=time.monotonic() - batch_start,
+                        WorkflowRunCleanupBatchMetrics(
+                            batch_rows=len(candidate_refs),
+                            targeted_runs=len(target_run_ids),
+                            skipped_runs=paid_or_skipped,
+                            deleted_runs=0,
+                            related_counts=RelatedCountsDict(
+                                node_executions=batch_counts["node_executions"],
+                                offloads=batch_counts["offloads"],
+                                app_logs=batch_counts["app_logs"],
+                                trigger_logs=batch_counts["trigger_logs"],
+                                pauses=batch_counts["pauses"],
+                                pause_reasons=batch_counts["pause_reasons"],
+                            ),
+                            related_action="would_delete",
+                            batch_duration_seconds=time.monotonic() - batch_start,
+                        )
                     )
                     continue
 
@@ -641,16 +647,22 @@ class WorkflowRunCleanup:
                     int((time.monotonic() - batch_start) * 1000),
                 )
                 self._metrics.record_batch(
-                    batch_rows=len(candidate_refs),
-                    targeted_runs=len(target_run_ids),
-                    skipped_runs=paid_or_skipped,
-                    deleted_runs=counts["runs"],
-                    related_counts={
-                        k: counts[k]  # type: ignore[literal-required]
-                        for k in _RELATED_RECORD_KEYS
-                    },
-                    related_action="deleted",
-                    batch_duration_seconds=time.monotonic() - batch_start,
+                    WorkflowRunCleanupBatchMetrics(
+                        batch_rows=len(candidate_refs),
+                        targeted_runs=len(target_run_ids),
+                        skipped_runs=paid_or_skipped,
+                        deleted_runs=counts["runs"],
+                        related_counts=RelatedCountsDict(
+                            node_executions=counts["node_executions"],
+                            offloads=counts["offloads"],
+                            app_logs=counts["app_logs"],
+                            trigger_logs=counts["trigger_logs"],
+                            pauses=counts["pauses"],
+                            pause_reasons=counts["pause_reasons"],
+                        ),
+                        related_action="deleted",
+                        batch_duration_seconds=time.monotonic() - batch_start,
+                    )
                 )
 
                 # Random sleep between batches to avoid overwhelming the database
@@ -693,8 +705,10 @@ class WorkflowRunCleanup:
             raise
         finally:
             self._metrics.record_completion(
-                status=status,
-                job_duration_seconds=time.monotonic() - run_start,
+                WorkflowRunCleanupCompletionMetrics(
+                    status=status,
+                    job_duration_seconds=time.monotonic() - run_start,
+                )
             )
 
     def _filter_free_tenants(self, tenant_ids: Iterable[str]) -> set[str]:

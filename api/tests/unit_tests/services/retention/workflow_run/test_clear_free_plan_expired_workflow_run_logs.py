@@ -13,6 +13,8 @@ from repositories.api_workflow_run_repository import RunsWithRelatedCountsDict, 
 from services.billing_client.billing import SubscriptionPlanItem
 from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import (
     WorkflowRunCleanup,
+    WorkflowRunCleanupBatchMetrics,
+    WorkflowRunCleanupCompletionMetrics,
     WorkflowRunCleanupMetrics,
 )
 from tests.helpers import billing_builders as builders
@@ -708,39 +710,19 @@ class FakeMetrics:
     In-memory WorkflowRunCleanupMetricsRecorder for retention cleanup tests.
 
     Preconditions: none.
-    Postconditions: record_batch and record_completion append their keyword arguments to batch_calls and
+    Postconditions: record_batch and record_completion append typed metrics values to batch_calls and
     completion_calls respectively.
     """
 
     def __init__(self) -> None:
-        self.batch_calls: list[dict[str, object]] = []
-        self.completion_calls: list[dict[str, object]] = []
+        self.batch_calls: list[WorkflowRunCleanupBatchMetrics] = []
+        self.completion_calls: list[WorkflowRunCleanupCompletionMetrics] = []
 
-    def record_batch(
-        self,
-        *,
-        batch_rows: int,
-        targeted_runs: int,
-        skipped_runs: int,
-        deleted_runs: int,
-        related_counts: dict[str, int] | None,
-        related_action: str | None,
-        batch_duration_seconds: float,
-    ) -> None:
-        self.batch_calls.append(
-            {
-                "batch_rows": batch_rows,
-                "targeted_runs": targeted_runs,
-                "skipped_runs": skipped_runs,
-                "deleted_runs": deleted_runs,
-                "related_counts": related_counts,
-                "related_action": related_action,
-                "batch_duration_seconds": batch_duration_seconds,
-            }
-        )
+    def record_batch(self, metrics: WorkflowRunCleanupBatchMetrics) -> None:
+        self.batch_calls.append(metrics)
 
-    def record_completion(self, *, status: str, job_duration_seconds: float) -> None:
-        self.completion_calls.append({"status": status, "job_duration_seconds": job_duration_seconds})
+    def record_completion(self, metrics: WorkflowRunCleanupCompletionMetrics) -> None:
+        self.completion_calls.append(metrics)
 
 
 def create_cleanup(
@@ -952,10 +934,10 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
 
         assert repo.deleted == []
         assert repo.counted == []
-        assert metrics.batch_calls[0]["batch_rows"] == 1
-        assert metrics.batch_calls[0]["targeted_runs"] == 0
-        assert metrics.batch_calls[0]["skipped_runs"] == 1
-        assert metrics.batch_calls[0]["deleted_runs"] == 0
+        assert metrics.batch_calls[0].batch_rows == 1
+        assert metrics.batch_calls[0].targeted_runs == 0
+        assert metrics.batch_calls[0].skipped_runs == 1
+        assert metrics.batch_calls[0].deleted_runs == 0
 
     @staticmethod
     def test_run_target_query_is_bounded_by_candidate_high_water() -> None:
@@ -1008,12 +990,12 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         cleanup.run()
 
         assert len(metrics.batch_calls) == 1
-        assert metrics.batch_calls[0]["batch_rows"] == 1
-        assert metrics.batch_calls[0]["targeted_runs"] == 1
-        assert metrics.batch_calls[0]["deleted_runs"] == 1
-        assert metrics.batch_calls[0]["related_action"] == "deleted"
+        assert metrics.batch_calls[0].batch_rows == 1
+        assert metrics.batch_calls[0].targeted_runs == 1
+        assert metrics.batch_calls[0].deleted_runs == 1
+        assert metrics.batch_calls[0].related_action == "deleted"
         assert len(metrics.completion_calls) == 1
-        assert metrics.completion_calls[0]["status"] == "success"
+        assert metrics.completion_calls[0].status == "success"
 
     @staticmethod
     def test_run_records_failed_metrics() -> None:
@@ -1038,7 +1020,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
             cleanup.run()
 
         assert len(metrics.completion_calls) == 1
-        assert metrics.completion_calls[0]["status"] == "failed"
+        assert metrics.completion_calls[0].status == "failed"
 
     @staticmethod
     def test_run_dry_run_skips_deletions(capsys: pytest.CaptureFixture[str]) -> None:
