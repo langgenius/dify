@@ -163,6 +163,13 @@ def test_extract_keywords_preserves_han_and_non_han_words_together() -> None:
     assert "caf" not in keywords
 
 
+@pytest.mark.parametrize("text", ["中文café", "café中文"])
+def test_extract_keywords_splits_adjacent_han_and_non_han_runs(text: str) -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert {"中文", "café"} <= keywords
+
+
 def test_extracted_non_han_keywords_match_query_terms() -> None:
     handler = JiebaKeywordTableHandler()
     indexed = handler.extract_keywords("Le café français est très célèbre à Paris", 10)
