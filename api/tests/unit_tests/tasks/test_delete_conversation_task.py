@@ -19,6 +19,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
@@ -345,7 +346,11 @@ def test_cleanup_storage_failure_retains_marker_and_file_key(sqlite_session: Ses
     assert sqlite_session.get(ToolFile, tool_file.id) is not None
 
 
-def test_cleanup_reclaims_files_after_removing_hitl_links(sqlite_session: Session) -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+def test_cleanup_removes_hitl_links_and_reclaims_files_only_when_enabled(
+    sqlite_session: Session, enabled: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", enabled)
     upload_file_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     upload_key = f"uploads/{upload_file_id}"
     sqlite_session.add(_conversation(CONVERSATION_ID, deleted=True))
@@ -354,14 +359,18 @@ def test_cleanup_reclaims_files_after_removing_hitl_links(sqlite_session: Sessio
     with patch("tasks.delete_conversation_task.storage") as storage_mock:
         assert _cleanup_conversation_related_data(CONVERSATION_ID) is True
 
-    storage_mock.delete.assert_called_once_with(upload_key)
+    if enabled:
+        storage_mock.delete.assert_called_once_with(upload_key)
+    else:
+        storage_mock.delete.assert_not_called()
     sqlite_session.expire_all()
     assert sqlite_session.get(HumanInputFormUploadFile, link_id) is None
     assert sqlite_session.get(HumanInputForm, form_id) is None
-    assert sqlite_session.get(UploadFile, upload_file_id) is None
+    assert (sqlite_session.get(UploadFile, upload_file_id) is None) is enabled
 
 
 @pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_cleanup_checks_submitted_upload_after_removing_all_conversation_owners(
     sqlite_session: Session, shared: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -408,6 +417,7 @@ def test_cleanup_checks_submitted_upload_after_removing_all_conversation_owners(
         storage_mock.delete.assert_called_once_with(upload_key)
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_cleanup_hitl_storage_failure_does_not_restore_committed_owner_links(sqlite_session: Session) -> None:
     upload_file_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
     upload_key = f"uploads/{upload_file_id}"

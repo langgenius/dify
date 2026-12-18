@@ -46,6 +46,7 @@ from repositories.knowledge.dataset_read_repository import get_dataset_doc_form
 from tasks.clean_dataset_task import clean_dataset_task
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 class TestCleanDatasetTask:
     """Integration tests for clean_dataset_task using testcontainers."""
 

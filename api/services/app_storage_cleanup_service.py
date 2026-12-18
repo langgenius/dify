@@ -11,6 +11,7 @@ from sqlalchemy import and_, delete, exists, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.selectable import Exists
 
+from configs import dify_config
 from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
@@ -24,6 +25,7 @@ from models.workflow import (
     WorkflowPauseReason,
     WorkflowRun,
 )
+from repositories.file.upload_file_reclamation import defer_upload_file_reclamation
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.file_adapters import build_upload_file_reclaimer, delete_upload_blob
 
@@ -95,6 +97,7 @@ def _cleanup_pauses(tenant_id: str, app_id: str) -> None:
 
 
 def _cleanup_node_offloads(tenant_id: str, app_id: str) -> None:
+    """Remove a deleted owner's offload links in batches, retaining all uploads while paused."""
     nested_execution_ids = select(WorkflowNodeExecutionModel.id).where(
         WorkflowNodeExecutionModel.workflow_tool_owned_by_app(tenant_id=tenant_id, app_id=app_id)
     )
@@ -108,6 +111,22 @@ def _cleanup_node_offloads(tenant_id: str, app_id: str) -> None:
             ),
         ),
     )
+    if not dify_config.ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION:
+        while True:
+            with session_factory.create_session() as session, session.begin():
+                links = session.execute(
+                    select(WorkflowNodeExecutionOffload.id, WorkflowNodeExecutionOffload.file_id)
+                    .where(owned_offloads)
+                    .limit(_BATCH_SIZE)
+                ).all()
+                if not links:
+                    return
+                defer_upload_file_reclamation(tenant_id=tenant_id, file_ids=[link.file_id for link in links])
+                session.execute(
+                    delete(WorkflowNodeExecutionOffload).where(
+                        WorkflowNodeExecutionOffload.id.in_([link.id for link in links]), owned_offloads
+                    )
+                )
     while True:
         with session_factory.create_session() as session:
             rows = session.execute(

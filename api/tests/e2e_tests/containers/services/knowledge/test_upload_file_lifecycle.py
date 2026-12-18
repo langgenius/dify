@@ -29,6 +29,8 @@ from tests.helpers.unit.model_factories import (
     make_upload_file,
 )
 
+pytestmark = pytest.mark.usefixtures("enable_online_upload_file_reclamation")
+
 
 def _sessions(session: Session) -> sessionmaker[Session]:
     return sessionmaker(bind=session.get_bind(), expire_on_commit=False)

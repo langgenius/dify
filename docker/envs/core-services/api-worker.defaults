@@ -184,6 +184,8 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # ------------------------------
 # These parser settings are for Dify; knowledge-fs.env configures the separate KnowledgeFS parser client.
 # FILES_ACCESS_TIMEOUT=300
+# Set true to resume online reference checks and deletion of unused uploads on both API and workers.
+# ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION=false
 # UPLOAD_FILE_SIZE_LIMIT=15
 # KNOWLEDGE_UPLOAD_FILE_SIZE_LIMIT_FOR_PAID_PLAN=15
 # UPLOAD_FILE_BATCH_LIMIT=5

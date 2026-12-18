@@ -46,6 +46,8 @@ from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_upload_file
 
+pytestmark = pytest.mark.usefixtures("enable_online_upload_file_reclamation")
+
 
 def _workflow_execution(*, inputs: str = "{}") -> WorkflowNodeExecutionModel:
     return WorkflowNodeExecutionModel(

@@ -73,6 +73,7 @@ from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
+from repositories.file.upload_file_reclamation import defer_upload_file_reclamation
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
 from services.app_generate_service import AppGenerateService
@@ -1858,6 +1859,7 @@ class EvaluationService:
 
         Broker notifications and object-storage deletion are deferred until the
         transaction commits, so a rollback leaves the evaluation data usable.
+        With reclamation paused, retain result uploads even after a successful commit.
         """
         normalized_target_type = EvaluationTargetType(target_type)
         runs = list(
@@ -1871,6 +1873,8 @@ class EvaluationService:
         )
         run_ids = [run.id for run in runs]
         result_file_ids = [run.result_file_id for run in runs if run.result_file_id]
+        if defer_upload_file_reclamation(tenant_id=tenant_id, file_ids=result_file_ids):
+            result_file_ids = []
         result_files = (
             list(
                 session.scalars(

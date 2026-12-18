@@ -7,12 +7,19 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
+from configs import dify_config
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from graphon.file.runtime import use_workflow_file_runtime
 from models.base import TypeBase
 
 # Tests select an explicit deployment event transport.
 os.environ.setdefault("HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE", "WEBHOOK")
+
+
+@pytest.fixture
+def enable_online_upload_file_reclamation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Opt a physical cleanup test into live reference checks and deletion for its duration."""
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", True)
 
 
 @pytest.fixture(scope="session")

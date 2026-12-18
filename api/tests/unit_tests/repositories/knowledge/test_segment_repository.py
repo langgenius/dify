@@ -408,6 +408,7 @@ def test_attachment_gateway_does_not_publish_valid_subset_when_another_requested
     assert bindings == [original.id]
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_replacement_persists_old_file_cleanup_after_new_segments_commit(
     sqlite_session_factory: sessionmaker[Session], indexing_rows: IndexingRows
 ) -> None:
@@ -456,6 +457,7 @@ def test_replacement_persists_old_file_cleanup_after_new_segments_commit(
     assert set(deleted_keys) == {old_image.key, old_attachment.key}
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_replacement_reusing_same_file_keeps_the_published_file(
     sqlite_session_factory: sessionmaker[Session], indexing_rows: IndexingRows
 ) -> None:
@@ -485,6 +487,7 @@ def test_replacement_reusing_same_file_keeps_the_published_file(
     assert deleted_keys == []
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_replacement_preserves_file_with_external_owner(
     sqlite_session_factory: sessionmaker[Session], indexing_rows: IndexingRows
 ) -> None:

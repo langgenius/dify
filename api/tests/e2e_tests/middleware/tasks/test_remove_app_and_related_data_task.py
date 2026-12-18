@@ -203,6 +203,7 @@ class TestDeleteDraftVariablesIntegration:
                 session.commit()
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 class TestDeleteDraftVariablesWithOffloadIntegration:
     @pytest.fixture
     def setup_offload_test_data(self, app_and_tenant):
@@ -694,6 +695,7 @@ class TestDeleteDraftVariablesSessionCommit:
         with pytest.raises(ValueError, match="batch_size must be positive"):
             delete_draft_variables_batch(app_id, batch_size=-1)
 
+    @pytest.mark.usefixtures("enable_online_upload_file_reclamation")
     @patch("extensions.ext_storage.storage")
     def test_session_commit_with_offload_data_cleanup(self, mock_storage, setup_offload_test_data):
         """Test that session commits correctly when cleaning up offload data."""

@@ -38,6 +38,7 @@ from models.enums import DataSourceType, TagType
 from models.file_scan import FileScanPolicy
 from models.model import Tag, TagBinding
 from models.workflow import Workflow
+from repositories.file.upload_file_reclamation import defer_upload_file_reclamation
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_storage_cleanup_service import cleanup_workflow_execution_storage
@@ -58,10 +59,16 @@ def _delete_unreferenced_files_in_session(
     session: Session,
     *,
     tenant_id: str,
+    dataset_id: str,
+    document_ids: Sequence[str],
     file_ids: Sequence[str],
 ) -> None:
-    """Stage file removal under its lock; blobs are deleted after SQL commit."""
+    """After removing dataset references, defer before reserving leases or stage cleanup in this transaction."""
 
+    if defer_upload_file_reclamation(
+        tenant_id=tenant_id, dataset_id=dataset_id, document_ids=document_ids, file_ids=file_ids
+    ):
+        return
     leased_file_ids = reserve_upgrade_file_cleanup(session, file_ids)
     session_maker = session_factory.get_session_maker()
     files = UploadFileRepository(session_factory=session_maker)
@@ -107,7 +114,13 @@ def _delete_child_chunks(*, tenant_id: str, dataset_id: str) -> None:
                 )
             )
             session.flush()
-            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=file_ids)
+            _delete_unreferenced_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                dataset_id=dataset_id,
+                document_ids=tuple(dict.fromkeys(child.document_id for child in children)),
+                file_ids=file_ids,
+            )
 
 
 def _delete_segments(*, tenant_id: str, dataset_id: str) -> None:
@@ -163,7 +176,13 @@ def _delete_segments(*, tenant_id: str, dataset_id: str) -> None:
                 )
             )
             session.flush()
-            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=file_ids)
+            _delete_unreferenced_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                dataset_id=dataset_id,
+                document_ids=tuple(dict.fromkeys(segment.document_id for segment in segments)),
+                file_ids=file_ids,
+            )
 
 
 def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
@@ -220,7 +239,9 @@ def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
                 )
             )
             session.flush()
-            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=file_ids)
+            _delete_unreferenced_files_in_session(
+                session, tenant_id=tenant_id, dataset_id=dataset_id, document_ids=document_ids, file_ids=file_ids
+            )
 
 
 def _delete_remaining_attachments(*, tenant_id: str, dataset_id: str) -> None:
@@ -243,7 +264,13 @@ def _delete_remaining_attachments(*, tenant_id: str, dataset_id: str) -> None:
             attachment_ids = tuple(binding.attachment_id for binding in bindings)
             session.execute(delete(SegmentAttachmentBinding).where(SegmentAttachmentBinding.id.in_(binding_ids)))
             session.flush()
-            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=attachment_ids)
+            _delete_unreferenced_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                dataset_id=dataset_id,
+                document_ids=tuple(dict.fromkeys(binding.document_id for binding in bindings)),
+                file_ids=attachment_ids,
+            )
 
 
 def _delete_pipeline(*, tenant_id: str, pipeline_id: str) -> None:

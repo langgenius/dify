@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, current_thread
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import delete, event, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -26,6 +27,8 @@ from repositories.knowledge.upload_file_references import (
     get_referenced_upload_file_ids as get_knowledge_file_references,
 )
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_upload_file
+
+pytestmark = pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 
 
 def test_old_snapshot_rechecks_message_owner_with_current_read(mysql_session: Session) -> None:

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_dataset_task as task_module
+from configs import dify_config
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import build_file_reference
 from extensions.storage.opendal_storage import OpenDALStorage
@@ -188,13 +189,16 @@ def test_dataset_cleanup_can_be_replayed_after_late_ack_redelivery(monkeypatch: 
     ("file_field", "shared"),
     [("real_file_id", False), ("related_id", False), ("reference", False), ("real_file_id", True)],
 )
+@pytest.mark.parametrize("enabled", [False, True])
 def test_pipeline_dataset_cleanup_removes_history_and_only_unreferenced_files(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     file_field: str,
     shared: bool,
+    enabled: bool,
 ) -> None:
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", enabled)
     monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
     blobs = OpenDALStorage(scheme="fs", root=str(tmp_path))
     monkeypatch.setattr(task_module.storage, "storage_runner", blobs, raising=False)
@@ -308,12 +312,13 @@ def test_pipeline_dataset_cleanup_removes_history_and_only_unreferenced_files(
         assert session.get(WorkflowNodeExecutionModel, single_step.id) is None
         assert session.get(WorkflowNodeExecutionModel, foreign_node.id) is not None
         assert session.get(WorkflowNodeExecutionOffload, offload.id) is None
-        assert session.get(UploadFile, offload_file.id) is None
-        assert (session.get(UploadFile, upload.id) is not None) is shared
-    assert not blobs.exists(offload_file.key)
-    assert blobs.exists(upload.key) is shared
+        assert (session.get(UploadFile, offload_file.id) is None) is enabled
+        assert (session.get(UploadFile, upload.id) is not None) is (shared or not enabled)
+    assert blobs.exists(offload_file.key) is not enabled
+    assert blobs.exists(upload.key) is (shared or not enabled)
 
 
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_document_cleanup_storage_failure_keeps_an_unowned_blob_after_committing_metadata(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -339,6 +344,7 @@ def test_document_cleanup_storage_failure_keeps_an_unowned_blob_after_committing
 @pytest.mark.parametrize("kind", ["single", "batch", "dataset"])
 @pytest.mark.parametrize("shared", [False, True])
 @pytest.mark.parametrize("reference_kind", ["markdown", "canonical"])
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 def test_cleanup_reclaims_answer_only_files_unless_another_dataset_references_them(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,

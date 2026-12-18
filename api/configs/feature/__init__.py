@@ -503,8 +503,13 @@ class FileAccessConfig(BaseSettings):
 
 class FileUploadConfig(BaseSettings):
     """
-    Configuration for file upload limitations
+    Configuration for upload limits and retention
     """
+
+    ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION: bool = Field(
+        description="Check references and reclaim unused UploadFile records and blobs during online cleanup.",
+        default=False,
+    )
 
     UPLOAD_FILE_SIZE_LIMIT: NonNegativeInt = Field(
         description="Maximum allowed file size for uploads in megabytes",

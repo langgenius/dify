@@ -744,6 +744,25 @@ def _seed_variable_file(
     return upload_file, variable_file
 
 
+def test_paused_draft_cleanup_removes_only_variable_file_links(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remove_app_task_module.dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", False)
+    deleted: list[str] = []
+    monkeypatch.setattr("extensions.ext_storage.storage.delete", deleted.append)
+    upload, link = _seed_variable_file(sqlite_session, storage_key="draft/retained")
+    sqlite_session.commit()
+    link_id, upload_id = link.id, upload.id
+
+    assert _delete_draft_variable_offload_data([link_id]) == 0
+
+    sqlite_session.expire_all()
+    assert sqlite_session.get(WorkflowDraftVariableFile, link_id) is None
+    assert sqlite_session.get(UploadFile, upload_id) is not None
+    assert deleted == []
+
+
+@pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 class TestDeleteDraftVariableOffloadData:
     """Test the Offload data cleanup functionality."""
 

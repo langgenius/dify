@@ -11,12 +11,42 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from configs import dify_config
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import UploadFileReferenceCandidate
 
 _MYSQL_LOCK_NOWAIT_ERROR = 3572
 _PENDING_DELETIONS = "upload_file_blob_deletions"
 logger = logging.getLogger(__name__)
+
+
+def defer_upload_file_reclamation(
+    *,
+    tenant_id: str,
+    file_ids: Sequence[str],
+    dataset_id: str | None = None,
+    document_ids: Sequence[str] = (),
+) -> bool:
+    """Return whether cleanup must retain all candidates, before any locks or reference checks.
+
+    Call with the owner's IDs when available. While paused, log a bounded sample of
+    distinct nonempty IDs without touching the caller's transaction or storage.
+    """
+    if dify_config.ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION:
+        return False
+
+    candidates = tuple(dict.fromkeys(file_id for file_id in file_ids if file_id))
+    if candidates:
+        logger.info(
+            "UploadFile reclamation deferred tenant_id=%s dataset_id=%s document_ids=%r "
+            "candidate_count=%d candidate_ids=%r",
+            tenant_id,
+            dataset_id,
+            document_ids[:50],
+            len(candidates),
+            candidates[:50],
+        )
+    return True
 
 
 @dataclass(frozen=True)
@@ -211,12 +241,16 @@ class SQLAlchemyUploadFileReclaimer:
     ) -> tuple[str, ...]:
         """Commit unreferenced metadata removal before deleting its blobs.
 
+        Given tenant-scoped IDs, return only deleted IDs. When paused, return
+        an empty tuple without opening a session.
         A database rollback retains the blob. Storage failures after commit
         retain unowned objects for the existing orphan-storage maintenance command.
         Owner-lock contention raises by default so a caller-owned deletion
         transaction rolls back with its durable candidate evidence intact.
         """
 
+        if defer_upload_file_reclamation(tenant_id=tenant_id, file_ids=file_ids):
+            return ()
         with self._session_factory.begin() as session:
             return self.delete_unreferenced_files_in_session(
                 session,
@@ -235,8 +269,14 @@ class SQLAlchemyUploadFileReclaimer:
         delete_blob: Callable[[str], None],
         retry_on_contention: bool = True,
     ) -> tuple[str, ...]:
-        """Stage metadata removal under file locks and delete blobs after commit."""
+        """Return IDs staged for removal in the caller's transaction.
 
+        When paused, return an empty tuple without changing the session. Otherwise
+        lock and check candidates, propagating failures and deleting blobs only after commit.
+        """
+
+        if defer_upload_file_reclamation(tenant_id=tenant_id, file_ids=file_ids):
+            return ()
         files = self._files.lock_reclamation_candidates_in_session(
             session,
             tenant_id=tenant_id,

@@ -8,6 +8,7 @@ import pytest
 from botocore.exceptions import ClientError
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from extensions.storage.clickzetta_volume.clickzetta_volume_storage import (
     ClickZettaVolumeConfig,
@@ -39,6 +40,8 @@ from models.workflow import (
 )
 from models.workflow import WorkflowType as ModelWorkflowType
 from services import app_storage_cleanup_service as cleanup
+
+pytestmark = pytest.mark.usefixtures("enable_online_upload_file_reclamation")
 
 
 def _offload(
@@ -223,7 +226,11 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return mock
 
 
-def test_cleanup_removes_owned_offloads_and_preserves_other_owners(sqlite_session: Session, storage: MagicMock) -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+def test_cleanup_removes_owned_offloads_and_preserves_other_owners(
+    sqlite_session: Session, storage: MagicMock, enabled: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION", enabled)
     owned = _offload(sqlite_session, "app-1", "owned.json")
     other_app = _offload(sqlite_session, "app-2", "other-app.json")
     other_tenant = _offload(sqlite_session, "app-1", "other-tenant.json", "tenant-2")
@@ -231,9 +238,12 @@ def test_cleanup_removes_owned_offloads_and_preserves_other_owners(sqlite_sessio
     cleanup.cleanup_app_storage("tenant-1", "app-1")
     cleanup.cleanup_app_storage("tenant-1", "app-1")
 
-    storage.delete.assert_called_once_with("owned.json")
+    if enabled:
+        storage.delete.assert_called_once_with("owned.json")
+    else:
+        storage.delete.assert_not_called()
     sqlite_session.expire_all()
-    assert sqlite_session.get(UploadFile, owned[0]) is None
+    assert (sqlite_session.get(UploadFile, owned[0]) is None) is enabled
     assert sqlite_session.get(WorkflowNodeExecutionOffload, owned[1]) is None
     for file_id, offload_id in (other_app, other_tenant):
         assert sqlite_session.get(UploadFile, file_id) is not None

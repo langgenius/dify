@@ -92,9 +92,14 @@ def clear_orphaned_file_records(force: bool):
     """
     Clear orphaned UploadFile records in the database.
 
+    While online reclamation is paused, even --force exits before any scans or writes.
     ToolFile metadata is intentionally excluded until its owning domains share
     a complete liveness protocol.
     """
+
+    if not dify_config.ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION:
+        click.echo("ENABLE_ONLINE_UPLOAD_FILE_RECLAMATION is false. Skipping orphan scan and file record cleanup.")
+        return
 
     # notify user and ask for confirmation
     click.echo(
