@@ -1,4 +1,5 @@
-import { zQuotaDisabledResourceDetails } from '@dify/contracts/api/console/apps/zod.gen'
+import { zQuotaDisabledResourceDetails } from '@dify/contracts/api/console/agent/zod.gen'
+import { zAppQuotaDisabledDetails } from '@dify/contracts/api/console/apps/zod.gen'
 import { ORPCError } from '@orpc/client'
 import { isNotFoundError } from '@/service/http-error'
 
@@ -22,18 +23,16 @@ export function getQuotaLockedConsoleResourceDetails(
   if (!isQuotaLockedConsoleResource(error) || error.code !== expectedCode) return undefined
   const { data } = error
   if (typeof data !== 'object' || data === null || !('details' in data)) return undefined
-  const { details } = data
-  if (typeof details !== 'object' || details === null) return undefined
 
-  const result = zQuotaDisabledResourceDetails.safeParse(details)
+  const schema =
+    expectedCode === 'app_disabled' ? zAppQuotaDisabledDetails : zQuotaDisabledResourceDetails
+  const result = schema.safeParse(data.details)
   if (!result.success || result.data.id.toLowerCase() !== resourceId.toLowerCase()) return undefined
   if (!result.data.name.trim()) return undefined
 
-  const canExport =
-    expectedCode === 'app_disabled' && 'can_export' in details ? details.can_export : undefined
   return {
     ...result.data,
-    can_export: typeof canExport === 'boolean' ? canExport : undefined,
+    can_export: 'can_export' in result.data ? result.data.can_export : undefined,
   }
 }
 

@@ -26227,6 +26227,20 @@ Studio app list item including persisted quota status ('normal' or 'disabled').
 | tool_name | string |  | Yes |
 | tool_parameters | object |  | Yes |
 
+#### AppQuotaDisabledDetails
+
+Minimal display identity and export permission returned on Console quota-disabled App errors.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_export | boolean |  | No |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | No |
+| id | string |  | Yes |
+| name | string |  | Yes |
+
 #### AppRerankingModelPayload
 
 | Name | Type | Description | Required |

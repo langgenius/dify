@@ -2029,11 +2029,12 @@ export const zAppImportListModeMismatchError = zErrorResponse.and(
 )
 
 /**
- * QuotaDisabledResourceDetails
+ * AppQuotaDisabledDetails
  *
- * Minimal display identity returned on Console quota-disabled resource errors.
+ * Minimal display identity and export permission returned on Console quota-disabled App errors.
  */
-export const zQuotaDisabledResourceDetails = z.object({
+export const zAppQuotaDisabledDetails = z.object({
+  can_export: z.boolean().nullish(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
@@ -2050,7 +2051,7 @@ export const zQuotaDisabledResourceDetails = z.object({
 export const zAppDisabledError = zErrorResponse.and(
   z.object({
     code: z.literal('app_disabled'),
-    details: zQuotaDisabledResourceDetails.optional(),
+    details: zAppQuotaDisabledDetails.optional(),
     status: z.literal(403),
   }),
 )

@@ -694,8 +694,9 @@ const zAppImportListModeMismatchError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zQuotaDisabledResourceDetails = /* @__PURE__ */ (() =>
+const zAppQuotaDisabledDetails = /* @__PURE__ */ (() =>
   z.object({
+    can_export: z.boolean().nullish(),
     icon: z.string().nullish(),
     icon_background: z.string().nullish(),
     icon_type: z.string().nullish(),
@@ -708,7 +709,7 @@ const zAppDisabledError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
       code: z.literal('app_disabled'),
-      details: zQuotaDisabledResourceDetails.optional(),
+      details: zAppQuotaDisabledDetails.optional(),
       status: z.literal(403),
     }),
   ))()

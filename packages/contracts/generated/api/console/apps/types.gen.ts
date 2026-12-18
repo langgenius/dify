@@ -160,7 +160,7 @@ export type WorkflowOnlineUsersResponse = {
 
 export type AppDisabledError = ErrorResponse & {
   code: 'app_disabled'
-  details?: QuotaDisabledResourceDetails
+  details?: AppQuotaDisabledDetails
   status: 403
 }
 
@@ -2069,7 +2069,8 @@ export type WorkflowOnlineUsersByApp = {
   users: Array<WorkflowOnlineUser>
 }
 
-export type QuotaDisabledResourceDetails = {
+export type AppQuotaDisabledDetails = {
+  can_export?: boolean | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
