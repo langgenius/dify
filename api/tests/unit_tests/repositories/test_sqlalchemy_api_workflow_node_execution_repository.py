@@ -1,5 +1,5 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -671,3 +671,604 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         )
     }
     assert visible_ids == {root_direct_id, root_legacy_id, outer_tool_id, recursive_tool_id, non_tool_parent_id}
+
+
+def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_scan(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    direct_id = str(uuid4())
+    outer_tool_id = str(uuid4())
+    inner_tool_id = str(uuid4())
+    child_approval_1_id = str(uuid4())
+    child_approval_2_id = str(uuid4())
+    regen_pk_id = str(uuid4())
+    regen_exec_id = str(uuid4())
+    non_canonical_urn_pk_id = str(uuid4())
+    non_canonical_urn_exec_id = f"urn:uuid:{uuid4()}"
+    non_canonical_hyphen_pk_id = str(uuid4())
+    non_canonical_hyphen_exec_id = "ab-cdef0112345678abcd1234567890ab"
+    non_canonical_upper_pk_id = str(uuid4())
+    non_canonical_upper_exec_id = str(uuid4()).upper()
+    other_run_id = str(uuid4())
+    self_cycle_id = str(uuid4())
+    unrelated_ids = [str(uuid4()) for _ in range(15)]
+
+    with sqlite_session_factory.begin() as session:
+        for index, row_id in enumerate(unrelated_ids, start=1):
+            session.add(
+                WorkflowNodeExecutionModel(
+                    id=row_id,
+                    tenant_id="tenant",
+                    app_id="root-app",
+                    workflow_id="root-app-workflow",
+                    workflow_run_id="run",
+                    node_execution_id=row_id,
+                    node_id=f"llm-{index}",
+                    node_type="llm",
+                    title=f"llm-{index}",
+                    index=index,
+                    triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account",
+                )
+            )
+
+        targeted_rows = (
+            (
+                direct_id,
+                direct_id,
+                "run",
+                "root-app",
+                "root-app-workflow",
+                "direct-approval",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                None,
+                None,
+            ),
+            (
+                outer_tool_id,
+                outer_tool_id,
+                "run",
+                "root-app",
+                "root-app-workflow",
+                "outer-tool",
+                "tool",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                None,
+                None,
+            ),
+            (
+                inner_tool_id,
+                inner_tool_id,
+                "run",
+                "mid-app",
+                "mid-app-workflow",
+                "inner-tool",
+                "tool",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                "root-app-workflow",
+                outer_tool_id,
+            ),
+            (
+                child_approval_1_id,
+                child_approval_1_id,
+                "run",
+                "leaf-app",
+                "leaf-app-workflow",
+                "child-approval-1",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                "mid-app-workflow",
+                inner_tool_id,
+            ),
+            (
+                child_approval_2_id,
+                child_approval_2_id,
+                "run",
+                "leaf-app",
+                "leaf-app-workflow",
+                "child-approval-2",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                "mid-app-workflow",
+                inner_tool_id,
+            ),
+            # Production duplicate-key regeneration: PK id and logical node_execution_id are distinct canonical UUIDs.
+            (
+                regen_pk_id,
+                regen_exec_id,
+                "run",
+                "leaf-app",
+                "leaf-app-workflow",
+                "regen-approval",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                "root-app-workflow",
+                outer_tool_id,
+            ),
+            # Non-canonical UUID spellings accepted by Python uuid.UUID but rejected/normalized by PostgreSQL UUID.
+            (
+                non_canonical_urn_pk_id,
+                non_canonical_urn_exec_id,
+                "run",
+                "root-app",
+                "root-app-workflow",
+                "urn-approval",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                None,
+                None,
+            ),
+            (
+                non_canonical_hyphen_pk_id,
+                non_canonical_hyphen_exec_id,
+                "run",
+                "root-app",
+                "root-app-workflow",
+                "hyphen-approval",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                None,
+                None,
+            ),
+            (
+                non_canonical_upper_pk_id,
+                non_canonical_upper_exec_id,
+                "run",
+                "root-app",
+                "root-app-workflow",
+                "upper-approval",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                None,
+                None,
+            ),
+            # Same tenant & app in a different workflow_run_id must stay isolated.
+            (
+                other_run_id,
+                other_run_id,
+                "other-run",
+                "root-app",
+                "root-app-workflow",
+                "other-run-approval",
+                "human-input",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                None,
+                None,
+            ),
+            (
+                self_cycle_id,
+                self_cycle_id,
+                "run",
+                "mid-app",
+                "mid-app-workflow",
+                "self-cycle",
+                "tool",
+                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                "mid-app-workflow",
+                self_cycle_id,
+            ),
+        )
+        for offset, (
+            row_id,
+            exec_id,
+            run_id,
+            app_id,
+            workflow_id,
+            node_id,
+            node_type,
+            origin,
+            parent_wf_id,
+            parent_exec_id,
+        ) in enumerate(targeted_rows, start=100):
+            session.add(
+                WorkflowNodeExecutionModel(
+                    id=row_id,
+                    tenant_id="tenant",
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    workflow_run_id=run_id,
+                    node_execution_id=exec_id,
+                    node_id=node_id,
+                    node_type=node_type,
+                    title=node_id,
+                    index=offset,
+                    triggered_from=origin,
+                    triggered_from_workflow_id=parent_wf_id,
+                    triggered_from_node_execution_id=parent_exec_id,
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account",
+                )
+            )
+
+    with sqlite_session_factory() as session:
+        engine = session.get_bind()
+
+    executed_queries: list[tuple[str, set[object]]] = []
+
+    def record_sql(
+        _conn,
+        _cursor,
+        statement: str,
+        parameters: Mapping[str, object] | Sequence[object] | None,
+        _context,
+        _executemany,
+    ) -> None:
+        param_values = set(parameters.values()) if isinstance(parameters, Mapping) else set(parameters or ())
+        executed_queries.append((statement, param_values))
+
+    repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
+    event.listen(engine, "before_cursor_execute", record_sql)
+    try:
+        # Top-level direct approval finishes in a single PK point lookup with exact bound IDs.
+        assert repository.resolve_visible_node_ids(
+            tenant_id="tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=[direct_id],
+        ) == {direct_id: "direct-approval"}
+        assert len(executed_queries) == 1
+        assert "workflow_node_executions.id IN" in executed_queries[0][0]
+        assert "workflow_node_executions.node_execution_id IN" not in executed_queries[0][0]
+        assert executed_queries[0][1] == {direct_id, "tenant", "run"}
+
+        # Two sibling forms sharing a 2-level nested Workflow Tool merge parent lookups (3 PK queries total).
+        executed_queries.clear()
+        assert repository.resolve_visible_node_ids(
+            tenant_id="tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=[child_approval_1_id, child_approval_2_id],
+        ) == {
+            child_approval_1_id: "outer-tool",
+            child_approval_2_id: "outer-tool",
+        }
+        assert len(executed_queries) == 3
+        assert all("workflow_node_executions.id IN" in sql for sql, _ in executed_queries)
+        assert all("workflow_node_executions.node_execution_id IN" not in sql for sql, _ in executed_queries)
+        assert [params for _, params in executed_queries] == [
+            {child_approval_1_id, child_approval_2_id, "tenant", "run"},
+            {inner_tool_id, "tenant", "run"},
+            {outer_tool_id, "tenant", "run"},
+        ]
+
+        # Canonical UUID whose PK was regenerated misses PK lookup once, then resolves via node_execution_id fallback.
+        executed_queries.clear()
+        assert repository.resolve_visible_node_ids(
+            tenant_id="tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=[regen_exec_id],
+        ) == {regen_exec_id: "outer-tool"}
+        assert len(executed_queries) == 3
+        assert "workflow_node_executions.id IN" in executed_queries[0][0]
+        assert executed_queries[0][1] == {regen_exec_id, "tenant", "run"}
+        assert "workflow_node_executions.node_execution_id IN" in executed_queries[1][0]
+        assert executed_queries[1][1] == {regen_exec_id, "tenant", "run"}
+        assert "workflow_node_executions.id IN" in executed_queries[2][0]
+        assert executed_queries[2][1] == {outer_tool_id, "tenant", "run"}
+
+        # Non-canonical UUID spellings never bind to the PostgreSQL UUID primary-key column.
+        executed_queries.clear()
+        assert repository.resolve_visible_node_ids(
+            tenant_id="tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=[
+                non_canonical_urn_exec_id,
+                non_canonical_hyphen_exec_id,
+                non_canonical_upper_exec_id,
+            ],
+        ) == {
+            non_canonical_urn_exec_id: "urn-approval",
+            non_canonical_hyphen_exec_id: "hyphen-approval",
+            non_canonical_upper_exec_id: "upper-approval",
+        }
+        assert len(executed_queries) == 1
+        assert "workflow_node_executions.id IN" not in executed_queries[0][0]
+        assert "workflow_node_executions.node_execution_id IN" in executed_queries[0][0]
+        assert executed_queries[0][1] == {
+            non_canonical_urn_exec_id,
+            non_canonical_hyphen_exec_id,
+            non_canonical_upper_exec_id,
+            "tenant",
+            "run",
+        }
+
+        # Execution rows from another workflow_run_id are excluded.
+        executed_queries.clear()
+        assert (
+            repository.resolve_visible_node_ids(
+                tenant_id="tenant",
+                root_app_id="root-app",
+                workflow_run_id="run",
+                node_execution_ids=[other_run_id],
+            )
+            == {}
+        )
+
+        # Self-cycle stops after a single PK lookup without re-querying.
+        executed_queries.clear()
+        assert (
+            repository.resolve_visible_node_ids(
+                tenant_id="tenant",
+                root_app_id="root-app",
+                workflow_run_id="run",
+                node_execution_ids=[self_cycle_id],
+            )
+            == {}
+        )
+        assert len(executed_queries) == 1
+        assert executed_queries[0][1] == {self_cycle_id, "tenant", "run"}
+    finally:
+        event.remove(engine, "before_cursor_execute", record_sql)
+
+
+def test_resolve_visible_node_ids_handles_id_and_node_execution_id_collision_deterministically(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    id_x = str(uuid4())
+    id_y = str(uuid4())
+    id_z = str(uuid4())
+    form_1_id = str(uuid4())
+    form_2_id = str(uuid4())
+
+    rows = (
+        # Tool A has PK=X, logical=Y; Tool B has PK=Z, logical=X.
+        (
+            id_x,
+            id_y,
+            "root-app",
+            "root-wf",
+            "tool-a",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        (
+            id_z,
+            id_x,
+            "root-app",
+            "root-wf",
+            "tool-b",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        (
+            form_1_id,
+            form_1_id,
+            "child-app",
+            "child-wf",
+            "approval-1",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "root-wf",
+            id_x,
+        ),
+        (
+            form_2_id,
+            form_2_id,
+            "child-app",
+            "child-wf",
+            "approval-2",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "root-wf",
+            id_z,
+        ),
+    )
+    with sqlite_session_factory.begin() as session:
+        for index, (
+            row_id,
+            exec_id,
+            app_id,
+            workflow_id,
+            node_id,
+            node_type,
+            origin,
+            parent_wf_id,
+            parent_exec_id,
+        ) in enumerate(rows, start=1):
+            session.add(
+                WorkflowNodeExecutionModel(
+                    id=row_id,
+                    tenant_id="tenant",
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    workflow_run_id="run",
+                    node_execution_id=exec_id,
+                    node_id=node_id,
+                    node_type=node_type,
+                    title=node_id,
+                    index=index,
+                    triggered_from=origin,
+                    triggered_from_workflow_id=parent_wf_id,
+                    triggered_from_node_execution_id=parent_exec_id,
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account",
+                )
+            )
+
+    repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
+    # Logical node_execution_id precedence must stay identical whether F1 is queried alone or batched with F2.
+    assert repository.resolve_visible_node_ids(
+        tenant_id="tenant",
+        root_app_id="root-app",
+        workflow_run_id="run",
+        node_execution_ids=[form_1_id],
+    ) == {form_1_id: "tool-b"}
+    assert repository.resolve_visible_node_ids(
+        tenant_id="tenant",
+        root_app_id="root-app",
+        workflow_run_id="run",
+        node_execution_ids=[form_1_id, form_2_id],
+    ) == {form_1_id: "tool-b", form_2_id: "tool-b"}
+
+
+def test_resolve_visible_node_ids_respects_max_walk_depth(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import repositories.sqlalchemy_api_workflow_node_execution_repository as repo_module
+
+    monkeypatch.setattr(repo_module, "_MIN_VISIBILITY_WALK_DEPTH", 2)
+
+    outer_id = str(uuid4())
+    mid1_id = str(uuid4())
+    mid2_id = str(uuid4())
+    leaf_within_depth_id = str(uuid4())
+    leaf_beyond_depth_id = str(uuid4())
+
+    rows = (
+        (
+            outer_id,
+            "root-app",
+            "wf-0",
+            "outer-tool",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        (
+            mid1_id,
+            "app-1",
+            "wf-1",
+            "mid-1",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "wf-0",
+            outer_id,
+        ),
+        (
+            mid2_id,
+            "app-2",
+            "wf-2",
+            "mid-2",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "wf-1",
+            mid1_id,
+        ),
+        (
+            leaf_within_depth_id,
+            "app-2",
+            "wf-2",
+            "leaf-ok",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "wf-1",
+            mid1_id,
+        ),
+        (
+            leaf_beyond_depth_id,
+            "app-3",
+            "wf-3",
+            "leaf-too-deep",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "wf-2",
+            mid2_id,
+        ),
+    )
+    with sqlite_session_factory.begin() as session:
+        for index, (
+            row_id,
+            app_id,
+            workflow_id,
+            node_id,
+            node_type,
+            origin,
+            parent_wf_id,
+            parent_exec_id,
+        ) in enumerate(rows, start=1):
+            session.add(
+                WorkflowNodeExecutionModel(
+                    id=row_id,
+                    tenant_id="tenant",
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    workflow_run_id="run",
+                    node_execution_id=row_id,
+                    node_id=node_id,
+                    node_type=node_type,
+                    title=node_id,
+                    index=index,
+                    triggered_from=origin,
+                    triggered_from_workflow_id=parent_wf_id,
+                    triggered_from_node_execution_id=parent_exec_id,
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account",
+                )
+            )
+
+    with sqlite_session_factory() as session:
+        engine = session.get_bind()
+
+    executed_queries: list[tuple[str, set[object]]] = []
+
+    def record_sql(
+        _conn,
+        _cursor,
+        statement: str,
+        parameters: Mapping[str, object] | Sequence[object] | None,
+        _context,
+        _executemany,
+    ) -> None:
+        param_values = set(parameters.values()) if isinstance(parameters, Mapping) else set(parameters or ())
+        executed_queries.append((statement, param_values))
+
+    repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
+
+    # Asymmetric case 1: WORKFLOW_CALL_MAX_DEPTH (1) < _MIN_VISIBILITY_WALK_DEPTH (2) -> effective cap is 2.
+    apply_config_overrides(monkeypatch, WORKFLOW_CALL_MAX_DEPTH=1)
+    assert repository.resolve_visible_node_ids(
+        tenant_id="tenant",
+        root_app_id="root-app",
+        workflow_run_id="run",
+        node_execution_ids=[leaf_within_depth_id, leaf_beyond_depth_id],
+    ) == {leaf_within_depth_id: "outer-tool"}
+
+    # Standalone over-depth chain must stop database queries at hop == max_hops (3 queries: leaf -> mid2 -> mid1).
+    event.listen(engine, "before_cursor_execute", record_sql)
+    try:
+        assert (
+            repository.resolve_visible_node_ids(
+                tenant_id="tenant",
+                root_app_id="root-app",
+                workflow_run_id="run",
+                node_execution_ids=[leaf_beyond_depth_id],
+            )
+            == {}
+        )
+        assert [params for _, params in executed_queries] == [
+            {leaf_beyond_depth_id, "tenant", "run"},
+            {mid2_id, "tenant", "run"},
+            {mid1_id, "tenant", "run"},
+        ]
+
+        # Asymmetric case 2: WORKFLOW_CALL_MAX_DEPTH (3) > _MIN_VISIBILITY_WALK_DEPTH (2) -> effective cap is 3.
+        executed_queries.clear()
+        apply_config_overrides(monkeypatch, WORKFLOW_CALL_MAX_DEPTH=3)
+        assert repository.resolve_visible_node_ids(
+            tenant_id="tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=[leaf_beyond_depth_id],
+        ) == {leaf_beyond_depth_id: "outer-tool"}
+        assert [params for _, params in executed_queries] == [
+            {leaf_beyond_depth_id, "tenant", "run"},
+            {mid2_id, "tenant", "run"},
+            {mid1_id, "tenant", "run"},
+            {outer_id, "tenant", "run"},
+        ]
+    finally:
+        event.remove(engine, "before_cursor_execute", record_sql)
