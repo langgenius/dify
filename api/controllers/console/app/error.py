@@ -1,7 +1,7 @@
 from http import HTTPStatus
 
 from fields.base import ResponseModel
-from libs.exception import BaseHTTPException, QuotaDisabledResourceDetails
+from libs.exception import AppQuotaDisabledDetails, BaseHTTPException
 from models.model import AppMode
 from services.entities.app_list_entities import AppListMode
 from services.errors.app import AppImportListModeMismatchError
@@ -28,13 +28,16 @@ class AppQuotaDisabledError(BaseHTTPException):
     error_code = "app_disabled"
     description = "App disabled by quota."
     code = HTTPStatus.FORBIDDEN
-    details_model = QuotaDisabledResourceDetails
+    details_model = AppQuotaDisabledDetails
 
-    def __init__(self, details: QuotaDisabledResourceDetails | None = None) -> None:
+    def __init__(self, details: AppQuotaDisabledDetails | None = None) -> None:
         super().__init__()
         if details is not None:
             assert self.data is not None
-            self.data["details"] = details.model_dump(mode="json")
+            payload = details.model_dump(mode="json")
+            if details.can_export is None:
+                payload.pop("can_export", None)
+            self.data["details"] = payload
 
 
 class LogExportLimitReachedHTTPError(BaseHTTPException):

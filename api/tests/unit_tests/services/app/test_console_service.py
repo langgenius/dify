@@ -60,6 +60,7 @@ from services.app.console_service import (
     ConsoleAppNotFoundError,
     ConsoleApps,
     ConsoleAppService,
+    ConsoleDisabledResourceIdentity,
     ConsoleResourceQuotaDisabledError,
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
@@ -159,6 +160,8 @@ class Permissions:
 @dataclass
 class Access:
     paid: bool = True
+    can_export_disabled: bool = True
+    deny_disabled_identity: bool = False
     calls: list[tuple[object, ...]] = field(default_factory=list)
 
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -211,6 +214,19 @@ class Access:
         self.calls.append(
             ("disabled_identity_access", context, app_id, maintainer, bound_agent_id, bound_agent_creator)
         )
+        if self.deny_disabled_identity:
+            raise NoPermissionError("You do not have permission to access this App.")
+
+    def can_export_disabled_app(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+    ) -> bool:
+        self.calls.append(("can_export_disabled", context, app_id, maintainer, bound_agent_id))
+        return self.can_export_disabled
 
 
 @dataclass
@@ -1918,3 +1934,57 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
     request_json = rbac_domain.transport.only_request.json
     assert request_json is not None
     assert request_json["scene"] == RBACPermission.TOOL_MANAGE
+
+
+@pytest.mark.parametrize("can_export", [True, False])
+def test_console_get_attaches_can_export_on_disabled_app_after_identity_check(can_export: bool) -> None:
+    @dataclass
+    class DisabledApps(Apps):
+        def get(self, context: RequestContext, app_id: str) -> AppRecord:
+            del context
+            raise ConsoleResourceQuotaDisabledError(
+                resource=ConsoleDisabledResourceIdentity(id=app_id, name="Locked"),
+                maintainer="maintainer-1",
+            )
+
+    access = Access(can_export_disabled=can_export)
+    service = ConsoleAppService(
+        apps=DisabledApps(),
+        lifecycle=Lifecycle(),
+        access=access,
+        transfers=Transfers(),
+        creators=Creators(),
+        tracing=Tracing(),
+    )
+
+    with pytest.raises(ConsoleResourceQuotaDisabledError) as exc_info:
+        service.get(CONTEXT, "app-1")
+
+    assert exc_info.value.resource == ConsoleDisabledResourceIdentity(id="app-1", name="Locked", can_export=can_export)
+    assert [call[0] for call in access.calls] == ["disabled_identity_access", "can_export_disabled"]
+
+
+def test_console_get_skips_can_export_when_disabled_identity_access_is_denied() -> None:
+    @dataclass
+    class DisabledApps(Apps):
+        def get(self, context: RequestContext, app_id: str) -> AppRecord:
+            del context
+            raise ConsoleResourceQuotaDisabledError(
+                resource=ConsoleDisabledResourceIdentity(id=app_id, name="Locked"),
+                maintainer="maintainer-1",
+            )
+
+    access = Access(deny_disabled_identity=True)
+    service = ConsoleAppService(
+        apps=DisabledApps(),
+        lifecycle=Lifecycle(),
+        access=access,
+        transfers=Transfers(),
+        creators=Creators(),
+        tracing=Tracing(),
+    )
+
+    with pytest.raises(NoPermissionError):
+        service.get(CONTEXT, "app-1")
+
+    assert [call[0] for call in access.calls] == ["disabled_identity_access"]
