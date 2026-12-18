@@ -60,14 +60,19 @@ from machinery.errors import ActiveWorkspaceRequiredError
 from models import Account, DifySetup, Tenant
 from models.account import AccountStatus, TenantAccountRole
 from models.dataset import RateLimitLog
-from services.entities.feature_entities import KnowledgeRateLimitModel, LicenseStatus
+from services.entities.feature_entities import (
+    FeatureModel,
+    KnowledgeRateLimitModel,
+    LicenseStatus,
+    VectorSpaceLimitationModel,
+)
 from services.errors.billing import BillingUpstreamUnavailableError
 from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
 from tests.helpers.unit.config_override import config_overrides_context
 
 
 @pytest.fixture(autouse=True)
-def reset_setup_required_cache():
+def reset_setup_required_cache() -> None:
     """Keep setup_required's process cache isolated across unit tests."""
     _is_setup_completed.reset_success()
 
@@ -76,11 +81,11 @@ def reset_setup_required_cache():
 def _application_services(monkeypatch: pytest.MonkeyPatch) -> None:
     class FeatureQueries:
         @staticmethod
-        def get_workspace_features(workspace_id: str):
+        def get_workspace_features(workspace_id: str) -> FeatureModel:
             return wraps_module.FeatureService.get_features(workspace_id, exclude_vector_space=True)
 
         @staticmethod
-        def get_workspace_vector_space(workspace_id: str):
+        def get_workspace_vector_space(workspace_id: str) -> VectorSpaceLimitationModel:
             return wraps_module.FeatureService.get_vector_space(workspace_id)
 
     monkeypatch.setattr(
@@ -102,7 +107,7 @@ def _wraps_config(config_overrides: Callable[..., None]) -> None:
 class MockUser(UserMixin):
     """Simple User class for testing."""
 
-    def __init__(self, user_id: str):
+    def __init__(self, user_id: str) -> None:
         self.id = user_id
         self.current_tenant_id = "tenant123"
 
@@ -122,7 +127,7 @@ def make_account(account_id: str = "account-1") -> Account:
     return account
 
 
-def create_app_with_login():
+def create_app_with_login() -> Flask:
     """Create a Flask app with LoginManager configured."""
     app = Flask(__name__)
     app.config["SECRET_KEY"] = "test-secret-key"
@@ -131,7 +136,7 @@ def create_app_with_login():
     login_manager.init_app(app)
 
     @login_manager.user_loader
-    def load_user(user_id: str):
+    def load_user(user_id: str) -> MockUser:
         return MockUser(user_id)
 
     return app
@@ -140,14 +145,14 @@ def create_app_with_login():
 class TestAccountInitialization:
     """Test account initialization decorator"""
 
-    def test_should_allow_initialized_account(self):
+    def test_should_allow_initialized_account(self) -> None:
         """Test that initialized accounts can access protected views"""
         # Arrange
         mock_user = MagicMock()
         mock_user.status = AccountStatus.ACTIVE
 
         @account_initialization_required
-        def protected_view():
+        def protected_view() -> str:
             return "success"
 
         # Act
@@ -157,14 +162,14 @@ class TestAccountInitialization:
         # Assert
         assert result == "success"
 
-    def test_should_reject_uninitialized_account(self):
+    def test_should_reject_uninitialized_account(self) -> None:
         """Test that uninitialized accounts raise AccountNotInitializedError"""
         # Arrange
         mock_user = MagicMock()
         mock_user.status = AccountStatus.UNINITIALIZED
 
         @account_initialization_required
-        def protected_view():
+        def protected_view() -> str:
             return "success"
 
         # Act & Assert
@@ -176,7 +181,7 @@ class TestAccountInitialization:
 class TestCurrentContextInjection:
     """Test request context injection decorators."""
 
-    def test_console_maps_missing_active_workspace_to_safe_internal_error(self):
+    def test_console_maps_missing_active_workspace_to_safe_internal_error(self) -> None:
         handler = next(
             handler
             for error_type, handler in console_api.error_handlers.items()
@@ -193,7 +198,7 @@ class TestCurrentContextInjection:
             "status": 500,
         }
 
-    def test_console_account_admission_injects_request_context(self):
+    def test_console_account_admission_injects_request_context(self) -> None:
         current_user = make_account()
 
         with (
@@ -216,7 +221,7 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_account_admission()
-                def get(self, request_context: RequestContext):
+                def get(self, request_context: RequestContext) -> RequestContext:
                     return request_context
 
             with Flask(__name__).test_request_context():
@@ -236,7 +241,7 @@ class TestCurrentContextInjection:
         ("status", "admitted"),
         [(AccountStatus.ACTIVE, True), (AccountStatus.UNINITIALIZED, False)],
     )
-    def test_console_account_admission_without_active_workspace(self, status: AccountStatus, admitted: bool):
+    def test_console_account_admission_without_active_workspace(self, status: AccountStatus, admitted: bool) -> None:
         current_user = make_account()
         current_user.status = status
 
@@ -257,12 +262,13 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_account_admission(require_active_workspace=False)
-                def get(self, request_context: RequestContext):
+                def get(self, request_context: RequestContext) -> RequestContext:
                     return request_context
 
             with Flask(__name__).test_request_context():
                 if admitted:
                     result = Handler().get()
+                    assert isinstance(result, RequestContext)
                     assert result.account_id == current_user.id
                     assert result.active_workspace_id == ""
                 else:
@@ -272,13 +278,13 @@ class TestCurrentContextInjection:
         with_tenant.assert_not_called()
         account_initialization_required.assert_not_called()
 
-    def test_console_account_admission_without_active_workspace_rejects_role_checks(self):
+    def test_console_account_admission_without_active_workspace_rejects_role_checks(self) -> None:
         with pytest.raises(ValueError, match="active workspace"):
             flask_admission.console_account_admission(
                 require_active_workspace=False, allowed_roles=frozenset({TenantAccountRole.OWNER})
             )
 
-    def test_console_email_registration_admission_checks_features_once(self):
+    def test_console_email_registration_admission_checks_features_once(self) -> None:
         with (
             patch(
                 "controllers.console.flask_admission.setup_required", side_effect=lambda view: view
@@ -295,7 +301,7 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_email_registration_admission
-                def post(self):
+                def post(self) -> str:
                     return "ok"
 
             with Flask(__name__).test_request_context():
@@ -332,7 +338,7 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_email_registration_admission
-                def post(self):
+                def post(self) -> str:
                     return "ok"
 
             with Flask(__name__).test_request_context(), pytest.raises(HTTPException) as exc_info:
@@ -340,7 +346,7 @@ class TestCurrentContextInjection:
 
         assert exc_info.value.code == 403
 
-    def test_console_account_admission_preserves_route_kwarg_named_request_context(self):
+    def test_console_account_admission_preserves_route_kwarg_named_request_context(self) -> None:
         current_user = make_account()
 
         with (
@@ -357,16 +363,18 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_account_admission()
-                def get(self, admission_context: RequestContext, request_context: str):
+                def get(self, admission_context: RequestContext, request_context: str) -> tuple[RequestContext, str]:
                     return admission_context, request_context
 
             with Flask(__name__).test_request_context():
-                admission_context, route_value = Handler().get(request_context="route-value")
+                admission_result = Handler().get(request_context="route-value")
+                assert isinstance(admission_result, tuple)
+                admission_context, route_value = admission_result
 
         assert admission_context.active_workspace_id == "tenant-123"
         assert route_value == "route-value"
 
-    def test_console_account_admission_enforces_legacy_workspace_roles(self):
+    def test_console_account_admission_enforces_legacy_workspace_roles(self) -> None:
         current_user = make_account()
         current_user.role = TenantAccountRole.NORMAL
 
@@ -385,7 +393,7 @@ class TestCurrentContextInjection:
                 @flask_admission.console_account_admission(
                     allowed_roles=frozenset({TenantAccountRole.ADMIN, TenantAccountRole.OWNER})
                 )
-                def get(self, request_context: RequestContext):
+                def get(self, request_context: RequestContext) -> RequestContext:
                     return request_context
 
             with Flask(__name__).test_request_context(), pytest.raises(HTTPException) as exc_info:
@@ -393,7 +401,7 @@ class TestCurrentContextInjection:
 
         assert exc_info.value.code == 403
 
-    def test_console_account_admission_enforces_declared_rbac_requirement(self):
+    def test_console_account_admission_enforces_declared_rbac_requirement(self) -> None:
         current_user = make_account()
 
         with (
@@ -415,7 +423,7 @@ class TestCurrentContextInjection:
                     allowed_roles=frozenset({TenantAccountRole.ADMIN, TenantAccountRole.OWNER}),
                     rbac_checks=[RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace())],
                 )
-                def post(self, request_context: RequestContext):
+                def post(self, request_context: RequestContext) -> RequestContext:
                     return request_context
 
             with Flask(__name__).test_request_context(headers={"X-Trace-Id": "trace-1"}):
@@ -433,7 +441,7 @@ class TestCurrentContextInjection:
         assert check.scene is RBACPermission.CREDENTIAL_CREATE
         assert isinstance(check.locator, Workspace)
 
-    def test_console_account_admission_can_admit_uninitialized_accounts(self):
+    def test_console_account_admission_can_admit_uninitialized_accounts(self) -> None:
         current_user = make_account()
 
         with (
@@ -451,7 +459,7 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_account_admission(require_initialized=False)
-                def post(self, request_context: RequestContext):
+                def post(self, request_context: RequestContext) -> RequestContext:
                     return request_context
 
             with Flask(__name__).test_request_context():
@@ -461,7 +469,7 @@ class TestCurrentContextInjection:
         assert result.account_id == current_user.id
         account_initialization_required.assert_not_called()
 
-    def test_console_account_admission_declares_optional_change_email_gate(self):
+    def test_console_account_admission_declares_optional_change_email_gate(self) -> None:
         with (
             patch("controllers.console.flask_admission.setup_required", side_effect=lambda view: view),
             patch("controllers.console.flask_admission.login_required", side_effect=lambda view: view),
@@ -474,37 +482,37 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_account_admission(require_change_email_enabled=True)
-                def get(self, request_context: RequestContext):
+                def get(self, request_context: RequestContext) -> RequestContext:
                     return request_context
 
         change_email_enabled.assert_called_once()
 
-    def test_with_current_tenant_id_injects_tenant_id(self):
+    def test_with_current_tenant_id_injects_tenant_id(self) -> None:
         class Handler:
             @with_current_tenant_id
-            def get(self, current_tenant_id: str):
+            def get(self, current_tenant_id: str) -> str:
                 return current_tenant_id
 
         with patch("controllers.console.wraps.current_account_with_tenant", return_value=(MagicMock(), "tenant-123")):
             assert Handler().get() == "tenant-123"
 
-    def test_with_current_user_injects_account(self):
+    def test_with_current_user_injects_account(self) -> None:
         current_user = make_account()
 
         class Handler:
             @with_current_user
-            def get(self, injected_user):
+            def get(self, injected_user: Account) -> Account:
                 return injected_user
 
         with patch("controllers.console.wraps.current_account_with_tenant", return_value=(current_user, "tenant-123")):
             assert Handler().get() is current_user
 
-    def test_with_current_user_id_injects_user_id_string(self):
+    def test_with_current_user_id_injects_user_id_string(self) -> None:
         current_user = make_account("user-42")
 
         class Handler:
             @with_current_user_id
-            def get(self, current_user_id: str):
+            def get(self, current_user_id: str) -> str:
                 return current_user_id
 
         with patch("controllers.console.wraps.current_account_with_tenant", return_value=(current_user, "tenant-123")):
@@ -512,25 +520,25 @@ class TestCurrentContextInjection:
             assert result == "user-42"
             assert isinstance(result, str)
 
-    def test_stacked_current_context_injectors_preserve_argument_order(self):
+    def test_stacked_current_context_injectors_preserve_argument_order(self) -> None:
         current_user = make_account()
 
         class Handler:
             @with_current_user
             @with_current_tenant_id
-            def get(self, current_tenant_id: str, injected_user):
+            def get(self, current_tenant_id: str, injected_user: Account) -> tuple[str, Account]:
                 return current_tenant_id, injected_user
 
         with patch("controllers.console.wraps.current_account_with_tenant", return_value=(current_user, "tenant-123")):
             assert Handler().get() == ("tenant-123", current_user)
 
-    def test_stacked_user_id_and_tenant_id_injectors(self):
+    def test_stacked_user_id_and_tenant_id_injectors(self) -> None:
         current_user = make_account("user-99")
 
         class Handler:
             @with_current_user_id
             @with_current_tenant_id
-            def get(self, current_tenant_id: str, current_user_id: str):
+            def get(self, current_tenant_id: str, current_user_id: str) -> tuple[str, str]:
                 return current_user_id, current_tenant_id
 
         with patch("controllers.console.wraps.current_account_with_tenant", return_value=(current_user, "tenant-456")):
@@ -540,8 +548,8 @@ class TestCurrentContextInjection:
 class TestRbacPermissionRequired:
     """Test enterprise RBAC decorator."""
 
-    def test_keeps_swagger_docs_but_not_rbac_checks_of_the_wrapped_view(self):
-        def view(**kwargs):
+    def test_keeps_swagger_docs_but_not_rbac_checks_of_the_wrapped_view(self) -> None:
+        def view(**kwargs: object) -> str:
             return "ok"
 
         inner_checks = (RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
@@ -553,11 +561,11 @@ class TestRbacPermissionRequired:
         assert guarded.__apidoc__ == view.__apidoc__  # type: ignore[attr-defined]
         assert guarded.__dict__[RBAC_CHECKS_ATTR] != inner_checks
 
-    def test_resource_scoped_check_uses_resource_id(self):
+    def test_resource_scoped_check_uses_resource_id(self) -> None:
         current_user = make_account("account-1")
 
         @rbac_permission_required(RBACCheck(RBACPermission.APP_DELETE, PlainApp()))
-        def protected_view(**kwargs):
+        def protected_view(**kwargs: object) -> str:
             return "ok"
 
         with (
@@ -582,11 +590,11 @@ class TestRbacPermissionRequired:
             resource_id="app-123",
         )
 
-    def test_workspace_scoped_check_skips_resource_id_extraction(self):
+    def test_workspace_scoped_check_skips_resource_id_extraction(self) -> None:
         current_user = make_account("account-2")
 
         @rbac_permission_required(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()))
-        def protected_view():
+        def protected_view() -> str:
             return "ok"
 
         with (
@@ -609,11 +617,11 @@ class TestRbacPermissionRequired:
             resource_id=None,
         )
 
-    def test_workspace_scene_omits_resource_type(self):
+    def test_workspace_scene_omits_resource_type(self) -> None:
         current_user = make_account("account-3")
 
         @rbac_permission_required(RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace()))
-        def protected_view():
+        def protected_view() -> str:
             return "ok"
 
         with (
@@ -633,11 +641,11 @@ class TestRbacPermissionRequired:
             resource_id=None,
         )
 
-    def test_resource_owned_app_skips_rbac_check(self):
+    def test_resource_owned_app_skips_rbac_check(self) -> None:
         current_user = make_account("account-4")
 
         @rbac_permission_required(RBACCheck(RBACPermission.APP_DELETE, PlainApp()))
-        def protected_view(**kwargs):
+        def protected_view(**kwargs: object) -> str:
             return "ok"
 
         with (
@@ -655,11 +663,11 @@ class TestRbacPermissionRequired:
         mock_owner.assert_called_once()
         mock_check.assert_not_called()
 
-    def test_resource_owned_dataset_skips_rbac_check(self):
+    def test_resource_owned_dataset_skips_rbac_check(self) -> None:
         current_user = make_account("account-5")
 
         @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()))
-        def protected_view(**kwargs):
+        def protected_view(**kwargs: object) -> str:
             return "ok"
 
         with (
@@ -676,9 +684,9 @@ class TestRbacPermissionRequired:
         mock_owner.assert_called_once()
         mock_check.assert_not_called()
 
-    def test_legacy_admin_decorator_noops_when_rbac_enabled(self):
+    def test_legacy_admin_decorator_noops_when_rbac_enabled(self) -> None:
         @is_admin_or_owner_required
-        def protected_view():
+        def protected_view() -> str:
             return "ok"
 
         assert protected_view() == "ok"
@@ -691,12 +699,14 @@ class TestModelValidationInjection:
         name: str
         count: int
 
-    def test_should_inject_payload_from_json_body(self):
+    def test_should_inject_payload_from_json_body(self) -> None:
         app = Flask(__name__)
 
         class Handler:
             @model_validate(TestModelValidationInjection.Payload)
-            def post(self, payload: TestModelValidationInjection.Payload, item_id: str):
+            def post(
+                self, payload: TestModelValidationInjection.Payload, item_id: str
+            ) -> tuple[TestModelValidationInjection.Payload, str]:
                 return payload, item_id
 
         with app.test_request_context("/items/item-1", method="POST", json={"name": "alpha", "count": "2"}):
@@ -705,12 +715,12 @@ class TestModelValidationInjection:
         assert payload == self.Payload(name="alpha", count=2)
         assert item_id == "item-1"
 
-    def test_should_inject_payload_from_query_params(self):
+    def test_should_inject_payload_from_query_params(self) -> None:
         app = Flask(__name__)
 
         class Handler:
             @model_validate(TestModelValidationInjection.Payload)
-            def get(self, payload: TestModelValidationInjection.Payload):
+            def get(self, payload: TestModelValidationInjection.Payload) -> TestModelValidationInjection.Payload:
                 return payload
 
         with app.test_request_context("/items?name=alpha&count=2", method="GET"):
@@ -718,12 +728,12 @@ class TestModelValidationInjection:
 
         assert payload == self.Payload(name="alpha", count=2)
 
-    def test_should_inject_delete_payload_from_query_params(self):
+    def test_should_inject_delete_payload_from_query_params(self) -> None:
         app = Flask(__name__)
 
         class Handler:
             @model_validate(TestModelValidationInjection.Payload)
-            def delete(self, payload: TestModelValidationInjection.Payload):
+            def delete(self, payload: TestModelValidationInjection.Payload) -> TestModelValidationInjection.Payload:
                 return payload
 
         with app.test_request_context("/items?name=alpha&count=2", method="DELETE"):
@@ -731,12 +741,12 @@ class TestModelValidationInjection:
 
         assert payload == self.Payload(name="alpha", count=2)
 
-    def test_should_inject_delete_payload_from_json_body(self):
+    def test_should_inject_delete_payload_from_json_body(self) -> None:
         app = Flask(__name__)
 
         class Handler:
             @model_validate(TestModelValidationInjection.Payload)
-            def delete(self, payload: TestModelValidationInjection.Payload):
+            def delete(self, payload: TestModelValidationInjection.Payload) -> TestModelValidationInjection.Payload:
                 return payload
 
         with app.test_request_context("/items", method="DELETE", json={"name": "alpha", "count": 2}):
@@ -744,12 +754,12 @@ class TestModelValidationInjection:
 
         assert payload == self.Payload(name="alpha", count=2)
 
-    def test_should_prefer_delete_query_params_over_json_body(self):
+    def test_should_prefer_delete_query_params_over_json_body(self) -> None:
         app = Flask(__name__)
 
         class Handler:
             @model_validate(TestModelValidationInjection.Payload)
-            def delete(self, payload: TestModelValidationInjection.Payload):
+            def delete(self, payload: TestModelValidationInjection.Payload) -> TestModelValidationInjection.Payload:
                 return payload
 
         with app.test_request_context(
@@ -761,12 +771,12 @@ class TestModelValidationInjection:
 
         assert payload == self.Payload(name="alpha", count=2)
 
-    def test_should_raise_unprocessable_entity_for_invalid_payload(self):
+    def test_should_raise_unprocessable_entity_for_invalid_payload(self) -> None:
         app = Flask(__name__)
 
         class Handler:
             @model_validate(TestModelValidationInjection.Payload)
-            def post(self, payload: TestModelValidationInjection.Payload):
+            def post(self, payload: TestModelValidationInjection.Payload) -> TestModelValidationInjection.Payload:
                 return payload
 
         with app.test_request_context("/items", method="POST", json={"name": "alpha"}):
@@ -810,12 +820,12 @@ class TestValidateRequest:
 class TestEditionChecks:
     """Test edition-specific decorators"""
 
-    def test_only_edition_cloud_allows_cloud_edition(self, config_overrides: Callable[..., None]):
+    def test_only_edition_cloud_allows_cloud_edition(self, config_overrides: Callable[..., None]) -> None:
         """Test cloud edition decorator allows CLOUD edition"""
 
         # Arrange
         @only_edition_cloud
-        def cloud_view():
+        def cloud_view() -> str:
             return "cloud_success"
 
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -824,13 +834,13 @@ class TestEditionChecks:
         # Assert
         assert result == "cloud_success"
 
-    def test_only_edition_cloud_rejects_other_editions(self):
+    def test_only_edition_cloud_rejects_other_editions(self) -> None:
         """Test cloud edition decorator rejects non-CLOUD editions"""
         # Arrange
         app = Flask(__name__)
 
         @only_edition_cloud
-        def cloud_view():
+        def cloud_view() -> str:
             return "cloud_success"
 
         # Act & Assert
@@ -839,12 +849,12 @@ class TestEditionChecks:
                 cloud_view()
             assert exc_info.value.code == 404
 
-    def test_only_edition_enterprise_allows_enterprise_edition(self, config_overrides: Callable[..., None]):
+    def test_only_edition_enterprise_allows_enterprise_edition(self, config_overrides: Callable[..., None]) -> None:
         """Test enterprise edition decorator allows the ENTERPRISE edition."""
 
         # Arrange
         @only_edition_enterprise
-        def enterprise_view():
+        def enterprise_view() -> str:
             return "enterprise_success"
 
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
@@ -853,12 +863,12 @@ class TestEditionChecks:
         # Assert
         assert result == "enterprise_success"
 
-    def test_only_edition_self_hosted_allows_self_hosted(self):
+    def test_only_edition_self_hosted_allows_self_hosted(self) -> None:
         """Test self-hosted edition decorator allows the COMMUNITY edition."""
 
         # Arrange
         @only_edition_self_hosted
-        def self_hosted_view():
+        def self_hosted_view() -> str:
             return "self_hosted_success"
 
         result = self_hosted_view()
@@ -876,7 +886,7 @@ class TestEditionChecks:
         edition: DeploymentEdition,
     ) -> None:
         @evaluation_edition_required
-        def evaluation_view():
+        def evaluation_view() -> str:
             return "evaluation_success"
 
         config_overrides(DEPLOYMENT_EDITION=edition, ENABLE_EVALUATION=True)
@@ -898,7 +908,7 @@ class TestEditionChecks:
         app = Flask(__name__)
 
         @evaluation_edition_required
-        def evaluation_view():
+        def evaluation_view() -> str:
             return "evaluation_success"
 
         with app.test_request_context(), pytest.raises(HTTPException) as exc_info:
@@ -909,9 +919,9 @@ class TestEditionChecks:
 
 class TestBillingPaidPlanRequired:
     @pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
-    def test_should_allow_paid_plan(self, plan: CloudPlan):
+    def test_should_allow_paid_plan(self, plan: CloudPlan) -> None:
         @cloud_edition_billing_paid_plan_required
-        def paid_view():
+        def paid_view() -> str:
             return "paid_success"
 
         with (
@@ -929,11 +939,11 @@ class TestBillingPaidPlanRequired:
         get_workspace_plan.assert_called_once_with("tenant123")
 
     @pytest.mark.parametrize("plan", [CloudPlan.SANDBOX, None])
-    def test_should_reject_non_paid_plan(self, plan: CloudPlan | None):
+    def test_should_reject_non_paid_plan(self, plan: CloudPlan | None) -> None:
         app = create_app_with_login()
 
         @cloud_edition_billing_paid_plan_required
-        def paid_view():
+        def paid_view() -> str:
             return "paid_success"
 
         with app.test_request_context():
@@ -1089,7 +1099,9 @@ class TestBillingPaidPlanRequired:
             response = app.test_client().get("/check/evaluation")
 
         assert response.status_code == 403
-        assert response.json["code"] == "paid_plan_required"
+        payload = response.json
+        assert payload is not None
+        assert payload["code"] == "paid_plan_required"
 
     @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
     @pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
@@ -1239,14 +1251,16 @@ class TestBillingPaidPlanRequired:
             response = app.test_client().post("/check/upload")
 
         assert response.status_code == 403
-        assert response.json["code"] == "paid_plan_required"
+        payload = response.json
+        assert payload is not None
+        assert payload["code"] == "paid_plan_required"
 
 
 class TestBillingResourceLimits:
     """Test billing resource limit decorators"""
 
     @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    def test_should_allow_when_under_resource_limit(self):
+    def test_should_allow_when_under_resource_limit(self) -> None:
         """Test that requests are allowed when under resource limits"""
         # Arrange
         mock_features = MagicMock()
@@ -1254,7 +1268,7 @@ class TestBillingResourceLimits:
         mock_features.members.size = 5
 
         @cloud_edition_billing_resource_check("members")
-        def add_member():
+        def add_member() -> str:
             return "member_added"
 
         # Act
@@ -1270,7 +1284,7 @@ class TestBillingResourceLimits:
         assert result == "member_added"
         get_features.assert_called_once_with("tenant123", exclude_vector_space=True)
 
-    def test_should_load_vector_space_from_dedicated_quota_api(self, config_overrides: Callable[..., None]):
+    def test_should_load_vector_space_from_dedicated_quota_api(self, config_overrides: Callable[..., None]) -> None:
         """Test vector-space limit checks avoid loading the full feature payload."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         # Arrange
@@ -1279,7 +1293,7 @@ class TestBillingResourceLimits:
         mock_vector_space.size = 5
 
         @cloud_edition_billing_resource_check("vector_space")
-        def add_segment():
+        def add_segment() -> str:
             return "segment_added"
 
         # Act
@@ -1300,7 +1314,7 @@ class TestBillingResourceLimits:
         get_features.assert_not_called()
 
     @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    def test_should_reject_when_over_resource_limit(self):
+    def test_should_reject_when_over_resource_limit(self) -> None:
         """Test that requests are rejected when over resource limits"""
         # Arrange
         app = create_app_with_login()
@@ -1309,7 +1323,7 @@ class TestBillingResourceLimits:
         mock_features.members.size = 10
 
         @cloud_edition_billing_resource_check("members")
-        def add_member():
+        def add_member() -> str:
             return "member_added"
 
         # Act & Assert
@@ -1325,7 +1339,7 @@ class TestBillingResourceLimits:
                     assert "members has reached the limit" in str(exc_info.value.description)
 
     @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    def test_should_check_source_for_documents_limit(self):
+    def test_should_check_source_for_documents_limit(self) -> None:
         """Test document limit checks request source"""
         # Arrange
         app = create_app_with_login()
@@ -1334,7 +1348,7 @@ class TestBillingResourceLimits:
         mock_features.documents_upload_quota.size = 100
 
         @cloud_edition_billing_resource_check("documents")
-        def upload_document():
+        def upload_document() -> str:
             return "document_uploaded"
 
         # Test 1: Should reject when source is datasets
@@ -1415,7 +1429,7 @@ class TestRateLimiting:
             ),
         )
 
-    def test_should_allow_requests_within_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
+    def test_should_allow_requests_within_rate_limit(self, sqlite_session_factory: sessionmaker[Session]) -> None:
         redis = InMemorySortedSets()
         app = create_app_with_login()
 
@@ -1427,7 +1441,7 @@ class TestRateLimiting:
         with sqlite_session_factory() as session:
             assert session.scalars(select(RateLimitLog)).all() == []
 
-    def test_should_reject_requests_over_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
+    def test_should_reject_requests_over_rate_limit(self, sqlite_session_factory: sessionmaker[Session]) -> None:
         """Over-limit requests are rejected and logged without committing the request session."""
         now = int(time.time() * 1000)
         redis = InMemorySortedSets(sets={"rate_limit_tenant123": {f"earlier-{i}": float(now - i) for i in range(10)}})
@@ -1457,13 +1471,13 @@ class TestRateLimiting:
 class TestCloudUtmRecord:
     """Test cloud UTM recording decorator."""
 
-    def test_should_record_utm_for_cloud_edition_and_cookie(self, config_overrides: Callable[..., None]):
+    def test_should_record_utm_for_cloud_edition_and_cookie(self, config_overrides: Callable[..., None]) -> None:
         """Test Cloud UTM recording without loading tenant features."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         app = create_app_with_login()
 
         @cloud_utm_record
-        def view():
+        def view() -> str:
             return "success"
 
         with app.test_request_context("/", headers={"Cookie": "utm_info={}"}):
@@ -1478,12 +1492,12 @@ class TestCloudUtmRecord:
         record_utm.assert_called_once_with("t1", {})
         get_features.assert_not_called()
 
-    def test_should_skip_utm_outside_cloud_edition(self):
+    def test_should_skip_utm_outside_cloud_edition(self) -> None:
         """Test UTM recording skips tenant feature loading outside the Cloud edition."""
         app = create_app_with_login()
 
         @cloud_utm_record
-        def view():
+        def view() -> str:
             return "success"
 
         with app.test_request_context("/", headers={"Cookie": "utm_info={}"}):
@@ -1510,12 +1524,12 @@ class TestSystemSetup:
         session.commit()
         return setup
 
-    def test_should_allow_when_setup_complete(self, sqlite_session: Session):
+    def test_should_allow_when_setup_complete(self, sqlite_session: Session) -> None:
         """Test that requests are allowed when setup is complete"""
         self._complete_setup(sqlite_session)
 
         @setup_required
-        def admin_view():
+        def admin_view() -> str:
             return "admin_success"
 
         # Act
@@ -1524,12 +1538,12 @@ class TestSystemSetup:
         # Assert
         assert result == "admin_success"
 
-    def test_should_cache_completed_setup(self, sqlite_session: Session):
+    def test_should_cache_completed_setup(self, sqlite_session: Session) -> None:
         """Test that completed setup skips repeated DB reads in this process"""
         setup = self._complete_setup(sqlite_session)
 
         @setup_required
-        def admin_view():
+        def admin_view() -> str:
             return "admin_success"
 
         assert admin_view() == "admin_success"
@@ -1538,11 +1552,11 @@ class TestSystemSetup:
         assert admin_view() == "admin_success"
         assert sqlite_session.get(DifySetup, "1.0") is None
 
-    def test_should_not_cache_missing_setup(self, sqlite_session: Session):
+    def test_should_not_cache_missing_setup(self, sqlite_session: Session) -> None:
         """Test that first-time bootstrap completion can be observed later in the same process"""
 
         @setup_required
-        def admin_view():
+        def admin_view() -> str:
             return "admin_success"
 
         with pytest.raises(NotSetupError):
@@ -1552,22 +1566,22 @@ class TestSystemSetup:
 
     def test_should_raise_not_init_validate_error_with_init_password(
         self, sqlite_session: Session, config_overrides: Callable[..., None]
-    ):
+    ) -> None:
         """Test NotInitValidateError when INIT_PASSWORD is set but setup not complete"""
 
         @setup_required
-        def admin_view():
+        def admin_view() -> str:
             return "admin_success"
 
         config_overrides(INIT_PASSWORD="some_password")
         with pytest.raises(NotInitValidateError):
             admin_view()
 
-    def test_should_raise_not_setup_error_without_init_password(self, sqlite_session: Session):
+    def test_should_raise_not_setup_error_without_init_password(self, sqlite_session: Session) -> None:
         """Test NotSetupError when no INIT_PASSWORD and setup not complete"""
 
         @setup_required
-        def admin_view():
+        def admin_view() -> str:
             return "admin_success"
 
         # Act & Assert
@@ -1644,11 +1658,11 @@ class TestSystemSetup:
 class TestEnterpriseLicense:
     """Test enterprise license decorator"""
 
-    def test_should_allow_with_valid_license(self):
+    def test_should_allow_with_valid_license(self) -> None:
         """Test that valid licenses allow access"""
 
         @enterprise_license_required
-        def enterprise_feature():
+        def enterprise_feature() -> str:
             return "enterprise_success"
 
         # Act
@@ -1662,11 +1676,11 @@ class TestEnterpriseLicense:
         assert result == "enterprise_success"
 
     @pytest.mark.parametrize("invalid_status", [LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST])
-    def test_should_reject_with_invalid_license(self, invalid_status):
+    def test_should_reject_with_invalid_license(self, invalid_status: LicenseStatus) -> None:
         """Test that invalid licenses raise UnauthorizedAndForceLogout"""
 
         @enterprise_license_required
-        def enterprise_feature():
+        def enterprise_feature() -> str:
             return "enterprise_success"
 
         # Act & Assert
