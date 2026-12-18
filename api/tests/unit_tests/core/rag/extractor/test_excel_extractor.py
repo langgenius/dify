@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.drawing.image import Image as WorksheetImage
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
@@ -125,6 +126,22 @@ class TestExcelExtractor:
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
         assert all(doc.metadata["source"] == str(path) for doc in docs)
+
+    def test_extract_xlsx_skips_chart_sheets(self, tmp_path: Path) -> None:
+        workbook, sheet = _workbook_with_rows([("Month", "Amount"), ("January", 125), ("February", 180)])
+        sheet.title = "Sales"
+        chart = BarChart()
+        chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+        workbook.create_chartsheet("Chart1").add_chart(chart)
+        path = tmp_path / "sales.xlsx"
+        workbook.save(path)
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [
+            '"Month":"January";"Amount":"125"',
+            '"Month":"February";"Amount":"180"',
+        ]
 
     def test_extract_xlsx_turns_embedded_images_into_markdown_links(
         self,
