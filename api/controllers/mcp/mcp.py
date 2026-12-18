@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Mapping
-from typing import Any, Literal, NotRequired, TypedDict, cast, get_args
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 
 from flask import Response, request
 from flask_restx import Resource
@@ -76,8 +76,24 @@ register_schema_model(mcp_ns, MCPRequestPayload)
 register_response_schema_models(mcp_ns, MCPJSONRPCResponse)
 
 
+class _MCPRequestPayloadSource(Protocol):
+    """The request payload capability consumed by the MCP controller."""
+
+    @property
+    def payload(self) -> object | None: ...
+
+
 @mcp_ns.route("/server/<string:server_code>/mcp")
 class MCPAppApi(Resource):
+    def __init__(self, *, request_namespace: _MCPRequestPayloadSource | None = None) -> None:
+        """Use the route namespace by default or an explicitly injected payload source.
+
+        Preconditions: An injected namespace exposes the current request payload.
+        Postconditions: Request parsing reads from that namespace.
+        """
+        super().__init__()
+        self._request_namespace = mcp_ns if request_namespace is None else request_namespace
+
     @mcp_ns.expect(mcp_ns.models[MCPRequestPayload.__name__], validate=False)
     @mcp_ns.doc("handle_mcp_request")
     @mcp_ns.doc(description="Handle Model Context Protocol (MCP) requests for a specific server")
@@ -117,7 +133,7 @@ class MCPAppApi(Resource):
 
         # Allowed requests retain the existing full body/protocol parser. The
         # 64 KiB cap belongs only to opaque errors, not normal MCP invocations.
-        args = MCPRequestPayload.model_validate(mcp_ns.payload or {})
+        args = MCPRequestPayload.model_validate(self._request_namespace.payload or {})
         request_id: int | str | None = args.id
         try:
             mcp_request = self._parse_mcp_request(args.model_dump(exclude_none=True))

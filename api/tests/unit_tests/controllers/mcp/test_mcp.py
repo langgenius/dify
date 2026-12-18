@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import types
 from collections.abc import Callable, Iterator
 from inspect import unwrap
 from unittest.mock import MagicMock, patch
@@ -40,12 +39,17 @@ def app(sqlite_engine: Engine) -> Iterator[Flask]:
         db.engine.dispose()
 
 
+class FakeMCPRequestNamespace:
+    def __init__(self) -> None:
+        self.payload: object | None = None
+
+
+_fake_mcp_namespace = FakeMCPRequestNamespace()
+
+
 @pytest.fixture(autouse=True)
-def mock_mcp_ns(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_ns = types.SimpleNamespace()
-    fake_ns.payload = None
-    fake_ns.models = {}
-    monkeypatch.setattr(module, "mcp_ns", fake_ns)
+def reset_fake_mcp_namespace() -> None:
+    _fake_mcp_namespace.payload = None
 
 
 @pytest.fixture
@@ -55,7 +59,7 @@ def flask_req_ctx(app: Flask) -> Iterator[None]:
 
 
 def fake_payload(data: object) -> None:
-    module.mcp_ns.payload = data  # pyrefly: ignore[read-only] - fake namespace.
+    _fake_mcp_namespace.payload = data
 
 
 _TENANT_ID = str(uuid4())
@@ -161,7 +165,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -182,7 +186,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -202,7 +206,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -224,7 +228,7 @@ class TestMCPAppApi:
         server = _server("inactive")
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -236,7 +240,7 @@ class TestMCPAppApi:
     def test_invalid_payload(self, mocker: MockerFixture) -> None:
         fake_payload({"invalid": "data"})
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         mocker.patch.object(
             api,
             "_get_mcp_server_and_app",
@@ -259,7 +263,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.WORKFLOW, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -283,7 +287,7 @@ class TestMCPAppApi:
             }
         )
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         mocker.patch.object(api, "_get_mcp_server_and_app", side_effect=module.MCPServerNotFoundError())
 
         post_fn = unwrap(api.post)
@@ -307,7 +311,7 @@ class TestMCPAppApi:
             }
         )
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         mocker.patch.object(api, "_get_mcp_server_and_app", side_effect=module.MCPServerNotFoundError())
 
         post_fn = unwrap(api.post)
@@ -334,7 +338,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT)
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -361,7 +365,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.CHAT)
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -389,7 +393,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -419,7 +423,7 @@ class TestMCPAppApi:
             workflow_variables=[{"type": "text-input", "variable": "test_var", "label": "Test", "required": False}],
         )
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True):
@@ -445,7 +449,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.CHAT, with_model_config=True)
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True):
@@ -467,7 +471,7 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -482,7 +486,7 @@ class TestMCPAppApi:
 
     def test_validate_server_status_active(self) -> None:
         """Test successful server status validation"""
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         server = _server(module.AppMCPServerStatus.ACTIVE)
 
         # Should not raise an exception
@@ -490,7 +494,7 @@ class TestMCPAppApi:
 
     def test_convert_user_input_form_empty(self) -> None:
         """Test converting empty user input form"""
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         result = api._convert_user_input_form([])
         assert result == []
 
@@ -515,7 +519,7 @@ class TestMCPAppApi:
             workflow_variables=[{"type": "invalid-type", "variable": "test_var"}],
         )
 
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -564,7 +568,7 @@ def test_execution_reloads_attached_orm_objects_after_identity_preflight(
     server = _server(module.AppMCPServerStatus.ACTIVE)
     db.session.add_all([app_model, server])
     db.session.commit()
-    api = module.MCPAppApi()
+    api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
     lookup = api._get_mcp_server_and_app
     snapshots: list[tuple[module.AppMCPServer, module.App]] = []
 
@@ -609,7 +613,7 @@ def test_identity_query_does_not_accept_a_server_bound_to_another_tenants_app() 
     db.session.commit()
     with sessionmaker(db.engine).begin() as session:
         with pytest.raises(module.MCPServerNotFoundError):
-            module.MCPAppApi()._get_mcp_server_and_app("server-1", session)
+            module.MCPAppApi(request_namespace=_fake_mcp_namespace)._get_mcp_server_and_app("server-1", session)
 
 
 class TestMCPProtocolVersionNegotiationApi:
@@ -624,7 +628,7 @@ class TestMCPProtocolVersionNegotiationApi:
     def _make_api(self) -> module.MCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.CHAT, with_model_config=True)
-        api = module.MCPAppApi()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
         api._retrieve_end_user = MagicMock(return_value=_end_user())  # pyrefly: ignore[method-assign] - test double.
         return api
