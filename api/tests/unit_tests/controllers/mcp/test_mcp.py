@@ -14,7 +14,8 @@ from flask import Flask, Response
 from flask.testing import FlaskClient
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
-from sqlalchemy import Table, inspect, select
+from sqlalchemy import inspect, select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.mcp.mcp as module
@@ -22,30 +23,21 @@ from controllers import mcp as mcp_controller
 from enums import DeploymentEdition
 from models.engine import db
 from models.enums import EndUserType
-from models.model import App, AppAnnotationSetting, AppMCPServer, AppModelConfig, EndUser, IconType
+from models.model import App, AppMCPServer, AppModelConfig, EndUser, IconType
 from models.workflow import Workflow, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
 
 
 @pytest.fixture
-def app() -> Iterator[Flask]:
+def app(sqlite_engine: Engine) -> Iterator[Flask]:
     app = Flask(__name__)
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(app)
 
     with app.app_context():
-        for table in (
-            App.__table__,
-            AppAnnotationSetting.__table__,
-            AppMCPServer.__table__,
-            AppModelConfig.__table__,
-            EndUser.__table__,
-            Workflow.__table__,
-        ):
-            assert isinstance(table, Table)
-            table.create(db.engine)
-        with patch.object(module.session_factory, "get_session_maker", return_value=sessionmaker(db.engine)):
-            yield app
+        yield app
+        db.session.remove()
+        db.engine.dispose()
 
 
 @pytest.fixture(autouse=True)
@@ -124,13 +116,13 @@ def _app(
             rag_pipeline_variables=[],
         )
         db.session.add(workflow)
-        db.session.flush()
+        db.session.commit()
         app.workflow_id = workflow.id
     if with_model_config:
         config = AppModelConfig(app_id=_APP_ID)
         config.user_input_form = "[]"
         db.session.add(config)
-        db.session.flush()
+        db.session.commit()
         app.app_model_config_id = config.id
     return app
 
