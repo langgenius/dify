@@ -447,12 +447,14 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
     non_tool_parent_id = str(uuid4())
     non_tool_child_id = str(uuid4())
     wrong_wf_child_id = str(uuid4())
+    dirty_parent_child_id = str(uuid4())
+    missing_id = str(uuid4())
 
     rows = (
-        # Top-level node matched by logical node_execution_id
+        # Top-level node matched by PK (id == node_execution_id)
         (
             root_direct_id,
-            "root-direct-exec",
+            root_direct_id,
             "root-app",
             "direct-approval",
             "human-input",
@@ -460,7 +462,7 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
             None,
             None,
         ),
-        # Top-level legacy node where node_execution_id is None (fallback to id)
+        # Top-level legacy node where node_execution_id is None
         (
             root_legacy_id,
             None,
@@ -474,7 +476,7 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         # 2-level nested Workflow Tool: root(outer-tool) -> mid(inner-tool) -> leaf(child-approval)
         (
             outer_tool_id,
-            "outer-tool-exec",
+            outer_tool_id,
             "root-app",
             "outer-tool",
             "tool",
@@ -484,28 +486,28 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         ),
         (
             inner_tool_id,
-            "inner-tool-exec",
+            inner_tool_id,
             "mid-app",
             "inner-tool",
             "tool",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "root-app-workflow",
-            "outer-tool-exec",
+            outer_tool_id,
         ),
         (
             leaf_form_id,
-            "leaf-form-exec",
+            leaf_form_id,
             "leaf-app",
             "child-approval",
             "human-input",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "mid-app-workflow",
-            "inner-tool-exec",
+            inner_tool_id,
         ),
         # Recursive self-calling Workflow Tool: same app_id == root-app, triggered_from == WORKFLOW_TOOL
         (
             recursive_tool_id,
-            "recursive-tool-exec",
+            recursive_tool_id,
             "root-app",
             "recursive-outer",
             "tool",
@@ -515,39 +517,39 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         ),
         (
             recursive_leaf_id,
-            "recursive-leaf-exec",
+            recursive_leaf_id,
             "root-app",
             "recursive-inner",
             "human-input",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "root-app-workflow",
-            "recursive-tool-exec",
+            recursive_tool_id,
         ),
         # Cycle must terminate without returning a node_id
         (
             cycle_a_id,
-            "cycle-a-exec",
+            cycle_a_id,
             "mid-app",
             "cycle-a",
             "tool",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "mid-app-workflow",
-            "cycle-b-exec",
+            cycle_b_id,
         ),
         (
             cycle_b_id,
-            "cycle-b-exec",
+            cycle_b_id,
             "mid-app",
             "cycle-b",
             "tool",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "mid-app-workflow",
-            "cycle-a-exec",
+            cycle_a_id,
         ),
         # Different root app in same run must not resolve for root-app
         (
             other_app_root_id,
-            "other-app-exec",
+            other_app_root_id,
             "other-app",
             "foreign-node",
             "human-input",
@@ -558,7 +560,7 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         # Non-Tool parent must not be accepted as a Workflow Tool caller
         (
             non_tool_parent_id,
-            "non-tool-parent-exec",
+            non_tool_parent_id,
             "root-app",
             "root-llm",
             "llm",
@@ -568,24 +570,35 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         ),
         (
             non_tool_child_id,
-            "non-tool-child-exec",
+            non_tool_child_id,
             "leaf-app",
             "child-under-llm",
             "human-input",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "root-app-workflow",
-            "non-tool-parent-exec",
+            non_tool_parent_id,
         ),
         # Mismatched triggered_from_workflow_id must not project onto parent tool
         (
             wrong_wf_child_id,
-            "wrong-wf-child-exec",
+            wrong_wf_child_id,
             "leaf-app",
             "child-wrong-wf",
             "human-input",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
             "different-workflow",
-            "outer-tool-exec",
+            outer_tool_id,
+        ),
+        # Non-canonical parent reference must be pruned safely without raising UUID parse errors
+        (
+            dirty_parent_child_id,
+            dirty_parent_child_id,
+            "leaf-app",
+            "child-dirty-parent",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "root-app-workflow",
+            f"urn:uuid:{outer_tool_id}",
         ),
     )
 
@@ -627,30 +640,31 @@ def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
         root_app_id="root-app",
         workflow_run_id="run",
         node_execution_ids=[
-            "root-direct-exec",
+            root_direct_id,
             root_legacy_id,
-            "leaf-form-exec",
-            "recursive-leaf-exec",
-            "cycle-a-exec",
-            "other-app-exec",
-            "non-tool-child-exec",
-            "wrong-wf-child-exec",
-            "missing-exec",
+            leaf_form_id,
+            recursive_leaf_id,
+            cycle_a_id,
+            other_app_root_id,
+            non_tool_child_id,
+            wrong_wf_child_id,
+            dirty_parent_child_id,
+            missing_id,
         ],
     )
 
     assert resolved == {
-        "root-direct-exec": "direct-approval",
+        root_direct_id: "direct-approval",
         root_legacy_id: "legacy-approval",
-        "leaf-form-exec": "outer-tool",
-        "recursive-leaf-exec": "recursive-outer",
+        leaf_form_id: "outer-tool",
+        recursive_leaf_id: "recursive-outer",
     }
     assert (
         repository.resolve_visible_node_ids(
             tenant_id="other-tenant",
             root_app_id="root-app",
             workflow_run_id="run",
-            node_execution_ids=["leaf-form-exec"],
+            node_execution_ids=[leaf_form_id],
         )
         == {}
     )
@@ -681,14 +695,8 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
     inner_tool_id = str(uuid4())
     child_approval_1_id = str(uuid4())
     child_approval_2_id = str(uuid4())
-    regen_pk_id = str(uuid4())
-    regen_exec_id = str(uuid4())
-    non_canonical_urn_pk_id = str(uuid4())
-    non_canonical_urn_exec_id = f"urn:uuid:{uuid4()}"
-    non_canonical_hyphen_pk_id = str(uuid4())
-    non_canonical_hyphen_exec_id = "ab-cdef0112345678abcd1234567890ab"
-    non_canonical_upper_pk_id = str(uuid4())
-    non_canonical_upper_exec_id = str(uuid4()).upper()
+    mismatched_wf_child_id = str(uuid4())
+    missing_uuid = str(uuid4())
     other_run_id = str(uuid4())
     self_cycle_id = str(uuid4())
     unrelated_ids = [str(uuid4()) for _ in range(15)]
@@ -717,7 +725,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
         targeted_rows = (
             (
                 direct_id,
-                direct_id,
                 "run",
                 "root-app",
                 "root-app-workflow",
@@ -728,7 +735,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
                 None,
             ),
             (
-                outer_tool_id,
                 outer_tool_id,
                 "run",
                 "root-app",
@@ -741,7 +747,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
             ),
             (
                 inner_tool_id,
-                inner_tool_id,
                 "run",
                 "mid-app",
                 "mid-app-workflow",
@@ -752,7 +757,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
                 outer_tool_id,
             ),
             (
-                child_approval_1_id,
                 child_approval_1_id,
                 "run",
                 "leaf-app",
@@ -765,7 +769,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
             ),
             (
                 child_approval_2_id,
-                child_approval_2_id,
                 "run",
                 "leaf-app",
                 "leaf-app-workflow",
@@ -775,59 +778,20 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
                 "mid-app-workflow",
                 inner_tool_id,
             ),
-            # Production duplicate-key regeneration: PK id and logical node_execution_id are distinct canonical UUIDs.
+            # Mid-chain triggered_from_workflow_id mismatch must prune on hop 1 before querying outer_tool_id.
             (
-                regen_pk_id,
-                regen_exec_id,
+                mismatched_wf_child_id,
                 "run",
                 "leaf-app",
                 "leaf-app-workflow",
-                "regen-approval",
+                "child-wrong-mid-wf",
                 "human-input",
                 WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
-                "root-app-workflow",
-                outer_tool_id,
-            ),
-            # Non-canonical UUID spellings accepted by Python uuid.UUID but rejected/normalized by PostgreSQL UUID.
-            (
-                non_canonical_urn_pk_id,
-                non_canonical_urn_exec_id,
-                "run",
-                "root-app",
-                "root-app-workflow",
-                "urn-approval",
-                "human-input",
-                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                None,
-                None,
-            ),
-            (
-                non_canonical_hyphen_pk_id,
-                non_canonical_hyphen_exec_id,
-                "run",
-                "root-app",
-                "root-app-workflow",
-                "hyphen-approval",
-                "human-input",
-                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                None,
-                None,
-            ),
-            (
-                non_canonical_upper_pk_id,
-                non_canonical_upper_exec_id,
-                "run",
-                "root-app",
-                "root-app-workflow",
-                "upper-approval",
-                "human-input",
-                WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                None,
-                None,
+                "wrong-mid-workflow",
+                inner_tool_id,
             ),
             # Same tenant & app in a different workflow_run_id must stay isolated.
             (
-                other_run_id,
                 other_run_id,
                 "other-run",
                 "root-app",
@@ -839,7 +803,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
                 None,
             ),
             (
-                self_cycle_id,
                 self_cycle_id,
                 "run",
                 "mid-app",
@@ -853,7 +816,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
         )
         for offset, (
             row_id,
-            exec_id,
             run_id,
             app_id,
             workflow_id,
@@ -870,7 +832,7 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
                     app_id=app_id,
                     workflow_id=workflow_id,
                     workflow_run_id=run_id,
-                    node_execution_id=exec_id,
+                    node_execution_id=row_id,
                     node_id=node_id,
                     node_type=node_type,
                     title=node_id,
@@ -935,48 +897,55 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
             {outer_tool_id, "tenant", "run"},
         ]
 
-        # Canonical UUID whose PK was regenerated misses PK lookup once, then resolves via node_execution_id fallback.
+        # Missing or purged canonical UUID performs a single PK lookup with no fallback scan.
         executed_queries.clear()
-        assert repository.resolve_visible_node_ids(
-            tenant_id="tenant",
-            root_app_id="root-app",
-            workflow_run_id="run",
-            node_execution_ids=[regen_exec_id],
-        ) == {regen_exec_id: "outer-tool"}
-        assert len(executed_queries) == 3
-        assert "workflow_node_executions.id IN" in executed_queries[0][0]
-        assert executed_queries[0][1] == {regen_exec_id, "tenant", "run"}
-        assert "workflow_node_executions.node_execution_id IN" in executed_queries[1][0]
-        assert executed_queries[1][1] == {regen_exec_id, "tenant", "run"}
-        assert "workflow_node_executions.id IN" in executed_queries[2][0]
-        assert executed_queries[2][1] == {outer_tool_id, "tenant", "run"}
-
-        # Non-canonical UUID spellings never bind to the PostgreSQL UUID primary-key column.
-        executed_queries.clear()
-        assert repository.resolve_visible_node_ids(
-            tenant_id="tenant",
-            root_app_id="root-app",
-            workflow_run_id="run",
-            node_execution_ids=[
-                non_canonical_urn_exec_id,
-                non_canonical_hyphen_exec_id,
-                non_canonical_upper_exec_id,
-            ],
-        ) == {
-            non_canonical_urn_exec_id: "urn-approval",
-            non_canonical_hyphen_exec_id: "hyphen-approval",
-            non_canonical_upper_exec_id: "upper-approval",
-        }
+        assert (
+            repository.resolve_visible_node_ids(
+                tenant_id="tenant",
+                root_app_id="root-app",
+                workflow_run_id="run",
+                node_execution_ids=[missing_uuid],
+            )
+            == {}
+        )
         assert len(executed_queries) == 1
-        assert "workflow_node_executions.id IN" not in executed_queries[0][0]
-        assert "workflow_node_executions.node_execution_id IN" in executed_queries[0][0]
-        assert executed_queries[0][1] == {
-            non_canonical_urn_exec_id,
-            non_canonical_hyphen_exec_id,
-            non_canonical_upper_exec_id,
-            "tenant",
-            "run",
-        }
+        assert "workflow_node_executions.id IN" in executed_queries[0][0]
+        assert "workflow_node_executions.node_execution_id IN" not in executed_queries[0][0]
+        assert executed_queries[0][1] == {missing_uuid, "tenant", "run"}
+
+        # Non-canonical UUID spellings issue zero SQL queries and return empty.
+        executed_queries.clear()
+        assert (
+            repository.resolve_visible_node_ids(
+                tenant_id="tenant",
+                root_app_id="root-app",
+                workflow_run_id="run",
+                node_execution_ids=[
+                    f"urn:uuid:{direct_id}",
+                    "ab-cdef0112345678abcd1234567890ab",
+                    direct_id.upper(),
+                    "not-a-uuid",
+                ],
+            )
+            == {}
+        )
+        assert executed_queries == []
+
+        # Mid-chain triggered_from_workflow_id mismatch prunes on hop 1 without querying outer_tool_id.
+        executed_queries.clear()
+        assert (
+            repository.resolve_visible_node_ids(
+                tenant_id="tenant",
+                root_app_id="root-app",
+                workflow_run_id="run",
+                node_execution_ids=[mismatched_wf_child_id],
+            )
+            == {}
+        )
+        assert [params for _, params in executed_queries] == [
+            {mismatched_wf_child_id, "tenant", "run"},
+            {inner_tool_id, "tenant", "run"},
+        ]
 
         # Execution rows from another workflow_run_id are excluded.
         executed_queries.clear()
@@ -989,6 +958,8 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
             )
             == {}
         )
+        assert len(executed_queries) == 1
+        assert executed_queries[0][1] == {other_run_id, "tenant", "run"}
 
         # Self-cycle stops after a single PK lookup without re-querying.
         executed_queries.clear()
@@ -1005,111 +976,6 @@ def test_resolve_visible_node_ids_uses_targeted_hop_lookups_without_full_run_sca
         assert executed_queries[0][1] == {self_cycle_id, "tenant", "run"}
     finally:
         event.remove(engine, "before_cursor_execute", record_sql)
-
-
-def test_resolve_visible_node_ids_handles_id_and_node_execution_id_collision_deterministically(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    id_x = str(uuid4())
-    id_y = str(uuid4())
-    id_z = str(uuid4())
-    form_1_id = str(uuid4())
-    form_2_id = str(uuid4())
-
-    rows = (
-        # Tool A has PK=X, logical=Y; Tool B has PK=Z, logical=X.
-        (
-            id_x,
-            id_y,
-            "root-app",
-            "root-wf",
-            "tool-a",
-            "tool",
-            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-            None,
-            None,
-        ),
-        (
-            id_z,
-            id_x,
-            "root-app",
-            "root-wf",
-            "tool-b",
-            "tool",
-            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-            None,
-            None,
-        ),
-        (
-            form_1_id,
-            form_1_id,
-            "child-app",
-            "child-wf",
-            "approval-1",
-            "human-input",
-            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
-            "root-wf",
-            id_x,
-        ),
-        (
-            form_2_id,
-            form_2_id,
-            "child-app",
-            "child-wf",
-            "approval-2",
-            "human-input",
-            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
-            "root-wf",
-            id_z,
-        ),
-    )
-    with sqlite_session_factory.begin() as session:
-        for index, (
-            row_id,
-            exec_id,
-            app_id,
-            workflow_id,
-            node_id,
-            node_type,
-            origin,
-            parent_wf_id,
-            parent_exec_id,
-        ) in enumerate(rows, start=1):
-            session.add(
-                WorkflowNodeExecutionModel(
-                    id=row_id,
-                    tenant_id="tenant",
-                    app_id=app_id,
-                    workflow_id=workflow_id,
-                    workflow_run_id="run",
-                    node_execution_id=exec_id,
-                    node_id=node_id,
-                    node_type=node_type,
-                    title=node_id,
-                    index=index,
-                    triggered_from=origin,
-                    triggered_from_workflow_id=parent_wf_id,
-                    triggered_from_node_execution_id=parent_exec_id,
-                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                    created_by_role=CreatorUserRole.ACCOUNT,
-                    created_by="account",
-                )
-            )
-
-    repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
-    # Logical node_execution_id precedence must stay identical whether F1 is queried alone or batched with F2.
-    assert repository.resolve_visible_node_ids(
-        tenant_id="tenant",
-        root_app_id="root-app",
-        workflow_run_id="run",
-        node_execution_ids=[form_1_id],
-    ) == {form_1_id: "tool-b"}
-    assert repository.resolve_visible_node_ids(
-        tenant_id="tenant",
-        root_app_id="root-app",
-        workflow_run_id="run",
-        node_execution_ids=[form_1_id, form_2_id],
-    ) == {form_1_id: "tool-b", form_2_id: "tool-b"}
 
 
 def test_resolve_visible_node_ids_respects_max_walk_depth(

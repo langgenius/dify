@@ -42,7 +42,6 @@ _MIN_VISIBILITY_WALK_DEPTH = 32
 @dataclass(frozen=True, slots=True)
 class _ExecutionVisibilityLink:
     id: str
-    node_execution_id: str | None
     app_id: str
     workflow_id: str
     node_id: str
@@ -50,6 +49,14 @@ class _ExecutionVisibilityLink:
     triggered_from: WorkflowNodeExecutionTriggeredFrom
     triggered_from_workflow_id: str | None
     triggered_from_node_execution_id: str | None
+
+
+@dataclass(slots=True)
+class _VisibilityCursor:
+    requested_id: str
+    current_id: str
+    visited: set[str]
+    expected_workflow_id: str | None = None
 
 
 def _is_canonical_uuid(value: str) -> bool:
@@ -70,7 +77,6 @@ def _is_canonical_uuid(value: str) -> bool:
 def _visibility_link_select() -> Select[
     tuple[
         str,
-        str | None,
         str,
         str,
         str,
@@ -82,7 +88,6 @@ def _visibility_link_select() -> Select[
 ]:
     return select(
         WorkflowNodeExecutionModel.id,
-        WorkflowNodeExecutionModel.node_execution_id,
         WorkflowNodeExecutionModel.app_id,
         WorkflowNodeExecutionModel.workflow_id,
         WorkflowNodeExecutionModel.node_id,
@@ -273,106 +278,85 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
     ) -> dict[str, str]:
         """Map run-owned node execution IDs onto the caller's outermost visible node IDs.
 
-        Loads only the requested execution rows and walks parent ``triggered_from_node_execution_id``
-        links hop-by-hop via targeted primary-key lookups (with a ``node_execution_id`` fallback for
-        rows whose logical execution ID differs from ``id``), avoiding full-run scans and offloaded
-        payloads. Unresolved, depth-exceeded, or cyclic chains are omitted.
+        Walks parent ``triggered_from_node_execution_id`` links in lockstep via targeted
+        primary-key ``id IN (...)`` lookups (canonical lowercase UUIDs only), pruning invalid,
+        mismatched, cyclic, or depth-exceeded chains immediately without scanning the run or
+        loading offloaded payloads.
         """
-        requested_ids = tuple(dict.fromkeys(execution_id for execution_id in node_execution_ids if execution_id))
+        requested_ids = tuple(
+            dict.fromkeys(execution_id for execution_id in node_execution_ids if _is_canonical_uuid(execution_id))
+        )
         if not requested_ids:
             return {}
 
-        by_id: dict[str, _ExecutionVisibilityLink] = {}
-        by_node_execution_id: dict[str, _ExecutionVisibilityLink] = {}
+        links_by_id: dict[str, _ExecutionVisibilityLink] = {}
         queried_ids: set[str] = set()
-        expanded_row_ids: set[str] = set()
-        frontier: tuple[str, ...] = requested_ids
+        resolved: dict[str, str] = {}
+        cursors = [_VisibilityCursor(requested_id=req_id, current_id=req_id, visited=set()) for req_id in requested_ids]
         max_hops = max(dify_config.WORKFLOW_CALL_MAX_DEPTH, _MIN_VISIBILITY_WALK_DEPTH)
 
         with self._session_maker() as session:
             for hop in range(max_hops + 1):
                 to_query = tuple(
-                    execution_id
-                    for execution_id in frontier
-                    if execution_id not in queried_ids and execution_id not in by_node_execution_id
+                    dict.fromkeys(cursor.current_id for cursor in cursors if cursor.current_id not in queried_ids)
                 )
                 if to_query:
                     queried_ids.update(to_query)
-                    self._load_visibility_links(
+                    self._load_visibility_links_by_id(
                         session,
                         tenant_id=tenant_id,
                         workflow_run_id=workflow_run_id,
                         execution_ids=to_query,
-                        by_id=by_id,
-                        by_node_execution_id=by_node_execution_id,
+                        links_by_id=links_by_id,
                     )
-                if hop == max_hops:
-                    break
 
-                next_frontier: list[str] = []
-                for execution_id in frontier:
-                    link = by_node_execution_id.get(execution_id) or by_id.get(execution_id)
-                    if link is None or link.id in expanded_row_ids:
+                next_cursors: list[_VisibilityCursor] = []
+                for cursor in cursors:
+                    link = links_by_id.get(cursor.current_id)
+                    if link is None or link.id in cursor.visited:
                         continue
-                    expanded_row_ids.add(link.id)
+                    if hop > 0:
+                        if link.node_type != BuiltinNodeTypes.TOOL:
+                            continue
+                        if cursor.expected_workflow_id and link.workflow_id != cursor.expected_workflow_id:
+                            continue
+                    cursor.visited.add(link.id)
                     if link.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL:
+                        if link.app_id == root_app_id:
+                            resolved[cursor.requested_id] = link.node_id
                         continue
-                    if hop > 0 and link.node_type != BuiltinNodeTypes.TOOL:
+                    if hop == max_hops:
                         continue
                     parent_id = link.triggered_from_node_execution_id
-                    if not parent_id:
+                    if not parent_id or not _is_canonical_uuid(parent_id) or parent_id in cursor.visited:
                         continue
-                    if parent_id in by_node_execution_id:
-                        if by_node_execution_id[parent_id].id in expanded_row_ids:
-                            continue
-                    elif parent_id in queried_ids:
-                        parent_link = by_id.get(parent_id)
-                        if parent_link is None or parent_link.id in expanded_row_ids:
-                            continue
-                    next_frontier.append(parent_id)
-                frontier = tuple(dict.fromkeys(next_frontier))
-                if not frontier:
+                    cursor.current_id = parent_id
+                    cursor.expected_workflow_id = link.triggered_from_workflow_id
+                    next_cursors.append(cursor)
+
+                cursors = next_cursors
+                if not cursors:
                     break
 
-        resolved: dict[str, str] = {}
-        for execution_id in requested_ids:
-            current = by_node_execution_id.get(execution_id) or by_id.get(execution_id)
-            visited: set[str] = set()
-            while current is not None:
-                if current.id in visited:
-                    break
-                visited.add(current.id)
-                if current.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL:
-                    if current.app_id == root_app_id:
-                        resolved[execution_id] = current.node_id
-                    break
-                if len(visited) > max_hops:
-                    break
-                parent_id = current.triggered_from_node_execution_id
-                if not parent_id:
-                    break
-                parent = by_node_execution_id.get(parent_id) or by_id.get(parent_id)
-                if parent is None or parent.node_type != BuiltinNodeTypes.TOOL:
-                    break
-                if current.triggered_from_workflow_id and parent.workflow_id != current.triggered_from_workflow_id:
-                    break
-                current = parent
         return resolved
 
     @staticmethod
-    def _load_visibility_links(
+    def _load_visibility_links_by_id(
         session: Session,
         *,
         tenant_id: str,
         workflow_run_id: str,
         execution_ids: Sequence[str],
-        by_id: dict[str, _ExecutionVisibilityLink],
-        by_node_execution_id: dict[str, _ExecutionVisibilityLink],
+        links_by_id: dict[str, _ExecutionVisibilityLink],
     ) -> None:
-        def record(rows: Sequence[Any]) -> None:
+        for batch in batched(execution_ids, _VISIBILITY_LOOKUP_BATCH_SIZE, strict=False):
+            stmt = _visibility_link_select().where(
+                WorkflowNodeExecutionModel.id.in_(batch),
+                WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
+            )
             for (
                 row_id,
-                node_execution_id,
                 app_id,
                 workflow_id,
                 node_id,
@@ -380,10 +364,9 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
                 triggered_from,
                 triggered_from_workflow_id,
                 triggered_from_node_execution_id,
-            ) in rows:
-                link = _ExecutionVisibilityLink(
+            ) in session.execute(stmt).all():
+                links_by_id[row_id] = _ExecutionVisibilityLink(
                     id=row_id,
-                    node_execution_id=node_execution_id,
                     app_id=app_id,
                     workflow_id=workflow_id,
                     node_id=node_id,
@@ -392,31 +375,6 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
                     triggered_from_workflow_id=triggered_from_workflow_id,
                     triggered_from_node_execution_id=triggered_from_node_execution_id,
                 )
-                by_id[row_id] = link
-                if node_execution_id:
-                    by_node_execution_id[node_execution_id] = link
-
-        uuid_ids = [
-            execution_id
-            for execution_id in execution_ids
-            if execution_id not in by_id and _is_canonical_uuid(execution_id)
-        ]
-        for batch in batched(uuid_ids, _VISIBILITY_LOOKUP_BATCH_SIZE, strict=False):
-            stmt = _visibility_link_select().where(
-                WorkflowNodeExecutionModel.id.in_(batch),
-                WorkflowNodeExecutionModel.tenant_id == tenant_id,
-                WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
-            )
-            record(session.execute(stmt).all())
-
-        missing_ids = [execution_id for execution_id in execution_ids if execution_id not in by_node_execution_id]
-        for batch in batched(missing_ids, _VISIBILITY_LOOKUP_BATCH_SIZE, strict=False):
-            stmt = _visibility_link_select().where(
-                WorkflowNodeExecutionModel.tenant_id == tenant_id,
-                WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
-                WorkflowNodeExecutionModel.node_execution_id.in_(batch),
-            )
-            record(session.execute(stmt).all())
 
     @override
     def get_workflow_tool_executions(
