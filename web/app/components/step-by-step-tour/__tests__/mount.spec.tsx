@@ -1231,11 +1231,9 @@ describe('StepByStepTourMount', () => {
       ).toBeInTheDocument()
       // A blocked step traps focus in the coachmark and hides the page behind it.
       expect(screen.queryByRole('button', { name: /^Get to know Dify/ })).not.toBeInTheDocument()
-      const [minimizedTourButton] = screen.getAllByRole('button', {
-        name: /^Get to know Dify/,
-        hidden: true,
-      })
+      const minimizedTourButton = screen.getByText('Get to know Dify').closest('button')
       expect(minimizedTourButton).toBeInTheDocument()
+      expect(minimizedTourButton?.closest('[aria-hidden="true"]')).not.toBeNull()
       expect(screen.getByText('1 of 6')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Skip tour' })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: 'Learn more' })).not.toBeInTheDocument()
