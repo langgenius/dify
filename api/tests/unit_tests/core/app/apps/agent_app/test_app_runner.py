@@ -2391,3 +2391,159 @@ def test_preview_merges_thinking_and_replaces_fragmented_tool_input_on_the_same_
     assert activity.tool_name == "search"
     assert activity.status == "succeeded"
     assert activity.call_limit is None
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_fragmented_tool_name_deltas_assemble_name_and_resolve_prepared_label(
+    sqlite_session: Session,
+) -> None:
+    queue = _FakeQueueManager()
+    labels = {"search": I18nObject(en_US="Search Docs", zh_Hans="搜索文档").to_dict()}
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels
+    )
+
+    for name_delta, args_delta in (("sea", '{"que'), ("rch", 'ry":"rag"}')):
+        _deliver_activity_event(
+            recorder,
+            PydanticAIStreamRunEvent(
+                run_id=_ACTIVITY_RUN_ID,
+                data=PartDeltaEvent(
+                    index=0,
+                    delta=ToolCallPartDelta(tool_name_delta=name_delta, args_delta=args_delta, tool_call_id="frag-1"),
+                ),
+            ),
+        )
+
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].tool == "search"
+    assert rows[0].tool_labels["search"]["en_US"] == "Search Docs"
+    assert rows[0].tool_labels["search"]["zh_Hans"] == "搜索文档"
+    assert rows[0].tool_input == '{"query":"rag"}'
+    activity = _stored_activity(rows[0])
+    assert activity.tool_name == "search"
+    assert activity.status == "started"
+
+    _finish_activity(recorder, _activity_terminal("cancelled", "frag-1"))
+    cancelled = _stored_activity(_thought_rows(sqlite_session)[0])
+    assert cancelled.tool_name == "search"
+    assert cancelled.status == "cancelled"
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_idless_fragmented_tool_name_deltas_match_result_without_orphan_row(
+    sqlite_session: Session,
+) -> None:
+    queue = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
+
+    for name_delta, args_delta in (("sea", '{"q":'), ("rch", '"rag"}')):
+        recorder.handle_stream_event(
+            AgentBackendStreamInternalEvent(
+                run_id=_ACTIVITY_RUN_ID,
+                data={
+                    "event_kind": "part_delta",
+                    "index": 0,
+                    "delta": {
+                        "part_delta_kind": "tool_call",
+                        "tool_name_delta": name_delta,
+                        "args_delta": args_delta,
+                    },
+                },
+            )
+        )
+
+    recorder.handle_stream_event(
+        AgentBackendStreamInternalEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data={
+                "event_kind": "function_tool_result",
+                "part": {
+                    "part_kind": "tool-return",
+                    "tool_name": "search",
+                    "content": "matched result",
+                },
+            },
+        )
+    )
+
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].tool == "search"
+    assert rows[0].tool_input == '{"q":"rag"}'
+    assert rows[0].observation == "matched result"
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_tool_call_part_start_and_deltas_keep_monotonic_status_and_ignore_replays_while_running(
+    sqlite_session: Session,
+) -> None:
+    queue = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
+    start_event = PydanticAIStreamRunEvent(
+        run_id=_ACTIVITY_RUN_ID,
+        data=PartStartEvent(
+            index=0,
+            part=ToolCallPart(tool_name="search", args='{"query":', tool_call_id="stream-1"),
+        ),
+    )
+    delta_event = PydanticAIStreamRunEvent(
+        run_id=_ACTIVITY_RUN_ID,
+        data=PartDeltaEvent(
+            index=0,
+            delta=ToolCallPartDelta(args_delta=' "rag"}', tool_call_id="stream-1"),
+        ),
+    )
+    call_event = PydanticAIStreamRunEvent(
+        run_id=_ACTIVITY_RUN_ID,
+        data=FunctionToolCallEvent(
+            part=ToolCallPart(tool_name="search", args={"query": "rag"}, tool_call_id="stream-1")
+        ),
+    )
+
+    _deliver_activity_event(recorder, start_event)
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert _stored_activity(rows[0]).status == "started"
+    assert rows[0].tool_input == '{"query":'
+
+    _deliver_activity_event(recorder, delta_event)
+    rows = _thought_rows(sqlite_session)
+    assert _stored_activity(rows[0]).status == "started"
+    assert rows[0].tool_input == '{"query": "rag"}'
+
+    _deliver_activity_event(recorder, call_event)
+    rows = _thought_rows(sqlite_session)
+    assert _stored_activity(rows[0]).status == "running"
+    running_snapshot = (rows[0].tool, rows[0].tool_input, rows[0].tool_meta_str)
+    event_count_while_running = len(queue.events)
+
+    _deliver_activity_event(recorder, start_event)
+    _deliver_activity_event(recorder, delta_event)
+    replayed = _thought_rows(sqlite_session)
+    assert len(replayed) == 1
+    assert (replayed[0].tool, replayed[0].tool_input, replayed[0].tool_meta_str) == running_snapshot
+    assert len(queue.events) == event_count_while_running
+
+    recorder.handle_stream_event(
+        AgentBackendStreamInternalEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data={
+                "event_kind": "part_start",
+                "index": 1,
+                "part": {
+                    "part_kind": "builtin-tool-call",
+                    "tool_name": "web_search",
+                    "args": {"q": "dify"},
+                    "tool_call_id": "builtin-1",
+                },
+            },
+        )
+    )
+    builtin_row = _thought_rows(sqlite_session)[1]
+    assert _stored_activity(builtin_row).status == "running"
