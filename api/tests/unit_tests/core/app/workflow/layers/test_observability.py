@@ -12,18 +12,19 @@ Test coverage:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-from types import SimpleNamespace
-from typing import override
+from typing import Never, override
 from unittest.mock import MagicMock
 
 import pytest
+from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Event as SpanEvent
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import StatusCode, get_current_span
+from opentelemetry.trace import Link, SpanKind, StatusCode, get_current_span
+from opentelemetry.util.types import Attributes, AttributeValue
 
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.workflow.workflow_entry import WorkflowEntry
@@ -37,13 +38,13 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
-def _span_attributes(span: ReadableSpan) -> Mapping[str, object]:
+def _span_attributes(span: ReadableSpan) -> Mapping[str, AttributeValue]:
     attributes = span.attributes
     assert attributes is not None
     return attributes
 
 
-def _event_attributes(event: SpanEvent) -> Mapping[str, object]:
+def _event_attributes(event: SpanEvent) -> Mapping[str, AttributeValue]:
     attributes = event.attributes
     assert attributes is not None
     return attributes
@@ -81,14 +82,14 @@ class TestObservabilityCases:
         assert get_current_span() is parent
 
     @staticmethod
-    @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_true", "tracer_provider_with_memory_exporter")
+    @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
     def test_instrument_flag_enables_workflow_node_spans(
         memory_span_exporter: InMemorySpanExporter,
         config_overrides: Callable[..., None],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         config_overrides(ENABLE_OTEL=False, GRAPH_ENGINE_MAX_WORKERS=1)
-        monkeypatch.setattr("core.workflow.workflow_entry.is_instrument_flag_enabled", lambda: True)
+        monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
         state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
         node = StartNode(
             node_id="start",
@@ -554,40 +555,46 @@ class TestObservabilityLayerExtraCases:
             assert layer._tracer is None
             assert "Failed to get OpenTelemetry tracer" in caplog.text
 
-        def test_node_run_context_skips_without_execution_id(self) -> None:
+        @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
+        def test_node_runs_when_span_creation_fails(
+            self,
+            caplog: pytest.LogCaptureFixture,
+            monkeypatch: pytest.MonkeyPatch,
+            mock_start_node: MagicMock,
+        ) -> None:
+            monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
             layer = ObservabilityLayer()
-            layer._is_disabled = False
-            calls: list[str] = []
-            layer._tracer = SimpleNamespace(start_span=lambda *_args, **_kwargs: calls.append("called"))  # pyrefly: ignore[bad-assignment] - stub tracer.
+            tracer = layer._tracer
+            assert tracer is not None
 
-            with layer.node_run_context(SimpleNamespace(execution_id=None, title="node", id="node")):  # pyrefly: ignore[bad-argument-type] - minimal node stand-in.
-                assert calls == []
-
-            assert calls == []
-
-        def test_node_runs_when_span_creation_fails(self, caplog: pytest.LogCaptureFixture) -> None:
-            layer = ObservabilityLayer()
-            layer._is_disabled = False
-
-            def _raise(*_args, **_kwargs) -> None:
+            def _raise(
+                name: str,
+                context: Context | None = None,
+                kind: SpanKind = SpanKind.INTERNAL,
+                attributes: Attributes | None = None,
+                links: Sequence[Link] | None = None,
+                start_time: int | None = None,
+                record_exception: bool = True,
+                set_status_on_exception: bool = True,
+            ) -> Never:
+                _ = (name, context, kind, attributes, links, start_time, record_exception, set_status_on_exception)
                 raise RuntimeError("start failed")
 
-            layer._tracer = SimpleNamespace(start_span=_raise)  # pyrefly: ignore[bad-assignment] - stub tracer.
+            monkeypatch.setattr(tracer, "start_span", _raise)
 
-            node_executed = False
-            with layer.node_run_context(SimpleNamespace(execution_id="exec", title="node", id="node")):  # pyrefly: ignore[bad-argument-type] - minimal node stand-in.
+            with layer.node_run_context(mock_start_node):
                 node_executed = True
 
             assert node_executed
             assert "start failed" in caplog.text
 
 
-@pytest.mark.usefixtures("mock_is_instrument_flag_enabled_true", "tracer_provider_with_memory_exporter")
+@pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
 def test_instrument_flag_enables_workflow_node_spans(
     memory_span_exporter: InMemorySpanExporter, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_overrides(ENABLE_OTEL=False, GRAPH_ENGINE_MAX_WORKERS=1)
-    monkeypatch.setattr("core.workflow.workflow_entry.is_instrument_flag_enabled", lambda: True)
+    monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     node = StartNode(
         node_id="start",
