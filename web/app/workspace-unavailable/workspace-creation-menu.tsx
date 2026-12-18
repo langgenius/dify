@@ -152,7 +152,7 @@ export function WorkspaceCreationMenu({
                     disabled={submitting}
                   />
                 </DialogHeader>
-                <div className="min-h-0 overflow-y-auto px-6 pt-2">
+                <div className="min-h-0 overflow-y-auto px-6 pt-2 pb-0.5">
                   <Field name="name" className="gap-2">
                     <FieldLabel className="flex min-h-6 items-center gap-1 py-0 system-md-medium">
                       {nameLabel}
