@@ -70,6 +70,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       }),
       'enterprise.appDeploy.deploymentService.getWorkflowDeploymentOptions': async () => ({
         credential_slots: [],
+        trigger_subscription_slots: [],
         environment_variable_groups: [],
       }),
       'workspaces.current.tools.builtin.get': async () => [],

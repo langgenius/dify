@@ -56,13 +56,13 @@ export const EnvironmentVariablesSection = memo(
   ({
     environmentVariableGroups,
     getEnvironmentVariableSelection,
-    hasCredentialSlots,
+    hasPreviousSection,
     horizontalPaddingClassName,
     setEnvironmentVariableSelection,
   }: {
     environmentVariableGroups: EnvironmentVariableGroup[]
     getEnvironmentVariableSelection: DeploymentConfigurationValuesController['getEnvironmentVariableSelection']
-    hasCredentialSlots: boolean
+    hasPreviousSection: boolean
     horizontalPaddingClassName: string
     setEnvironmentVariableSelection: DeploymentConfigurationValuesController['setEnvironmentVariableSelection']
   }) => {
@@ -77,7 +77,7 @@ export const EnvironmentVariablesSection = memo(
       <section
         className={cn(
           'flex flex-col gap-4 py-4',
-          hasCredentialSlots && 'border-t border-divider-regular',
+          hasPreviousSection && 'border-t border-divider-regular',
           horizontalPaddingClassName,
         )}
       >

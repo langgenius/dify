@@ -2,7 +2,7 @@
 
 import type { EnvVarValueSource } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { LLMEnvironmentVariableValue } from '@/app/components/workflow/types'
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 export type EnvironmentVariableSelection = {
   customValue: string | LLMEnvironmentVariableValue
@@ -11,6 +11,7 @@ export type EnvironmentVariableSelection = {
 
 export type DeploymentConfigurationValues = {
   credentials: Record<string, string>
+  triggerSubscriptions?: Record<string, string>
   environmentVariables: Record<string, EnvironmentVariableSelection>
 }
 
@@ -21,7 +22,9 @@ export type DeploymentConfigurationValuesController = {
     key: string,
   ) => EnvironmentVariableSelection | undefined
   getValues: () => DeploymentConfigurationValues
+  triggerSubscriptions: Record<string, string>
   setCredential: (key: string, value: string) => void
+  setTriggerSubscription: (nodeId: string, value: string) => void
   setEnvironmentVariableSelection: (
     workflowId: string,
     key: string,
@@ -45,7 +48,11 @@ export function useDeploymentConfigurationValues() {
       valuesRef.current.environmentVariables[environmentVariableSelectionKey(workflowId, key)],
     [],
   )
-  const getValues = useCallback(() => valuesRef.current, [])
+  const [triggerSubscriptions, setTriggerSubscriptions] = useState<Record<string, string>>({})
+  const getValues = useCallback(
+    () => ({ ...valuesRef.current, triggerSubscriptions }),
+    [triggerSubscriptions],
+  )
   const setCredential = useCallback((key: string, value: string) => {
     const current = valuesRef.current
     if (current.credentials[key] === value) return
@@ -57,6 +64,9 @@ export function useDeploymentConfigurationValues() {
         [key]: value,
       },
     }
+  }, [])
+  const setTriggerSubscription = useCallback((nodeId: string, value: string) => {
+    setTriggerSubscriptions((current) => ({ ...current, [nodeId]: value }))
   }, [])
   const setEnvironmentVariableSelection = useCallback(
     (workflowId: string, key: string, value: EnvironmentVariableSelection) => {
@@ -76,7 +86,9 @@ export function useDeploymentConfigurationValues() {
     getCredential,
     getEnvironmentVariableSelection,
     getValues,
+    triggerSubscriptions,
     setCredential,
+    setTriggerSubscription,
     setEnvironmentVariableSelection,
   } satisfies DeploymentConfigurationValuesController
 }

@@ -229,6 +229,7 @@ function createFlowQueryClient(environmentId: string, environmentInUse = false) 
     queryClient.setQueryDefaults(deploymentOptionsQuery.queryKey, { staleTime: Infinity })
     queryClient.setQueryData(deploymentOptionsQuery.queryKey, {
       credential_slots: [],
+      trigger_subscription_slots: [],
       environment_variable_groups: [],
     })
   })
@@ -724,6 +725,7 @@ describe('PublisherEnvironmentFlow', () => {
       )
     view.queryClient.setQueryData(deploymentOptionsQuery.queryKey, {
       credential_slots: [],
+      trigger_subscription_slots: [],
       environment_variable_groups: [
         {
           environment_variable_slots: [

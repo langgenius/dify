@@ -104,8 +104,11 @@ def test_plugin_target_rejects_invalid_admission_epoch(target, invalid_epoch):
         service.PluginTarget.model_validate(candidate)
 
 
-def test_current_plugin_version_and_subscription_owner_are_used(monkeypatch, payload, target):
-    subscription = SimpleNamespace(provider_id="provider", user_id="owner")
+@pytest.mark.parametrize(("subscription_id", "owner"), [("subscription", "owner"), ("other", "second-owner")])
+def test_current_plugin_version_and_subscription_owner_are_used(monkeypatch, payload, target, subscription_id, owner):
+    """For each matching dispatch, prepare the selected subscription and invoke as its stored owner."""
+    payload["subscription_id"] = target["node"]["subscription_id"] = subscription_id
+    subscription = SimpleNamespace(provider_id="provider", user_id=owner)
     triggers = SimpleNamespace(subscriptions=Mock(), events=Mock())
     triggers.subscriptions.get_for_execution.return_value = subscription
     triggers.events.prepare.return_value = SimpleNamespace(
@@ -115,18 +118,35 @@ def test_current_plugin_version_and_subscription_owner_are_used(monkeypatch, pay
     monkeypatch.setattr(service, "application_services", lambda: SimpleNamespace(triggers=triggers))
     result = service.invoke_target(PluginTriggerDispatchData.model_validate(payload), service.PluginTarget(**target))
     assert result["variables"] == {"ok": True}
-    triggers.subscriptions.get_for_execution.assert_called_once_with(tenant_id="tenant", subscription_id="subscription")
-    assert triggers.events.invoke.call_args.kwargs["user_id"] == "owner"
+    triggers.subscriptions.get_for_execution.assert_called_once_with(
+        tenant_id="tenant", subscription_id=subscription_id
+    )
+    assert triggers.events.prepare.call_args.kwargs["subscription"] is subscription
+    assert triggers.events.invoke.call_args.kwargs["user_id"] == owner
     assert triggers.events.invoke.call_args.kwargs["node_data"].event_parameters["filter"].value == "deployed"
 
 
-def test_mismatched_identity_never_loads_credentials(monkeypatch, payload, target):
+@pytest.mark.parametrize("field", ["subscription_id", "provider_id", "event_name"])
+def test_mismatched_identity_never_loads_credentials(monkeypatch, payload, target, field):
+    """Reject a node outside the admitted dispatch before loading subscriptions."""
     load = Mock()
     monkeypatch.setattr(service, "application_services", load)
-    target["node"]["subscription_id"] = "other"
+    target["node"][field] = "other"
     with pytest.raises(ValueError, match="does not match"):
         service.invoke_target(PluginTriggerDispatchData.model_validate(payload), service.PluginTarget(**target))
     load.assert_not_called()
+
+
+@pytest.mark.parametrize("subscription", [None, SimpleNamespace(provider_id="different")])
+def test_missing_or_changed_subscription_rejects_execution(monkeypatch, payload, target, subscription):
+    """A matching node cannot execute after its subscription disappears or changes providers."""
+    triggers = SimpleNamespace(subscriptions=Mock(), events=Mock())
+    triggers.subscriptions.get_for_execution.return_value = subscription
+    monkeypatch.setattr(service, "application_services", lambda: SimpleNamespace(triggers=triggers))
+    with pytest.raises(ValueError, match="Subscription not found"):
+        service.invoke_target(PluginTriggerDispatchData.model_validate(payload), service.PluginTarget(**target))
+    triggers.events.prepare.assert_not_called()
+    triggers.events.invoke.assert_not_called()
 
 
 @pytest.mark.parametrize("task", [tasks.dispatch_deployed_triggers, tasks.submit_deployed_trigger_result])

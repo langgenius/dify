@@ -8,13 +8,86 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.inner_api.app.trigger_native import NativeTriggerStates
+from controllers.inner_api.app.trigger_native import DeploymentSubscriptions, NativeTriggerStates
 from core.plugin.entities.plugin_daemon import CredentialType
-from models.enums import AppTriggerStatus, AppTriggerType
+from extensions.application_services.app import AppServices
+from models.account import Account, Tenant, TenantAccountJoin
+from models.credential_permission import CredentialPermission
+from models.credential_permission import CredentialType as PermissionType
+from models.enums import AppTriggerStatus, AppTriggerType, PermissionEnum
 from models.model import App, AppMode
 from models.trigger import AppTrigger, TriggerSubscription
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from services.app.trigger_native import NativeTriggerNode, NativeTriggerState
+
+
+def test_deployment_subscription_choices(
+    app: Flask, app_services: AppServices, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An admitted normal member sees only current visible labels, never secrets or another tenant's choices."""
+    tenant, other = Tenant(name="workspace"), Tenant(name="other")
+    actor = Account(name="member", email="member@example.com")
+    member = TenantAccountJoin(tenant_id=tenant.id, account_id=actor.id)
+    workflow = App(tenant_id=tenant.id, name="app", mode=AppMode.WORKFLOW, enable_site=False, enable_api=False)
+    foreign = App(tenant_id=other.id, name="other", mode=AppMode.WORKFLOW, enable_site=False, enable_api=False)
+    sqlite_session.add_all([tenant, other, actor, member, workflow, foreign])
+
+    def subscription(name: str, visibility: PermissionEnum) -> TriggerSubscription:
+        """Stage one provider subscription with private material for the response allowlist check."""
+        row = TriggerSubscription(
+            name=name,
+            tenant_id=tenant.id,
+            user_id=str(uuid4()),
+            provider_id="provider",
+            endpoint_id=str(uuid4()),
+            parameters={"key": "private"},
+            properties={},
+            credentials={"token": "private"},
+            credential_type=CredentialType.API_KEY,
+            visibility=visibility,
+        )
+        sqlite_session.add(row)
+        return row
+
+    own = subscription("mine", PermissionEnum.ONLY_ME)
+    own.user_id = actor.id
+    subscription("private", PermissionEnum.ONLY_ME)
+    team = subscription("team", PermissionEnum.ALL_TEAM)
+    subscription("foreign", PermissionEnum.ALL_TEAM).tenant_id = other.id
+    subscription("unrequested", PermissionEnum.ALL_TEAM).provider_id = "unrequested"
+    shared = subscription("shared", PermissionEnum.PARTIAL_TEAM)
+    shared.provider_id = "second"
+    grant = CredentialPermission(
+        tenant_id=tenant.id,
+        account_id=actor.id,
+        credential_id=shared.id,
+        credential_type=PermissionType.TRIGGER_SUBSCRIPTION,
+    )
+    sqlite_session.add(grant)
+    sqlite_session.commit()
+    monkeypatch.setattr(
+        "controllers.inner_api.app.trigger_native.application_services", lambda: SimpleNamespace(apps=app_services)
+    )
+    payload = {"tenant_id": tenant.id, "account_id": actor.id, "provider_ids": ["provider", "second", "provider"]}
+    post = inspect.unwrap(DeploymentSubscriptions.post)
+    with app.test_request_context(json=payload):
+        assert post(DeploymentSubscriptions(), UUID(workflow.id)) == {
+            "data": [
+                {"provider_id": "provider", "subscription_id": own.id, "display_name": "mine"},
+                {"provider_id": "provider", "subscription_id": team.id, "display_name": "team"},
+                {"provider_id": "second", "subscription_id": shared.id, "display_name": "shared"},
+            ]
+        }
+        assert post(DeploymentSubscriptions(), UUID(foreign.id)) == {"data": []}
+        grant.has_permission = False
+        sqlite_session.commit()
+        assert [row["subscription_id"] for row in post(DeploymentSubscriptions(), UUID(workflow.id))["data"]] == [
+            own.id,
+            team.id,
+        ]
+        sqlite_session.delete(member)
+        sqlite_session.commit()
+        assert post(DeploymentSubscriptions(), UUID(workflow.id)) == {"data": []}
 
 
 def test_native_endpoint_preserves_null_and_passes_exact_nodes(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

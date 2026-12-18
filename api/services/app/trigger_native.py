@@ -1,6 +1,13 @@
-"""Plain records for enterprise's informational native trigger state query."""
+"""Read-only trigger records for enterprise deployments."""
 
 from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class DeploymentSubscription:
+    provider_id: str
+    subscription_id: str
+    display_name: str
 
 
 @dataclass(frozen=True, slots=True)

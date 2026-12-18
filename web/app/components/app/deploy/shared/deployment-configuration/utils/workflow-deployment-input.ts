@@ -2,6 +2,7 @@ import type {
   CredentialSlot,
   EnvironmentVariableSlot,
   GetWorkflowDeploymentOptionsResponse,
+  TriggerSubscriptionSlot,
   WorkflowDeploymentInput,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentConfigurationValues } from '../use-deployment-configuration-values'
@@ -48,6 +49,18 @@ function selectedCredentialId(
 
   return slot.candidates.some((candidate) => candidate.credential_id === credentialId)
     ? credentialId
+    : undefined
+}
+
+export function selectedSubscriptionId(
+  slot: TriggerSubscriptionSlot,
+  selections: DeploymentConfigurationValues['triggerSubscriptions'],
+) {
+  const selected = selections?.[slot.node_id]
+  const id = selected ?? slot.last_deployed_subscription_id
+  if (id && slot.candidates.some((candidate) => candidate.subscription_id === id)) return id
+  return selected === undefined && slot.candidates.length === 1
+    ? slot.candidates[0]?.subscription_id
     : undefined
 }
 
@@ -107,6 +120,15 @@ export function findInvalidDeploymentCredential(
   credentials: DeploymentConfigurationValues['credentials'],
 ) {
   return deploymentOptions.credential_slots.find((slot) => !selectedCredentialId(slot, credentials))
+}
+
+export function findInvalidDeploymentTriggerSubscription(
+  deploymentOptions: GetWorkflowDeploymentOptionsResponse,
+  triggerSubscriptions: DeploymentConfigurationValues['triggerSubscriptions'],
+) {
+  return (deploymentOptions.trigger_subscription_slots ?? []).find(
+    (slot) => !selectedSubscriptionId(slot, triggerSubscriptions),
+  )
 }
 
 function selectedEnvironmentVariableValue(
@@ -218,6 +240,14 @@ export function workflowDeploymentInput(
     })
   }
 
+  const triggerSubscriptions: NonNullable<WorkflowDeploymentInput['trigger_subscriptions']> = []
+  for (const slot of deploymentOptions.trigger_subscription_slots ?? []) {
+    const subscriptionId = selectedSubscriptionId(slot, values.triggerSubscriptions)
+    if (!subscriptionId) return
+
+    triggerSubscriptions.push({ node_id: slot.node_id, subscription_id: subscriptionId })
+  }
+
   const environmentVariableGroups: WorkflowDeploymentInput['environment_variable_groups'] = []
 
   for (const group of deploymentOptions.environment_variable_groups) {
@@ -246,6 +276,7 @@ export function workflowDeploymentInput(
 
   return {
     credentials,
+    ...(triggerSubscriptions.length ? { trigger_subscriptions: triggerSubscriptions } : {}),
     environment_variable_groups: environmentVariableGroups,
   }
 }

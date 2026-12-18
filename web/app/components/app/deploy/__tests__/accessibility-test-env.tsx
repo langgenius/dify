@@ -62,6 +62,7 @@ export const deployment: EnvironmentDeployment = {
   },
 }
 const options: GetWorkflowDeploymentOptionsResponse = {
+  trigger_subscription_slots: [],
   credential_slots: [
     {
       provider_id: 'deepseek',

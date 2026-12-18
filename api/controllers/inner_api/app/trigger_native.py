@@ -1,5 +1,6 @@
-"""Read-only native trigger state for exact enterprise deployment nodes."""
+"""Read-only trigger state and subscription choices for enterprise deployments."""
 
+from typing import Annotated
 from uuid import UUID
 
 from flask_restx import Resource
@@ -36,8 +37,45 @@ class NativeTriggerStatesResponse(ResponseModel):
     data: dict[str, NativeTriggerStateResponse]
 
 
-register_schema_models(inner_api_ns, NativeTriggerStatesPayload)
-register_response_schema_models(inner_api_ns, NativeTriggerStatesResponse)
+class DeploymentSubscriptionsPayload(BaseModel):
+    tenant_id: UUID
+    account_id: UUID
+    provider_ids: list[Annotated[str, Field(min_length=1, max_length=255)]] = Field(max_length=1000)
+
+
+class DeploymentSubscriptionResponse(ResponseModel):
+    provider_id: str
+    subscription_id: str
+    display_name: str
+
+
+class DeploymentSubscriptionsResponse(ResponseModel):
+    data: list[DeploymentSubscriptionResponse]
+
+
+register_schema_models(inner_api_ns, NativeTriggerStatesPayload, DeploymentSubscriptionsPayload)
+register_response_schema_models(inner_api_ns, NativeTriggerStatesResponse, DeploymentSubscriptionsResponse)
+
+
+@inner_api_ns.route("/enterprise/apps/<uuid:app_id>/trigger-subscriptions")
+class DeploymentSubscriptions(Resource):
+    @setup_required
+    @enterprise_inner_api_only
+    @inner_api_ns.expect(inner_api_ns.models[DeploymentSubscriptionsPayload.__name__])
+    @inner_api_ns.response(200, "Success", inner_api_ns.models[DeploymentSubscriptionsResponse.__name__])
+    def post(self, app_id: UUID):
+        """Return only visible deployment choices for the admitted actor; reject malformed requests before reads."""
+        try:
+            payload = DeploymentSubscriptionsPayload.model_validate(inner_api_ns.payload or {})
+        except ValidationError as exc:
+            raise BadRequest("Invalid deployment subscription request") from exc
+        choices = application_services().apps.enterprise.deployment_subscriptions(
+            tenant_id=str(payload.tenant_id),
+            app_id=str(app_id),
+            account_id=str(payload.account_id),
+            provider_ids=payload.provider_ids,
+        )
+        return DeploymentSubscriptionsResponse.model_validate({"data": choices}).model_dump(mode="json")
 
 
 @inner_api_ns.route("/enterprise/apps/<uuid:app_id>/trigger-states")

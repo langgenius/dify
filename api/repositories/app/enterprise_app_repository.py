@@ -9,6 +9,7 @@ repository that can serve them.
 
 from collections.abc import Sequence
 from datetime import datetime
+from itertools import starmap
 from typing import override
 
 import sqlalchemy as sa
@@ -22,6 +23,7 @@ from libs.helper import escape_like_pattern
 from libs.pagination import PaginatedResult, clamp_pagination
 from libs.url_utils import normalize_api_base_url
 from models import Account, Tenant
+from models.account import AccountStatus, TenantAccountJoin, TenantStatus
 from models.agent import (
     AGENT_APP_VERSION_OPERATIONS,
     APP_BACKED_AGENT_SOURCES,
@@ -33,10 +35,12 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
+from models.credential_permission import CredentialType
 from models.enums import ApiTokenType, AppStatus, AppTriggerType, InvokeFrom, MessageStatus
 from models.model import ApiToken, App, AppMCPServer, AppMode, Message, Site
 from models.trigger import AppTrigger, TriggerSubscription, WorkflowWebhookTrigger
 from models.workflow import Workflow
+from repositories.credentials.query_repository import apply_credential_visibility_filter_for_actor
 from services.app.enterprise_app_service import (
     WORKFLOW_APP_MODES,
     EnterpriseAppApi,
@@ -52,7 +56,7 @@ from services.app.enterprise_app_service import (
     EnterpriseAppSummary,
     EnterpriseAppTrigger,
 )
-from services.app.trigger_native import NativeTriggerNode, NativeTriggerState
+from services.app.trigger_native import DeploymentSubscription, NativeTriggerNode, NativeTriggerState
 from services.entities.app_entities import RECENT_APP_MODES
 
 # App modes a Studio user can open from the app list.
@@ -138,6 +142,41 @@ def _summary(row: sa.Row[_SummaryRow]) -> EnterpriseAppSummary:
 
 
 class EnterpriseAppRepository(EnterpriseAppStore):
+    @override
+    def deployment_subscriptions(
+        self, *, tenant_id: str, app_id: str, account_id: str, provider_ids: Sequence[str]
+    ) -> list[DeploymentSubscription]:
+        """Read only IDs and names for requested providers; absent ownership or active membership yields no rows."""
+        if not provider_ids:
+            return []
+        query = (
+            sa.select(TriggerSubscription.provider_id, TriggerSubscription.id, TriggerSubscription.name)
+            .join(App, App.tenant_id == TriggerSubscription.tenant_id)
+            .join(Tenant, Tenant.id == App.tenant_id)
+            .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
+            .join(Account, Account.id == TenantAccountJoin.account_id)
+            .where(
+                TriggerSubscription.tenant_id == tenant_id,
+                TriggerSubscription.provider_id.in_(provider_ids),
+                App.id == app_id,
+                Tenant.status == TenantStatus.NORMAL,
+                Account.id == account_id,
+                Account.status == AccountStatus.ACTIVE,
+            )
+            .order_by(TriggerSubscription.provider_id, TriggerSubscription.name, TriggerSubscription.id)
+        )
+        visible = apply_credential_visibility_filter_for_actor(
+            query,
+            tenant_id=tenant_id,
+            actor_id=account_id,
+            model_id_column=TriggerSubscription.id,
+            model_user_id_column=TriggerSubscription.user_id,
+            model_visibility_column=TriggerSubscription.visibility,
+            credential_type=CredentialType.TRIGGER_SUBSCRIPTION,
+        )
+        with self._session_factory() as session:
+            return list(starmap(DeploymentSubscription, session.execute(visible).tuples()))
+
     def native_trigger_states(
         self, tenant_id: str, app_id: str, nodes: Sequence[NativeTriggerNode]
     ) -> dict[str, NativeTriggerState]:

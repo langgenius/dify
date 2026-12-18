@@ -2260,7 +2260,8 @@
       "dify.enterprise.api.appdeploy.v1.GetWorkflowDeploymentOptionsResponse": {
         "required": [
           "environment_variable_groups",
-          "credential_slots"
+          "credential_slots",
+          "trigger_subscription_slots"
         ],
         "type": "object",
         "properties": {
@@ -2274,6 +2275,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.CredentialSlot"
+            }
+          },
+          "trigger_subscription_slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.TriggerSubscriptionSlot"
             }
           }
         }
@@ -2497,6 +2504,58 @@
           }
         }
       },
+      "dify.enterprise.api.appdeploy.v1.TriggerSubscriptionSlot": {
+        "required": [
+          "node_id",
+          "provider_id",
+          "provider_name",
+          "event_name",
+          "title",
+          "candidates"
+        ],
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "event_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.TriggerSubscriptionCandidate"
+            }
+          },
+          "last_deployed_subscription_id": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.TriggerSubscriptionCandidate": {
+        "required": [
+          "subscription_id",
+          "display_name"
+        ],
+        "type": "object",
+        "properties": {
+          "subscription_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        }
+      },
       "dify.enterprise.api.appdeploy.v1.WorkflowDeploymentInput": {
         "required": [
           "environment_variable_groups"
@@ -2513,6 +2572,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.CredentialSelectionInput"
+            }
+          },
+          "trigger_subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.TriggerSubscriptionSelectionInput"
             }
           }
         }
@@ -2578,6 +2643,21 @@
             "$ref": "#/components/schemas/PluginCategory"
           },
           "credential_id": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.TriggerSubscriptionSelectionInput": {
+        "required": [
+          "node_id",
+          "subscription_id"
+        ],
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "subscription_id": {
             "type": "string"
           }
         }

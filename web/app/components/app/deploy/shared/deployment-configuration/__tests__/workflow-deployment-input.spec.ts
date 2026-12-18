@@ -14,6 +14,7 @@ import {
 
 const deploymentOptions: GetWorkflowDeploymentOptionsResponse = {
   credential_slots: [],
+  trigger_subscription_slots: [],
   environment_variable_groups: [
     {
       environment_variable_slots: [
@@ -293,6 +294,7 @@ describe('workflowDeploymentInput', () => {
       }
       const options: GetWorkflowDeploymentOptionsResponse = {
         credential_slots: [credentialSlot],
+        trigger_subscription_slots: [],
         environment_variable_groups: [],
       }
       const values: DeploymentConfigurationValues = {
