@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Inline kurulum",
   "nodes.agent.roster.inlineSetup.type": "Yalnızca bu düğümde",
   "nodes.agent.roster.makeCopy": "Kopya oluştur",
-  "nodes.agent.roster.more": "Daha fazla ajan eylemi",
   "nodes.agent.roster.openPanel": "{{name}} detaylarını aç",
   "nodes.agent.roster.panelLabel": "{{name}} detayları",
   "nodes.agent.sessionContinuity.description": "Açık olduğunda ajan, bu sohbetteki geçmişini korur. Kapalı olduğunda her kullanıcı mesajı için yeni bir oturum başlatır.",

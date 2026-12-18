@@ -11,12 +11,13 @@ import {
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Popover } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { CompactTagFilterTrigger } from './compact-tag-filter-trigger'
-import { TagFilterPopover } from './tag-filter-popover'
+import { TagFilterPopoverContent } from './tag-filter-popover'
 import { TagSearchContent } from './tag-search-content'
 
 const tagFilterComboboxFilter: NonNullable<ComboboxProps<Tag['id'], true, Tag>['filter']> = (
@@ -68,15 +69,7 @@ export function CompactTagFilter({
       ? t(($) => $['dynamicSelect.selected'], { ns: 'common', count: value.length })
       : selectedLabels.join(', ') || placeholder
   return (
-    <TagFilterPopover
-      options={options}
-      value={value}
-      onValueChange={onChange}
-      label={placeholder}
-      searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
-      emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
-      container={container}
-    >
+    <Popover>
       <CompactTagFilterTrigger
         selectedLabels={selectedLabels}
         selectedCount={value.length}
@@ -84,7 +77,19 @@ export function CompactTagFilter({
         clearLabel={t(($) => $['operation.clear'], { ns: 'common' })}
         onClear={() => onChange([])}
       />
-    </TagFilterPopover>
+      <TagFilterPopoverContent
+        align="start"
+        sideOffset={4}
+        alignOffset={-6}
+        container={container}
+        options={options}
+        value={value}
+        onValueChange={onChange}
+        label={placeholder}
+        searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
+        emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
+      />
+    </Popover>
   )
 }
 

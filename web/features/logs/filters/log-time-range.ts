@@ -21,7 +21,7 @@ export function customLogDateRange(range: LogCustomDateRange, timezone: string) 
 }
 
 export const CLOUD_SANDBOX_TIME_PERIOD_KEYS = new Set(['1', '2', '3'])
-export const CLOUD_SANDBOX_CLEARED_TIME_PERIOD = '1'
+const CLOUD_SANDBOX_FALLBACK_TIME_PERIOD = '1'
 
 const CLOUD_SANDBOX_LONGEST_TIME_PERIOD = '3'
 const CLOUD_SANDBOX_LONGEST_TIME_PERIOD_OPTION = {
@@ -39,7 +39,7 @@ export function resolveLogTimePeriod(period: string, planState: CloudSandboxPlan
   if (!isLogTimePeriodRestricted(planState) || CLOUD_SANDBOX_TIME_PERIOD_KEYS.has(period))
     return period
 
-  return CLOUD_SANDBOX_CLEARED_TIME_PERIOD
+  return CLOUD_SANDBOX_FALLBACK_TIME_PERIOD
 }
 
 export function resolveLogTimePeriodOption<T extends { value: number; name: string }>(
