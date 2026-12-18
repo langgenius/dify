@@ -5969,11 +5969,6 @@
       "count": 1
     }
   },
-  "web/features/skills/detail/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/skills/detail/versions/action-bar.tsx": {
     "react/refs": {
       "count": 1
