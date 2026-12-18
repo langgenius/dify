@@ -393,6 +393,8 @@ class ApiBasedToolSchemaParser:
         :param extra_info: the extra info
         :param warning: the warning message
         :return: the tool bundle
+        :raises ToolNotSupportedError: if the json is not an openai plugin manifest with api.url and api.type,
+            so auto_parse_to_tool_bundle can report its combined schema error
         """
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
@@ -404,6 +406,8 @@ class ApiBasedToolSchemaParser:
             api_type = api["type"]
         except JSONDecodeError as caught_error:
             raise ToolProviderNotFoundError("Invalid openai plugin json.") from caught_error
+        except (KeyError, TypeError) as caught_error:
+            raise ToolNotSupportedError("Not an openai plugin: api.url and api.type are required.") from caught_error
 
         if api_type != "openapi":
             raise ToolNotSupportedError("Only openapi is supported now.")

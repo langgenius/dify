@@ -609,3 +609,43 @@ paths:
     assert schema_type == ApiProviderSchemaType.SWAGGER
     assert [bundle.server_url for bundle in bundles] == ["https://petstore.example.com/v2/pet/{petId}"]
     assert bundles[0].operation_id == "getPetById"
+
+
+@pytest.mark.parametrize(
+    ("swagger", "swagger_error"),
+    [
+        (
+            """
+swagger: "2.0"
+info: {title: Petstore, version: "1.0"}
+paths:
+  /pets:
+    get: {operationId: listPets, summary: List pets, responses: {200: {description: ok}}}
+""",
+            "No server found in the swagger yaml.",
+        ),
+        (
+            """
+swagger: "2.0"
+info: {title: Petstore, version: "1.0"}
+host: petstore.example.com
+paths:
+  /pets:
+    get: {summary: List pets, responses: {200: {description: ok}}}
+""",
+            "No operationId found in operation get /pets.",
+        ),
+    ],
+    ids=["no_host", "no_operation_id"],
+)
+def test_auto_parse_invalid_swagger_reports_schema_errors_instead_of_plugin_key_error(
+    swagger: str, swagger_error: str
+) -> None:
+    """A schema that is not an OpenAI plugin manifest must not fail with KeyError: 'api'."""
+    with pytest.raises(ToolApiSchemaError) as exc_info:
+        ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(swagger)
+
+    message = str(exc_info.value)
+    assert message.startswith("Invalid api schema")
+    assert f"swagger error: {swagger_error}" in message
+    assert "openapi plugin error: Not an openai plugin: api.url and api.type are required." in message
