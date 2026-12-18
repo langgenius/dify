@@ -47,8 +47,8 @@ def count_app_quota_resources(session: Session, *, tenant_id: str) -> int:
         .where(
             Agent.tenant_id == tenant_id,
             Agent.scope == AgentScope.ROSTER,
-            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
-            Agent.status != AgentStatus.ARCHIVED,
+            Agent.agent_kind == AgentKind.DIFY_AGENT,
+            Agent.status.in_((AgentStatus.ACTIVE, AgentStatus.DISABLED)),
         )
         .scalar_subquery()
     )
@@ -387,7 +387,7 @@ def set_agent_quota_status(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
-            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
+            Agent.agent_kind == AgentKind.DIFY_AGENT,
             Agent.status == source,
         )
         .values(status=status, updated_at=Agent.updated_at)
@@ -419,7 +419,7 @@ def load_app_retention_candidate_metadata(
                     select(Agent).where(
                         Agent.tenant_id == tenant_id,
                         Agent.scope == AgentScope.ROSTER,
-                        Agent.agent_kind != AgentKind.EXTERNAL_A2A,
+                        Agent.agent_kind == AgentKind.DIFY_AGENT,
                         Agent.id.in_(tuple(agent_ids)),
                     )
                 ).all()

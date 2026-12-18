@@ -290,6 +290,14 @@ class DocumentSummaryConfiguration:
     enabled: bool
 
 
+class DocumentVectorSpaceLimitExceededError(Exception):
+    """Workspace vector storage capacity has reached its subscription limit."""
+
+
+class DocumentVectorSpaceUnavailableError(Exception):
+    """Workspace vector storage usage could not be verified on a fail-closed plan."""
+
+
 @dataclass(frozen=True)
 class DocumentCreationLimits:
     """Billing and deployment values needed by document-creation policy."""
@@ -299,6 +307,9 @@ class DocumentCreationLimits:
     batch_upload_limit: int
     upload_quota_limit: int
     upload_quota_size: int
+    vector_space_limit: int = -1
+    vector_space_size: int = 0
+    vector_space_usage_unknown: bool = False
 
 
 @dataclass(frozen=True)

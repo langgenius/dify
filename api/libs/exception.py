@@ -30,6 +30,12 @@ class QuotaDisabledResourceDetails(BaseModel):
     icon_url: str | None = None
 
 
+class AppQuotaDisabledDetails(QuotaDisabledResourceDetails):
+    """Minimal display identity and export permission returned on Console quota-disabled App errors."""
+
+    can_export: bool | None = None
+
+
 class WorkspaceMemberDisabledError(BaseHTTPException):
     """The account's seat in the target workspace is disabled by plan quota."""
 

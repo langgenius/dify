@@ -44,7 +44,11 @@ def default_document_process_rules() -> dict[str, object]:
     return build_default_process_rules(dify_config.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH)
 
 
-def load_document_creation_environment(tenant_id: str) -> DocumentCreationEnvironment:
+def load_document_creation_environment(
+    tenant_id: str,
+    *,
+    include_vector_space: bool = False,
+) -> DocumentCreationEnvironment:
     """Load billing limits and queue policy without requiring model infrastructure."""
 
     initial_permission = str(PermissionEnum.ALL_TEAM if dify_config.RBAC_ENABLED else PermissionEnum.ONLY_ME)
@@ -63,6 +67,14 @@ def load_document_creation_environment(tenant_id: str) -> DocumentCreationEnviro
 
     features = FeatureService.get_features(tenant_id, exclude_vector_space=True)
     sandbox = features.billing.subscription.plan == CloudPlan.SANDBOX
+    vector_space_limit = -1
+    vector_space_size = 0
+    vector_space_usage_unknown = False
+    if include_vector_space:
+        vector_space = FeatureService.get_vector_space(tenant_id)
+        vector_space_limit = vector_space.limit
+        vector_space_size = vector_space.size
+        vector_space_usage_unknown = vector_space.usage_unknown
     return DocumentCreationEnvironment(
         limits=DocumentCreationLimits(
             enabled=True,
@@ -70,6 +82,9 @@ def load_document_creation_environment(tenant_id: str) -> DocumentCreationEnviro
             batch_upload_limit=int(dify_config.BATCH_UPLOAD_LIMIT),
             upload_quota_limit=features.documents_upload_quota.limit,
             upload_quota_size=features.documents_upload_quota.size,
+            vector_space_limit=vector_space_limit,
+            vector_space_size=vector_space_size,
+            vector_space_usage_unknown=vector_space_usage_unknown,
         ),
         priority_indexing=not sandbox,
         initial_permission=initial_permission,

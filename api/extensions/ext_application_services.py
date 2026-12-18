@@ -734,7 +734,7 @@ def build_application_services(
         get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
     )
     app_preview_repository = AppPreviewQueryRepository(session_factory=database_client)
-    feature_gateway = FeatureServiceGateway()
+    feature_gateway = FeatureServiceGateway(session_factory=database_client)
     accounts = SQLAlchemyAccountRepository(session_factory=database_client)
     integrations = SQLAlchemyAccountIntegrationRepository(session_factory=database_client)
     trial_app_enabled = SystemFeatureService.is_trial_app_enabled()

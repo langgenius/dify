@@ -233,7 +233,7 @@ class PipelineGenerator(BaseAppGenerator):
         documents: list[Document] = []
         publishing = invoke_from == InvokeFrom.PUBLISHED_PIPELINE and not is_retry
         if publishing and not original_id:
-            creation_environment = load_document_creation_environment(pipeline.tenant_id)
+            creation_environment = load_document_creation_environment(pipeline.tenant_id, include_vector_space=True)
             check_document_creation_limits(len(datasource_info_list), creation_environment.limits)
         if publishing:
             if original_id:

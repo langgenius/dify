@@ -58,10 +58,15 @@ APP_TAG_ID = "00000000-0000-0000-0000-000000000401"
 AGENT_TAG_ID = "00000000-0000-0000-0000-000000000402"
 
 
-def _sample_billing_reply(*, confirmed: bool = False) -> billing.AppRetentionAdjustmentReply:
+def _sample_billing_reply(
+    *,
+    confirmed: bool = False,
+    phase: str | None = "post_downgrade",
+) -> billing.AppRetentionAdjustmentReply:
     return billing.AppRetentionAdjustmentReply(
         can_confirm=not confirmed,
         status="confirmed" if confirmed else "open",
+        phase=phase,  # type: ignore[arg-type]
         adjustment_id=ADJUSTMENT_ID,
         window_started_at=datetime(2026, 12, 3, 10, 0, 0, tzinfo=UTC),
         deadline_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC),
@@ -79,10 +84,11 @@ def _sample_billing_reply(*, confirmed: bool = False) -> billing.AppRetentionAdj
     )
 
 
-def _sample_view(*, confirmed: bool = False) -> AppRetentionAdjustmentView:
+def _sample_view(*, confirmed: bool = False, phase: str | None = "post_downgrade") -> AppRetentionAdjustmentView:
     return AppRetentionAdjustmentView(
         can_confirm=not confirmed,
         status="confirmed" if confirmed else "open",
+        phase=phase,
         adjustment_id=ADJUSTMENT_ID,
         window_started_at=datetime(2026, 12, 3, 10, 0, 0, tzinfo=UTC),
         deadline_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC),
@@ -176,6 +182,7 @@ class TestAppRetentionAdjustmentController:
         service.get_adjustment.assert_called_once_with(request_context)
         assert result["can_confirm"] is True
         assert result["status"] == "open"
+        assert result["phase"] == "post_downgrade"
         assert result["adjustment_id"] == ADJUSTMENT_ID
         assert result["deadline_at"] == "2026-12-10T10:00:00Z"
         assert result["selected_app_ids"] == [APP_ID]
@@ -243,6 +250,7 @@ class TestAppRetentionAdjustmentController:
         )
         assert result["can_confirm"] is False
         assert result["status"] == "confirmed"
+        assert result["phase"] == "post_downgrade"
         assert result["confirmed_at"] == "2026-12-05T10:00:00Z"
         assert result["candidates"][0]["created_by"] == CREATOR_1_ID
         assert result["candidates"][0]["author_name"] == "Alice"
@@ -677,3 +685,115 @@ def test_non_cloud_edition_returns_404_before_role_check(monkeypatch: pytest.Mon
             gated(object())
 
     assert called is False
+
+
+def test_pre_renewal_phase_serializes_and_skips_billing_cache_invalidation() -> None:
+    now = datetime(2027, 2, 15, 10, 0, 0, tzinfo=UTC)
+    open_reply = billing.AppRetentionAdjustmentReply(
+        can_confirm=True,
+        status="open",
+        phase="pre_renewal",
+        adjustment_id=ADJUSTMENT_ID,
+        window_started_at=datetime(2027, 2, 14, 11, 54, 54, tzinfo=UTC),
+        deadline_at=datetime(2027, 2, 21, 11, 54, 54, tzinfo=UTC),
+        confirmed_at=None,
+        limit=200,
+        total_count=205,
+        active_count=205,
+        disabled_count=0,
+        selected_app_ids=[APP_ID],
+        selected_agent_ids=[AGENT_ID],
+        candidates=[
+            billing.AppRetentionCandidate(kind="app", id=APP_ID, status="normal", enabled=True),
+            billing.AppRetentionCandidate(kind="agent", id=AGENT_ID, status="active", enabled=True),
+        ],
+    )
+    confirmed_reply = open_reply.model_copy(
+        update={
+            "can_confirm": False,
+            "status": "confirmed",
+            "confirmed_at": now,
+        }
+    )
+    unavailable_reply = open_reply.model_copy(
+        update={
+            "can_confirm": False,
+            "status": "unavailable",
+            "phase": "",
+            "adjustment_id": None,
+            "window_started_at": None,
+            "deadline_at": None,
+        }
+    )
+    metadata_loader = MagicMock(
+        return_value={
+            ("app", APP_ID): AppRetentionCandidateMetadata(
+                name="Workflow App",
+                mode="workflow",
+                icon_type="emoji",
+                icon="🤖",
+                icon_background="#FFEAD5",
+                last_run_at=now,
+                updated_at=now,
+                created_at=now,
+                created_by=CREATOR_1_ID,
+                author_name="Alice",
+                tags=(AppRetentionCandidateTag(id=APP_TAG_ID, name="Core", type="app"),),
+            ),
+            ("agent", AGENT_ID): AppRetentionCandidateMetadata(
+                name="Roster Agent",
+                mode="agent",
+                icon_type="emoji",
+                icon="✨",
+                icon_background=None,
+                last_run_at=None,
+                updated_at=now,
+                created_at=now,
+            ),
+        }
+    )
+    invalidate = MagicMock()
+    get_gateway = MagicMock(side_effect=[open_reply, unavailable_reply])
+    confirm_gateway = MagicMock(return_value=confirmed_reply)
+    service = AppRetentionAdjustmentService(
+        is_enabled=lambda: True,
+        get_adjustment=get_gateway,
+        confirm_adjustment=confirm_gateway,
+        load_candidate_metadata=metadata_loader,
+        invalidate_billing_cache=invalidate,
+    )
+    context = RequestContext(request_id="req-pre", trace_id=None, account_id="owner-1", active_workspace_id=TENANT_ID)
+
+    open_view = service.get_adjustment(context)
+    assert open_view.phase == "pre_renewal"
+    assert open_view.disabled_count == 0
+    assert open_view.limit == 200
+
+    confirmed_view = service.confirm_adjustment(
+        context,
+        adjustment_id=ADJUSTMENT_ID,
+        app_ids=[APP_ID],
+        agent_ids=[AGENT_ID],
+    )
+    assert confirmed_view.phase == "pre_renewal"
+    assert confirmed_view.status == "confirmed"
+    assert confirmed_view.can_confirm is False
+    invalidate.assert_not_called()
+
+    unavailable_view = service.get_adjustment(context)
+    assert unavailable_view.phase is None
+
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    with patch(
+        "controllers.console.billing.app_retention_adjustment.application_services",
+        return_value=SimpleNamespace(
+            app_retention_adjustment=MagicMock(get_adjustment=MagicMock(return_value=open_view))
+        ),
+    ):
+        resource = AppRetentionAdjustmentApi()
+        with app.test_request_context("/billing/app-retention-adjustment"):
+            payload = unwrap(resource.get)(resource, context)
+    assert payload["phase"] == "pre_renewal"
+    assert payload["limit"] == 200
+    assert payload["disabled_count"] == 0

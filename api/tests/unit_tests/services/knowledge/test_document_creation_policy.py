@@ -9,6 +9,8 @@ from services.knowledge.documents.contracts import (
     DocumentCreationDataset,
     DocumentCreationEnvironment,
     DocumentCreationLimits,
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
     DocumentWriteNotionPage,
     DocumentWriteNotionSource,
     DocumentWriteWebsiteSource,
@@ -344,6 +346,122 @@ def test_creation_limits_cover_disabled_sandbox_and_remaining_upload_quota() -> 
                 batch_upload_limit=10,
                 upload_quota_limit=3,
                 upload_quota_size=2,
+            ),
+        )
+
+
+def test_creation_limits_enforce_vector_space_quota_and_unknown_usage_policy() -> None:
+    # Under-limit passes.
+    check_document_creation_limits(
+        1,
+        DocumentCreationLimits(
+            enabled=True,
+            sandbox=True,
+            batch_upload_limit=10,
+            upload_quota_limit=50,
+            upload_quota_size=0,
+            vector_space_limit=50,
+            vector_space_size=49,
+        ),
+    )
+
+    # Unlimited (limit <= 0) and non-Cloud (enabled=False) pass regardless of usage or unknown flag.
+    for limits in (
+        DocumentCreationLimits(
+            enabled=True,
+            sandbox=False,
+            batch_upload_limit=10,
+            upload_quota_limit=0,
+            upload_quota_size=0,
+            vector_space_limit=-1,
+            vector_space_size=999,
+        ),
+        DocumentCreationLimits(
+            enabled=True,
+            sandbox=False,
+            batch_upload_limit=10,
+            upload_quota_limit=0,
+            upload_quota_size=0,
+            vector_space_limit=0,
+            vector_space_size=999,
+        ),
+        DocumentCreationLimits(
+            enabled=False,
+            sandbox=True,
+            batch_upload_limit=10,
+            upload_quota_limit=0,
+            upload_quota_size=0,
+            vector_space_limit=50,
+            vector_space_size=100,
+            vector_space_usage_unknown=True,
+        ),
+    ):
+        check_document_creation_limits(2, limits)
+
+    # Exactly at limit and over limit reject.
+    for size in (50, 75):
+        with pytest.raises(
+            DocumentVectorSpaceLimitExceededError,
+            match="The capacity of the knowledge storage space has reached the limit of your subscription.",
+        ):
+            check_document_creation_limits(
+                1,
+                DocumentCreationLimits(
+                    enabled=True,
+                    sandbox=True,
+                    batch_upload_limit=10,
+                    upload_quota_limit=50,
+                    upload_quota_size=0,
+                    vector_space_limit=50,
+                    vector_space_size=size,
+                ),
+            )
+
+    # Usage unknown fails closed on Sandbox and fails open on paid plans.
+    with pytest.raises(
+        DocumentVectorSpaceUnavailableError,
+        match="Unable to verify vector space usage right now.",
+    ):
+        check_document_creation_limits(
+            1,
+            DocumentCreationLimits(
+                enabled=True,
+                sandbox=True,
+                batch_upload_limit=10,
+                upload_quota_limit=50,
+                upload_quota_size=0,
+                vector_space_limit=50,
+                vector_space_size=0,
+                vector_space_usage_unknown=True,
+            ),
+        )
+
+    check_document_creation_limits(
+        2,
+        DocumentCreationLimits(
+            enabled=True,
+            sandbox=False,
+            batch_upload_limit=10,
+            upload_quota_limit=50,
+            upload_quota_size=0,
+            vector_space_limit=200,
+            vector_space_size=0,
+            vector_space_usage_unknown=True,
+        ),
+    )
+
+    # Document count quota still rejects even when vector space is under limit.
+    with pytest.raises(ValueError, match="Only 0 documents can be uploaded"):
+        check_document_creation_limits(
+            1,
+            DocumentCreationLimits(
+                enabled=True,
+                sandbox=False,
+                batch_upload_limit=10,
+                upload_quota_limit=50,
+                upload_quota_size=50,
+                vector_space_limit=200,
+                vector_space_size=10,
             ),
         )
 
