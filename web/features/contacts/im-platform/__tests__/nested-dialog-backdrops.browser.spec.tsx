@@ -11,6 +11,7 @@ import contacts from '@/i18n/locales/en-US/contacts.json'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
+import { visibleViewportScrims } from '@/test/overlay-scrims'
 import { ContactsImPlatformRuntimeProvider } from '../composition'
 import { ContactsImPlatformManagementSurface } from '../management-surface'
 import { channelSummary, emailDetail, imDetail } from './fixtures/channel-client'
@@ -25,32 +26,6 @@ const emailChannel = channelSummary({
 })
 
 vi.unmock('react-i18next')
-
-// These surfaces previously lost their scrims when moved under Settings' transparent modal.
-// Independent component tests miss that nested-dialog condition. Real rendering must prove
-// the modal overlay covers the viewport; no particular radius, spacing or literal color is frozen.
-function visibleViewportScrims() {
-  const probe = document.createElement('div')
-  probe.style.backgroundColor = 'var(--color-background-overlay)'
-  document.body.append(probe)
-  const overlayColor = getComputedStyle(probe).backgroundColor
-  probe.remove()
-  return [...document.querySelectorAll<HTMLElement>('body *')].filter((element) => {
-    const style = getComputedStyle(element)
-    const bounds = element.getBoundingClientRect()
-    return (
-      overlayColor !== 'rgba(0, 0, 0, 0)' &&
-      style.backgroundColor === overlayColor &&
-      style.display !== 'none' &&
-      style.visibility === 'visible' &&
-      Number(style.opacity) > 0 &&
-      bounds.left <= 0 &&
-      bounds.top <= 0 &&
-      bounds.right >= window.innerWidth &&
-      bounds.bottom >= window.innerHeight
-    )
-  }).length
-}
 
 async function setup() {
   // Only reads are served: any write from opening or dismissing a surface fails the test.

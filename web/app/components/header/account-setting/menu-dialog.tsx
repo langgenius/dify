@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import {
   Dialog,
-  DialogBackdrop,
   DialogClose,
   DialogPopup,
   DialogPortal,
@@ -24,12 +23,13 @@ const MenuDialog = ({ open = true, children, title, onClose }: MenuDialogProps) 
   return (
     <Dialog
       open={open}
+      modal="trap-focus"
+      disablePointerDismissal
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose()
       }}
     >
       <DialogPortal>
-        <DialogBackdrop className="bg-transparent" />
         <DialogViewport>
           <DialogPopup className="pointer-events-none isolate h-full w-full scale-100 transition-opacity data-ending-style:scale-100 data-starting-style:scale-100">
             <DialogTitle className="sr-only">{title}</DialogTitle>

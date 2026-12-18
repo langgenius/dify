@@ -77,7 +77,7 @@ export function Item({ apiBasedExtension, onEdit, canManage = true }: ItemProps)
             <span className="i-ri-delete-bin-line size-4" aria-hidden="true" />
             <span id={deleteLabelId}>{t(($) => $['operation.delete'], { ns: 'common' })}</span>
           </AlertDialogTrigger>
-          <AlertDialogContent backdropProps={{ forceRender: true }}>
+          <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {`${t(($) => $['operation.delete'], { ns: 'common' })} \u201C${apiBasedExtension.name}\u201D?`}
