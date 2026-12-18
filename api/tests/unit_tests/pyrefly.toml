@@ -41,7 +41,6 @@ project-excludes = [
   "core/app/workflow/layers/test_observability.py",
   "core/llm_generator/test_llm_generator.py",
   "core/mcp/auth/test_auth_flow.py",
-  "core/mcp/client/test_sse_client.py",
   "core/mcp/client/test_streamable_client.py",
   "core/mcp/test_mcp_client.py",
   "core/plugin/entities/test_plugin_daemon.py",
