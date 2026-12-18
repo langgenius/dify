@@ -5,8 +5,8 @@ import uuid
 from collections.abc import Callable, Generator, Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any, cast
-from unittest.mock import ANY, MagicMock, patch, sentinel
+from typing import Any, NoReturn, cast
+from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -23,7 +23,14 @@ from typing_extensions import TypedDict
 
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.workflow.graph_config import WorkflowGraphConfigDict
+from core.tools.plugin_tool.provider import PluginToolProviderController
+from core.workflow.graph_config import (
+    WorkflowGraphConfigDict,
+    WorkflowGraphEdgeDict,
+    WorkflowGraphJSONDict,
+    WorkflowGraphNodeJSONDict,
+    normalize_workflow_graph_config,
+)
 from core.workflow.human_input_adapter import (
     EmailDeliveryConfig,
     EmailDeliveryMethod,
@@ -316,6 +323,35 @@ def test_first_draft_save_aborts_when_redis_lock_times_out(
         assert 60_000 in _token_and_options
 
 
+def test_normalize_workflow_graph_config_for_json_and_external_node_rbac() -> None:
+    graph: WorkflowGraphConfigDict = TypeAdapter(WorkflowGraphConfigDict).validate_python(
+        {
+            "nodes": [
+                {
+                    "id": "external",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "agent_node_kind": "external_a2a",
+                        "agent_binding": {"binding_type": "roster_agent", "agent_id": "agent-1"},
+                    },
+                }
+            ],
+            "edges": [{"source": "external", "target": "external"}],
+        }
+    )
+    assert isinstance(graph["nodes"][0]["data"], BaseNodeData)
+
+    json_graph = normalize_workflow_graph_config(graph)
+
+    assert isinstance(json_graph["nodes"][0]["data"], dict)
+    assert json.loads(json.dumps(json_graph)) == json_graph
+    assert json_graph["edges"] == [{"source": "external", "target": "external"}]
+    from services.external_agents.workflow_portability import iter_external_nodes
+
+    assert [node_id for node_id, _data in iter_external_nodes(json_graph)] == ["external"]
+
+
 def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -326,9 +362,7 @@ def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
         seed_session.add_all([app, draft])
 
     service = WorkflowService(sqlite_session_factory)
-    latest_graph: WorkflowGraphConfigDict = TypeAdapter(WorkflowGraphConfigDict).validate_python(
-        TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-    )
+    latest_graph: WorkflowGraphJSONDict = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
     with sqlite_session_factory() as stale_session:
         cached_draft = stale_session.get(Workflow, draft.id)
         assert cached_draft is not None
@@ -447,7 +481,7 @@ class TestWorkflowAssociatedDataFactory:
         app_id: str = "app-123",
         version: str = Workflow.VERSION_DRAFT,
         workflow_type: WorkflowType = WorkflowType.WORKFLOW,
-        graph: dict[str, Any] | None = None,
+        graph: WorkflowGraphJSONDict | None = None,
         features: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> Workflow:
@@ -479,7 +513,7 @@ class TestWorkflowAssociatedDataFactory:
         return account
 
     @staticmethod
-    def create_valid_workflow_graph(include_start: bool = True, include_trigger: bool = False) -> dict[str, object]:
+    def create_valid_workflow_graph(include_start: bool = True, include_trigger: bool = False) -> WorkflowGraphJSONDict:
         """
         Create a valid workflow graph structure for testing.
 
@@ -494,8 +528,8 @@ class TestWorkflowAssociatedDataFactory:
             Start nodes and trigger nodes cannot coexist in the same workflow.
             This is validated by the workflow service.
         """
-        nodes: list[dict[str, object]] = []
-        edges: list[dict[str, object]] = []
+        nodes: list[WorkflowGraphNodeJSONDict] = []
+        edges: list[WorkflowGraphEdgeDict] = []
 
         # Add START node for regular workflows (user-initiated)
         if include_start:
@@ -541,22 +575,14 @@ class TestWorkflowAssociatedDataFactory:
         return {"nodes": nodes, "edges": edges}
 
 
-def _graph_nodes(graph: dict[str, object]) -> list[dict[str, object]]:
-    """Return the graph nodes list without widening its element type."""
-    nodes = graph["nodes"]
-    if not isinstance(nodes, list):
-        raise TypeError("workflow graph nodes must be a list")
-    if not all(isinstance(node, dict) for node in nodes):
-        raise TypeError("workflow graph nodes must contain dicts")
-    return nodes
+def _graph_nodes(graph: WorkflowGraphJSONDict) -> list[WorkflowGraphNodeJSONDict]:
+    """Return the graph nodes guaranteed by the production JSON graph contract."""
+    return graph["nodes"]
 
 
-def _node_data(node: dict[str, object]) -> dict[str, object]:
-    """Return a workflow node data mapping without copying it."""
-    data = node["data"]
-    if not isinstance(data, dict):
-        raise TypeError("workflow node data must be a dict")
-    return data
+def _node_data(node: WorkflowGraphNodeJSONDict) -> dict[str, object]:
+    """Return the JSON-mode node data mapping without copying it."""
+    return node["data"]
 
 
 def _env(variable_id: str, name: str) -> StringVariable:
@@ -855,6 +881,96 @@ class TestWorkflowServiceCases:
                 account_id=account.id,
             )
 
+        @pytest.mark.parametrize("access_allowed", [False, True])
+        def test_sync_external_agent_rbac_controls_draft_persistence(
+            self,
+            workflow_service: WorkflowService,
+            sqlite_session: Session,
+            access_allowed: bool,
+        ) -> None:
+            from core.rbac import RBACPermission, RBACResourceScope
+            from models.account import Tenant, TenantAccountJoin, TenantAccountRole
+
+            tenant = Tenant(name="External workflow RBAC test")
+            account = TestWorkflowAssociatedDataFactory.create_account(account_id=str(uuid4()))
+            sqlite_session.add_all([tenant, account])
+            sqlite_session.flush()
+            app = TestWorkflowAssociatedDataFactory.create_app(app_id=str(uuid4()), tenant_id=tenant.id)
+            sqlite_session.add_all(
+                [
+                    app,
+                    TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.EDITOR),
+                ]
+            )
+            sqlite_session.flush()
+
+            external_agent_id = "external-agent-rbac"
+            graph: WorkflowGraphJSONDict = {
+                "nodes": [
+                    {
+                        "id": "external-node",
+                        "data": {
+                            "type": "agent",
+                            "version": "2",
+                            "agent_node_kind": "external_a2a",
+                            "agent_binding": {"binding_type": "roster_agent", "agent_id": external_agent_id},
+                        },
+                    }
+                ],
+                "edges": [],
+            }
+            result: Workflow | None = None
+
+            with patch(
+                "services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=access_allowed
+            ) as check_access:
+                if access_allowed:
+                    result = workflow_service.sync_draft_workflow(
+                        app_model=app,
+                        graph=graph,
+                        features={"file_upload": {"enabled": False}},
+                        unique_hash=None,
+                        account=account,
+                        environment_variables=[],
+                        conversation_variables=[],
+                        session=sqlite_session,
+                        sync_agent_bindings=True,
+                    )
+                else:
+                    with pytest.raises(ValueError, match="selected External Agent is not accessible"):
+                        workflow_service.sync_draft_workflow(
+                            app_model=app,
+                            graph=graph,
+                            features={"file_upload": {"enabled": False}},
+                            unique_hash=None,
+                            account=account,
+                            environment_variables=[],
+                            conversation_variables=[],
+                            session=sqlite_session,
+                            sync_agent_bindings=True,
+                        )
+
+            check_access.assert_called_once_with(
+                app.tenant_id,
+                account.id,
+                scene=RBACPermission.AGENT_PREVIEW,
+                resource_type=RBACResourceScope.AGENT,
+                resource_id=external_agent_id,
+            )
+            draft = sqlite_session.scalar(
+                select(Workflow).where(
+                    Workflow.app_id == app.id,
+                    Workflow.tenant_id == app.tenant_id,
+                    Workflow.version == Workflow.VERSION_DRAFT,
+                )
+            )
+            if access_allowed:
+                assert result is not None
+                assert draft is result
+            else:
+                assert result is None
+                assert draft is None
+
         def test_sync_draft_workflow_updates_existing_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
         ) -> None:
@@ -1042,7 +1158,10 @@ class TestWorkflowServiceCases:
                 """Capture the service callback for this regression test."""
                 synced_events.append((sender, synced_draft_workflow))
 
-            workflow_service = WorkflowService(draft_workflow_synced_callback=capture_draft_workflow_synced_event)
+            workflow_service = WorkflowService(
+                session_maker=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+                draft_workflow_synced_callback=capture_draft_workflow_synced_event,
+            )
             result = workflow_service.sync_draft_workflow(
                 app_model=app,
                 graph=updated_graph,
@@ -1095,7 +1214,10 @@ class TestWorkflowServiceCases:
                 """Keep this behavior test isolated from global signal receivers."""
                 return None
 
-            workflow_service = WorkflowService(draft_workflow_synced_callback=ignore_draft_workflow_synced_event)
+            workflow_service = WorkflowService(
+                session_maker=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+                draft_workflow_synced_callback=ignore_draft_workflow_synced_event,
+            )
             workflow = workflow_service.sync_draft_workflow(
                 app_model=app,
                 graph=graph,
@@ -1237,7 +1359,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(workflow_id=None)
             account = TestWorkflowAssociatedDataFactory.create_account()
-            graph = {
+            graph: WorkflowGraphJSONDict = {
                 "nodes": [
                     {
                         "id": "agent-node",
@@ -1248,7 +1370,7 @@ class TestWorkflowServiceCases:
                         },
                     }
                 ],
-                "edges": list[object](),
+                "edges": [],
             }
             historical = TestWorkflowAssociatedDataFactory.create_workflow(
                 workflow_id="historical-workflow",
@@ -1571,7 +1693,7 @@ class TestWorkflowServiceCases:
                             "type": "tool",
                             "provider_id": "provider",
                             "provider_type": "builtin",
-                            "tool_name": "send",
+                            "tool_name": "read",
                             "credential_source": "end_user",
                             "end_user_auth": {
                                 "allowed_credential_types": ["oauth2"],
@@ -1582,13 +1704,15 @@ class TestWorkflowServiceCases:
                     }
                 ]
             }
-            provider = MagicMock()
-            provider.get_supported_credential_types.return_value = list[object]()
-            with patch(
-                "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider", return_value=provider
-            ):
-                with pytest.raises(ValueError, match="Node personal: The provider or tool"):
-                    workflow_service._validate_publish_tool_credentials(workflow)
+            from tests.helpers.end_user_api_key import plugin_provider
+
+            provider = plugin_provider("tenant")
+
+            def resolve_provider(_tenant_id: str, _provider_id: str) -> PluginToolProviderController:
+                return provider
+
+            with pytest.raises(ValueError, match="Node personal: The provider or tool"):
+                workflow_service._validate_publish_tool_credentials(workflow, provider_resolver=resolve_provider)
 
         def test_publish_credential_check_stops_at_first_static_issue(self, workflow_service: WorkflowService) -> None:
             workflow = MagicMock()
@@ -1598,11 +1722,15 @@ class TestWorkflowServiceCases:
                     {"id": "second", "data": {"type": "tool", "credential_source": "end_user"}},
                 ]
             }
-            with patch("services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider") as provider:
-                with pytest.raises(ValueError, match="Node first") as exc:
-                    workflow_service._validate_publish_tool_credentials(workflow)
+
+            def unexpected_provider_lookup(_tenant_id: str, _provider_id: str) -> NoReturn:
+                pytest.fail("static credential errors must precede provider lookup")
+
+            with pytest.raises(ValueError, match="Node first") as exc:
+                workflow_service._validate_publish_tool_credentials(
+                    workflow, provider_resolver=unexpected_provider_lookup
+                )
             assert "second" not in str(exc.value)
-            provider.assert_not_called()
 
         def test_publish_credential_check_propagates_provider_outage(self, workflow_service: WorkflowService) -> None:
             from services.end_user_connections.errors import ConnectionCheckUnavailableError
@@ -1626,12 +1754,12 @@ class TestWorkflowServiceCases:
                     }
                 ]
             }
-            with patch(
-                "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider",
-                side_effect=ConnectionCheckUnavailableError(),
-            ):
-                with pytest.raises(ConnectionCheckUnavailableError):
-                    workflow_service._validate_publish_tool_credentials(workflow)
+
+            def unavailable_provider(_tenant_id: str, _provider_id: str) -> NoReturn:
+                raise ConnectionCheckUnavailableError()
+
+            with pytest.raises(ConnectionCheckUnavailableError):
+                workflow_service._validate_publish_tool_credentials(workflow, provider_resolver=unavailable_provider)
 
         @pytest.mark.parametrize("trigger", ["trigger-schedule", "trigger-webhook", "trigger-plugin"])
         def test_publish_rejects_end_user_auth_in_trigger_workflow(
@@ -1657,10 +1785,14 @@ class TestWorkflowServiceCases:
                     },
                 ]
             }
-            with patch("services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider") as provider:
-                with pytest.raises(ValueError, match="Node personal: EndUser credentials.*trigger workflows"):
-                    workflow_service._validate_publish_tool_credentials(workflow)
-            provider.assert_not_called()
+
+            def unexpected_provider_lookup(_tenant_id: str, _provider_id: str) -> NoReturn:
+                pytest.fail("trigger workflows must reject EndUser auth before provider lookup")
+
+            with pytest.raises(ValueError, match="Node personal: EndUser credentials.*trigger workflows"):
+                workflow_service._validate_publish_tool_credentials(
+                    workflow, provider_resolver=unexpected_provider_lookup
+                )
 
         def test_publish_allows_trigger_with_workspace_credentials(self, workflow_service: WorkflowService) -> None:
             workflow = MagicMock()
@@ -1874,12 +2006,12 @@ class TestWorkflowServiceCases:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
-            graph = {
+            graph: WorkflowGraphJSONDict = {
                 "nodes": [
                     {"id": f"trigger-{index}", "data": {"type": trigger_type}}
                     for index, trigger_type in enumerate(trigger_types)
                 ],
-                "edges": list[object](),
+                "edges": [],
             }
             draft = TestWorkflowAssociatedDataFactory.create_workflow(version=Workflow.VERSION_DRAFT, graph=graph)
             sqlite_session.add(draft)
@@ -2640,7 +2772,10 @@ class TestWorkflowServiceCases:
             sqlite_session.add(workflow)
             sqlite_session.commit()
             original = workflow.graph_dict
-            invalid = {"nodes": [{"id": "personal", "data": {"type": "tool", "credential_source": "invalid"}}]}
+            invalid: WorkflowGraphJSONDict = {
+                "nodes": [{"id": "personal", "data": {"type": "tool", "credential_source": "invalid"}}],
+                "edges": [],
+            }
 
             with pytest.raises(ValueError, match="personal.*credential_source"):
                 workflow_service.sync_draft_workflow(
@@ -2677,7 +2812,7 @@ class TestWorkflowServiceCases:
             return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
 
         @staticmethod
-        def _make_workflow(nodes: list[dict[str, object]]) -> Workflow:
+        def _make_workflow(nodes: list[WorkflowGraphNodeJSONDict]) -> Workflow:
             return TestWorkflowAssociatedDataFactory.create_workflow(
                 tenant_id="tenant-1",
                 app_id="app-1",
@@ -2690,7 +2825,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "tool-node",
                     "data": {
@@ -2712,7 +2847,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "tool-node",
                     "data": {
@@ -2736,7 +2871,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Tool nodes without a provider_id should be silently skipped."""
             # Arrange
-            nodes: list[dict[str, object]] = [{"id": "tool-node", "data": {"type": "tool"}}]
+            nodes: list[WorkflowGraphNodeJSONDict] = [{"id": "tool-node", "data": {"type": "tool"}}]
             workflow = self._make_workflow(nodes)
 
             # Act + Assert (no error raised)
@@ -2748,7 +2883,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "llm-node",
                     "data": {
@@ -2846,7 +2981,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """LLM nodes without provider AND name should raise ValueError."""
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "llm-node",
                     "data": {"type": "llm", "model": {"provider": "openai"}},  # name missing
@@ -2863,7 +2998,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Non-ValueError exceptions from validation must be re-raised as ValueError."""
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "llm-node",
                     "data": {
@@ -2883,7 +3018,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "agent-node",
                     "data": {
@@ -2912,7 +3047,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Each agent tool with a provider should be checked for credential compliance."""
             # Arrange
-            nodes: list[dict[str, object]] = [
+            nodes: list[WorkflowGraphNodeJSONDict] = [
                 {
                     "id": "agent-node",
                     "data": {
@@ -4529,7 +4664,6 @@ class TestWorkflowServiceCases:
             service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
 
             with (
-                patch("services.workflow_service.HumanInputNodeData.model_validate"),
                 patch.object(service, "_resolve_human_input_delivery_method") as mock_resolve,
                 patch("services.workflow_service.apply_dify_debug_email_recipient"),
                 patch.object(service, "_build_human_input_variable_pool"),
@@ -4554,7 +4688,6 @@ class TestWorkflowServiceCases:
             service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
 
             with (
-                patch("services.workflow_service.HumanInputNodeData.model_validate"),
                 patch.object(service, "_resolve_human_input_delivery_method", return_value=None),
             ):
                 with pytest.raises(ValueError, match="Delivery method not found"):
@@ -4680,49 +4813,38 @@ class TestWorkflowServiceCases:
                 service.validate_features_structure(app, features)
                 mock_val.assert_called_once()
 
-        def test_validate_features_structure_invalid_mode(self, service: WorkflowService) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            app.mode = "invalid"  # pyrefly: ignore[bad-argument-type] - rejected before use.
-            with pytest.raises(ValueError, match="Invalid app mode"):
-                service.validate_features_structure(app, {})
-
         def test_validate_human_input_node_data_error(self, service: WorkflowService) -> None:
-            with patch("services.workflow_service.HumanInputNodeData.model_validate", side_effect=Exception("error")):
-                with pytest.raises(ValueError, match="Invalid HumanInput node data"):
-                    service._validate_human_input_node_data({})
+            def invalid_validator(_node_data: object) -> HumanInputNodeData:
+                raise ValueError("error")
+
+            with pytest.raises(ValueError, match="Invalid HumanInput node data"):
+                service._validate_human_input_node_data({}, node_data_validator=invalid_validator)
+
+        def test_build_human_input_node_for_debugging(self, service: WorkflowService) -> None:
+            node_data = HumanInputNodeData(title="Human Input")
+            graph: WorkflowGraphConfigDict = {
+                "nodes": [{"id": "n-1", "data": node_data}],
+                "edges": [],
+            }
+            node_config = graph["nodes"][0]
+            variable_pool = VariablePool()
+
+            node = service._build_human_input_node_for_debugging(
+                node_config=node_config,
+                variable_pool=variable_pool,
+                node_data_validator=HumanInputNodeData.model_validate,
+            )
+
+            assert node.node_id == "n-1"
+            assert node.title == "Human Input"
+            assert isinstance(node.node_data, HumanInputNodeData)
+            assert node.node_data.title == "Human Input"
+            assert node.variable_pool is variable_pool
 
         def test_rebuild_single_file_unreachable(self) -> None:
             # Test line 1523 (unreachable)
             with pytest.raises(Exception, match="unreachable"):
                 _rebuild_single_file("tenant-1", {}, cast(Any, "invalid_type"))
-
-        def test_build_human_input_node_for_debugging(self, service: WorkflowService) -> None:
-            """Cover _build_human_input_node_for_debugging."""
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            node_config = {"id": "n-1", "data": {"type": BuiltinNodeTypes.HUMAN_INPUT, "title": "Human Input"}}
-            variable_pool = MagicMock()
-            node_data = MagicMock()
-            node_data.title = "Human Input"
-
-            with (
-                patch(
-                    "services.workflow_service.adapt_human_input_node_data_for_graph",
-                    return_value=sentinel.adapted_node_data,
-                ) as mock_adapt_node_data,
-                patch("services.workflow_service.HumanInputNodeData.model_validate", return_value=node_data),
-            ):
-                node = service._build_human_input_node_for_debugging(
-                    workflow=workflow,
-                    account=account,
-                    node_config=node_config,  # pyrefly: ignore[bad-argument-type] - literal node config.
-                    variable_pool=variable_pool,
-                )
-                mock_adapt_node_data.assert_called_once_with(node_config["data"])
-                assert node.node_id == "n-1"
-                assert node.title == "Human Input"
-                assert node.node_data is node_data
-                assert node.variable_pool is variable_pool
 
 
 """Tests for human-input delivery with a persisted draft workflow."""

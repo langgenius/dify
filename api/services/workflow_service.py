@@ -21,7 +21,8 @@ from core.app.file_access import DatabaseFileAccessController
 from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
-from core.workflow.graph_config import WorkflowGraphConfigDict
+from core.tools.plugin_tool.provider import PluginToolProviderController
+from core.workflow.graph_config import WorkflowGraphConfigDict, normalize_workflow_graph_config
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     adapt_human_input_node_data_for_graph,
@@ -513,14 +514,15 @@ class WorkflowService:
         External Agent permission RPCs run before either the creation lease or
         the draft row lock; binding synchronization stays in the save transaction.
 
-        The raw graph mapping is validated once against `WorkflowGraphConfigDict` before side effects, and all
-        subsequent graph operations use that typed value.
+        The raw graph mapping is validated once against `WorkflowGraphConfigDict` before side effects. Mapping-based
+        validation and persistence consumers use its JSON-mode normalization.
 
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
         :raises pydantic.ValidationError: The graph does not satisfy the typed workflow graph contract.
         """
         workflow_graph_config: WorkflowGraphConfigDict = TypeAdapter(WorkflowGraphConfigDict).validate_python(graph)
+        workflow_graph_json = normalize_workflow_graph_config(workflow_graph_config)
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
 
@@ -530,7 +532,7 @@ class WorkflowService:
             from services.enterprise.rbac_service import RBACService
             from services.external_agents.workflow_portability import iter_external_nodes
 
-            for _node_id, data in iter_external_nodes(workflow_graph_config):
+            for _node_id, data in iter_external_nodes(workflow_graph_json):
                 binding = data.get("agent_binding") or {}
                 identifier = binding.get("agent_id") if isinstance(binding, Mapping) else None
                 if identifier and not RBACService.CheckAccess.check(
@@ -569,7 +571,7 @@ class WorkflowService:
                 self.validate_features_structure(app_model=app_model, features=features)
 
             # validate graph structure
-            self.validate_graph_structure(graph=workflow_graph_config)
+            self.validate_graph_structure(graph=workflow_graph_json)
 
             # create draft workflow if not found
             if not workflow:
@@ -587,7 +589,7 @@ class WorkflowService:
                     app_id=app_model.id,
                     type=WorkflowType.from_app_mode(app_model.mode),
                     version=Workflow.VERSION_DRAFT,
-                    graph=json.dumps(workflow_graph_config),
+                    graph=json.dumps(workflow_graph_json),
                     _features=json.dumps(features),
                     created_by=account.id,
                     _environment_variables=initial_environment_variables,
@@ -596,7 +598,7 @@ class WorkflowService:
                 session.add(workflow)
             # update draft workflow if found
             else:
-                workflow.graph = json.dumps(workflow_graph_config)
+                workflow.graph = json.dumps(workflow_graph_json)
                 workflow.updated_by = account.id
                 workflow.updated_at = naive_utc_now()
                 if not graph_only:
@@ -927,13 +929,17 @@ class WorkflowService:
         # return new workflow
         return workflow
 
-    def _validate_publish_tool_credentials(self, workflow: Workflow) -> None:
-        """Reject the first invalid tool authentication configuration before publication."""
-        from clients.plugin.auth import PluginCredentialAuthClient
-        from services.end_user_connection_adapters import (
-            PluginApiKeyCredentialGateway,
-            validate_provider_authentication,
-        )
+    def _validate_publish_tool_credentials(
+        self,
+        workflow: Workflow,
+        provider_resolver: Callable[[str, str], PluginToolProviderController] | None = None,
+    ) -> None:
+        """Reject the first invalid tool authentication configuration before publication.
+
+        Precondition: the workflow has a parsed graph dictionary; an injected resolver must return the requested
+        provider or raise its connection error. Postcondition: invalid configuration is rejected before publication.
+        """
+        from services.end_user_connection_adapters import validate_provider_authentication
         from services.end_user_connections.errors import ConnectionConfigurationError
 
         graph = workflow.graph_dict
@@ -947,7 +953,12 @@ class WorkflowService:
             isinstance(node.get("data", {}).get("type"), str) and is_trigger_node_type(node["data"]["type"])
             for node in nodes
         )
-        providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
+        if provider_resolver is None:
+            from clients.plugin.auth import PluginCredentialAuthClient
+            from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
+
+            providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
+            provider_resolver = providers.provider
         for node in nodes:
             data = node.get("data", {})
             node_id = node.get("id")
@@ -960,7 +971,7 @@ class WorkflowService:
                 raise WorkflowTriggerEndUserAuthError(str(node_id))
             assert config.end_user_auth is not None
             try:
-                provider = providers.provider(workflow.tenant_id, data["provider_id"])
+                provider = provider_resolver(workflow.tenant_id, data["provider_id"])
                 provider.get_tool(data["tool_name"])
                 validate_provider_authentication(provider, config.end_user_auth)
             except (ConnectionConfigurationError, ValueError) as exc:
@@ -1798,10 +1809,9 @@ class WorkflowService:
             user_id=account.id,
         )
         node = self._build_human_input_node_for_debugging(
-            workflow=draft_workflow,
-            account=account,
             node_config=node_config,
             variable_pool=variable_pool,
+            node_data_validator=HumanInputNodeData.model_validate,
         )
 
         rendered_content = node.render_form_content_before_submission()
@@ -1859,10 +1869,9 @@ class WorkflowService:
             user_id=account.id,
         )
         node = self._build_human_input_node_for_debugging(
-            workflow=draft_workflow,
-            account=account,
             node_config=node_config,
             variable_pool=variable_pool,
+            node_data_validator=HumanInputNodeData.model_validate,
         )
         node_data = node.node_data
 
@@ -1952,10 +1961,9 @@ class WorkflowService:
             user_id=account.id,
         )
         node = self._build_human_input_node_for_debugging(
-            workflow=draft_workflow,
-            account=account,
             node_config=node_config,
             variable_pool=variable_pool,
+            node_data_validator=HumanInputNodeData.model_validate,
         )
         rendered_content = node.render_form_content_before_submission()
         resolved_default_values = node.resolve_default_values()
@@ -2047,13 +2055,11 @@ class WorkflowService:
     def _build_human_input_node_for_debugging(
         self,
         *,
-        workflow: Workflow,
-        account: Account,
         node_config: NodeConfigDict,
         variable_pool: VariablePool,
+        node_data_validator: Callable[[object], HumanInputNodeData],
     ) -> _DebugHumanInputNode:
-        _ = workflow, account
-        node_data = HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_config["data"]))
+        node_data = node_data_validator(adapt_human_input_node_data_for_graph(node_config["data"]))
         return HumanInputNode(
             node_id=node_config["id"],
             title=node_data.title,
@@ -2388,7 +2394,7 @@ class WorkflowService:
             node_type = node_data.get("type")
 
             if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data)
+                self._validate_human_input_node_data(node_data, node_data_validator=HumanInputNodeData.model_validate)
 
         if issues := check_tool_credentials(graph, complete=False):
             issue = issues[0]
@@ -2408,7 +2414,12 @@ class WorkflowService:
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
 
-    def _validate_human_input_node_data(self, node_data: dict[str, Any]) -> None:
+    def _validate_human_input_node_data(
+        self,
+        node_data: dict[str, object],
+        *,
+        node_data_validator: Callable[[object], HumanInputNodeData],
+    ) -> None:
         """
         Validate HumanInput node data format.
 
@@ -2418,10 +2429,8 @@ class WorkflowService:
         Raises:
             ValueError: If the node data format is invalid
         """
-        from core.workflow.nodes.human_input.entities import HumanInputNodeData
-
         try:
-            HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_data))
+            node_data_validator(adapt_human_input_node_data_for_graph(node_data))
         except Exception as e:
             raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
 
