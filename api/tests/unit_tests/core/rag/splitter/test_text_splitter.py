@@ -148,6 +148,7 @@ from core.rag.splitter.text_splitter import (
     TextSplitter,
     Tokenizer,
     TokenTextSplitter,
+    _load_huggingface_tokenizer_base,
     _split_text_with_regex,
     split_text_on_tokens,
 )
@@ -644,6 +645,25 @@ class TestTextSplitterBasePaths:
 
         chunks = splitter.split_text("abcdef")
         assert chunks
+
+    def test_from_huggingface_tokenizer_rejects_non_tokenizer(self) -> None:
+        """Cover the tokenizer validation failure with an injected base class."""
+
+        def _fake_tokenizer_base_provider() -> type[_FakePreTrainedTokenizerBase]:
+            return _FakePreTrainedTokenizerBase
+
+        with pytest.raises(ValueError, match="Tokenizer received was not an instance of PreTrainedTokenizerBase"):
+            RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
+                tokenizer=object(),
+                tokenizer_base_provider=_fake_tokenizer_base_provider,
+                chunk_size=5,
+            )
+
+    def test_load_huggingface_tokenizer_base_returns_transformers_base(self) -> None:
+        """Cover the default provider that lazily imports transformers."""
+
+        base = _load_huggingface_tokenizer_base()
+        assert isinstance(base, type)
 
     def test_from_huggingface_tokenizer_import_error(self) -> None:
         """Cover from_huggingface_tokenizer import-error branch with an injected failure."""
