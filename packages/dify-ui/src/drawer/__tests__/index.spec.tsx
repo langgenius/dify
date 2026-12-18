@@ -71,6 +71,33 @@ describe('Drawer wrapper', () => {
   })
 
   describe('Rendering', () => {
+    it('should render the backdrop of a modal drawer opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Inspector</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Endpoint settings</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Endpoint settings' })).toBeVisible()
+      await expect.element(screen.getByTestId('nested-backdrop')).toBeInTheDocument()
+    })
+
     it('should size the backdrop to the viewport rather than a document taller than it', async () => {
       const relativeBody = document.createElement('style')
       relativeBody.textContent = 'body { position: relative }'

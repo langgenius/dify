@@ -86,6 +86,106 @@ describe('Dialog wrapper', () => {
         .not.toHaveAttribute('id', 'nested-dialog-backdrop')
     })
 
+    it('should render the backdrop of a dialog opened from a non-modal dialog', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open>
+                <DialogContent>
+                  <DialogTitle>Confirm changes</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+
+    it('should not force a backdrop for a non-modal dialog opened from a non-modal dialog', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open modal={false}>
+                <DialogPortal>
+                  <DialogBackdrop data-testid="nested-backdrop" />
+                  <DialogPopup>
+                    <DialogTitle>Details</DialogTitle>
+                  </DialogPopup>
+                </DialogPortal>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Details' })).toBeVisible()
+      expect(document.querySelector('[data-testid="nested-backdrop"]')).toBeNull()
+    })
+
+    it('should render no backdrop and no stacking for a non-modal DialogContent', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogContent backdropProps={{ id: 'content-backdrop' }}>
+            <DialogTitle>Non-modal content</DialogTitle>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      const dialog = screen.getByRole('dialog', { name: 'Non-modal content' })
+      await expect.element(dialog).toBeVisible()
+      expect(document.querySelector('#content-backdrop')).toBeNull()
+      expect(dialog.element().getAttribute('class')).not.toContain('nested-dialogs')
+    })
+
+    it('should render the backdrop of a dialog opened from a trap-focus dialog', async () => {
+      const screen = await render(
+        <Dialog open modal="trap-focus">
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open>
+                <DialogContent backdropProps={{ id: 'nested-backdrop' }}>
+                  <DialogTitle>Confirm changes</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
+      await expect.poll(() => document.querySelector('#nested-backdrop')).not.toBeNull()
+    })
+
+    it('should let an explicit forceRender of false keep the nested backdrop hidden', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open>
+                <DialogContent backdropProps={{ id: 'nested-backdrop', forceRender: false }}>
+                  <DialogTitle>Confirm changes</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
+      expect(document.querySelector('#nested-backdrop')).toBeNull()
+    })
+
     it('should connect a detached trigger to the dialog', async () => {
       const handle = createDialogHandle()
       const screen = await render(

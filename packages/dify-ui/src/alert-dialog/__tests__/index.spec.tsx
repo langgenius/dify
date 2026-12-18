@@ -5,6 +5,8 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
+import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '../../dialog'
+import { Drawer, DrawerPopup, DrawerPortal, DrawerTitle, DrawerViewport } from '../../drawer'
 import { Field, FieldLabel } from '../../field'
 import { Input } from '../../input'
 import {
@@ -77,6 +79,60 @@ describe('AlertDialog wrapper', () => {
       await expect
         .element(screen.getByRole('alertdialog', { name: 'Nested confirmation' }))
         .not.toHaveAttribute('id', 'nested-alert-dialog-backdrop')
+    })
+  })
+
+  describe('Nesting', () => {
+    it('should render the backdrop of an alert dialog opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Plugin details</DrawerTitle>
+                <AlertDialog open>
+                  <AlertDialogContent backdropProps={{ id: 'nested-backdrop' }}>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Remove endpoint?</AlertDialogTitle>
+                    </AlertDialogHeader>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Remove endpoint?' }))
+        .toBeVisible()
+      await expect.poll(() => document.querySelector('#nested-backdrop')).not.toBeNull()
+    })
+
+    it('should render the backdrop of an alert dialog opened from a non-modal dialog', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <AlertDialog open>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Delete endpoint?</AlertDialogTitle>
+                  </AlertDialogHeader>
+                </AlertDialogContent>
+              </AlertDialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Delete endpoint?' }))
+        .toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
     })
   })
 
