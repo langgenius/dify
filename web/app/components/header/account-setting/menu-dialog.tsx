@@ -31,7 +31,7 @@ const MenuDialog = ({ open = true, children, title, onClose }: MenuDialogProps) 
       <DialogPortal>
         <DialogBackdrop className="bg-transparent" />
         <DialogViewport>
-          <DialogPopup className="pointer-events-none isolate h-full w-full transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none">
+          <DialogPopup className="pointer-events-none isolate h-full w-full">
             <DialogTitle className="sr-only">{title}</DialogTitle>
             <div className="pointer-events-auto absolute inset-e-6 top-6 z-10 flex shrink-0 flex-col items-center">
               <DialogClose
