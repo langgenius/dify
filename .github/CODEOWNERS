@@ -9,40 +9,41 @@
 * @crazywoola @laipz8200
 
 # >>> generated: written by a script, do not edit down to the line that closes it
-# From who wrote the code on main at f4e25f56c7c2 (2026-12-18): half the lines that are there today,
+# From who wrote the code on main at acbaeb20c731 (2026-12-18): half the lines that are there today,
 # half the lines added in the last two years (halved every year). Squashed pull requests with several
 # people are split by the commits on their branches; formatting and codemod commits are left out.
-# Two or three owners per folder, in order; a folder with the owners of the one above it has no rule.
+# One to three owners per folder, all of whom wrote code there. A folder with the owners of the one
+# above it, or that nobody who may be an owner wrote, has no rule: the rule above decides for it.
 
 # .github
-/.github/ @hyoban @lyzno1 @laipz8200
+/.github/ @hyoban @lyzno1 @JohnJyong
 
 # api
-/api/ @hjlarry @JohnJyong @41tair
-/api/adapters/ @zyssyz123 @41tair
+/api/ @hjlarry @41tair @JohnJyong
+/api/adapters/ @zyssyz123
 /api/clients/ @zyssyz123 @BeautyyuYanli @linw1995
 /api/configs/ @zyssyz123 @laipz8200 @GareArc
 /api/constants/ @41tair @GareArc @linw1995
-/api/controllers/ @hjlarry @41tair @GareArc
+/api/controllers/ @hjlarry @laipz8200 @asukaminato0721
 /api/controllers/common/ @QuantumGhost @hyoban @GareArc
-/api/controllers/console/ @Mairuis @hjlarry @FFXN
+/api/controllers/console/ @Mairuis @FFXN @hjlarry
 /api/controllers/console/agent/ @zyssyz123 @hjlarry
 /api/controllers/console/app/ @hjlarry @asukaminato0721 @zyssyz123
 /api/controllers/console/auth/ @41tair @linw1995 @asukaminato0721
 /api/controllers/console/datasets/ @41tair @asukaminato0721
 /api/controllers/console/explore/ @hjlarry @hyoban @linw1995
-/api/controllers/console/human_input_v2/ @QuantumGhost @hjlarry
+/api/controllers/console/human_input_v2/ @QuantumGhost
 /api/controllers/console/knowledge_fs/ @GareArc @JohnJyong
 /api/controllers/console/snippets/ @FFXN @GareArc
-/api/controllers/console/workspace/ @asukaminato0721 @hjlarry @41tair
-/api/controllers/inner_api/ @JohnJyong @BeautyyuYanli @wylswz
+/api/controllers/console/workspace/ @asukaminato0721 @41tair @hjlarry
+/api/controllers/inner_api/ @JohnJyong @wylswz @hjlarry
 /api/controllers/mcp/ @GareArc @JohnJyong @41tair
-/api/controllers/service_api/ @hyoban @41tair @JohnJyong
+/api/controllers/service_api/ @41tair @hyoban @hjlarry
 /api/controllers/service_api/app/ @hyoban @hjlarry @laipz8200
 /api/controllers/service_api/dataset/ @41tair @hyoban @laipz8200
 /api/controllers/service_api/knowledge_fs/ @JohnJyong @hyoban
 /api/controllers/web/ @linw1995 @QuantumGhost @hjlarry
-/api/core/ @linw1995 @JohnJyong @hjlarry
+/api/core/ @linw1995 @JohnJyong @laipz8200
 /api/core/agent/ @zyssyz123 @laipz8200 @41tair
 /api/core/app/ @laipz8200 @linw1995
 /api/core/app/app_config/ @lyzno1 @asukaminato0721 @JohnJyong
@@ -50,81 +51,79 @@
 /api/core/app/apps/advanced_chat/ @laipz8200 @QuantumGhost
 /api/core/app/apps/agent_app/ @zyssyz123 @BeautyyuYanli
 /api/core/app/apps/agent_chat/ @laipz8200 @41tair
-/api/core/app/apps/common/ @laipz8200 @QuantumGhost
+/api/core/app/apps/common/ @QuantumGhost @laipz8200
 /api/core/app/apps/pipeline/ @JohnJyong @41tair @laipz8200
 /api/core/app/apps/workflow/ @laipz8200 @QuantumGhost
 /api/core/app/entities/ @QuantumGhost @laipz8200 @linw1995
 /api/core/app/task_pipeline/ @linw1995 @laipz8200 @zyssyz123
 /api/core/datasource/ @JohnJyong @FFXN
-/api/core/dify_builder/ @Mairuis @QuantumGhost
+/api/core/dify_builder/ @Mairuis
 /api/core/entities/ @hjlarry @linw1995
-/api/core/evaluation/ @FFXN @QuantumGhost
+/api/core/evaluation/ @FFXN
 /api/core/helper/ @laipz8200 @GareArc
-/api/core/human_input_v2/ @QuantumGhost @hyoban
-/api/core/human_input_v2/im_integration/adapters/ @QuantumGhost @laipz8200
+/api/core/human_input_v2/ @QuantumGhost
 /api/core/llm_generator/ @wylswz @crazywoola @Mairuis
-/api/core/mcp/ @QuantumGhost @laipz8200
 /api/core/prompt/ @laipz8200 @asukaminato0721
 /api/core/rag/ @JohnJyong @41tair
 /api/core/rag/index_processor/ @JohnJyong @41tair @FFXN
 /api/core/repositories/ @laipz8200 @QuantumGhost
-/api/core/tools/ @laipz8200 @QuantumGhost
+/api/core/tools/ @laipz8200
 /api/core/tools/builtin_tool/ @hjlarry @41tair @Mairuis
 /api/core/tools/entities/ @laipz8200 @WH-2099 @Mairuis
 /api/core/tools/utils/ @Mairuis @41tair @laipz8200
 /api/core/workflow/ @laipz8200 @zyssyz123
 /api/core/workflow/generator/ @crazywoola @Mairuis
 /api/core/workflow/nodes/ @JohnJyong @laipz8200 @hjlarry
-/api/core/workflow/nodes/agent/ @WH-2099 @laipz8200
+/api/core/workflow/nodes/agent/ @WH-2099 @laipz8200 @FFXN
 /api/core/workflow/nodes/agent_v2/ @zyssyz123 @BeautyyuYanli
 /api/core/workflow/nodes/human_input/ @QuantumGhost @laipz8200
-/api/core/workflow/nodes/human_input_v2/ @QuantumGhost @zyssyz123
-/api/dev/ @JohnJyong @hyoban @lyzno1
+/api/core/workflow/nodes/human_input_v2/ @QuantumGhost
+/api/dev/ @JohnJyong @hyoban @asukaminato0721
 /api/domain/ @GareArc @laipz8200 @zyssyz123
 /api/enterprise/ @GareArc @wylswz
-/api/events/ @laipz8200 @hjlarry @JohnJyong
+/api/events/ @laipz8200 @JohnJyong
 /api/extensions/ @41tair @hjlarry @laipz8200
 /api/extensions/application_services/ @41tair @hjlarry @GareArc
-/api/extensions/logstore/ @laipz8200 @41tair
+/api/extensions/logstore/ @laipz8200
 /api/extensions/otel/ @hjlarry @GareArc
-/api/extensions/storage/ @laipz8200 @41tair
+/api/extensions/storage/ @laipz8200
 /api/factories/ @laipz8200 @QuantumGhost
 /api/fields/ @41tair @asukaminato0721 @hyoban
 /api/libs/ @GareArc @hyoban @laipz8200
 /api/libs/broadcast_channel/ @QuantumGhost @WTW0313 @wylswz
 /api/models/ @asukaminato0721 @QuantumGhost @zyssyz123
-/api/providers/ @laipz8200 @JohnJyong
-/api/providers/trace/ @laipz8200 @41tair
+/api/providers/ @asukaminato0721
+/api/providers/trace/ @laipz8200
 /api/providers/vdb/vdb-tidb-on-qdrant/ @JohnJyong @zyssyz123
 /api/providers/vdb/vdb-weaviate/ @laipz8200 @FFXN
-/api/repositories/ @hjlarry @41tair @linw1995
+/api/repositories/ @hjlarry @linw1995 @41tair
 /api/repositories/agent/ @hjlarry @zyssyz123
 /api/repositories/app/ @41tair @hjlarry @wylswz
 /api/repositories/data_source/ @41tair @GareArc
-/api/repositories/external_agents/ @zyssyz123 @hjlarry
+/api/repositories/external_agents/ @zyssyz123
 /api/repositories/file/ @41tair @hjlarry
-/api/repositories/human_input_v2/ @QuantumGhost @hjlarry
+/api/repositories/human_input_v2/ @QuantumGhost
 /api/repositories/knowledge/ @41tair @GareArc
 /api/repositories/oauth/ @GareArc @41tair
 /api/repositories/trigger/ @hjlarry @Mairuis
 /api/repositories/workflow/ @41tair @hjlarry @GareArc
 /api/repositories/workspace/ @41tair @linw1995
-/api/runtime_contracts/ @Mairuis @41tair
-/api/schedule/ @zyssyz123 @JohnJyong @hjlarry
+/api/runtime_contracts/ @Mairuis
+/api/schedule/ @zyssyz123 @JohnJyong @GareArc
 /api/services/ @hjlarry @linw1995 @41tair
 /api/services/account/ @41tair @lyzno1
 /api/services/agent/ @hjlarry @zyssyz123 @BeautyyuYanli
 /api/services/app/ @41tair @GareArc
 /api/services/authorization_server/ @GareArc @JohnJyong
-/api/services/data_migration/ @41tair @Mairuis
+/api/services/data_migration/ @41tair
 /api/services/data_source/ @41tair @GareArc
-/api/services/dify_builder/ @Mairuis @41tair
-/api/services/end_user_connections/ @linw1995 @41tair
+/api/services/dify_builder/ @Mairuis
+/api/services/end_user_connections/ @linw1995
 /api/services/entities/ @41tair @hjlarry
-/api/services/external_agents/ @zyssyz123 @41tair
-/api/services/file_scan/ @JohnJyong @41tair
-/api/services/human_input_v2/ @QuantumGhost @41tair
-/api/services/knowledge/ @41tair @Mairuis
+/api/services/external_agents/ @zyssyz123
+/api/services/file_scan/ @JohnJyong
+/api/services/human_input_v2/ @QuantumGhost
+/api/services/knowledge/ @41tair
 /api/services/knowledge/datasets/ @41tair @FFXN
 /api/services/knowledge/entities/ @41tair @hyoban @BeautyyuYanli
 /api/services/knowledge/retrieval/ @41tair @JohnJyong
@@ -132,13 +131,19 @@
 /api/services/knowledge/summaries/ @41tair @FFXN
 /api/services/knowledge_agent/ @JohnJyong @GareArc
 /api/services/knowledge_fs/ @JohnJyong @GareArc
+/api/services/knowledge_fs/documents/ @GareArc
 /api/services/knowledge_fs/knowledge_retrieval_v2/ @JohnJyong @hyoban
+/api/services/knowledge_fs/quality/ @GareArc
+/api/services/knowledge_fs/source_imports/ @GareArc
+/api/services/knowledge_fs/sources/ @GareArc
+/api/services/knowledge_fs/uploads/ @GareArc
 /api/services/model_provider/ @hjlarry @linw1995
 /api/services/rag_pipeline/ @41tair @JohnJyong @GareArc
-/api/services/rbac/ @41tair @Mairuis
-/api/services/retention/ @hjlarry @41tair
-/api/services/run_job/ @GareArc @41tair
-/api/services/tools/ @Mairuis @41tair
+/api/services/rbac/ @41tair
+/api/services/retention/ @hjlarry
+/api/services/retention/workflow_run/ @hjlarry @41tair
+/api/services/run_job/ @GareArc
+/api/services/tools/ @Mairuis
 /api/services/tracing/ @laipz8200 @zyssyz123
 /api/services/workflow/ @GareArc @zyssyz123 @linw1995
 /api/services/workflow_generation/ @crazywoola @Mairuis
@@ -151,27 +156,26 @@
 /api/tests/e2e_tests/containers/controllers/ @hjlarry @asukaminato0721 @QuantumGhost
 /api/tests/e2e_tests/containers/core/ @QuantumGhost @Mairuis
 /api/tests/e2e_tests/containers/repositories/ @QuantumGhost @hjlarry @41tair
-/api/tests/e2e_tests/containers/services/ @hjlarry @41tair
+/api/tests/e2e_tests/containers/services/ @41tair @hjlarry
 /api/tests/e2e_tests/containers/tasks/ @41tair @hjlarry
 /api/tests/e2e_tests/contracts/ @QuantumGhost @asukaminato0721 @JohnJyong
-/api/tests/e2e_tests/contracts/controllers/ @hjlarry @QuantumGhost
+/api/tests/e2e_tests/contracts/controllers/ @hjlarry
 /api/tests/e2e_tests/contracts/core/ @laipz8200 @QuantumGhost
-/api/tests/e2e_tests/external_agents/ @zyssyz123 @hjlarry
+/api/tests/e2e_tests/external_agents/ @zyssyz123
 /api/tests/fixtures/ @laipz8200 @Mairuis
 /api/tests/helpers/ @GareArc @linw1995 @laipz8200
 /api/tests/unit_tests/ @GareArc @zyssyz123 @laipz8200
 /api/tests/unit_tests/adapters/ @zyssyz123 @hjlarry
 /api/tests/unit_tests/commands/ @laipz8200 @QuantumGhost @hjlarry
 /api/tests/unit_tests/controllers/ @hjlarry @JohnJyong @GareArc
-/api/tests/unit_tests/controllers/common/ @zyssyz123 @QuantumGhost @41tair
+/api/tests/unit_tests/controllers/common/ @QuantumGhost @zyssyz123 @41tair
 /api/tests/unit_tests/controllers/console/ @41tair @QuantumGhost @hjlarry
 /api/tests/unit_tests/controllers/console/agent/ @hjlarry @zyssyz123
-/api/tests/unit_tests/controllers/console/app/ @laipz8200 @hjlarry @41tair
+/api/tests/unit_tests/controllers/console/app/ @laipz8200 @41tair @hjlarry
 /api/tests/unit_tests/controllers/console/datasets/ @41tair @asukaminato0721
 /api/tests/unit_tests/controllers/console/explore/ @hjlarry @laipz8200
-/api/tests/unit_tests/controllers/console/knowledge_fs/ @GareArc @hjlarry
-/api/tests/unit_tests/controllers/console/workspace/ @hjlarry @asukaminato0721 @QuantumGhost
-/api/tests/unit_tests/controllers/inner_api/ @hjlarry @JohnJyong @41tair
+/api/tests/unit_tests/controllers/console/knowledge_fs/ @GareArc
+/api/tests/unit_tests/controllers/inner_api/ @JohnJyong @hjlarry @41tair
 /api/tests/unit_tests/controllers/service_api/ @41tair @asukaminato0721 @QuantumGhost
 /api/tests/unit_tests/controllers/web/ @linw1995 @41tair
 /api/tests/unit_tests/core/ @asukaminato0721 @linw1995 @laipz8200
@@ -181,33 +185,33 @@
 /api/tests/unit_tests/core/app/apps/agent_app/ @zyssyz123 @BeautyyuYanli
 /api/tests/unit_tests/core/app/apps/workflow/ @laipz8200 @asukaminato0721 @QuantumGhost
 /api/tests/unit_tests/core/app/task_pipeline/ @asukaminato0721 @laipz8200
-/api/tests/unit_tests/core/dify_builder/ @Mairuis @QuantumGhost
-/api/tests/unit_tests/core/evaluation/ @FFXN @QuantumGhost
-/api/tests/unit_tests/core/human_input_v2/ @QuantumGhost @asukaminato0721
+/api/tests/unit_tests/core/dify_builder/ @Mairuis
+/api/tests/unit_tests/core/evaluation/ @FFXN
+/api/tests/unit_tests/core/human_input_v2/ @QuantumGhost
 /api/tests/unit_tests/core/mcp/ @asukaminato0721 @laipz8200
 /api/tests/unit_tests/core/rag/ @41tair @asukaminato0721
 /api/tests/unit_tests/core/repositories/ @laipz8200 @asukaminato0721 @41tair
 /api/tests/unit_tests/core/tools/ @asukaminato0721 @laipz8200
 /api/tests/unit_tests/core/workflow/ @laipz8200 @Mairuis @zyssyz123
 /api/tests/unit_tests/core/workflow/nodes/ @zyssyz123 @BeautyyuYanli @QuantumGhost
-/api/tests/unit_tests/dev/ @hyoban @JohnJyong @lyzno1
+/api/tests/unit_tests/dev/ @hyoban @JohnJyong @linw1995
 /api/tests/unit_tests/extensions/ @hjlarry @laipz8200 @linw1995
 /api/tests/unit_tests/libs/ @QuantumGhost @laipz8200 @hjlarry
-/api/tests/unit_tests/models/ @laipz8200 @asukaminato0721 @QuantumGhost
+/api/tests/unit_tests/models/ @asukaminato0721 @laipz8200 @QuantumGhost
 /api/tests/unit_tests/repositories/ @hjlarry @41tair @GareArc
 /api/tests/unit_tests/repositories/agent/ @hjlarry @zyssyz123
-/api/tests/unit_tests/repositories/external_agents/ @zyssyz123 @hjlarry
-/api/tests/unit_tests/repositories/human_input_v2/ @QuantumGhost @hjlarry
+/api/tests/unit_tests/repositories/external_agents/ @zyssyz123
+/api/tests/unit_tests/repositories/human_input_v2/ @QuantumGhost
 /api/tests/unit_tests/repositories/knowledge/ @41tair @GareArc
 /api/tests/unit_tests/services/ @hjlarry @41tair @asukaminato0721
 /api/tests/unit_tests/services/account/ @41tair @lyzno1
 /api/tests/unit_tests/services/agent/ @hjlarry @zyssyz123 @BeautyyuYanli
 /api/tests/unit_tests/services/app/ @41tair @laipz8200 @hjlarry
 /api/tests/unit_tests/services/data_source/ @GareArc @41tair
-/api/tests/unit_tests/services/dify_builder/ @Mairuis @41tair
-/api/tests/unit_tests/services/end_user_connections/ @linw1995 @41tair
-/api/tests/unit_tests/services/external_agents/ @zyssyz123 @41tair
-/api/tests/unit_tests/services/human_input_v2/ @QuantumGhost @41tair
+/api/tests/unit_tests/services/dify_builder/ @Mairuis
+/api/tests/unit_tests/services/end_user_connections/ @linw1995
+/api/tests/unit_tests/services/external_agents/ @zyssyz123
+/api/tests/unit_tests/services/human_input_v2/ @QuantumGhost
 /api/tests/unit_tests/services/knowledge/ @41tair @asukaminato0721
 /api/tests/unit_tests/services/knowledge_fs/ @JohnJyong @GareArc @hyoban
 /api/tests/unit_tests/services/retention/ @hjlarry @asukaminato0721
@@ -218,11 +222,8 @@
 
 # dify-agent-runtime
 /dify-agent-runtime/ @wylswz @BeautyyuYanli
-/dify-agent-runtime/internal/ @BeautyyuYanli @wylswz @GareArc
-/dify-agent-runtime/internal/agentcli/ @BeautyyuYanli @wylswz
-/dify-agent-runtime/internal/server/ @wylswz @BeautyyuYanli
 /dify-agent-runtime/internal/snapshot/ @GareArc @BeautyyuYanli
-/dify-agent-runtime/internal/tunnel/ @BeautyyuYanli @wylswz
+/dify-agent-runtime/internal/tunnel/ @BeautyyuYanli
 
 # docker
 /docker/ @laipz8200 @JohnJyong
@@ -234,36 +235,41 @@
 /openspec/ @JohnJyong @wylswz @GareArc
 
 # packages
-/packages/ @hyoban @lyzno1
+/packages/ @hyoban
 /packages/dev-proxy/ @hyoban @lyzno1 @WTW0313
-/packages/dify-ui-docs/ @lyzno1 @iamjoel
-/packages/dify-ui-docs/content/components/ @lyzno1 @hyoban
-/packages/dify-ui-docs/src/ @lyzno1 @hyoban
+/packages/dify-ui-docs/ @lyzno1
+/packages/dify-ui/ @hyoban @lyzno1
+/packages/dify-ui/src/coachmark/ @lyzno1
+/packages/dify-ui/src/date-time/ @lyzno1
 /packages/dify-ui/src/themes/ @lyzno1 @WTW0313
+/packages/migrate-no-unchecked-indexed-access/ @hyoban @lyzno1
+/packages/tooling/ @hyoban @lyzno1
 /packages/tooling/scripts/ @hyoban @iamjoel
 
 # scripts
 /scripts/ @laipz8200 @asukaminato0721 @QuantumGhost
 
 # sdks
-/sdks/ @lyzno1 @hyoban
+/sdks/ @lyzno1
 
 # web
 /web/ @hyoban @lyzno1
 /web/__tests__/ @lyzno1 @CodingOnStar @hyoban
 /web/app/ @hyoban @iamjoel @lyzno1
+/web/app/(auth)/ @lyzno1 @hyoban
 /web/app/(auth)/device/ @GareArc @hyoban
+/web/app/(auth)/signin/ @iamjoel @lyzno1 @hyoban
 /web/app/account/ @lyzno1 @hyoban @WTW0313
 /web/app/components/access-rules-editor/ @WTW0313 @lyzno1
 /web/app/components/api-key/ @lyzno1 @hyoban
 /web/app/components/app/ @lyzno1 @iamjoel
 /web/app/components/app/access-point/ @WTW0313 @lyzno1
 /web/app/components/app/annotation/ @lyzno1 @hyoban
-/web/app/components/app/app-access-control/ @WTW0313 @lyzno1 @hyoban
+/web/app/components/app/app-access-control/ @lyzno1 @WTW0313 @hyoban
 /web/app/components/app/app-publisher/ @WTW0313 @hyoban
 /web/app/components/app/configuration/ @lyzno1 @CodingOnStar @hyoban
 /web/app/components/app/configuration/config-prompt/ @iamjoel @lyzno1 @hyoban
-/web/app/components/app/configuration/config-var/ @iamjoel @CodingOnStar @lyzno1
+/web/app/components/app/configuration/config-var/ @iamjoel @lyzno1 @CodingOnStar
 /web/app/components/app/configuration/config/ @lyzno1 @iamjoel @hyoban
 /web/app/components/app/configuration/dataset-config/ @lyzno1 @hyoban
 /web/app/components/app/configuration/hooks/ @WTW0313 @CodingOnStar @lyzno1
@@ -276,7 +282,7 @@
 /web/app/components/base/agent-log-modal/ @hyoban @lyzno1
 /web/app/components/base/amplitude/ @CodingOnStar @iamjoel
 /web/app/components/base/audio-btn/ @hyoban @WH-2099 @lyzno1
-/web/app/components/base/auto-avatar/ @BeautyyuYanli @lyzno1
+/web/app/components/base/auto-avatar/ @BeautyyuYanli
 /web/app/components/base/chat/ @iamjoel @wylswz @hyoban
 /web/app/components/base/chat/chat-with-history/ @hyoban @iamjoel @lyzno1
 /web/app/components/base/chat/chat-with-history/__tests__/ @hyoban @iamjoel
@@ -284,7 +290,7 @@
 /web/app/components/base/chat/chat/__tests__/ @hyoban @lyzno1
 /web/app/components/base/chat/chat/answer/ @lyzno1 @QuantumGhost @hyoban
 /web/app/components/base/chat/embedded-chatbot/ @hyoban @lyzno1 @iamjoel
-/web/app/components/base/features/ @lyzno1 @hyoban @hjlarry
+/web/app/components/base/features/ @lyzno1 @hyoban
 /web/app/components/base/file-uploader/ @hyoban @lyzno1
 /web/app/components/base/form/ @WTW0313 @hyoban @lyzno1
 /web/app/components/base/icon-picker/ @lyzno1 @hyoban
@@ -294,7 +300,7 @@
 /web/app/components/base/prompt-editor/ @iamjoel @CodingOnStar @WTW0313
 /web/app/components/base/prompt-editor/plugins/ @iamjoel @hyoban @QuantumGhost
 /web/app/components/base/prompt-editor/plugins/agent-output-block/ @iamjoel @hyoban
-/web/app/components/base/prompt-editor/plugins/component-picker-block/ @iamjoel @WTW0313 @lyzno1
+/web/app/components/base/prompt-editor/plugins/component-picker-block/ @iamjoel @lyzno1 @WTW0313
 /web/app/components/base/prompt-editor/plugins/hitl-input-block/ @QuantumGhost @hyoban
 /web/app/components/billing/ @lyzno1 @WTW0313
 /web/app/components/datasets/ @lyzno1 @hyoban @WTW0313
@@ -312,12 +318,11 @@
 /web/app/components/datasets/list/ @hyoban @lyzno1 @iamjoel
 /web/app/components/datasets/metadata/ @iamjoel @lyzno1 @CodingOnStar
 /web/app/components/datasets/settings/ @CodingOnStar @lyzno1 @WTW0313
-/web/app/components/end-user/ @iamjoel @lyzno1
+/web/app/components/end-user/ @iamjoel
 /web/app/components/evaluation/ @FFXN @hyoban
 /web/app/components/goto-anything/ @lyzno1 @crazywoola
 /web/app/components/header/ @lyzno1 @hyoban
 /web/app/components/header/account-setting/ @lyzno1 @hyoban @WTW0313
-/web/app/components/header/account-setting/access-rules-page/ @WTW0313 @lyzno1
 /web/app/components/header/account-setting/api-based-extension-page/ @lyzno1 @hyoban
 /web/app/components/header/account-setting/data-source-page-new/ @hyoban @lyzno1 @iamjoel
 /web/app/components/header/account-setting/ip-policies-page/ @CodingOnStar @lyzno1
@@ -340,22 +345,23 @@
 /web/app/components/plugins/marketplace/templates/ @CodingOnStar @hyoban
 /web/app/components/plugins/plugin-auth/ @iamjoel @hyoban
 /web/app/components/plugins/plugin-auth/authorize/ @lyzno1 @CodingOnStar @iamjoel
-/web/app/components/plugins/plugin-auth/authorized/ @hyoban @lyzno1 @CodingOnStar
+/web/app/components/plugins/plugin-auth/authorized/ @lyzno1 @hyoban @CodingOnStar
 /web/app/components/plugins/plugin-auth/connections/ @iamjoel @lyzno1
+/web/app/components/plugins/plugin-auth/workspace-auth/ @iamjoel
 /web/app/components/plugins/plugin-detail-panel/ @lyzno1 @CodingOnStar @hyoban
 /web/app/components/plugins/plugin-detail-panel/app-selector/ @lyzno1 @CodingOnStar
-/web/app/components/rag-pipeline/ @WTW0313 @hyoban @lyzno1
+/web/app/components/rag-pipeline/ @hyoban @lyzno1
 /web/app/components/rag-pipeline/components/ @lyzno1 @CodingOnStar @hyoban
 /web/app/components/rag-pipeline/components/panel/ @WTW0313 @hyoban @lyzno1
-/web/app/components/rag-pipeline/hooks/ @hyoban @CodingOnStar @lyzno1
-/web/app/components/share/ @iamjoel @CodingOnStar
+/web/app/components/rag-pipeline/hooks/ @hyoban @CodingOnStar @WTW0313
+/web/app/components/share/ @iamjoel
 /web/app/components/share/text-generation/ @CodingOnStar @iamjoel @lyzno1
 /web/app/components/snippet-list/ @hyoban @WTW0313 @lyzno1
 /web/app/components/snippets/ @hyoban @lyzno1
 /web/app/components/step-by-step-tour/ @lyzno1 @hyoban
 /web/app/components/tools/ @hyoban @lyzno1 @CodingOnStar
 /web/app/components/tools/edit-custom-collection-modal/ @lyzno1 @hyoban @iamjoel
-/web/app/components/workflow-app/ @hyoban @lyzno1 @CodingOnStar
+/web/app/components/workflow-app/ @CodingOnStar @lyzno1 @Mairuis
 /web/app/components/workflow-app/components/ @lyzno1 @hyoban @hjlarry
 /web/app/components/workflow-app/hooks/ @hyoban @iamjoel @CodingOnStar
 /web/app/components/workflow/ @lyzno1 @CodingOnStar
@@ -368,15 +374,15 @@
 /web/app/components/workflow/header/ @lyzno1 @CodingOnStar @iamjoel
 /web/app/components/workflow/hooks/ @lyzno1 @iamjoel @hjlarry
 /web/app/components/workflow/hooks/__tests__/ @CodingOnStar @hyoban @iamjoel
-/web/app/components/workflow/hooks/use-workflow-run-event/ @CodingOnStar @lyzno1 @QuantumGhost
+/web/app/components/workflow/hooks/use-workflow-run-event/ @CodingOnStar @lyzno1 @WTW0313
 /web/app/components/workflow/node-actions-menu/ @lyzno1 @hyoban
 /web/app/components/workflow/nodes/ @iamjoel @hyoban @lyzno1
-/web/app/components/workflow/nodes/_base/ @iamjoel @lyzno1 @CodingOnStar
+/web/app/components/workflow/nodes/_base/ @CodingOnStar @lyzno1 @hyoban
 /web/app/components/workflow/nodes/_base/components/ @lyzno1 @iamjoel
 /web/app/components/workflow/nodes/_base/components/__tests__/ @lyzno1 @CodingOnStar @hyoban
 /web/app/components/workflow/nodes/_base/components/before-run-form/ @CodingOnStar @iamjoel @lyzno1
-/web/app/components/workflow/nodes/_base/components/editor/ @iamjoel @hyoban @lyzno1
-/web/app/components/workflow/nodes/_base/components/variable/ @iamjoel @CodingOnStar @lyzno1
+/web/app/components/workflow/nodes/_base/components/editor/ @hyoban @iamjoel @lyzno1
+/web/app/components/workflow/nodes/_base/components/variable/ @iamjoel @lyzno1 @CodingOnStar
 /web/app/components/workflow/nodes/_base/components/variable/__tests__/ @QuantumGhost @CodingOnStar @hyoban
 /web/app/components/workflow/nodes/_base/components/workflow-panel/ @iamjoel @hyoban
 /web/app/components/workflow/nodes/_base/hooks/ @iamjoel @hyoban @zhsama
@@ -416,16 +422,17 @@
 /web/app/components/workflow/run/__tests__/ @CodingOnStar @lyzno1 @iamjoel
 /web/app/components/workflow/shortcuts/ @lyzno1 @hyoban
 /web/app/components/workflow/store/ @iamjoel @lyzno1 @CodingOnStar
-/web/app/components/workflow/utils/ @CodingOnStar @lyzno1 @hyoban
+/web/app/components/workflow/utils/ @lyzno1 @CodingOnStar @hyoban
 /web/app/components/workflow/variable-inspect/ @lyzno1 @hyoban @CodingOnStar
 /web/app/components/workflow/workflow-generator/ @crazywoola @hyoban
 /web/app/components/workflow/workflow-preview/ @lyzno1 @CodingOnStar @hyoban
 /web/app/education/ @lyzno1 @hyoban
 /web/app/styles/ @lyzno1 @hyoban
 /web/features/ @lyzno1 @GareArc
-/web/features/agent-v2/ @iamjoel @lyzno1
+/web/features/agent-v2/ @lyzno1 @WTW0313
 /web/features/agent-v2/agent-composer/ @iamjoel @lyzno1 @BeautyyuYanli
-/web/features/agent-v2/agent-detail/ @lyzno1 @WTW0313
+/web/features/agent-v2/agent-detail/ @lyzno1 @hjlarry
+/web/features/agent-v2/agent-editor/ @iamjoel @lyzno1
 /web/features/agent-v2/agent-editor/__tests__/ @hyoban @iamjoel @lyzno1
 /web/features/agent-v2/agent-editor/configuration/ @lyzno1 @iamjoel @BeautyyuYanli
 /web/features/agent-v2/agent-editor/configuration/advanced/ @iamjoel @lyzno1
@@ -433,34 +440,56 @@
 /web/features/agent-v2/agent-editor/configuration/knowledge/ @lyzno1 @hyoban
 /web/features/agent-v2/agent-editor/configuration/prompt-editor/ @iamjoel @lyzno1
 /web/features/agent-v2/agent-editor/configuration/tools/ @iamjoel @lyzno1
+/web/features/agent-v2/external-agent/ @iamjoel @lyzno1
+/web/features/agent-v2/external-agent/overview/ @iamjoel
+/web/features/agent-v2/external-agent/workflow-preview/ @iamjoel
+/web/features/agent-v2/roster/ @lyzno1 @iamjoel
+/web/features/agent-v2/roster/external-agent-guide/ @lyzno1
 /web/features/app-access-error/ @CodingOnStar @zyssyz123
-/web/features/app-creation/ @Mairuis @lyzno1
-/web/features/collaboration-demo/ @lyzno1 @hyoban
-/web/features/contacts/ @hyoban @lyzno1 @QuantumGhost
-/web/features/contacts/im-platform/ @hyoban @lyzno1
-/web/features/contacts/management/ @hyoban @lyzno1
-/web/features/dify-builder/ @Mairuis @WTW0313
-/web/features/file-scan/ @JohnJyong @hyoban
-/web/features/home/ @lyzno1 @iamjoel
-/web/features/human-input/ @hyoban @lyzno1
+/web/features/app-creation/ @lyzno1 @Mairuis
+/web/features/collaboration-demo/ @lyzno1
+/web/features/contacts/ @QuantumGhost
+/web/features/contacts/im-platform/ @lyzno1
+/web/features/contacts/management/ @lyzno1
+/web/features/dify-builder/ @Mairuis
+/web/features/dify-builder/interactions/ @Mairuis @WTW0313
+/web/features/dify-builder/session/ @Mairuis @WTW0313
+/web/features/dify-builder/session/__tests__/ @Mairuis
+/web/features/file-scan/ @JohnJyong @lyzno1
+/web/features/home/ @lyzno1 @iamjoel @hyoban
 /web/features/log-export/ @hjlarry @lyzno1
-/web/features/logs/ @hjlarry @hyoban
+/web/features/logs/ @hjlarry
 /web/features/network-access/ @CodingOnStar @lyzno1
 /web/features/new-rag/ @hyoban @JohnJyong
 /web/features/new-rag/agent-access/ @JohnJyong @lyzno1
-/web/features/new-rag/documents/metadata/ @hyoban @lyzno1
+/web/features/new-rag/documents/ @hyoban @lyzno1
+/web/features/new-rag/documents/__tests__/ @hyoban @JohnJyong
+/web/features/new-rag/documents/detail/ @hyoban @JohnJyong
+/web/features/new-rag/documents/state/ @hyoban
+/web/features/new-rag/documents/tasks/ @hyoban
 /web/features/new-rag/list/ @hyoban @lyzno1
-/web/features/new-rag/sources/ @hyoban @FFXN
+/web/features/new-rag/overview/ @hyoban @lyzno1
+/web/features/new-rag/quality/ @hyoban @lyzno1 @JohnJyong
+/web/features/new-rag/sources/ @hyoban @lyzno1
+/web/features/new-rag/sources/__tests__/ @hyoban
+/web/features/new-rag/sources/create/ @hyoban @FFXN
+/web/features/new-rag/sources/setup/ @hyoban @FFXN
+/web/features/new-rag/tidy/ @JohnJyong
 /web/features/new-rag/upgrade/ @hyoban @lyzno1
 /web/features/new-rag/upload/ @hyoban @JohnJyong @hjlarry
 /web/features/skills/ @lyzno1 @hyoban
+/web/features/skills/detail/markdown/ @lyzno1
 /web/features/tag-management/ @lyzno1 @iamjoel @hyoban
 /web/models/ @WTW0313 @lyzno1 @hyoban
-/web/public/ @BeautyyuYanli @WTW0313
+/web/plugins/ @hyoban
 /web/public/vs/ @hyoban @WTW0313
+/web/public/vs/basic-languages/ @WTW0313
+/web/public/vs/language/ @WTW0313
+/web/public/vs/language/typescript/ @hyoban @WTW0313
 /web/service/ @hyoban @iamjoel
 /web/service/__tests__/ @hyoban @CodingOnStar
 /web/service/console/ @hyoban @lyzno1
+/web/service/console/__tests__/ @hyoban
 /web/utils/ @hyoban @CodingOnStar @WTW0313
 # <<< generated
 
