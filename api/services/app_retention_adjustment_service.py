@@ -36,6 +36,9 @@ class BillingAppRetentionAdjustmentPayload(Protocol):
     def status(self) -> str: ...
 
     @property
+    def phase(self) -> str | None: ...
+
+    @property
     def adjustment_id(self) -> str | None: ...
 
     @property
@@ -133,6 +136,7 @@ class AppRetentionAdjustmentView:
     selected_app_ids: tuple[str, ...]
     selected_agent_ids: tuple[str, ...]
     candidates: tuple[AppRetentionCandidateView, ...]
+    phase: str | None = None
 
 
 class ConfirmAppRetentionAdjustmentGateway(Protocol):
@@ -212,6 +216,7 @@ class AppRetentionAdjustmentService:
         return AppRetentionAdjustmentView(
             can_confirm=reply.can_confirm,
             status=reply.status,
+            phase=reply.phase or None,
             adjustment_id=reply.adjustment_id,
             window_started_at=reply.window_started_at,
             deadline_at=reply.deadline_at,
@@ -250,5 +255,6 @@ class AppRetentionAdjustmentService:
             app_ids=app_ids,
             agent_ids=agent_ids,
         )
-        self._invalidate_billing_cache(context.active_workspace_id)
+        if reply.phase != "pre_renewal":
+            self._invalidate_billing_cache(context.active_workspace_id)
         return self._hydrate(tenant_id=context.active_workspace_id, reply=reply)
