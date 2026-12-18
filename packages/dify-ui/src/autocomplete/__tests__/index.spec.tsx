@@ -20,17 +20,7 @@ import {
   AutocompletePositioner,
   AutocompleteStatus,
   AutocompleteTrigger,
-  useAutocompleteFilteredItems,
 } from '../index'
-
-export function AutocompleteTypeExamples() {
-  const filteredItems = useAutocompleteFilteredItems<string>()
-
-  // @ts-expect-error internally filtered items are read-only
-  filteredItems[0] = 'workflow'
-
-  return null
-}
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)

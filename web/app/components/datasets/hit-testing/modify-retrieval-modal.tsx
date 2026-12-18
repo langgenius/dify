@@ -20,11 +20,10 @@ import { checkShowMultiModalTip } from '../settings/utils'
 type Props = {
   indexMethod: string
   value: RetrievalConfig
-  isShow: boolean
   onHide: () => void
   onSave: (value: RetrievalConfig) => void
 }
-const ModifyRetrievalModal = ({ indexMethod, value, isShow, onHide, onSave }: Props) => {
+const ModifyRetrievalModal = ({ indexMethod, value, onHide, onSave }: Props) => {
   const ref = useRef(null)
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const docLink = useDocLink()
@@ -88,7 +87,6 @@ const ModifyRetrievalModal = ({ indexMethod, value, isShow, onHide, onSave }: Pr
     embeddingModelList,
     rerankModelList,
   ])
-  if (!isShow) return null
   return (
     <form
       className="flex w-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9"

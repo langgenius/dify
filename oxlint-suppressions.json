@@ -34,11 +34,6 @@
       "count": 1
     }
   },
-  "packages/dify-ui/src/autocomplete/__tests__/index.spec.tsx": {
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "packages/dify-ui/src/coachmark/index.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -67,9 +62,6 @@
   "packages/dify-ui/src/date-time/internal/picker-parts.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 3
-    },
-    "react/immutability": {
-      "count": 4
     },
     "react/jsx-no-constructed-context-values": {
       "count": 1
@@ -1499,11 +1491,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/__tests__/prompt-editor-content.spec.tsx": {
-    "react/immutability": {
-      "count": 2
-    }
-  },
   "web/app/components/base/prompt-editor/constants.tsx": {
     "dify/feature-boundary": {
       "count": 2
@@ -1527,11 +1514,6 @@
   "web/app/components/base/prompt-editor/plugins/agent-output-block/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/component-picker-block/__tests__/index.spec.tsx": {
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/hooks.tsx": {
@@ -2318,9 +2300,6 @@
   "web/app/components/datasets/settings/form/hooks/use-form-state.ts": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/app/components/datasets/settings/form/index.tsx": {
@@ -2485,9 +2464,6 @@
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 3
     },
@@ -3964,14 +3940,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-workflow-update.spec.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-checklist.ts": {
     "dify/feature-boundary": {
       "count": 6
@@ -5323,11 +5291,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-fixture.tsx": {
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
     "typescript/no-floating-promises": {
       "count": 8
@@ -5781,9 +5744,6 @@
   "web/features/dify-builder/panel/resizable-panel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/features/dsl-import/warning-description.tsx": {
@@ -5815,11 +5775,6 @@
   "web/features/human-input/public/__tests__/use-form-session.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/features/human-input/public/use-form-session.ts": {
-    "react/immutability": {
-      "count": 5
     }
   },
   "web/features/log-export/dialog.tsx": {
@@ -6030,9 +5985,6 @@
     }
   },
   "web/features/new-rag/sources/create/website-crawl-preview.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "react/refs": {
       "count": 7
     }
@@ -6114,9 +6066,6 @@
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
-    "react/immutability": {
-      "count": 9
-    },
     "react/refs": {
       "count": 4
     },
@@ -6125,9 +6074,6 @@
     }
   },
   "web/features/skills/detail/files/tree.tsx": {
-    "react/immutability": {
-      "count": 5
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -6141,9 +6087,6 @@
     }
   },
   "web/features/skills/detail/page.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }

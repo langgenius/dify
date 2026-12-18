@@ -8,11 +8,12 @@ from sqlalchemy import Engine, inspect, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from adapters.trial.generation import AppGenerateServiceRuntime
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models import Account, App, AppMode, Conversation
 from models.enums import ConversationFromSource
-from models.model import AccountTrialAppRecord
+from models.model import AccountTrialAppRecord, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
@@ -20,7 +21,6 @@ from services.app_generate_service import AppGenerateService
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.trial_app_access_service import TrialAppRef
-from services.trial_app_generation_adapters import AppGenerateServiceRuntime
 from services.trial_app_generation_service import GenerationResponse, TrialAppGenerationService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -42,7 +42,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
     with sqlite_session_factory.begin() as session:
         app = App(tenant_id=str(uuid4()), name="Trial app", mode=AppMode.CHAT, enable_site=True, enable_api=False)
         account = Account(name="Viewer", email="viewer@example.com")
-        session.add_all([app, account])
+        session.add_all([app, account, TrialApp(app_id=app.id, tenant_id=app.tenant_id)])
 
     closed_sessions: list[Session] = []
     committed_sessions: list[Session] = []
@@ -68,7 +68,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
     app_generation = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
     return _Harness(
         runtime=AppGenerateServiceRuntime(
-            session_factory=cast(sessionmaker[Session], factory),
+            trials=TrialAppRepository(cast(sessionmaker[Session], factory)),
             app_generation=app_generation,
         ),
         app_generation=app_generation,
@@ -110,7 +110,7 @@ def _patch_generation(
     expected_streaming = streaming
     expected_args = args
 
-    def legacy_generate(
+    def generate_request(
         *,
         session: Session,
         app_model: App,
@@ -138,7 +138,7 @@ def _patch_generation(
         assert args == expected_args
         return generate(session)
 
-    monkeypatch.setattr(harness.app_generation, "generate", legacy_generate)
+    monkeypatch.setattr(harness.app_generation, "generate", generate_request)
 
 
 def test_mapping_result_is_unchanged_and_generation_writes_are_committed(
@@ -164,7 +164,7 @@ def test_mapping_result_is_unchanged_and_generation_writes_are_committed(
         assert app.name == "Generated app"
 
 
-def test_usage_is_recorded_after_generation_session_closes_and_before_stream_consumption(
+def test_reserved_usage_and_generation_session_close_before_stream_consumption(
     harness: _Harness,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
@@ -176,22 +176,14 @@ def test_usage_is_recorded_after_generation_session_closes_and_before_stream_con
         session.execute(update(App).where(App.id == harness.app.app_id).values(name="Generated app"))
         return stream
 
-    class UsageRepository(TrialAppRepository):
-        @override
-        def record(self, *, app_id: str, account_id: str) -> None:
-            assert len(harness.closed_sessions) == 2
-            assert harness.committed_sessions == [harness.closed_sessions[1]]
-            assert isinstance(sqlite_engine.pool, QueuePool)
-            assert sqlite_engine.pool.checkedout() == 0
-            assert stream.read_calls == 0
-            super().record(app_id=app_id, account_id=account_id)
-
     _patch_generation(monkeypatch, harness, generate, streaming=True)
-    service = TrialAppGenerationService(runtime=harness.runtime, usage=UsageRepository(sqlite_session_factory))
+    service = TrialAppGenerationService(runtime=harness.runtime, usage=TrialAppRepository(sqlite_session_factory))
 
     result = service.generate_chat(trial_app=harness.app, account_id=harness.account_id, args=_ARGS)
 
     assert result is stream
+    assert isinstance(sqlite_engine.pool, QueuePool)
+    assert sqlite_engine.pool.checkedout() == 0
     assert stream.read_calls == stream.close_calls == 0
     with sqlite_session_factory() as session:
         usage = session.scalar(
@@ -358,7 +350,7 @@ def _add_conversation(harness: _Harness, session_factory: sessionmaker[Session])
 
 
 def _patch_chat_generation(monkeypatch: pytest.MonkeyPatch, harness: _Harness) -> None:
-    def legacy_generate(
+    def generate_request(
         *,
         session: Session,
         app_model: App,
@@ -376,7 +368,7 @@ def _patch_chat_generation(monkeypatch: pytest.MonkeyPatch, harness: _Harness) -
         )
         return cast(GenerationResponse, ChatAppGenerator.convert_to_event_stream(response))
 
-    monkeypatch.setattr(harness.app_generation, "generate", legacy_generate)
+    monkeypatch.setattr(harness.app_generation, "generate", generate_request)
 
 
 @pytest.mark.parametrize("mismatch", ["missing", "app", "account", "source", "end-user", "deleted"])

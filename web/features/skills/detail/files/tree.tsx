@@ -342,7 +342,7 @@ export function SkillFileTree({
     if (!detail || fileMutation.isPending) return
 
     // Save the open file's edits before its path changes; the save is queued ahead of the rename.
-    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft?.()
+    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft()
     void runSkillDraftMutation(draftMutationCoordinator, (expectedUpdatedAt) =>
       fileMutation.mutateAsync({
         params: {
@@ -593,7 +593,7 @@ export function SkillFileTree({
           errorMessage = t(($) => $['skillManagement.detail.uploadLateConflict'])
           try {
             const refreshedDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
-            draftMutationCoordinator.latestDetail = refreshedDetail
+            draftMutationCoordinator.updateLatestDetail(refreshedDetail)
             latestDetail = refreshedDetail
             suggestedPath = createAvailableUploadPath(
               item.path,
@@ -799,7 +799,7 @@ export function SkillFileTree({
       let latestDetail = detail
       const movedTargetPaths: string[] = []
       // Save the open file's edits before its path changes; the save is queued ahead of the moves.
-      draftMutationCoordinator.flushPendingDraft?.()
+      draftMutationCoordinator.flushPendingDraft()
       for (const sourcePath of movablePaths) {
         const targetPath = joinSkillPath(targetDirectory, getPathBaseName(sourcePath))
         if (sourcePath === targetPath) continue
@@ -925,7 +925,7 @@ export function SkillFileTree({
             if (hasRetriedConflict || getSkillErrorCode(error) !== 'skill_conflict') throw error
 
             latestDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
-            draftMutationCoordinator.latestDetail = latestDetail
+            draftMutationCoordinator.updateLatestDetail(latestDetail)
             hasRetriedConflict = true
           }
         }

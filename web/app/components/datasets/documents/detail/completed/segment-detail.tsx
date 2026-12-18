@@ -2,6 +2,7 @@ import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -152,7 +153,7 @@ export function SegmentDetail({
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">{titleText}</div>
+          <DrawerTitle className="system-xl-semibold text-text-primary">{titleText}</DrawerTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={segInfo?.position || ''}
