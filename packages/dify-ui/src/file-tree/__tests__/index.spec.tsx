@@ -145,13 +145,6 @@ describe('FileTree', () => {
   describe('accessibility', () => {
     it('has no axe violations across folder, file, selected, disabled, and meta states in light and dark themes', async () => {
       await expectA11yThemes({
-        rules: [
-          {
-            // Selected row pairs `FileTreeMeta` (`text-text-tertiary`) with `data-selected:bg-state-base-active` (4.16:1 light, 3.31:1 dark).
-            id: 'color-contrast',
-            selector: '*:not([data-selected] .text-text-tertiary)',
-          },
-        ],
         render: () => (
           <FileTree
             aria-label="Project files"

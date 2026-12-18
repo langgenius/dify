@@ -887,13 +887,6 @@ describe('accessibility', () => {
       play: async ({ screen }) => {
         await expect.element(screen.getByRole('menu')).toBeVisible()
       },
-      rules: [
-        {
-          // Dark-mode `MenuGroupLabel` pairs `text-text-tertiary` (`#8a8d96`) with `bg-components-panel-bg-blur` (`#2c2c2f`, 4.19:1).
-          id: 'color-contrast',
-          selector: '*:not(html[data-theme="dark"] [role="group"] > .text-text-tertiary)',
-        },
-      ],
     })
   })
 
@@ -931,13 +924,6 @@ describe('accessibility', () => {
           .element(screen.getByRole('searchbox', { name: 'Filter actions' }))
           .toBeVisible()
       },
-      rules: [
-        {
-          // Dark-mode `MenuGroupLabel` pairs `text-text-tertiary` (`#8a8d96`) with `bg-components-panel-bg-blur` (`#2c2c2f`, 4.19:1).
-          id: 'color-contrast',
-          selector: '*:not(html[data-theme="dark"] [role="group"] > .text-text-tertiary)',
-        },
-      ],
     })
   })
 })
