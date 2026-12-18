@@ -3940,14 +3940,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-workflow-update.spec.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-checklist.ts": {
     "dify/feature-boundary": {
       "count": 6
@@ -5299,11 +5291,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-fixture.tsx": {
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
     "typescript/no-floating-promises": {
       "count": 8
@@ -5757,9 +5744,6 @@
   "web/features/dify-builder/panel/resizable-panel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/features/dsl-import/warning-description.tsx": {
@@ -5791,11 +5775,6 @@
   "web/features/human-input/public/__tests__/use-form-session.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/features/human-input/public/use-form-session.ts": {
-    "react/immutability": {
-      "count": 5
     }
   },
   "web/features/log-export/dialog.tsx": {
@@ -6006,9 +5985,6 @@
     }
   },
   "web/features/new-rag/sources/create/website-crawl-preview.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "react/refs": {
       "count": 7
     }
