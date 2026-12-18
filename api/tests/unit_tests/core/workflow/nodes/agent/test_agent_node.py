@@ -1,13 +1,16 @@
 import logging
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
+from typing import override
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from core.agent.plugin_entities import AgentStrategyParameter
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
+from core.workflow.nodes.agent import agent_node as agent_node_module
 from core.workflow.nodes.agent.agent_node import AgentNode
 from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
@@ -205,3 +208,96 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
     assert transform_kwargs["tool_info"] == expected_tool_info
     assert snapshot_calls == int(capture_evaluation_trace)
     assert ("continuing without the snapshot" in caplog.text) is (capture_evaluation_trace and fail_capture)
+
+
+@pytest.fixture
+def scoped_db_session(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[scoped_session[Session]]:
+    """Bind Flask-SQLAlchemy's thread-scoped ``db.session`` to the test SQLite database."""
+    from extensions.ext_database import db
+
+    registry = scoped_session(sessionmaker(bind=sqlite_engine))
+    monkeypatch.setattr(db, "session", registry)
+    try:
+        yield registry
+    finally:
+        registry.remove()
+
+
+def test_release_ends_a_read_only_scoped_transaction(scoped_db_session: scoped_session[Session]) -> None:
+    scoped_db_session.execute(text("SELECT 1"))
+    assert scoped_db_session().in_transaction()
+
+    agent_node_module._release_scoped_read_transaction()
+
+    assert not scoped_db_session().in_transaction()
+
+
+def test_release_leaves_pending_changes_alone(scoped_db_session: scoped_session[Session]) -> None:
+    from models.account import Tenant
+
+    scoped_db_session.execute(text("SELECT 1"))
+    scoped_db_session.add(Tenant(name="pending"))
+
+    agent_node_module._release_scoped_read_transaction()
+
+    assert scoped_db_session().in_transaction()
+    assert len(scoped_db_session().new) == 1
+
+
+def test_run_invokes_the_strategy_without_an_open_scoped_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    scoped_db_session: scoped_session[Session],
+) -> None:
+    """Parameter building reads through ``db.session``; the stream must not inherit that transaction."""
+    observed: list[bool] = []
+
+    class _ObservingStrategy(_RecordingStrategy):
+        @override
+        def invoke(self, **kwargs: object) -> Generator[ToolInvokeMessage]:
+            observed.append(scoped_db_session().in_transaction())
+            return super().invoke(**kwargs)
+
+    runtime_support = AgentRuntimeSupport()
+
+    def build_parameters(**_kwargs: object) -> dict[str, str]:
+        scoped_db_session.execute(text("SELECT 1"))
+        return {"query": "hello"}
+
+    monkeypatch.setattr(runtime_support, "build_parameters", build_parameters)
+    monkeypatch.setattr(runtime_support, "build_credentials", lambda **_kwargs: None)
+    message_transformer = AgentMessageTransformer(sqlite_session_factory)
+    monkeypatch.setattr(message_transformer, "transform", lambda **_kwargs: iter(()))
+
+    node = AgentNode(
+        node_id="node-id",
+        data=AgentNodeData(
+            title="Agent",
+            agent_strategy_provider_name="provider",
+            agent_strategy_name="strategy",
+        ),
+        init_params=InitParams(
+            workflow_id="workflow-id",
+            graph_config={},
+            run_context={
+                DIFY_RUN_CONTEXT_KEY: DifyRunContext(
+                    tenant_id="tenant-id",
+                    app_id="app-id",
+                    user_id="user-id",
+                    user_from=UserFrom.ACCOUNT,
+                    invoke_from=InvokeFrom.DEBUGGER,
+                )
+            },
+            call_depth=0,
+        ),
+        runtime_state=RuntimeState(workflow_id="workflow-id", variable_pool=VariablePool(), start_at=0),
+        strategy_resolver=_StrategyResolver(_ObservingStrategy()),
+        presentation_provider=_PresentationProvider(),
+        runtime_support=runtime_support,
+        message_transformer=message_transformer,
+    )
+    node._node_execution_id = "execution-id"
+
+    list(node._run())
+
+    assert observed == [False]

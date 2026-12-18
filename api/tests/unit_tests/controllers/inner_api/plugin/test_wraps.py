@@ -294,6 +294,40 @@ class TestGetUserTenant:
         assert result["tenant"].id == "tenant123"
         assert result["user"].id == _USER_UUID
 
+    def test_should_run_the_view_without_an_open_scoped_transaction(
+        self,
+        sqlite_plugin_engine: Engine,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """The tenant lookup must not leave the request's scoped session in a transaction.
+
+        Plugin endpoints wrapped by this decorator can stream for a long time; a
+        transaction opened by the lookup would stay ``idle in transaction`` throughout.
+        """
+        scoped = wraps_module.db.session
+        observed: list[bool] = []
+
+        @get_user_tenant
+        def protected_view(tenant_model, user_model, **kwargs):
+            observed.append(scoped().in_transaction())
+            return tenant_model.id
+
+        _persist_tenant(sqlite_plugin_engine)
+        _persist_end_user(
+            sqlite_plugin_engine,
+            user_id=_USER_UUID,
+            session_id="user-session",
+        )
+
+        with app.test_request_context(json={"tenant_id": "tenant123", "user_id": _USER_UUID}):
+            monkeypatch.setattr(app, "login_manager", MagicMock(), raising=False)
+            with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
+                result = protected_view()
+
+        assert result == "tenant123"
+        assert observed == [False]
+
     def test_should_raise_error_when_tenant_id_missing(self, app: Flask):
         """Test that Pydantic ValidationError is raised when tenant_id is missing from payload"""
 
