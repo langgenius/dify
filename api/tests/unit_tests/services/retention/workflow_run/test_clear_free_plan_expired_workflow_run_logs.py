@@ -218,9 +218,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             result = cleanup._get_cleanup_whitelist()
             assert result == set()
 
-        def test_cloud_edition_fetches_whitelist(
-            self, repo: FakeRepo, config_overrides: Callable[..., None]
-        ) -> None:
+        def test_cloud_edition_fetches_whitelist(self, repo: FakeRepo, config_overrides: Callable[..., None]) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             billing = FakeBillingService(whitelist=["t1", "t2"])
             c = WorkflowRunCleanup(days=30, batch_size=10, workflow_run_repo=repo, billing_service=billing)
@@ -981,6 +979,4 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         start_from = datetime.datetime(2024, 6, 1, 0, 0, 0)
         end_before = datetime.datetime(2024, 5, 1, 0, 0, 0)
         with pytest.raises(ValueError, match="end_before must be greater than start_from\\."):
-            create_cleanup(
-                repo=FakeRepo([]), days=30, batch_size=10, start_from=start_from, end_before=end_before
-            )
+            create_cleanup(repo=FakeRepo([]), days=30, batch_size=10, start_from=start_from, end_before=end_before)

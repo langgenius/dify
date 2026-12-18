@@ -13,12 +13,12 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import click
-from graphon.enums import WorkflowType
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_database import db
+from graphon.enums import WorkflowType
 from repositories.api_workflow_run_repository import (
     RunsWithRelatedCountsDict,
     WorkflowRunCleanupRef,
