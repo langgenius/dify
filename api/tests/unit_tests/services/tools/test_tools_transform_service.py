@@ -957,6 +957,47 @@ class TestToolsTransformServiceCases:
             schema: dict[str, object] = {"type": "object", "properties": {"f": prop}, "required": []}
             assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].input_schema is None
 
+        @pytest.mark.parametrize("union_key", ["anyOf", "oneOf"])
+        @pytest.mark.parametrize(
+            ("typed_branch", "expected_type", "attaches_input_schema"),
+            [
+                ({"type": "integer"}, "number", False),
+                ({"type": "number"}, "number", False),
+                ({"type": "boolean"}, "boolean", False),
+                ({"type": "string"}, "string", False),
+                ({"type": "array", "items": {"type": "integer"}}, "array", True),
+                ({"type": "object", "properties": {"top_k": {"type": "integer"}}}, "object", True),
+            ],
+        )
+        def test_nullable_union_resolves_non_null_type_regardless_of_branch_order(
+            self, union_key: str, typed_branch: dict[str, object], expected_type: str, attaches_input_schema: bool
+        ) -> None:
+            for branches in ([{"type": "null"}, typed_branch], [typed_branch, {"type": "null"}]):
+                prop: dict[str, object] = {union_key: branches}
+                schema: dict[str, object] = {"type": "object", "properties": {"f": prop}, "required": []}
+                param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+                assert param.type.value == expected_type
+                assert (param.input_schema == prop) if attaches_input_schema else (param.input_schema is None)
+
+        def test_nested_null_only_union_falls_through_to_typed_branch(self) -> None:
+            prop = {"anyOf": [{"anyOf": [{"type": "null"}]}, {"type": "integer"}]}
+            schema: dict[str, object] = {"type": "object", "properties": {"limit": prop}, "required": []}
+            param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+            assert param.type.value == "number"
+            assert param.input_schema is None
+
+        def test_allof_skips_untyped_metadata_branch(self) -> None:
+            prop = {
+                "allOf": [
+                    {"description": "Pagination settings"},
+                    {"type": "object", "properties": {"limit": {"type": "integer"}}},
+                ]
+            }
+            schema: dict[str, object] = {"type": "object", "properties": {"config": prop}, "required": []}
+            param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+            assert param.type.value == "object"
+            assert param.input_schema == prop
+
         def test_missing_description_defaults_empty(self) -> None:
             schema: dict[str, object] = {"type": "object", "properties": {"f": {"type": "string"}}, "required": []}
             assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].llm_description == ""

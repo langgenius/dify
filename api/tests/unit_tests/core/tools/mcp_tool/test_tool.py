@@ -249,6 +249,27 @@ class TestMcpToolCases:
         assert sent["name"] == "1"
 
     @staticmethod
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_mcp_tool_invoke_preserves_null_first_nullable_parameter_types(sqlite_session: Session) -> None:
+        tool = _build_mcp_tool()
+        schema: dict[str, Any] = {
+            "type": "object",
+            "properties": {
+                "limit": {"anyOf": [{"type": "null"}, {"type": "integer"}]},
+                "filter": {"oneOf": [{"type": "null"}, {"type": "object", "properties": {"tag": _STRING}}]},
+            },
+            "required": list[object](),
+        }
+        tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+        result = CallToolResult(content=[TextContent(type="text", text="ok")])
+        payload: dict[str, Any] = {"limit": 5, "filter": {"tag": "news"}}
+
+        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
+            list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters=payload))
+
+        assert invoke_remote.call_args.args[0] == payload
+
+    @staticmethod
     def test_inject_forwarded_identity_stamps_custom_header() -> None:
         """The minted SSO token must be placed in X-Dify-SSO-Token; the
         workspace-scoped Authorization header and any other custom headers must

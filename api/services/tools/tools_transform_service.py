@@ -451,52 +451,53 @@ class ToolTransformService:
     @staticmethod
     def convert_mcp_schema_to_parameter(schema: dict[str, Any]) -> list["ToolParameter"]:
         """
-        Convert MCP JSON schema to tool parameters
+        Convert an MCP tool input JSON schema into tool parameters.
 
-        :param schema: JSON schema dictionary
-        :return: list of ToolParameter instances
+        Preconditions:
+            schema is the tool's inputSchema mapping.
+        Postconditions:
+            Returns one ToolParameter per top-level property when schema declares type "object"
+            with properties, or an empty list otherwise. Nullable unions resolve to their non-null
+            branch type; null-only or untyped properties fall back to "string". The input mapping
+            is not mutated.
         """
 
-        def resolve_property_type(prop: dict[str, Any], depth: int = 0) -> str:
+        def resolve_property_type(prop: dict[str, Any], depth: int = 0) -> str | None:
             """
-            Resolve a JSON schema property type while guarding against cyclic or deeply nested unions.
+            Resolve the first concrete non-null type declared by a property schema.
+
+            Preconditions:
+                prop is a property schema mapping; depth is the current composition nesting level.
+            Postconditions:
+                Returns the declared non-null type name, or None when no branch declares one
+                (including null-only schemas or when the depth limit is reached). Does not mutate
+                prop; recursion terminates at _MCP_SCHEMA_TYPE_RESOLUTION_MAX_DEPTH.
             """
             if depth >= ToolTransformService._MCP_SCHEMA_TYPE_RESOLUTION_MAX_DEPTH:
-                return "string"
+                return None
             prop_type = prop.get("type")
             match prop_type:
                 case list():
-                    non_null_types = [type_name for type_name in prop_type if type_name != "null"]
-                    if non_null_types:
-                        return non_null_types[0]
-                    if prop_type:
-                        return "string"
+                    return next(
+                        (type_name for type_name in prop_type if isinstance(type_name, str) and type_name != "null"),
+                        None,
+                    )
                 case str():
-                    if prop_type == "null":
-                        return "string"
-                    return prop_type
+                    return None if prop_type == "null" else prop_type
 
-            for union_key in ("anyOf", "oneOf"):
-                union_schemas = prop.get(union_key)
-                if not isinstance(union_schemas, list):
-                    continue
-
-                for union_schema in union_schemas:
-                    if not isinstance(union_schema, dict):
-                        continue
-                    union_type = resolve_property_type(union_schema, depth + 1)
-                    if union_type != "null":
-                        return union_type
-
-            all_of_schemas = prop.get("allOf")
-            if isinstance(all_of_schemas, list):
-                for all_of_schema in all_of_schemas:
-                    if not isinstance(all_of_schema, dict):
-                        continue
-                    all_of_type = resolve_property_type(all_of_schema, depth + 1)
-                    if all_of_type != "null":
-                        return all_of_type
-            return "string"
+            composed_branches: list[dict[str, Any]] = []
+            for key in ("anyOf", "oneOf", "allOf"):
+                branches = prop.get(key)
+                if isinstance(branches, list):
+                    composed_branches.extend(branch for branch in branches if isinstance(branch, dict))
+            return next(
+                (
+                    branch_type
+                    for branch_type in (resolve_property_type(branch, depth + 1) for branch in composed_branches)
+                    if branch_type is not None
+                ),
+                None,
+            )
 
         def create_parameter(
             name: str, description: str, param_type: str, required: bool, input_schema: dict[str, Any] | None = None
@@ -525,6 +526,8 @@ class ToolTransformService:
             for name, prop in props.items():
                 current_description = prop.get("description", "")
                 prop_type = resolve_property_type(prop)
+                if prop_type is None:
+                    prop_type = "string"
                 if prop_type in type_mapping:
                     prop_type = type_mapping[prop_type]
                 # Keep the raw schema for multi-type unions so the LLM sees every accepted type, not just prop_type.
