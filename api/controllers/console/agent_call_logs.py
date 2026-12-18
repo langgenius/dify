@@ -21,7 +21,7 @@ from controllers.console.agent_call_files import (
     WORKFLOW_LAST_RUN_CALL_FILE_ENDPOINT,
     WORKFLOW_LOG_CALL_FILE_ENDPOINT,
 )
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from core.workflow.file_reference import parse_file_reference
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -487,7 +487,7 @@ class AgentAppCallLogsApi(Resource):
     @console_ns.response(
         200, "Direct handoffs from the admitted Agent App message", console_ns.models[ConsoleCallLogsResponse.__name__]
     )
-    @console_account_admission(rbac_checks=(_AGENT_LOG,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_AGENT_LOG,))
     def get(
         self, context: RequestContext, agent_id: UUID, conversation_id: UUID, message_id: UUID
     ) -> dict[str, object]:
@@ -520,7 +520,7 @@ class WorkflowNodeCallLogsApi(Resource):
         "Direct handoffs from the admitted Workflow node execution",
         console_ns.models[ConsoleCallLogsResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(_WORKFLOW_LOG,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_WORKFLOW_LOG,))
     def get(
         self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, node_execution_id: UUID
     ) -> dict[str, object]:
@@ -552,7 +552,7 @@ class WorkflowLastRunCallLogsApi(Resource):
         "Direct handoffs from the admitted draft Workflow execution",
         console_ns.models[ConsoleCallLogsResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(_WORKFLOW_LAYOUT,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_WORKFLOW_LAYOUT,))
     def get(self, context: RequestContext, app_id: UUID, node_id: str, node_execution_id: UUID) -> dict[str, object]:
         origin = CallLogLocation(
             surface=CallLogSurface.WORKFLOW_LAST_RUN,
@@ -582,7 +582,7 @@ class NativeTargetCallLogsApi(Resource):
         "The admitted target execution and its direct child handoffs",
         console_ns.models[ConsoleCallLogsResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(_AGENT_LOG,))
+    @console_account_admission(allowed_roles=LOG_READER_ROLES, rbac_checks=(_AGENT_LOG,))
     def get(self, context: RequestContext, agent_id: UUID, source_call_id: UUID) -> dict[str, object]:
         origin = CallLogLocation(
             surface=CallLogSurface.NATIVE_AGENT, agent_id=str(agent_id), source_call_id=str(source_call_id)

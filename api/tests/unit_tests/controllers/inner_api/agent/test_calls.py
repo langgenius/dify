@@ -475,6 +475,53 @@ def test_current_parent_opt_out_refuses_temporary_continuation_without_changing_
         assert session.scalar(select(func.count()).select_from(AgentCall)) == 1
 
 
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+# spec: agent-v2-conversation-runtime/review-supplements-before-finishing-a-child
+def test_child_finalization_serializes_accepted_input_and_closes_late_writes(
+    transport: _Transport, kind: TargetKind
+) -> None:
+    """Both native child kinds must review winning input or explicitly reject a new write after sealing."""
+    transport.policy.allow_native = True
+    launch = transport.launch()
+    parent = launch.scope
+    calls = transport.services.agent_calls
+    call_id = calls.admit(parent, AdmissionRequest("child", Target(kind, _id()), "83 * 89")).call_id
+    permit = calls.dispatch(parent, call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(parent, call_id, permit.dispatch_token, run_id)
+    credentials = {"call_id": call_id, "dispatch_token": permit.dispatch_token, "run_id": run_id}
+
+    def child(after: int, **fields: object) -> TestResponse:
+        """Send a scoped seal or read over the real mailbox transport."""
+        return transport.client.post(
+            "/inner/api/agent-call/child-runtime",
+            headers=_HEADERS,
+            json={**credentials, "action": "try_finalize", "after_sequence": after, **fields},
+        )
+
+    first = calls.append_supplement(parent, call_id, "first", "add 5")
+    assert child(0, action="read").get_json()["next_sequence"] == first.sequence
+    second = calls.append_supplement(parent, call_id, "second", "multiply by 2")
+    assert child(first.sequence).get_json() == {"kind": "review"}
+    assert child(first.sequence, action="read").get_json()["messages"] == [
+        {"sequence": second.sequence, "payload": "multiply by 2"}
+    ]
+    assert child(second.sequence, run_id=_id()).status_code == 404
+    assert child(second.sequence, dispatch_token=_id()).status_code == 404
+    assert child(second.sequence + 1).get_json() == {"kind": "closed"}
+    assert not calls.read_events(parent, call_id).closed
+    assert child(second.sequence).get_json() == {"kind": "sealed"}
+    assert child(second.sequence).get_json() == {"kind": "sealed"}
+    assert calls.read_events(parent, call_id).closed
+    assert calls.append_supplement(parent, call_id, "second", "multiply by 2") == second
+    late = transport.post(launch, uuid4().hex, "supplement", call_id=call_id, input="too late", idempotency_key="third")
+    assert late.get_json() == {"kind": "error", "reason": "call_no_longer_active"}
+    assert calls.list_messages(parent, call_id) == (first, second)
+    calls.finish_call(parent, call_id, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "14784"))
+    assert child(second.sequence).get_json() == {"kind": "closed"}
+
+
 # spec: agent-v2-conversation-runtime/keep-late-questions-in-history
 def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _Transport) -> None:
     """Only the original dispatch can ask a question, including when it races with Parent closure."""
@@ -1175,3 +1222,41 @@ def test_missing_answer_requires_a_model_receipt_before_submission(transport: _T
     receipt = {"call_id": cid, "delivery_token": lost["delivery_token"]}
     assert transport.post(launch, run, "try_finalize", seen_results=[receipt]).get_json() == {"kind": "sealed"}
     assert calls.get_call(scope, cid).delivery_consumed_at is None
+
+
+# spec: agent-v2-agent-stub/reject-an-invalid-configuration-file-download
+def test_signed_upload_rejects_login_page_before_issuing_image_reference(
+    transport: _Transport,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Old CLI uploads with a valid claim still need actual image bytes."""
+    import base64
+
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    launch = transport.launch()
+    capability = launch.layer.config["capability"]
+    assert isinstance(capability, str)
+    files = transport.services.agent_call_files
+    owner = files.open(FileAuthority(_id(), capability))
+    uri = files.upload_uri(owner, "fixture.png", "image/png", 1024)
+    for invalid in (b"<!doctype html><title>Sign in</title>private-marker", b"GIF89a", b"\x89PNG"):
+        response = transport.client.post(uri, data={"file": (BytesIO(invalid), "fixture.png", "image/png")})
+        assert response.status_code == 415
+        assert b"private-marker" not in response.data
+    with sqlite_session_factory() as session:
+        assert (
+            session.scalar(select(func.count()).select_from(ToolFile).where(ToolFile.agent_run_id == owner.run_id)) == 0
+        )
+
+    valid = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    response = transport.client.post(uri, data={"file": (BytesIO(valid), "fixture.png", "image/png")})
+    assert response.status_code == 201
+    uploaded = response.get_json()
+    assert isinstance(uploaded, dict)
+    _, location = files.download_uri(owner, uploaded["reference"], local_file=False)
+    _, content = files.download(parse_qs(urlsplit(location).query)["ticket"][0])
+    assert b"".join(content) == valid

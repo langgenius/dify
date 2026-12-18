@@ -23,6 +23,7 @@ from core.memory.token_buffer_memory import PreparedHistory, TokenBufferMemory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageFile
 from models.enums import AppStatus, FeedbackFromSource, FeedbackRating
 from models.model import AppMode, InstalledApp, MessageFeedback, load_annotation_reply_config
+from repositories.agent_calls.history import with_direct_calls
 from repositories.conversation_access import (
     conversation_actor_scope,
     message_actor_scope,
@@ -80,7 +81,7 @@ class MessageRepository:
     ) -> MessagePage[MessageSource[MessageRecord]]:
         """Read an actor's live conversation as detached database snapshots."""
         with self._session_factory() as session:
-            self._require_page_app(
+            app = self._require_page_app(
                 session, app_id=app_id, app_owner_tenant_id=app_owner_tenant_id, installed_app=installed_app
             )
             self._require_page_actor(session, app_id=app_id, tenant_id=app_owner_tenant_id, actor=actor)
@@ -99,8 +100,14 @@ class MessageRepository:
             return MessagePage(
                 limit=limit,
                 has_more=has_more,
-                data=tuple(
-                    snapshot_message(message=message, session=session) for message in reversed(messages[:limit])
+                data=with_direct_calls(
+                    session,
+                    app=app,
+                    actor=actor,
+                    conversation_id=conversation_id,
+                    page=tuple(
+                        snapshot_message(message=message, session=session) for message in reversed(messages[:limit])
+                    ),
                 ),
             )
 
@@ -145,8 +152,14 @@ class MessageRepository:
             return MessagePage(
                 limit=limit,
                 has_more=has_more,
-                data=tuple(
-                    snapshot_console_message(message=message, session=session) for message in reversed(messages)
+                data=with_direct_calls(
+                    session,
+                    app=app,
+                    actor=actor,
+                    conversation_id=conversation_id,
+                    page=tuple(
+                        snapshot_console_message(message=message, session=session) for message in reversed(messages)
+                    ),
                 ),
             )
 

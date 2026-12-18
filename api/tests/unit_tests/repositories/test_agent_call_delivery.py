@@ -563,3 +563,39 @@ def test_unseen_questions_paginate_and_foreign_receipts_never_confirm_them(deliv
     assert [
         event.sequence for event in calls.parent_delivery(scope, after_question_id=head.next_question_id).questions
     ] == [102]
+
+
+# spec: agent-v2-conversation-runtime/review-supplements-before-finishing-a-child
+def test_nested_parent_seals_both_directions_or_neither(delivery: _Delivery) -> None:
+    """Two incoming updates to a nested run can win before its joint submission decision."""
+    calls, outer = delivery.service, delivery.scope
+    first = delivery.running()
+    cid = first.receipt.call_id
+    run_id = calls.get_call(outer, cid).execution_ref
+    assert run_id
+    assert first.receipt.context_id
+    nested = ParentScope(
+        outer.tenant_id,
+        _id(),
+        outer.root_run_id,
+        run_id,
+        first.request.target.id,
+        outer.principal_kind,
+        outer.principal_id,
+        ParentSurface.AGENT_APP,
+        conversation_id=first.receipt.context_id,
+        parent_call_id=cid,
+    )
+    calls.register_parent(ParentRegistration(nested, delivery.deadline))
+    calls.append_supplement(outer, cid, "one", "multiply by 2")
+    assert calls.parent_delivery(nested, finalize=True).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(nested).state == ParentDeliveryState.READY
+    calls.append_supplement(outer, cid, "two", "add 5")
+    assert calls.parent_delivery(nested, finalize=True, child_after_sequence=1).state == ParentDeliveryState.REVIEW
+    assert not calls.read_events(outer, cid).closed
+    assert calls.parent_delivery(nested, finalize=True, child_after_sequence=2).state == ParentDeliveryState.SEALED
+    assert calls.parent_delivery(nested).state == ParentDeliveryState.CLOSED
+    with pytest.raises(InvalidCallStateError, match="call_no_longer_active"):
+        calls.append_supplement(outer, cid, "three", "late")
+    # A normal input seal has no unanswered question to hold up its own Parent.
+    assert calls.parent_delivery(outer, finalize=True).state == ParentDeliveryState.SEALED

@@ -126,6 +126,15 @@ the runtime allows up to three seconds for the previous Call to finish.
 It reuses the original continuation key only after a definite refusal.
 Expired input requests are informational and cannot accept a supplement.
 
+A Dify or temporary child checks for unread supplements before submitting its
+answer. When new input is waiting, the same Call reviews that input in order
+and discards the provisional answer without repeating completed tools. If the
+child seals its input first, the Parent receives a refusal even while the
+terminal result is still in transit. An accepted supplement confirms admission
+to that Call. It does not guarantee a successful answer if execution is
+cancelled, times out or exceeds its limits. A child can perform at most eight
+additional reviews.
+
 Dify and temporary children can use `request_parent_input` with a question,
 `completed_work` and any partial artifacts. Use `deliver_agent_call_file` for
 actual file delivery. A reply to this question resumes the same Call. A

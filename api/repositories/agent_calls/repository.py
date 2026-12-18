@@ -417,7 +417,18 @@ def _originating_workflow(session: Session, scope: ParentScope) -> tuple[str, st
         if scope.surface == ParentSurface.WORKFLOW and scope.workflow_run_id is not None:
             return scope.app_id, scope.workflow_run_id
         return None
-    origin = session.scalar(
+    origin = _caller_of_nested_run(session, scope)
+    if origin is None:
+        return None
+    root = _root_parent(session, _scope_from_row(origin))
+    if root is not None and root.surface == ParentSurface.WORKFLOW.value and root.workflow_run_id is not None:
+        return root.app_id, root.workflow_run_id
+    return None
+
+
+def _caller_of_nested_run(session: Session, scope: ParentScope) -> AgentCallParentRun | None:
+    """Resolve the immediate calling run for a nested scope without locking unrelated owners."""
+    return session.scalar(
         select(AgentCallParentRun)
         .join(
             AgentCall,
@@ -437,12 +448,6 @@ def _originating_workflow(session: Session, scope: ParentScope) -> tuple[str, st
             AgentCallParentRun.principal_id == scope.principal_id,
         )
     )
-    if origin is None:
-        return None
-    root = _root_parent(session, _scope_from_row(origin))
-    if root is not None and root.surface == ParentSurface.WORKFLOW.value and root.workflow_run_id is not None:
-        return root.app_id, root.workflow_run_id
-    return None
 
 
 def _workflow_root_is_active(session: Session, scope: ParentScope, *, lock: bool) -> bool:
@@ -791,6 +796,52 @@ def _is_feedable(call: AgentCall, context: AgentCallContext | None) -> bool:
             )
         )
     )
+
+
+def _seal_child_input(
+    session: Session,
+    parent: AgentCallParentRun,
+    call: AgentCall,
+    context: AgentCallContext | None,
+    after_sequence: int,
+    now: datetime,
+) -> ParentDeliveryState:
+    """Decide a native submission under the same owner locks as append_supplement.
+
+    A current read includes a writer that just released these locks, even under
+    repeatable read. An ordinary seal sets only the time: a question sequence
+    remains reserved for submission with missing input. A lost response can
+    safely be retried before the dispatch ends.
+    """
+    if (
+        call.target_kind == TargetKind.EXTERNAL
+        or not call.execution_ref
+        or not _parent_is_active(parent, now)
+        or now >= _effective_call_deadline(parent, call)
+        or not _is_feedable(call, context)
+        or call.input_closed_sequence is not None
+    ):
+        return ParentDeliveryState.CLOSED
+    last = (
+        session.scalar(
+            select(AgentCallMessage.sequence)
+            .where(
+                AgentCallMessage.tenant_id == parent.tenant_id,
+                AgentCallMessage.call_id == call.id,
+                AgentCallMessage.kind == MessageKind.SUPPLEMENT,
+            )
+            .order_by(AgentCallMessage.sequence.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        or 0
+    )
+    if after_sequence > last:
+        raise InvalidAgentCallError("invalid_event_cursor")
+    if after_sequence < last:
+        return ParentDeliveryState.REVIEW
+    call.input_closed_at = call.input_closed_at or now
+    return ParentDeliveryState.SEALED
 
 
 def _event_page(
@@ -1829,7 +1880,7 @@ class SqlAlchemyAgentCallRepository:
             closed = (
                 not _workflow_root_is_active(session, scope, lock=False)
                 or not _parent_is_active(parent, now)
-                or call.input_closed_sequence is not None
+                or call.input_closed_at is not None
                 or now >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
             )
@@ -1861,6 +1912,17 @@ class SqlAlchemyAgentCallRepository:
             ):
                 return CallEventPage(call.id, (), after_sequence, False, True)
             return _event_page(session, call, after_sequence, limit, closed=False, supplements_only=True)
+
+    def seal_child_input(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int, now: datetime
+    ) -> ParentDeliveryState:
+        """Seal a dispatched child's input if no supplement won the race. Never close a different attempt."""
+        with self._sessions.begin() as session:
+            if not _workflow_root_is_active(session, scope, lock=True):
+                return ParentDeliveryState.CLOSED
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            return _seal_child_input(session, parent, call, context, after_sequence, self._now(now))
 
     def expire_child_input(
         self,
@@ -1989,11 +2051,22 @@ class SqlAlchemyAgentCallRepository:
         after_question_id: str | None,
         after_call_id: str | None,
         finalize: bool,
+        child_after_sequence: int,
     ) -> ParentDelivery:
-        """Serialize a final decision with question writers. Checkpoint ACK and close still follow output."""
+        """Serialize final submission with child questions and a nested Parent's incoming supplements.
+
+        Lock the outer Call first. No input or output closes while either side
+        needs another model turn. Checkpoint ACK and closure still follow output.
+        """
         with self._sessions.begin() as session:
             if not _workflow_root_is_active(session, scope, lock=True):
                 return ParentDelivery(ParentDeliveryState.CLOSED)
+            incoming = None
+            if finalize and scope.parent_call_id is not None:
+                caller = _caller_of_nested_run(session, scope)
+                if caller is None:
+                    return ParentDelivery(ParentDeliveryState.CLOSED)
+                incoming = _call(session, _scope_from_row(caller), scope.parent_call_id, lock=True)
             parent = _parent(session, scope, lock=True)
             now = self._now(now)
             if parent.output_sealed_at is not None and finalize:
@@ -2015,6 +2088,7 @@ class SqlAlchemyAgentCallRepository:
                 # A native child has committed to a gap. Allow its terminal to arrive
                 # before Parent close would stop it. Each poll releases the Parent lock.
                 settling = owned.where(
+                    AgentCall.input_closed_sequence.is_not(None),
                     AgentCall.input_closed_at > now - _GAP_SETTLE_WINDOW,
                     AgentCall.terminal_at.is_(None),
                     AgentCall.stop_requested_at.is_(None),
@@ -2035,6 +2109,10 @@ class SqlAlchemyAgentCallRepository:
                     for call_id, token in session.execute(gaps.with_for_update())
                 ):
                     return ParentDelivery(ParentDeliveryState.REVIEW)
+                if incoming is not None:
+                    decision = _seal_child_input(session, *incoming, child_after_sequence, now)
+                    if decision != ParentDeliveryState.SEALED:
+                        return ParentDelivery(decision)
                 parent.output_sealed_at = _time(now)
                 return ParentDelivery(ParentDeliveryState.SEALED)
             offers = (
@@ -2131,7 +2209,7 @@ class SqlAlchemyAgentCallRepository:
             if (
                 now >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
-                or call.input_closed_sequence is not None
+                or call.input_closed_at is not None
             ):
                 raise InvalidCallStateError("call_no_longer_active")
             _require_claim(call, context)

@@ -502,9 +502,12 @@ class TestAgentAppRuntimeRequestBuilder:
 
     @pytest.mark.parametrize("vision", [False, True])
     @pytest.mark.parametrize("transport", ["url", "base64"])
-    def test_knowledge_image_search_retains_named_upload_references(
-        self, monkeypatch: pytest.MonkeyPatch, vision: bool, transport: str
+    @pytest.mark.parametrize("consumer", ["knowledge", "temporary", "native", "both"])
+    # spec: agent-v2-conversation-runtime/offer-vision-uploads-to-a-delegating-parent
+    def test_named_uploads_are_selectable_without_losing_vision_content(
+        self, monkeypatch: pytest.MonkeyPatch, vision: bool, transport: str, consumer: str
     ) -> None:
+        """Verify the actual model-facing content and avoid duplicate references when both features are active."""
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         monkeypatch.setattr(
             "core.app.llm.model_access.resolve_model_runtime_profile",
@@ -527,19 +530,27 @@ class TestAgentAppRuntimeRequestBuilder:
             "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content", image_content
         )
         soul = _soul_with_model()
-        soul.knowledge = AgentSoulConfig.model_validate(
-            {
-                "knowledge": {
-                    "spaces": [
-                        {
-                            "id": "docs",
-                            "control_space_id": "00000000-0000-4000-8000-000000000001",
-                            "name": "Docs",
-                        }
-                    ]
+        knowledge_enabled = consumer in ("knowledge", "both")
+        if knowledge_enabled:
+            soul.knowledge = AgentSoulConfig.model_validate(
+                {
+                    "knowledge": {
+                        "spaces": [
+                            {
+                                "id": "docs",
+                                "control_space_id": "00000000-0000-4000-8000-000000000001",
+                                "name": "Docs",
+                            }
+                        ]
+                    }
                 }
-            }
-        ).knowledge
+            ).knowledge
+        if consumer in ("temporary", "both"):
+            soul.allow_temporary_agents = True
+        if consumer == "native":
+            soul.call_agents = AgentSoulConfig.model_validate(
+                {"call_agents": [{"kind": "dify", "agent_id": "11111111-1111-4111-8111-111111111111"}]}
+            ).call_agents
         upload_ids = ["a013fb44-3e12-4f5d-8de2-000000000001", "a013fb44-3e12-4f5d-8de2-000000000002"]
         references = [build_file_reference(record_id=upload_id) for upload_id in upload_ids]
         # Cover both raw upload IDs and already-canonical references, with distinct filenames.
@@ -559,10 +570,10 @@ class TestAgentAppRuntimeRequestBuilder:
             )
         )
         result = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder()).build(  # type: ignore[arg-type]
-            _ctx(soul, query="Search knowledge using these images.", files=files)
+            _ctx(soul, query="Use the first image for this task.", files=files)
         )
         layers = {layer.name: layer for layer in result.request.composition.layers}
-        assert "knowledge_fs" in layers
+        assert ("knowledge_fs" in layers) is knowledge_enabled
         config = DifyUserPromptLayerConfig.model_validate(layers["agent_app_user_prompt"].config)
         # Render the serialized request through the actual runtime module, not just the API DTO.
         deps = _LayerDeps(

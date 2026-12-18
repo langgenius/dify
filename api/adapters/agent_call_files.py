@@ -135,7 +135,11 @@ class AgentCallFiles:
         return f"/files/agent-call/upload?ticket={ticket}"
 
     def upload(self, ticket: str, file: IO[bytes], *, name: str, mime_type: str) -> CallFile:
-        """Commit a bounded byte transfer against its signed receipt and live producer."""
+        """Commit a bounded byte transfer against its signed receipt and live producer.
+
+        A filename is not evidence of an image. Reject mislabeled model media
+        before persisting the upload or granting any child access to its bytes.
+        """
         claims, owner = self._read_ticket(ticket, purpose="upload")
         if claims.name != name or claims.mime_type != mime_type:
             raise CallFileError("permission_denied")
@@ -144,6 +148,7 @@ class AgentCallFiles:
         if len(content) > claims.max_size:
             raise CallFileError("material_size_exceeded")
         self._validate_metadata(name, len(content))
+        self._validate_image_signature(mime_type, content)
         key = self._save(owner.scope.tenant_id, claims.file_id, content)
         try:
             return self._repository.owned_upload(
@@ -240,6 +245,27 @@ class AgentCallFiles:
             )
         finally:
             self._discard_uncommitted(attempt.scope.tenant_id, key)
+
+    @staticmethod
+    def _validate_image_signature(mime_type: str, content: bytes) -> None:
+        """Reject invalid signatures for model image formats without decoding untrusted pixels.
+
+        Older sandboxes may re-upload a login page under the requested image
+        name. Other media continue through the existing upload policy.
+        """
+        match mime_type.partition(";")[0].strip().lower():
+            case "image/png":
+                valid = content.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+            case "image/jpeg" | "image/jpg":
+                valid = content.startswith(b"\xff\xd8\xff")
+            case "image/gif":
+                valid = content.startswith((b"GIF87a", b"GIF89a"))
+            case "image/webp":
+                valid = content.startswith(b"RIFF") and content[8:12] == b"WEBP"
+            case _:
+                return
+        if not valid:
+            raise CallFileError("material_type_not_supported")
 
     @staticmethod
     def _validate_metadata(name: str, size: int) -> None:

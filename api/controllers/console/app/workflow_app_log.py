@@ -20,7 +20,7 @@ from controllers.console.app.error import (
     AppNotFoundError,
 )
 from controllers.console.app.wraps import get_app_model
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -267,7 +267,9 @@ class WorkflowAppLogAgentCallNodesApi(Resource):
         console_ns.models[WorkflowAppLogAgentCallNodesResponse.__name__],
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Workflow run not found in this app's Logs")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),)
+    )
     def get(self, request_context: RequestContext, app_id: UUID, workflow_run_id: UUID) -> dict[str, object]:
         """Expose only node addresses in the admitted app's published log."""
         try:

@@ -37,6 +37,7 @@ from dify_agent.layers.agent_call.configs import (
     AgentCallState,
 )
 from dify_agent.layers.agent_call.output import CandidateOutput
+from dify_agent.layers.agent_call_child import State as ChildState
 from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
@@ -285,6 +286,10 @@ class Capability(AbstractCapability[Deps]):
     ) -> ModelRequestContext:
         self._bind(ctx.deps)
         self.candidate.reset()
+        if "agent_call_child" in ctx.deps.layers:
+            # One decision must cover both incoming mail and outgoing delegations,
+            # including a nested Agent that has not called any children yet.
+            self.candidate.has_calls = True
         if not self._closed:
             try:
                 await self._pending(ctx, request_context)
@@ -460,9 +465,12 @@ class Capability(AbstractCapability[Deps]):
                     if self._reviews >= _MAX_OUTPUT_REVIEWS:
                         raise AgentCallClientError("agent_call_review_limit")
                     self._reviews += 1
-                    ctx.enqueue(
-                        UserPromptPart(content="Review the latest Agent Call questions before submitting your answer.")
+                    prompt = (
+                        "Review the latest Parent supplements and Agent Call questions before answering."
+                        if "agent_call_child" in ctx.deps.layers
+                        else "Review the latest Agent Call questions before submitting your answer."
                     )
+                    ctx.enqueue(UserPromptPart(content=prompt))
                 case _:
                     raise AgentCallClientError("agent_call_finalize_unavailable")
             return result
@@ -478,6 +486,11 @@ class Capability(AbstractCapability[Deps]):
         """
         client = self._client(deps)
         receipts = self._receipts()
+        if child := deps.layers.get("agent_call_child"):
+            state_in = ChildState.model_validate(child["state"])
+            if state_in.run_id != deps.run_id:
+                raise AgentCallClientError("agent_call_child_runtime_reuse")
+            receipts["after_sequence"] = state_in.after_sequence
         state = State.model_validate(deps.layers[self.name]["state"])
         if state.receipts:
             if len(state.receipts) > 4096:

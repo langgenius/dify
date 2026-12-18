@@ -26,6 +26,7 @@ from dify_agent.layers.agent_call_child import Capability, ChildMailboxError, Co
 from dify_agent.protocol.schemas import (
     RUN_EVENT_ADAPTER,
     CreateRunRequest,
+    PydanticAIStreamRunEvent,
     RunComposition,
     RunLayerSpec,
     RunSucceededEvent,
@@ -59,6 +60,7 @@ class Gateway:
     question_error: bool = False
     expiry_answer: bool = False
     lose_expiry_receipt: bool = False
+    lose_seal_receipt: bool = False
     unsolicited: bool = False
     unavailable: bool = False
     output_format: str | None = None
@@ -104,6 +106,12 @@ class Gateway:
                 assert self.published_file is not None
                 assert body["reference"] == self.published_file["reference"]
                 return {"kind": "published", "file": self.published_file}
+            if body["action"] == "try_finalize":
+                if self.lose_seal_receipt:
+                    self.lose_seal_receipt = False
+                    raise httpx.ReadTimeout("lost receipt")
+                unread = any(message["sequence"] > body["after_sequence"] for message in self.messages)
+                return {"kind": "review" if unread else "sealed"}
             assert body["action"] in {"read", "expire_input"}
             if body["action"] == "expire_input":
                 assert self.question is not None
@@ -673,7 +681,11 @@ def test_startup_pending_waits_briefly_and_fails_closed_when_assignment_is_uncon
                 with pytest.raises(ChildMailboxError, match="run_unconfirmed"):
                     await run
         assert turns == (1 if eventually_assigned else 0)
-        assert all(request["action"] == "read" for request in gateway.requests)
+        actions = [request["action"] for request in gateway.requests]
+        if eventually_assigned:
+            assert actions == ["read", "read", "read", "try_finalize"]
+        else:
+            assert set(actions) == {"read"}
         assert len(gateway.requests) < 100
 
     asyncio.run(exercise())
@@ -804,3 +816,95 @@ def test_question_limits_reject_before_posting_to_inner_api(arguments):
             assert gateway.requests == []
 
     asyncio.run(exercise())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("first", "second", "draft", "expected"),
+    [("add 5", "multiply by 2", "7392", "14784"), ("multiply by 2", "add 5", "13114", "13119")],
+)
+# spec: agent-v2-conversation-runtime/review-supplements-before-finishing-a-child
+async def test_unread_input_suppresses_the_draft_and_reviews_in_order(monkeypatch, first, second, draft, expected):
+    gateway = Gateway(messages=[{"sequence": 1, "payload": first}])
+    turns = []
+
+    async def stream(messages, info):
+        seen = [(msg["sequence"], msg["payload"]) for page in _user_mail(messages) for msg in page]
+        turns.append(seen)
+        if len(turns) == 1:
+            yield draft
+            # The second write commits after request construction but before End.
+            gateway.messages.append({"sequence": 2, "payload": second})
+        else:
+            assert len(turns) == 2 and draft not in repr(messages)
+            yield expected
+
+    layer = RunLayerSpec(name="agent_call_child", config={"call_id": gateway.call_id, "dispatch_token": gateway.token})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        services = Services(http, http, inner_api_url="http://trusted-api/", inner_api_key=_SECRET)
+        runner, sink = run_runner(request(layer), services, monkeypatch, stream, run_id=gateway.run_id)
+        await runner.run()
+    assert turns == [[(1, first)], [(1, first), (2, second)]]
+    events = sink.events[gateway.run_id]
+    final = events[-1]
+    assert isinstance(final, RunSucceededEvent)
+    assert final.data.output == expected
+    assert final.data.session_snapshot.layers["agent_call_child"]["after_sequence"] == 2
+    assert draft not in str(final.data.session_snapshot.layers["history"])
+    assert [
+        e.agent_message_delta for e in events if isinstance(e, PydanticAIStreamRunEvent) and e.agent_message_delta
+    ] == [expected]
+    assert [r["after_sequence"] for r in gateway.requests if r["action"] == "try_finalize"] == [1, 2]
+
+
+@pytest.mark.anyio
+async def test_lost_seal_receipt_reuses_the_cursor_without_repeating_a_model_step():
+    gateway = Gateway(lose_seal_receipt=True)
+
+    async def model(messages, info):
+        return ModelResponse(parts=[TextPart("only answer")])
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        result = await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")]).run(
+            "work", deps=_deps(http)
+        )
+    assert result.usage.requests == 1
+    assert [request["action"] for request in gateway.requests] == ["read", "try_finalize", "try_finalize"]
+    assert gateway.requests[-2] == gateway.requests[-1]
+
+
+@pytest.mark.anyio
+async def test_nested_child_checks_outgoing_questions_and_incoming_supplements_together():
+    gateway = Gateway(run_id=parent._NATIVE_RUN)
+    app = gateway.app()
+    cursors = []
+
+    @app.post("/inner/api/agent-call/runtime")
+    async def delegation(request: Request):
+        args = await request.json()
+        if args["action"] == "pending":
+            return {"results": []}
+        assert args["action"] == "try_finalize"
+        cursors.append(args["after_sequence"])
+        return {"kind": "review" if args["after_sequence"] == 0 else "sealed"}
+
+    async def model(messages, info):
+        if not cursors:
+            gateway.messages.append({"sequence": 1, "payload": "latest input"})
+            return ModelResponse(parts=[TextPart("uncommitted draft")])
+        assert "uncommitted draft" not in repr(messages)
+        assert _user_mail(messages) == [gateway.messages]
+        return ModelResponse(parts=[TextPart("updated")])
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as http:
+        deps = parent._deps(http)
+        deps.layers.update(_deps(http).layers)
+        agent = create_agent(
+            FunctionModel(model),
+            toolsets=[],
+            capabilities=[ParentCapability("agent_call"), Capability("agent_call_child")],
+        )
+        result = await agent.run("work", deps=deps)
+    assert result.output == "updated"
+    assert cursors == [0, 1]
+    assert all(request["action"] == "read" for request in gateway.requests)

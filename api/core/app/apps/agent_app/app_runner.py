@@ -992,6 +992,7 @@ class AgentAppRunner:
                 self._persist_message_usage(
                     message_id=message_id,
                     usage=terminal_usage,
+                    stopped=isinstance(terminal, AgentBackendRunCancelledInternalEvent),
                 )
 
             if isinstance(terminal, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent):
@@ -1370,7 +1371,12 @@ class AgentAppRunner:
         """Keep the observed runtime result when the client has requested stop."""
         if terminal.session_snapshot is not None:
             self._save_session(scope=session_scope, binding_id=binding_id, snapshot=terminal.session_snapshot)
-        self._persist_message_usage(message_id=message_id, usage=_llm_usage_from_agent_backend(terminal.usage))
+        self._persist_message_usage(
+            message_id=message_id,
+            usage=_llm_usage_from_agent_backend(terminal.usage),
+            stopped=isinstance(terminal, AgentBackendRunCancelledInternalEvent)
+            and (queue_manager is None or queue_manager.is_stopped()),
+        )
         if queue_manager is not None and not queue_manager.is_stopped():
             # A stream error can cancel its runtime only for cleanup. Keep its
             # snapshot/usage, but let the original business failure own the root.
@@ -1416,9 +1422,9 @@ class AgentAppRunner:
         )
 
     @staticmethod
-    def _persist_message_usage(*, message_id: str, usage: LLMUsage | None) -> None:
-        """Persist terminal usage independently of the client-facing stream lifecycle."""
-        if usage is None or (usage.total_tokens <= 0 and usage.total_price <= 0):
+    def _persist_message_usage(*, message_id: str, usage: LLMUsage | None, stopped: bool = False) -> None:
+        """Merge provider usage and confirmed cancellation under the stop consumer's row lock."""
+        if not stopped and (usage is None or (usage.total_tokens <= 0 and usage.total_price <= 0)):
             return
         try:
             # A stopped consumer may have committed its stop intent/partial
@@ -1429,24 +1435,26 @@ class AgentAppRunner:
             if message is None:
                 logger.warning("Cannot persist Agent App usage: message not found: %s", message_id)
                 return
-            message.message_tokens = usage.prompt_tokens
-            message.message_unit_price = usage.prompt_unit_price
-            message.message_price_unit = usage.prompt_price_unit
-            message.answer_tokens = usage.completion_tokens
-            message.answer_unit_price = usage.completion_unit_price
-            message.answer_price_unit = usage.completion_price_unit
-            message.total_price = usage.total_price
-            message.currency = usage.currency
-            if usage.latency > 0:
-                message.provider_response_latency = usage.latency
-
             try:
                 metadata = json.loads(message.message_metadata) if message.message_metadata else {}
             except (json.JSONDecodeError, TypeError):
                 metadata = {}
             if not isinstance(metadata, dict):
                 metadata = {}
-            metadata["usage"] = usage.model_dump(mode="json")
+            if stopped:
+                metadata["agent_stop_confirmed"] = True
+            if usage is not None and (usage.total_tokens > 0 or usage.total_price > 0):
+                message.message_tokens = usage.prompt_tokens
+                message.message_unit_price = usage.prompt_unit_price
+                message.message_price_unit = usage.prompt_price_unit
+                message.answer_tokens = usage.completion_tokens
+                message.answer_unit_price = usage.completion_unit_price
+                message.answer_price_unit = usage.completion_price_unit
+                message.total_price = usage.total_price
+                message.currency = usage.currency
+                if usage.latency > 0:
+                    message.provider_response_latency = usage.latency
+                metadata["usage"] = usage.model_dump(mode="json")
             message.message_metadata = json.dumps(metadata, ensure_ascii=False)
             db.session.commit()
         except Exception:

@@ -2,7 +2,8 @@
 
 The API binds this private configuration to one durable Call and the actual
 backend run. No model argument can select authority, run identity or endpoints.
-Reading mail never creates a model request or acknowledges a terminal result.
+A provisional answer with unread input is reviewed before it can become final.
+Reading mail never acknowledges a terminal result.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator, model_validator
-from pydantic_ai import RunContext, Tool
+from pydantic_ai import Agent, RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability, ValidatedToolArgs
 from pydantic_ai.capabilities.abstract import AgentNode, NodeResult
 from pydantic_ai.exceptions import SkipToolExecution
@@ -27,6 +28,7 @@ from pydantic_graph import End
 
 from dify_agent.agent_stub.protocol import is_canonical_dify_file_reference
 from dify_agent.layers.agent_call.client import CallArtifact
+from dify_agent.layers.agent_call.output import CandidateOutput
 from dify_agent.layers.agent_files import upload_call_artifact
 from dify_agent.protocol.schemas import AgentCallInputGapReason
 from dify_agent.runtime.cancellation import RunScopeClosed
@@ -38,6 +40,7 @@ _BINDING_SECONDS = 12.0
 _MAIL_SECONDS = 2.0
 _POLL_SECONDS = 0.1
 _MAX_PAGES = 32
+_MAX_INPUT_REVIEWS = 8
 _PREFIX = "Parent Agent supplement:\n"
 
 
@@ -171,11 +174,11 @@ class _ArtifactSelection(BaseModel):
         return self
 
 
-type _ChildAction = Literal["read", "request_input", "expire_input", "publish_artifact"]
+type _ChildAction = Literal["read", "try_finalize", "request_input", "expire_input", "publish_artifact"]
 
 
 class Capability(AbstractCapability[Deps]):
-    """Drain mail only before natural requests; question tools wait for supplements after their own event."""
+    """Present mail before a model request and seal it before committing a normal answer."""
 
     def __init__(self, name: str) -> None:
         self.id = name
@@ -183,6 +186,9 @@ class Capability(AbstractCapability[Deps]):
         self._run_id: str | None = None
         self._closed = False
         self._assignment_verified = False
+        self._reviews = 0
+        self.candidate = CandidateOutput()
+        self.candidate.has_calls = True
         self._submitted_gap: tuple[str | None, AgentCallInputGapReason] | None = None
         self.input_gap_reason: AgentCallInputGapReason | None = None
         self._toolset = FunctionToolset[Deps](id=name)
@@ -280,22 +286,22 @@ class Capability(AbstractCapability[Deps]):
     async def _assigned(
         self, deps: Deps, action: _ChildAction, arguments: dict[str, JsonValue], *, budget: float
     ) -> dict[str, JsonValue]:
-        """Retry pending bindings and one lost expiry receipt. The original question is never re-posted."""
+        """Retry pending bindings and one lost expiry or seal receipt. Never re-post a question."""
         deadline = asyncio.get_running_loop().time() + budget
-        retry_expiry = action == "expire_input"
+        retry_decision = action in ("expire_input", "try_finalize")
         while not self._closed:
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 raise ChildMailboxError("agent_call_child_run_unconfirmed")
             try:
                 payload = await self._post(
-                    deps, action, arguments, timeout=remaining / 2 if retry_expiry else remaining
+                    deps, action, arguments, timeout=remaining / 2 if retry_decision else remaining
                 )
             except ChildMailboxError as exc:
-                if not retry_expiry or str(exc) != "agent_call_child_transport_unavailable":
+                if not retry_decision or str(exc) != "agent_call_child_transport_unavailable":
                     raise
-                # The same question and cursor retrieve the winning answer or the same expiry.
-                retry_expiry = False
+                # A replay under the same dispatch observes the decision or the winning mail.
+                retry_decision = False
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     raise
@@ -350,6 +356,7 @@ class Capability(AbstractCapability[Deps]):
     async def before_model_request(
         self, ctx: RunContext[Deps], request_context: ModelRequestContext
     ) -> ModelRequestContext:
+        self.candidate.reset()
         budget = _MAIL_SECONDS if self._assignment_verified else _BINDING_SECONDS
         messages, cursor = await self._drain(ctx.deps, budget=budget)
         if messages:
@@ -426,17 +433,45 @@ class Capability(AbstractCapability[Deps]):
     async def after_node_run(
         self, ctx: RunContext[Deps], *, node: AgentNode[Deps], result: NodeResult[Deps]
     ) -> NodeResult[Deps]:
-        """Mark only a winning tool submission. A retry or a different final output carries no marker."""
-        if isinstance(result, End):
-            gap = self._submitted_gap
-            self.input_gap_reason = (
-                gap[1]
-                if gap is not None
-                and result.data.tool_name == "request_parent_input"
-                and result.data.tool_call_id == gap[0]
-                else None
+        """Withhold stale output when accepted supplements race the final request.
+
+        The question tool arbitrates its own answer. A nested Parent jointly
+        seals both directions through its delegation capability. A leaf seals
+        its own input here, failing closed if the decision cannot be verified.
+        """
+        if not isinstance(result, End):
+            if self.candidate.events and Agent.is_model_request_node(result):
+                self.candidate.discard(ctx.messages, None)
+            return result
+
+        gap = self._submitted_gap
+        if gap is not None and result.data.tool_name == "request_parent_input" and result.data.tool_call_id == gap[0]:
+            self.input_gap_reason = gap[1]
+            return result
+        if "agent_call" in ctx.deps.layers:
+            return result
+
+        sealed = False
+        try:
+            if ctx.pending_messages:
+                return result
+            decision = await self._assigned(
+                ctx.deps, "try_finalize", {"after_sequence": self._bind(ctx.deps).after_sequence}, budget=_MAIL_SECONDS
             )
-        return result
+            match decision.get("kind"):
+                case "sealed":
+                    sealed = True
+                case "review":
+                    if self._reviews >= _MAX_INPUT_REVIEWS:
+                        raise ChildMailboxError("agent_call_child_review_limit")
+                    self._reviews += 1
+                    ctx.enqueue(UserPromptPart(content="Review the latest Parent supplements before answering."))
+                case _:
+                    raise ChildMailboxError("agent_call_child_protocol_error")
+            return result
+        finally:
+            if not sealed:
+                self.candidate.discard(ctx.messages, result.data.tool_name)
 
     async def request_parent_input(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
         """Only a later matching supplement permits more work. The API arbitrates expiry against a racing answer."""

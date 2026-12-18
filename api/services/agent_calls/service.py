@@ -22,6 +22,7 @@ from .contracts import (
     MessageKind,
     OutputFormat,
     ParentDelivery,
+    ParentDeliveryState,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -216,6 +217,19 @@ class AgentCallService:
             scope, call_id, dispatch_token, after_sequence, limit, self._now(), question_sequence=question_sequence
         )
 
+    def seal_child_input(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, *, after_sequence: int
+    ) -> ParentDeliveryState:
+        """Check a native dispatch's last consumed sequence before returning a successful answer.
+
+        A newer accepted supplement requires a review. Only a sealed decision
+        permits submission, and no decision consumes or acknowledges a result.
+        """
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_cursor(after_sequence, 1)
+        return self._repository.seal_child_input(scope, call_id, dispatch_token, after_sequence, self._now())
+
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int = 0) -> CallDelivery:
         """Poll one exact Call, selecting an actionable request or reserving/replaying its saved terminal."""
         _validate_id(call_id)
@@ -231,8 +245,12 @@ class AgentCallService:
         after_question_id: str | None = None,
         after_call_id: str | None = None,
         finalize: bool = False,
+        child_after_sequence: int = 0,
     ) -> ParentDelivery:
-        """Confirm questions seen by a model and read its next page or check final submission."""
+        """Confirm delivery or check submission, including incoming supplements when this Parent is a child."""
+        _validate_cursor(child_after_sequence, 1)
+        if child_after_sequence and (not finalize or scope.parent_call_id is None):
+            raise InvalidAgentCallError("invalid_delivery_cursor")
         if after_call_id is not None:
             _validate_id(after_call_id)
             if finalize or after_question_id is not None:
@@ -255,6 +273,7 @@ class AgentCallService:
             after_question_id=after_question_id,
             after_call_id=after_call_id,
             finalize=finalize,
+            child_after_sequence=child_after_sequence,
         )
 
     def expire_child_input(

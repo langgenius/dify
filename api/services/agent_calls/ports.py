@@ -15,6 +15,7 @@ from .contracts import (
     MessageKind,
     ParentCallConfig,
     ParentDelivery,
+    ParentDeliveryState,
     ParentRegistration,
     ParentScope,
     PolicyDecision,
@@ -128,6 +129,16 @@ class AgentCallRepository(Protocol):
         *,
         question_sequence: int | None = None,
     ) -> CallEventPage: ...
+    def seal_child_input(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int, now: datetime
+    ) -> ParentDeliveryState:
+        """Serialize a live native child's accepted supplement cursor with its Parent's writes.
+
+        Return REVIEW without closing if newer mail exists, otherwise seal this
+        exact dispatch. Inactive attempts return CLOSED. Replays are idempotent.
+        """
+        ...
+
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery: ...
     def parent_delivery(
         self,
@@ -139,7 +150,11 @@ class AgentCallRepository(Protocol):
         after_question_id: str | None,
         after_call_id: str | None,
         finalize: bool,
-    ) -> ParentDelivery: ...
+        child_after_sequence: int,
+    ) -> ParentDelivery:
+        """Seal a nested Parent's input and output in the same decision under outer-to-inner locks."""
+        ...
+
     def expire_child_input(
         self,
         scope: ParentScope,
