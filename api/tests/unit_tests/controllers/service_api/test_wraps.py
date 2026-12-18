@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 from flask import Flask, g
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import Session, scoped_session
+from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from controllers.common.errors import UnauthorizedError
@@ -146,9 +146,20 @@ def app() -> Flask:
     return application
 
 
+class _SharedSessionMaker(sessionmaker[Session]):
+    """Return one already-open session from a sessionmaker-shaped factory."""
+
+    def __init__(self, session: Session) -> None:
+        super().__init__()
+        self._session = session
+
+    def __call__(self, **local_kw: object) -> Session:
+        return self._session
+
+
 def _session_proxy(session: Session) -> scoped_session[Session]:
     """Expose the real SQLite session through Flask-SQLAlchemy's callable shape."""
-    return scoped_session(lambda: session)  # pyrefly: ignore[bad-argument-type]
+    return scoped_session(_SharedSessionMaker(session))
 
 
 def _api_token(*, tenant_id: str, app_id: str | None = None, token_type: ApiTokenType) -> ApiToken:
