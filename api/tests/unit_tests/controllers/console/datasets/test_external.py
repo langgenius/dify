@@ -213,14 +213,14 @@ def test_template_http_responses_mask_api_key(external: MagicMock) -> None:
     api = ExternalApi(app)
 
     class TemplateListResource(Resource):
-        def get(self) -> tuple[object, int]:
+        def get(self) -> tuple[dict[str, object], int]:
             return unwrap(controller.ExternalApiTemplateListApi.get)(
                 controller.ExternalApiTemplateListApi(),
                 controller.ExternalApiTemplateListQuery(),
                 CONTEXT,
             )
 
-        def post(self) -> tuple[object, int]:
+        def post(self) -> tuple[dict[str, object], int]:
             return unwrap(controller.ExternalApiTemplateListApi.post)(
                 controller.ExternalApiTemplateListApi(),
                 controller.ExternalKnowledgeApiPayload(
@@ -230,10 +230,10 @@ def test_template_http_responses_mask_api_key(external: MagicMock) -> None:
             )
 
     class TemplateResource(Resource):
-        def get(self) -> tuple[object, int]:
+        def get(self) -> tuple[dict[str, object], int]:
             return unwrap(controller.ExternalApiTemplateApi.get)(controller.ExternalApiTemplateApi(), CONTEXT, ID)
 
-        def patch(self) -> tuple[object, int]:
+        def patch(self) -> tuple[dict[str, object], int]:
             return unwrap(controller.ExternalApiTemplateApi.patch)(
                 controller.ExternalApiTemplateApi(),
                 controller.ExternalKnowledgeApiPayload(
