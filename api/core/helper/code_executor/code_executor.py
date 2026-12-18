@@ -126,8 +126,11 @@ class CodeExecutor:
         except Exception as e:
             raise CodeExecutionError("Failed to parse response") from e
 
-        if (code := response_data.get("code")) != 0:
-            raise CodeExecutionError(f"Got error code: {code}. Got error msg: {response_data.get('message')}")
+        if not isinstance(response_data, dict):
+            raise CodeExecutionError("Failed to parse response")
+
+        if (error_code := response_data.get("code")) != 0:
+            raise CodeExecutionError(f"Got error code: {error_code}. Got error msg: {response_data.get('message')}")
 
         response_code = CodeExecutionResponse.model_validate(response_data)
 
