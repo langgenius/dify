@@ -300,10 +300,22 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     !isDebouncedCommandsMode &&
     Boolean(normalizedSearchQuery.trim()) &&
     Boolean(normalizedDebouncedQuery.trim())
-  let localSearchQuery = normalizedSearchQuery
-  if (isSameLocalAction || isSameGeneralSearch) localSearchQuery = normalizedDebouncedQuery
-  else if (isLocalSearchDebouncing)
-    localSearchQuery = getActionBaseQuery(normalizedSearchQuery, currentAction)
+  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedSearchQuery,
+    isCommandsMode,
+    currentAction,
+  )
+  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedDebouncedQuery,
+    isDebouncedCommandsMode,
+    debouncedAction,
+  )
+  const localSearchQuery =
+    isSameLocalAction || isSameGeneralSearch
+      ? normalizedDebouncedQuery
+      : isLocalSearchDebouncing
+        ? getActionBaseQuery(normalizedSearchQuery, currentAction)
+        : normalizedSearchQuery
   const localSearchEnabled = Boolean(trimmedSearchQuery) && !isCommandsMode
   const localSearchResults = useMemo(() => {
     if (!localSearchEnabled) return []
@@ -331,16 +343,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     skillSearchEnabled ? skillSearchQuery : undefined,
     agentSearchEnabled ? agentSearchQuery : undefined,
   ].filter((query) => query !== undefined)
-  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedSearchQuery,
-    isCommandsMode,
-    currentAction,
-  )
-  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedDebouncedQuery,
-    isDebouncedCommandsMode,
-    debouncedAction,
-  )
   const isSameRemoteSearch =
     currentRemoteSearchIdentity !== null &&
     currentRemoteSearchIdentity === debouncedRemoteSearchIdentity
