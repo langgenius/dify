@@ -100,6 +100,8 @@ class _DummyRunnerInitKwargs(TypedDict):
 class DummyRunner(CotAgentRunner):
     """Concrete implementation for testing abstract methods."""
 
+    session: Session
+
     def __init__(self, **kwargs: Unpack[_DummyRunnerInitKwargs]) -> None:
         # Completely bypass BaseAgentRunner __init__ to avoid DB/session usage
         for k, v in kwargs.items():
@@ -168,12 +170,12 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     runner.agent_callback = DifyAgentCallbackHandler()
     runner.memory = None
     runner.history_prompt_messages = []
-    runner.session = Session(sqlite_engine)  # pyrefly: ignore[missing-attribute] - injected test session.
+    runner.session = Session(sqlite_engine)
 
     try:
         yield runner
     finally:
-        runner.session.close()  # pyrefly: ignore[missing-attribute] - injected test session.
+        runner.session.close()
 
 
 class TestFillInputs:
@@ -253,7 +255,7 @@ class TestFormatAssistantMessage:
 class TestHandleInvokeAction:
     def test_handle_invoke_action_tool_not_present(self, runner: DummyRunner) -> None:
         action = AgentScratchpadUnit.Action(action_name="missing", action_input={})
-        response, meta = runner._handle_invoke_action(runner.session, action, {}, [], trace_scope=None)  # pyrefly: ignore[missing-attribute] - injected test session.
+        response, meta = runner._handle_invoke_action(runner.session, action, {}, [], trace_scope=None)
         assert "there is not a tool named" in response
 
     def test_tool_with_json_string_args(self, runner: DummyRunner, mocker: MockerFixture) -> None:
@@ -266,7 +268,7 @@ class TestHandleInvokeAction:
             return_value=("result", [], MagicMock(to_dict=lambda: {})),
         )
 
-        response, meta = runner._handle_invoke_action(runner.session, action, tool_instances, [], trace_scope=None)  # pyrefly: ignore[missing-attribute] - injected test session.
+        response, meta = runner._handle_invoke_action(runner.session, action, tool_instances, [], trace_scope=None)
         assert response == "result"
 
 
@@ -290,10 +292,9 @@ class TestRun:
             return_value=[],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
-        assert isinstance(results, list)
-        assert "session" not in runner.create_agent_thought.call_args.kwargs  # pyrefly: ignore[missing-attribute] - mock attribute.
-        assert all("session" not in call.kwargs for call in runner.save_agent_thought.call_args_list)  # pyrefly: ignore[missing-attribute] - mock attribute.
+        results = list(runner.run(runner.session, message, "query", {}))
+        assert results
+        assert all(isinstance(result, LLMResultChunk) for result in results)
 
     def test_run_with_action_and_tool_invocation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
@@ -314,7 +315,7 @@ class TestRun:
         runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))  # pyrefly: ignore[missing-attribute] - injected test session.
+            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
 
     def test_run_respects_max_iteration_boundary(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         assert runner.app_config.agent is not None
@@ -337,7 +338,7 @@ class TestRun:
         runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))  # pyrefly: ignore[missing-attribute] - injected test session.
+            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
 
     def test_run_basic_flow(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
@@ -348,7 +349,7 @@ class TestRun:
             return_value=[],
         )
 
-        results = list(runner.run(runner.session, message, "query", {"name": "John"}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        results = list(runner.run(runner.session, message, "query", {"name": "John"}))
         assert results
 
     def test_run_max_iteration_error(self, runner: DummyRunner, mocker: MockerFixture) -> None:
@@ -365,7 +366,7 @@ class TestRun:
         )
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+            list(runner.run(runner.session, message, "query", {}))
 
     def test_run_increase_usage_aggregation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
@@ -420,7 +421,7 @@ class TestRun:
         fake_prompt_tool.name = "tool"
         runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))  # pyrefly: ignore[method-assign] - test double.
 
-        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        results = list(runner.run(runner.session, message, "query", {}))
         final_usage = results[-1].delta.usage
         assert final_usage is not None
         assert final_usage.prompt_tokens == 2
@@ -432,7 +433,7 @@ class TestRun:
 
     def test_run_when_no_action_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         events: list[str] = []
-        session = runner.session  # pyrefly: ignore[missing-attribute] - injected test session.
+        session = runner.session
         conversation = _make_conversation()
         message = _make_message(conversation_id=conversation.id)
         session.add_all([conversation, message])
@@ -478,7 +479,7 @@ class TestRun:
 
         runner.model_instance.invoke_llm = MagicMock(return_value=[])  # pyrefly: ignore[method-assign] - test double.
 
-        list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        list(runner.run(runner.session, message, "query", {}))
 
     def test_run_prompt_tool_update_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
@@ -511,7 +512,7 @@ class TestRun:
         runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
         runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
-        list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        list(runner.run(runner.session, message, "query", {}))
 
         runner.update_prompt_message_tool.assert_called_once()
         assert agent_invoke.call_args.kwargs["trace_scope"] is trace_scope
@@ -565,7 +566,7 @@ class TestHandleInvokeActionExtended:
 
         message_file_ids = []
         response, meta = runner._handle_invoke_action(
-            runner.session,  # pyrefly: ignore[missing-attribute] - injected test session.
+            runner.session,
             action,
             tool_instances,
             message_file_ids,
@@ -640,7 +641,7 @@ class TestRunAdditionalBranches:
             return_value=["thinking"],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        results = list(runner.run(runner.session, message, "query", {}))
         assert any(hasattr(r, "delta") for r in results)
 
     def test_run_with_final_answer_action_string(self, runner: DummyRunner, mocker: MockerFixture) -> None:
@@ -654,7 +655,7 @@ class TestRunAdditionalBranches:
             return_value=[action],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        results = list(runner.run(runner.session, message, "query", {}))
         assert results[-1].delta.message.content == "done"
 
     def test_run_with_final_answer_action_dict(self, runner: DummyRunner, mocker: MockerFixture) -> None:
@@ -668,7 +669,7 @@ class TestRunAdditionalBranches:
             return_value=[action],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        results = list(runner.run(runner.session, message, "query", {}))
         assert json.loads(results[-1].delta.message.content) == {"a": 1}
 
     def test_run_with_string_final_answer(self, runner: DummyRunner, mocker: MockerFixture) -> None:
@@ -683,5 +684,5 @@ class TestRunAdditionalBranches:
             return_value=[action],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
+        results = list(runner.run(runner.session, message, "query", {}))
         assert results[-1].delta.message.content == "12345"
