@@ -600,17 +600,11 @@ class TestOpensearchVectorCases:
                 )
             return len(actions), []
 
-        def fake_get(*, index: str, id: str):
-            for doc in stored_docs:
-                if doc["_index"] == index and doc["_id"] == id:
-                    return doc
-            raise opensearch_module.NotFoundError("not found")
-
         def fake_search(*, index: str, body: dict[str, object]):
-            query = body.get("query")
-            term = query.get("term") if isinstance(query, dict) else None
-            if not isinstance(term, dict) or not term:
-                return {"hits": {"hits": []}}
+            query = body["query"]
+            assert isinstance(query, dict)
+            term = query["term"]
+            assert isinstance(term, dict)
             field_name, expected_value = next(iter(term.items()))
             hits = []
             for doc in stored_docs:
@@ -632,7 +626,6 @@ class TestOpensearchVectorCases:
                 "Collection_1",
                 _opensearch_vector_config(opensearch_module, aws_service=aws_service),
             )
-            monkeypatch.setattr(vector._client, "get", fake_get)
             monkeypatch.setattr(vector._client, "search", fake_search)
 
             doc = Document(page_content="indexed chunk", metadata={"doc_id": doc_id, "document_id": "doc-1"})
@@ -641,6 +634,7 @@ class TestOpensearchVectorCases:
             assert stored_docs[0]["_id"] != doc_id
             assert vector.text_exists(doc_id) is True
             assert vector.text_exists("missing-doc-id") is False
+            vector._client.get.assert_not_called()
             remaining = vector._filter_duplicate_texts(
                 [
                     doc,
