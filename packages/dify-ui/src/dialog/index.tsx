@@ -173,7 +173,7 @@ function DialogHeader({ className, ...props }: DialogHeaderProps) {
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col gap-1 px-6 pt-6 pb-3 has-data-dify-dialog-header-close:pe-14',
+        'relative flex shrink-0 flex-col gap-1 px-6 pt-6 pb-3 has-data-dify-dialog-header-close:min-h-13 has-data-dify-dialog-header-close:pe-14',
         className,
       )}
       {...props}
