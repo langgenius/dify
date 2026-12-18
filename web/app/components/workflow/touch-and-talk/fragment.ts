@@ -632,6 +632,10 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         },
       })
     const settings = resolveConfig(config, ids, !!context.isChatflow)
+    // Code validates every declared output. Never inherit the sample `result`
+    // or obsolete fields when the author supplies a new output schema.
+    if (data.type === BlockEnum.Code && Object.hasOwn(config, 'outputs'))
+      Object.assign(data, { outputs: {} })
     Object.assign(data, mergeSettings(data, settings))
     nodes[nodes.indexOf(node)] = { ...node, data }
     changed.add(node.id)

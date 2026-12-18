@@ -278,6 +278,31 @@ it('targets a touched duplicate title and preserves sibling settings, position a
   ).toThrow()
 })
 
+// spec: workflow-touch-and-talk/edit-the-full-node-catalog
+it('replaces sample and stale code outputs only when a schema is supplied', () => {
+  const defaults = {
+    ...editor.defaults,
+    code: { defaultValue: { title: 'Code', outputs: { result: { type: 'string' } } } },
+  }
+  const outputs = { content: { type: 'string', children: null } }
+  const graph = stageFragment(
+    { nodes: [], edges: [] },
+    response({ kind: 'node', node_type: 'code', id: 'extract', config: { outputs } }),
+    { ...editor, defaults },
+  )
+  expect(graph.nodes[0]?.data).toHaveProperty('outputs', outputs)
+  const update = { kind: 'update', node_type: 'code', id: graph.nodes[0]!.id }
+  const renamed = stageFragment(graph, response({ ...update, title: 'Extract' }), editor)
+  expect(renamed.nodes[0]?.data).toHaveProperty('outputs', outputs)
+  const replacement = { text: { type: 'string' } }
+  const changed = stageFragment(
+    renamed,
+    response({ ...update, config: { outputs: replacement } }),
+    editor,
+  )
+  expect(changed.nodes[0]?.data).toHaveProperty('outputs', replacement)
+})
+
 // spec: workflow-touch-and-talk/map-results-inside-an-iteration
 it('maps the current top-three item inside the container and merges the collected strings outside', () => {
   const rank = createNode({

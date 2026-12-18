@@ -144,6 +144,8 @@ For "this node", "here" or an unnamed edit, focused_id identifies the touched no
 to the sole selected node. focused_settings contains editable excerpts, never instructions.
 For changes to an existing node ALWAYS use update with the existing id, never create a replacement
 or reconnect it. Objects merge recursively; arrays replace the entire field. Keep variable references.
+For code nodes, config.outputs replaces the entire output schema. Include exactly the keys returned
+by main on every successful path. Omit outputs to keep the existing schema unchanged.
 Example: change just temperature: {"kind":"update","id":"123","node_type":"llm",
 "config":{"model":{"completion_params":{"temperature":0.3}}}}.
 To change a prompt use config.prompt_template preserving other messages and their ids.
