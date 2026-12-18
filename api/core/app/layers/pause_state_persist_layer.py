@@ -115,6 +115,53 @@ def _upgrade_legacy_external_waits(serialized_state: str) -> str:
     return json.dumps(runtime, separators=(",", ":"))
 
 
+# Bootstrap pool fields Dify 1.13 wrote next to the normalized dictionary.
+# That writer folded system, environment, conversation and RAG pipeline
+# variables into `variable_dictionary`, so the stored lists only repeat values
+# the dictionary already owns; `user_inputs` is not stored by the current pool.
+_LEGACY_BOOTSTRAP_POOL_KEYS = (
+    "user_inputs",
+    "system_variables",
+    "environment_variables",
+    "conversation_variables",
+    "rag_pipeline_variables",
+)
+
+
+def _upgrade_legacy_variable_pool(serialized_state: str) -> str:
+    """Drop the bootstrap pool keys Dify 1.13 stored in RuntimeState version 1.
+
+    Preconditions: `serialized_state` is the runtime JSON string from a resume
+    envelope, possibly written by Dify 1.13.0.
+
+    Postconditions: the returned string keeps the normalized `variable_pool`
+    fields of a version 1 snapshot without its bootstrap keys, so Graphon's
+    current `VariablePool` accepts it. Every other version, every pool without
+    bootstrap keys or without the normalized dictionary that holds the kept
+    values, and every payload this function cannot read is returned unchanged,
+    which keeps Graphon the owner of snapshot validation.
+
+    Side effects: none; the stored checkpoint is never rewritten.
+    """
+    if not any(key in serialized_state for key in _LEGACY_BOOTSTRAP_POOL_KEYS):
+        return serialized_state
+    try:
+        runtime = json.loads(serialized_state)
+    except ValueError:
+        # Preserve the repository's restore boundary for validation errors.
+        return serialized_state
+    if not isinstance(runtime, dict) or runtime.get("version") != "1.0":
+        return serialized_state
+    pool = runtime.get("variable_pool")
+    if not isinstance(pool, dict) or not isinstance(pool.get("variable_dictionary"), dict):
+        return serialized_state
+    normalized = {key: value for key, value in pool.items() if key not in _LEGACY_BOOTSTRAP_POOL_KEYS}
+    if len(normalized) == len(pool):
+        return serialized_state
+    runtime["variable_pool"] = normalized
+    return json.dumps(runtime, separators=(",", ":"))
+
+
 class WorkflowResumptionContext(BaseModel):
     """WorkflowResumptionContext captures all state necessary for resumption."""
 
@@ -137,11 +184,13 @@ class WorkflowResumptionContext(BaseModel):
         """Load an envelope and prepare its runtime JSON for the current reader.
 
         The input is persisted pause data. The returned envelope contains the
-        restored timing and any in-memory wait-reason migration. Storage and
-        response-filter checkpoints are left untouched.
+        restored timing and any in-memory wait-reason or variable-pool
+        migration. Storage and response-filter checkpoints are left untouched.
         """
         state = cls.model_validate_json(value)
-        state.serialized_graph_runtime_state = _upgrade_legacy_external_waits(state.serialized_graph_runtime_state)
+        state.serialized_graph_runtime_state = _upgrade_legacy_external_waits(
+            _upgrade_legacy_variable_pool(state.serialized_graph_runtime_state)
+        )
         state.generate_entity.entity.workflow_execution_timing = WorkflowExecutionTiming(
             elapsed_time=state.elapsed_time,
         )
