@@ -1182,7 +1182,6 @@ class TestAppGeneratorExtraCases:
         )
         monkeypatch.setattr(generator, "_restore_workflow_run_graph", lambda **kwargs: None)
         monkeypatch.setattr("core.tools.tool_file_manager.storage.save", lambda *args: None)
-        monkeypatch.setattr("controllers.inner_api.plugin.wraps.db", _workflow_app_generator.db)
         if resuming == "fresh":
             generator.generate(
                 app_model=app_model,
