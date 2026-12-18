@@ -613,6 +613,10 @@ export function RecordButton({
                 count: record.resultCount,
                 duration: formatRetrievalDuration(record.durationMs, i18n.language),
               })
+            ) : record.kind === 'trace' && record.resultCount !== undefined ? (
+              <>
+                {t(($) => $.chunkCount, { ns: 'knowledgeSpace' })} {record.resultCount}
+              </>
             ) : (
               t(($) => $[`settings.retrievalMode.${record.mode}`], { ns: 'knowledgeSpace' })
             )}

@@ -369,6 +369,12 @@ The page SHALL list past runs under **Records**, newest first, combining single-
 - **WHEN** the user looks at a record in the list
 - **THEN** it shows its query, or "Query images" for an image-only query, the number of attached images, and either "N chunks in {duration}", the active research stage, or its failure
 
+#### Scenario: Read a workflow record without timing data
+
+- **GIVEN** a completed workflow record has a known chunk count but no reliable elapsed time
+- **WHEN** the member opens Records
+- **THEN** the row shows the count, including zero, and omits the duration
+
 #### Scenario: Open the page with existing records
 
 - **GIVEN** single-query runs and research tasks exist and the page address selects none of them
