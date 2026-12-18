@@ -21,12 +21,12 @@ import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-edi
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { formatValue } from '@/app/components/workflow/nodes/_base/components/before-run-form/helpers'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'

@@ -12,10 +12,10 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { cloneElement, memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import BlockIcon from '@/app/components/workflow/block-icon'
-import { findNodeIconSources } from '@/app/components/workflow/hooks/use-tool-icon'
+import BlockIconView from '@/app/components/workflow/block-icon-view'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { getInlineToolIconSources } from '@/app/components/workflow/utils/tool-icon-sources'
 import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import ErrorHandleOnNode from '../error-handle-on-node'
 import { NodeSourceHandle, NodeTargetHandle } from '../node-handle'
@@ -74,11 +74,11 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
                 handleId="source"
               />
             )}
-          <BlockIcon
+          <BlockIconView
             className="me-2 shrink-0"
             type={data.type}
             size="md"
-            {...findNodeIconSources({ data, collections: {} })}
+            {...getInlineToolIconSources(data)}
           />
           <div className="me-1 flex grow items-center truncate system-sm-semibold-uppercase text-text-primary">
             <div title={data.title}>{data.title}</div>
