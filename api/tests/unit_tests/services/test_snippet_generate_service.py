@@ -1,16 +1,15 @@
 import json
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from copy import deepcopy
-from typing import NotRequired, TypedDict
 
 import pytest
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.app.workflow import LoopNodeRunPayload
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.app.file_access import FileAccessControllerProtocol
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
@@ -25,23 +24,12 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from services.snippet_generate_service import SnippetGenerateService, _SnippetAsApp
+from services.snippet_generate_service import SnippetGenerateService, SnippetGraph, SnippetGraphNode, _SnippetAsApp
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.model_factories import make_account, make_workflow
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
-
-
-class _GraphNode(TypedDict):
-    id: str
-    data: dict[str, object]
-    parentId: NotRequired[str]
-
-
-class _SnippetGraph(TypedDict):
-    nodes: list[_GraphNode]
-    edges: list[dict[str, str]]
 
 
 def _snippet_service(session_factory: sessionmaker[Session]) -> SnippetService:
@@ -183,9 +171,9 @@ def test_ensure_start_node_injects_virtual_start_for_root_candidates(sqlite_sess
     assert inspect(workflow).transient
 
 
-def _nested_snippet_graph(ownership: str, outer_type: str) -> _SnippetGraph:
+def _nested_snippet_graph(ownership: str, outer_type: str) -> SnippetGraph:
     inner_type = "iteration" if outer_type == "loop" else "loop"
-    nodes: list[_GraphNode] = []
+    nodes: list[SnippetGraphNode] = []
     for node_id, node_type in (("outer", outer_type), ("inner", inner_type)):
         data: dict[str, object] = {"type": node_type, "title": node_id, "start_node_id": f"{node_id}-start"}
         if node_type == "loop":
@@ -255,7 +243,7 @@ def test_virtual_start_preserves_nested_container_graphs(ownership: str, outer_t
 
 
 def test_virtual_start_connects_all_flat_roots_without_changing_the_input() -> None:
-    graph_config: dict[str, object] = {
+    graph_config: SnippetGraph = {
         "nodes": [{"id": node_id, "data": {"type": "end"}} for node_id in ("first", "second", "downstream")],
         "edges": [{"source": "first", "target": "downstream"}],
     }
@@ -318,15 +306,20 @@ def test_virtual_start_rejects_ambiguous_legacy_container_ownership() -> None:
     assert graph_config == original
 
 
-def test_parse_files_returns_empty_when_upload_config_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parse_files_returns_empty_when_upload_config_disabled() -> None:
     workflow = _workflow({"nodes": [], "edges": []})
 
-    def convert(_config: FileUploadConfig | None, is_vision: bool) -> None:
+    def convert(_config: Mapping[str, object], is_vision: bool) -> None:
         _ = _config, is_vision
 
-    monkeypatch.setattr(FileUploadConfigManager, "convert", convert)
-
-    assert SnippetGenerateService.parse_files(workflow, files=[{"id": "file-1"}]) == []
+    assert (
+        SnippetGenerateService.parse_files(
+            workflow,
+            files=[{"id": "file-1"}],
+            file_upload_config_converter=convert,
+        )
+        == []
+    )
 
 
 def test_parse_files_delegates_to_file_factory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -334,20 +327,36 @@ def test_parse_files_delegates_to_file_factory(monkeypatch: pytest.MonkeyPatch) 
     upload_config = FileUploadConfig()
     files = [File.model_construct(id="file-1", type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE)]
 
-    def convert(_config: FileUploadConfig | None, is_vision: bool) -> FileUploadConfig:
+    def convert(_config: Mapping[str, object], is_vision: bool) -> FileUploadConfig:
         _ = _config, is_vision
         return upload_config
 
-    monkeypatch.setattr(FileUploadConfigManager, "convert", convert)
     captured: dict[str, object] = {}
 
-    def build_from_mappings(**kwargs: object) -> list[File]:
-        captured.update(kwargs)
+    def build_from_mappings(
+        *,
+        mappings: Sequence[Mapping[str, object]],
+        config: FileUploadConfig | None = None,
+        tenant_id: str,
+        strict_type_validation: bool = False,
+        access_controller: FileAccessControllerProtocol,
+    ) -> Sequence[File]:
+        captured.update(
+            mappings=mappings,
+            config=config,
+            tenant_id=tenant_id,
+            strict_type_validation=strict_type_validation,
+            access_controller=access_controller,
+        )
         return files
 
     monkeypatch.setattr("services.snippet_generate_service.file_factory.build_from_mappings", build_from_mappings)
 
-    result = SnippetGenerateService.parse_files(workflow, files=[{"id": "file-1"}])
+    result = SnippetGenerateService.parse_files(
+        workflow,
+        files=[{"id": "file-1"}],
+        file_upload_config_converter=convert,
+    )
 
     assert result == files
     assert captured["tenant_id"] == workflow.tenant_id
