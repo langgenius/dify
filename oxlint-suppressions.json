@@ -6066,9 +6066,6 @@
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
-    "react/immutability": {
-      "count": 9
-    },
     "react/refs": {
       "count": 4
     },
@@ -6077,9 +6074,6 @@
     }
   },
   "web/features/skills/detail/files/tree.tsx": {
-    "react/immutability": {
-      "count": 5
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -6093,9 +6087,6 @@
     }
   },
   "web/features/skills/detail/page.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
