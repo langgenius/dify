@@ -2387,11 +2387,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/__tests__/settings-modal.spec.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/__tests__/update-setting-dialog-form.spec.tsx": {
     "react/no-clone-element": {
       "count": 1
@@ -2653,11 +2648,6 @@
     }
   },
   "web/app/components/header/account-setting/resource-access-token-page/token-dialog.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/settings-modal.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }

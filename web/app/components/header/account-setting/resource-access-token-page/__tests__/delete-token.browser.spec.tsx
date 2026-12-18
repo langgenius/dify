@@ -8,7 +8,7 @@ import { render } from 'vitest-browser-react'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
 import { createDeferred } from '@/test/deferred'
 import { hold, networkError, setupFakeApi } from '@/test/fake-api'
-import MenuDialog from '../../menu-dialog'
+import { FullscreenDialog, FullscreenDialogContent } from '../../fullscreen-dialog'
 import ResourceAccessTokenPage from '../index'
 
 const first = {
@@ -56,9 +56,11 @@ async function renderPage() {
   onTestFinished(() => client.clear())
   return render(
     <QueryClientProvider client={client}>
-      <MenuDialog title="Account settings" onClose={closeSettings}>
-        <ResourceAccessTokenPage />
-      </MenuDialog>
+      <FullscreenDialog open onOpenChange={(open) => !open && closeSettings()}>
+        <FullscreenDialogContent title="Account settings">
+          <ResourceAccessTokenPage />
+        </FullscreenDialogContent>
+      </FullscreenDialog>
     </QueryClientProvider>,
   )
 }

@@ -12,7 +12,8 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
-import AccountSetting from '../../index'
+import { FullscreenDialog, FullscreenDialogContent } from '../../fullscreen-dialog'
+import { AccountSetting } from '../../index'
 
 vi.unmock('react-i18next')
 
@@ -35,11 +36,14 @@ async function renderSettings(archives: GetWorkflowRunArchivesResponse) {
     <QueryClientTestProvider queryClient={queryClient}>
       <I18nextProvider i18n={i18n}>
         <NuqsTestingAdapter>
-          <AccountSetting
-            activeTab={ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES}
-            onCancelAction={vi.fn()}
-            onTabChangeAction={vi.fn()}
-          />
+          <FullscreenDialog open>
+            <FullscreenDialogContent title="Settings">
+              <AccountSetting
+                activeTab={ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES}
+                onTabChange={vi.fn()}
+              />
+            </FullscreenDialogContent>
+          </FullscreenDialog>
         </NuqsTestingAdapter>
       </I18nextProvider>
     </QueryClientTestProvider>,

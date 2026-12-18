@@ -7,7 +7,7 @@ import { createDeferred } from '@/test/deferred'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB as TAB } from '../constants'
 import { settingsQueryParamName, settingsQueryParser } from '../query-params'
-import { SettingsModal } from '../settings-modal'
+import { SettingsDialog } from '../settings-dialog'
 
 const featureFlags = vi.hoisted(() => ({ NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: true }))
 const imPlatformChunkGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
@@ -80,7 +80,7 @@ function PreferencesOpener() {
     <button
       type="button"
       aria-pressed={destination === TAB.PREFERENCES}
-      onClick={() => setDestination(TAB.PREFERENCES)}
+      onClick={() => void setDestination(TAB.PREFERENCES)}
     >
       Open preferences
     </button>
@@ -98,7 +98,7 @@ function renderSettings(
   const rendered = renderWithConsoleQuery(
     <UrlProvider>
       <PreferencesOpener />
-      <SettingsModal />
+      <SettingsDialog />
     </UrlProvider>,
     {
       ...options,
@@ -131,7 +131,7 @@ beforeAll(async () => {
   // Load the real dialogs before the tests so cold module transforms run during suite setup.
   await Promise.all([
     import('@/app/components/header/account-setting'),
-    import('@/app/components/integrations/modal'),
+    import('@/app/components/integrations/setting'),
   ])
 })
 

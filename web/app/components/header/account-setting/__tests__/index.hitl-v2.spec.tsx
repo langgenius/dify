@@ -11,7 +11,8 @@ import {
   seedFeatures,
 } from '@/test/console/query-data'
 import { ACCOUNT_SETTING_TAB } from '../constants'
-import AccountSetting from '../index'
+import { FullscreenDialog, FullscreenDialogContent } from '../fullscreen-dialog'
+import { AccountSetting } from '../index'
 
 const mockConfig = vi.hoisted(() => ({
   ENABLE_FEATURE_PREVIEW: true,
@@ -217,14 +218,17 @@ describe('AccountSetting', () => {
       const [activeTab, setActiveTab] = useState<AccountSettingTab>(initialTab)
 
       return (
-        <AccountSetting
-          onCancelAction={onCancel}
-          activeTab={activeTab}
-          onTabChangeAction={(tab) => {
-            setActiveTab(tab)
-            onTabChange(tab)
-          }}
-        />
+        <FullscreenDialog open onOpenChange={(open) => !open && onCancel()}>
+          <FullscreenDialogContent title="Settings">
+            <AccountSetting
+              activeTab={activeTab}
+              onTabChange={(tab) => {
+                setActiveTab(tab)
+                onTabChange(tab)
+              }}
+            />
+          </FullscreenDialogContent>
+        </FullscreenDialog>
       )
     }
 

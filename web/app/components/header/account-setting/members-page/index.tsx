@@ -625,7 +625,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               )
             }}
           </AlertDialog>
-          <DialogContent className="w-110" backdropProps={{ forceRender: true }}>
+          <DialogContent className="w-110">
             {member && (
               <form
                 className="contents"

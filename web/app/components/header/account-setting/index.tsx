@@ -36,7 +36,6 @@ import AccessRulesPage from './access-rules-page'
 import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
-import MenuDialog from './menu-dialog'
 import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
@@ -52,11 +51,9 @@ const iconClassName = `
   size-4 shrink-0 sm:me-2
 `
 
-type IAccountSettingProps = {
-  open?: boolean
-  onCancelAction: () => void
+type AccountSettingProps = {
   activeTab: AccountSettingTab
-  onTabChangeAction: (tab: AccountSettingTab) => void
+  onTabChange: (tab: AccountSettingTab) => void
 }
 
 type GroupItem = {
@@ -69,29 +66,7 @@ type GroupItem = {
   activeIcon: React.JSX.Element
 }
 
-export default function AccountSetting({
-  open = true,
-  onCancelAction,
-  activeTab,
-  onTabChangeAction,
-}: IAccountSettingProps) {
-  const { t } = useTranslation(['navigation'])
-
-  return (
-    <MenuDialog
-      open={open}
-      title={t(($) => $['settings.settings'], { ns: 'navigation' })}
-      onClose={onCancelAction}
-    >
-      <AccountSettingContent activeTab={activeTab} onTabChangeAction={onTabChangeAction} />
-    </MenuDialog>
-  )
-}
-
-function AccountSettingContent({
-  activeTab,
-  onTabChangeAction,
-}: Pick<IAccountSettingProps, 'activeTab' | 'onTabChangeAction'>) {
+export function AccountSetting({ activeTab, onTabChange }: AccountSettingProps) {
   const { t } = useTranslation([
     'appLog',
     'billing',
@@ -299,7 +274,7 @@ function AccountSettingContent({
                     aria-current={activeMenu === item.key ? 'page' : undefined}
                     title={item.name}
                     onClick={() => {
-                      onTabChangeAction(item.key)
+                      onTabChange(item.key)
                     }}
                   >
                     {activeMenu === item.key ? item.activeIcon : item.icon}

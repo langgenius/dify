@@ -14,7 +14,8 @@ import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/cons
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
 import { ACCOUNT_SETTING_TAB } from '../constants'
-import AccountSetting from '../index'
+import { FullscreenDialog, FullscreenDialogContent } from '../fullscreen-dialog'
+import { AccountSetting } from '../index'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ loadResource: vi.fn() }))
@@ -48,11 +49,11 @@ const resources: Resource = {
 function Settings({ initialTab }: { initialTab: AccountSettingTab }) {
   const [activeTab, setActiveTab] = useState(initialTab)
   return (
-    <AccountSetting
-      activeTab={activeTab}
-      onTabChangeAction={setActiveTab}
-      onCancelAction={() => {}}
-    />
+    <FullscreenDialog open>
+      <FullscreenDialogContent title="Settings">
+        <AccountSetting activeTab={activeTab} onTabChange={setActiveTab} />
+      </FullscreenDialogContent>
+    </FullscreenDialog>
   )
 }
 

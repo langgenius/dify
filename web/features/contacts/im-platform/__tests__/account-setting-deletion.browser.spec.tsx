@@ -5,7 +5,10 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
+import {
+  FullscreenDialog,
+  FullscreenDialogContent,
+} from '@/app/components/header/account-setting/fullscreen-dialog'
 import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import { seedSystemFeatures } from '@/test/console/query-data'
@@ -64,9 +67,11 @@ it('deletes an IM channel through the settings API only after confirmation and r
       <QueryClientTestProvider queryClient={client}>
         <I18nextProvider i18n={i18n}>
           <NuqsTestingAdapter hasMemory>
-            <MenuDialog title="Workspace settings" onClose={vi.fn()}>
-              <ContactsImPlatformAccountSettingPage canManage organizationId="workspace-1" />
-            </MenuDialog>
+            <FullscreenDialog open>
+              <FullscreenDialogContent title="Workspace settings">
+                <ContactsImPlatformAccountSettingPage canManage organizationId="workspace-1" />
+              </FullscreenDialogContent>
+            </FullscreenDialog>
           </NuqsTestingAdapter>
         </I18nextProvider>
       </QueryClientTestProvider>,
