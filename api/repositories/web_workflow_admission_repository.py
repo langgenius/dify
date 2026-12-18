@@ -55,8 +55,11 @@ class WebWorkflowAdmissionRepository:
 
         Upload grants come only from the execution-local file scope; request-owned
         identifiers are never grants. Recheck current resource access, including
-        Tenant scope for granted uploads, before committing the admission. Invalid
-        resources raise and roll back without registering or resuming the Run.
+        Tenant scope for granted uploads, before committing the admission. Account
+        Passports and runs with EndUser connection context require a ``BROWSER``
+        EndUser; anonymous runs without connection context preserve legacy
+        non-``BROWSER`` Web Passport identities. Invalid resources raise and roll
+        back without registering or resuming the Run.
         """
         if run.created_by_role != CreatorUserRole.END_USER:
             raise WebExecutionResourcesChangedError()
@@ -65,7 +68,11 @@ class WebWorkflowAdmissionRepository:
             user = lock_end_user(
                 session, tenant_id=run.tenant_id, app_id=run.app_id, end_user_id=run.created_by, exclusive=False
             )
-            if user is None or user.type != EndUserType.BROWSER or user.account_id != account_id:
+            if (
+                user is None
+                or user.account_id != account_id
+                or ((account_id is not None or run.connection_context is not None) and user.type != EndUserType.BROWSER)
+            ):
                 raise WebExecutionResourcesChangedError()
             app = session.scalar(
                 sa.select(App.id).where(
