@@ -1,8 +1,9 @@
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
-import { CliToolDialog } from '../dialog'
+import { CliToolDialogContent } from '../dialog'
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -14,14 +15,16 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => () => 'https://docs.example.com',
 }))
 
-type CliToolDialogProps = Parameters<typeof CliToolDialog>[0]
+type CliToolDialogContentProps = Parameters<typeof CliToolDialogContent>[0]
 
-function renderCliToolDialog(props?: Partial<CliToolDialogProps>) {
+function renderCliToolDialog(props?: Partial<CliToolDialogContentProps>) {
   const onOpenChange = vi.fn()
   const onSaveCliTool = vi.fn()
 
   render(
-    <CliToolDialog open onOpenChange={onOpenChange} onSaveCliTool={onSaveCliTool} {...props} />,
+    <Dialog open onOpenChange={onOpenChange}>
+      <CliToolDialogContent onSaveCliTool={onSaveCliTool} {...props} />
+    </Dialog>,
   )
 
   return {
@@ -88,7 +91,7 @@ describe('CliToolDialog', () => {
 
     it('should save a CLI tool when required fields are filled', async () => {
       const user = userEvent.setup()
-      const { onOpenChange, onSaveCliTool } = renderCliToolDialog()
+      const { onSaveCliTool } = renderCliToolDialog()
 
       await user.type(
         screen.getByRole('textbox', {
@@ -115,14 +118,13 @@ describe('CliToolDialog', () => {
           installCommand: 'npm install -g @lark/cli',
         }),
       )
-      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     })
   })
 
   describe('Actions', () => {
     it('should save changes to an existing CLI tool without changing its identity', async () => {
       const user = userEvent.setup()
-      const { onOpenChange, onSaveCliTool } = renderCliToolDialog({
+      const { onSaveCliTool } = renderCliToolDialog({
         mode: 'edit',
         tool: {
           id: 'lark-cli',
@@ -147,7 +149,6 @@ describe('CliToolDialog', () => {
           installCommand: 'npm install -g @lark/cli',
         }),
       )
-      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     })
 
     it('should remove a CLI tool from the edit footer', async () => {

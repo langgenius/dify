@@ -4,6 +4,7 @@ import type { AgentLogConversationItemResponse } from '@dify/contracts/api/conso
 import type { AgentLogsSort } from './components/logs-table'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import {
+  createDrawerHandle,
   Drawer,
   DrawerBackdrop,
   DrawerContent,
@@ -72,7 +73,8 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   })
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
-  const [selectedLog, setSelectedLog] = useState<AgentLogConversationItemResponse>()
+  const [logDrawer] = useState(() => createDrawerHandle<AgentLogConversationItemResponse>())
+  const [selectedLogId, setSelectedLogId] = useState<string>()
   const periodItems = agentLogPeriods.map((period) => ({
     value: period,
     label: t(($) => $[`agentDetail.logs.filters.period.${period}`]),
@@ -137,9 +139,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     isLoading: logSourcesQuery.isPending,
     isError: logSourcesQuery.isError,
     onRetry: () => void logSourcesQuery.refetch(),
-  }
-  const closeLogDetail = () => {
-    setSelectedLog(undefined)
   }
 
   return (
@@ -231,38 +230,41 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </div>
       </header>
 
+      <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
+        <AgentLogsTable
+          agentId={agentId}
+          logs={logsQuery.data}
+          isPending={logsQuery.isPending}
+          isPlaceholderData={logsQuery.isPlaceholderData}
+          selectedLogId={selectedLogId}
+          sort={sort}
+          logDrawer={logDrawer}
+          onSelectLog={(log) => setSelectedLogId(log.id)}
+          isError={logsQuery.isError && !logsQuery.isFetching}
+          onRefresh={() => void logsQuery.refetch()}
+        />
+      </div>
+
       <Drawer
-        open={!!selectedLog}
+        handle={logDrawer}
         modal
         swipeDirection="right"
         onOpenChange={(open) => {
-          if (!open) closeLogDetail()
+          if (!open) setSelectedLogId(undefined)
         }}
       >
-        <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
-          <AgentLogsTable
-            agentId={agentId}
-            logs={logsQuery.data}
-            isPending={logsQuery.isPending}
-            isPlaceholderData={logsQuery.isPlaceholderData}
-            selectedLogId={selectedLog?.id}
-            sort={sort}
-            onOpenLog={setSelectedLog}
-            isError={logsQuery.isError && !logsQuery.isFetching}
-            onRefresh={() => void logsQuery.refetch()}
-          />
-        </div>
-
-        <DrawerPortal>
-          <DrawerBackdrop className="sm:bg-transparent" />
-          <DrawerViewport>
-            <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-1">
-              <DrawerContent>
-                <AgentLogDetailPanel agentId={agentId} log={selectedLog} onClose={closeLogDetail} />
-              </DrawerContent>
-            </DrawerPopup>
-          </DrawerViewport>
-        </DrawerPortal>
+        {({ payload }) => (
+          <DrawerPortal>
+            <DrawerBackdrop className="sm:bg-transparent" />
+            <DrawerViewport>
+              <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-1">
+                <DrawerContent>
+                  {payload && <AgentLogDetailPanel agentId={agentId} log={payload} />}
+                </DrawerContent>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        )}
       </Drawer>
 
       <LogPagination
