@@ -175,6 +175,14 @@ def trusted_upload_file_ids(payload: object, *, execution_results: object = ()) 
     marked as ``TextFileReferenceId`` so the writer can resolve their file kind.
     IDs found only in Markdown image links are optional ``TextLinkedUploadFileId``
     values. A stronger reference to the same ID takes precedence.
+
+    Preconditions: ``payload`` and ``execution_results`` may contain arbitrary
+    nested JSON-like mappings, sequences, strings, or enum values, including
+    JSON Schema objects whose ``transfer_method`` property is itself a mapping.
+    Postconditions: returns the extracted file IDs without raising on unhashable
+    ``transfer_method`` values; mappings whose normalized ``transfer_method`` is
+    not a string are traversed recursively instead of treated as typed file
+    mappings.
     """
 
     file_ids: set[str] = set()
@@ -201,23 +209,24 @@ def trusted_upload_file_ids(payload: object, *, execution_results: object = ()) 
 
             transfer_method = value.get("transfer_method")
             transfer_method_value = transfer_method.value if isinstance(transfer_method, Enum) else transfer_method
-            if transfer_method_value == "tool_file":
-                return
-            if transfer_method_value in _UPLOAD_FILE_TRANSFER_METHODS:
-                id_keys = ["upload_file_id", "real_file_id"]
-                if transfer_method_value == "datasource_file":
-                    id_keys.append("datasource_file_id")
-                for key in id_keys:
-                    file_id = value.get(key)
-                    if isinstance(file_id, str) and file_id:
-                        file_ids.add(file_id)
-                for key in ("reference", "related_id"):
-                    reference = value.get(key)
-                    if isinstance(reference, str):
-                        file_id = resolve_file_record_id(reference)
-                        if file_id is not None:
+            if isinstance(transfer_method_value, str):
+                if transfer_method_value == "tool_file":
+                    return
+                if transfer_method_value in _UPLOAD_FILE_TRANSFER_METHODS:
+                    id_keys = ["upload_file_id", "real_file_id"]
+                    if transfer_method_value == "datasource_file":
+                        id_keys.append("datasource_file_id")
+                    for key in id_keys:
+                        file_id = value.get(key)
+                        if isinstance(file_id, str) and file_id:
                             file_ids.add(file_id)
-                return
+                    for key in ("reference", "related_id"):
+                        reference = value.get(key)
+                        if isinstance(reference, str):
+                            file_id = resolve_file_record_id(reference)
+                            if file_id is not None:
+                                file_ids.add(file_id)
+                    return
 
             for nested in value.values():
                 visit(nested, in_execution_results=in_execution_results)
