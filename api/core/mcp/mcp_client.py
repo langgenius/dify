@@ -7,6 +7,7 @@ from typing import Any, Protocol, Self, TypedDict
 from urllib.parse import urlparse
 
 from flask import has_request_context, request
+from pydantic import JsonValue
 
 from core.mcp.client.sse_client import sse_client
 from core.mcp.client.streamable_client import streamablehttp_client
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 _MAX_DISCOVERED_TOOLS = 10_000
 # Bound round trips independently of inventory size, including empty continuation pages.
 _MAX_TOOL_DISCOVERY_REQUESTS = 100
+
+
+type MCPToolArguments = dict[str, JsonValue]
 
 
 class MCPTransportCall(TypedDict):
@@ -43,7 +47,7 @@ class _MCPSession(Protocol):
 
     def list_tools(self, cursor: str | None = None) -> ListToolsResult: ...
 
-    def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> CallToolResult: ...
+    def call_tool(self, name: str, arguments: MCPToolArguments | None = None) -> CallToolResult: ...
 
 
 class _MCPSessionFactory(Protocol):
@@ -189,7 +193,7 @@ class MCPClient:
             response = self._session.list_tools(cursor=response.nextCursor)
             requests_sent += 1
 
-    def invoke_tool(self, tool_name: str, tool_args: dict[str, Any]) -> CallToolResult:
+    def invoke_tool(self, tool_name: str, tool_args: MCPToolArguments) -> CallToolResult:
         """Call a tool"""
         if not self._session:
             raise ValueError("Session not initialized.")

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPAuthError, MCPConnectionError
-from core.mcp.mcp_client import MCPClient, MCPTransportCall
+from core.mcp.mcp_client import MCPClient, MCPToolArguments, MCPTransportCall
 from core.mcp.session.client_session import ClientSession
 from core.mcp.types import (
     CallToolResult,
@@ -152,7 +152,7 @@ class _FakeSession:
     def list_tools(self, cursor: str | None = None) -> ListToolsResult:
         return ListToolsResult(tools=self.tools)
 
-    def call_tool(self, name: str, arguments: dict[str, object] | None = None) -> CallToolResult:
+    def call_tool(self, name: str, arguments: MCPToolArguments | None = None) -> CallToolResult:
         return CallToolResult(content=[])
 
 
