@@ -26,7 +26,7 @@ from controllers.console.error import (
 )
 from controllers.console.workspace.error import AccountNotInitializedError
 from domain.app_quota import ResourceKind
-from libs.exception import QuotaDisabledResourceDetails
+from libs.exception import AppQuotaDisabledDetails, QuotaDisabledResourceDetails
 from libs.external_api import ExternalApi
 from libs.helper import build_icon_url
 from machinery.errors import ActiveWorkspaceRequiredError
@@ -78,23 +78,35 @@ def _handle_console_resource_lookup_error(error: ConsoleResourceLookupError):
     """Translate workspace lookups only; public and catalog lookups keep their own contracts."""
     got_request_exception.send(current_app, exception=error)
     if isinstance(error, ConsoleResourceQuotaDisabledError):
-        details = (
-            QuotaDisabledResourceDetails(
-                id=error.resource.id,
-                name=error.resource.name,
-                icon_type=error.resource.icon_type,
-                icon=error.resource.icon,
-                icon_background=error.resource.icon_background,
-                icon_url=build_icon_url(error.resource.icon_type, error.resource.icon),
+        if error.resource_type == ResourceKind.ROSTER_AGENT:
+            agent_details = (
+                QuotaDisabledResourceDetails(
+                    id=error.resource.id,
+                    name=error.resource.name,
+                    icon_type=error.resource.icon_type,
+                    icon=error.resource.icon,
+                    icon_background=error.resource.icon_background,
+                    icon_url=build_icon_url(error.resource.icon_type, error.resource.icon),
+                )
+                if error.resource is not None
+                else None
             )
-            if error.resource is not None
-            else None
-        )
-        response = (
-            AgentQuotaDisabledError(details=details)
-            if error.resource_type == ResourceKind.ROSTER_AGENT
-            else AppQuotaDisabledError(details=details)
-        )
+            response = AgentQuotaDisabledError(details=agent_details)
+        else:
+            app_details = (
+                AppQuotaDisabledDetails(
+                    id=error.resource.id,
+                    name=error.resource.name,
+                    icon_type=error.resource.icon_type,
+                    icon=error.resource.icon,
+                    icon_background=error.resource.icon_background,
+                    icon_url=build_icon_url(error.resource.icon_type, error.resource.icon),
+                    can_export=error.resource.can_export,
+                )
+                if error.resource is not None
+                else None
+            )
+            response = AppQuotaDisabledError(details=app_details)
         return response.data, response.code
     missing = AppNotFoundError(str(error) or None)
     return missing.data, missing.code

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from configs import dify_config
 from core.rbac import RBACPermission, RBACResourceScope
 from enums import DeploymentEdition
+from enums.account import TenantAccountRole
 from events.app_event import app_was_updated
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMMode
@@ -257,6 +258,36 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
         access_filter = self.permissions(context).access_filter
         if not access_filter.is_app_accessible(app_id, maintainer, context.account_id):
             raise NoPermissionError("You do not have permission to access this App.")
+
+    @override
+    def can_export_disabled_app(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+    ) -> bool:
+        if not dify_config.RBAC_ENABLED:
+            role = self._members.member_role(context.active_workspace_id, context.account_id)
+            return TenantAccountRole.is_editing_role(role)
+        if bound_agent_id is not None:
+            return rbac_service.RBACService.CheckAccess.check(
+                context.active_workspace_id,
+                context.account_id,
+                scene=RBACPermission.AGENT_IMPORT_EXPORT_DSL,
+                resource_type=RBACResourceScope.AGENT,
+                resource_id=bound_agent_id,
+            )
+        if maintainer is not None and maintainer == context.account_id:
+            return True
+        return rbac_service.RBACService.CheckAccess.check(
+            context.active_workspace_id,
+            context.account_id,
+            scene=RBACPermission.APP_IMPORT_EXPORT_DSL,
+            resource_type=RBACResourceScope.APP,
+            resource_id=app_id,
+        )
 
     @override
     def created_permissions(self, context: RequestContext, app_id: str) -> list[str]:

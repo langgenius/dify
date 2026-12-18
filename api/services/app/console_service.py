@@ -112,6 +112,15 @@ class ConsoleAppAccess(Protocol):
         bound_agent_creator: str | None = None,
     ) -> None: ...
 
+    def can_export_disabled_app(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+    ) -> bool: ...
+
 
 class ConsoleApps(Protocol):
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage: ...
@@ -475,6 +484,20 @@ class ConsoleAppService:
                 bound_agent_id=error.bound_agent_id,
                 bound_agent_creator=error.bound_agent_creator,
             )
+            if error.resource is not None:
+                can_export = self._access.can_export_disabled_app(
+                    context,
+                    app_id,
+                    maintainer=error.maintainer,
+                    bound_agent_id=error.bound_agent_id,
+                )
+                raise ConsoleResourceQuotaDisabledError(
+                    error.resource_type,
+                    resource=replace(error.resource, can_export=can_export),
+                    maintainer=error.maintainer,
+                    bound_agent_id=error.bound_agent_id,
+                    bound_agent_creator=error.bound_agent_creator,
+                ) from error
             raise
         app = self._lifecycle.present(context, loaded, mask_credentials=True)
         access_mode = self._access.access_mode(app.id)

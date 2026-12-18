@@ -36,6 +36,9 @@ class MemberService:
         self._resource_permissions = {RBACResourceType.APP: apps, RBACResourceType.DATASET: datasets}
         self._settings = settings
 
+    def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
+        return self._members.member_role(workspace_id, account_id)
+
     def get(self, context: RequestContext, member_id: str, *, language: str | None) -> MemberRolesResponse:
         if self._settings.enabled:
             return self._roles.get(context.active_workspace_id, context.account_id, member_id, language=language)

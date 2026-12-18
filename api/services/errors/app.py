@@ -21,6 +21,7 @@ class ConsoleDisabledResourceIdentity:
     icon_type: str | None = None
     icon: str | None = None
     icon_background: str | None = None
+    can_export: bool | None = None
 
 
 class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):

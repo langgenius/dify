@@ -89,7 +89,7 @@ from controllers.console.app.agent_config_inspector import (
     AgentConfigManifestByAgentApi,
     AgentConfigSkillFileDownloadByAgentApi,
 )
-from controllers.console.app.app import AppApi, AppApiStatus, AppNameApi, AppSiteStatus
+from controllers.console.app.app import AppApi, AppApiStatus, AppExportApi, AppNameApi, AppSiteStatus
 from controllers.console.app.completion import (
     _BUILD_CHAT_FINALIZATION_QUERY,
     AgentBuildChatFinalizeApi,
@@ -314,6 +314,7 @@ def harness(
         api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
         api.add_resource(AppApi, "/apps/<uuid:app_id>")
+        api.add_resource(AppExportApi, "/apps/<uuid:app_id>/export")
         api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
         api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
         api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
