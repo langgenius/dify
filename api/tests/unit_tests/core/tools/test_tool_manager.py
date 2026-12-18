@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -1026,7 +1026,7 @@ class _ExternalProvider(BuiltinToolProviderController):
         super().__init__(entity=ToolProviderEntity(identity=identity))
 
     @override
-    def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
+    def _validate_credentials(self, user_id: str, credentials: Mapping[str, Any]) -> None:
         _ = (user_id, credentials)
 
     @override
