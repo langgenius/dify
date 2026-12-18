@@ -15,6 +15,7 @@ from configs import dify_config
 from constants import HIDDEN_VALUE
 from controllers.common.errors import ConflictError, InternalServerError, NotFoundError
 from controllers.common.rbac import RBACPermission
+from controllers.common.schema import JsonResponseWithStatus
 from controllers.console import flask_admission, wraps
 from controllers.console.datasets import external as controller
 from controllers.console.datasets.error import DatasetAccessDeniedRequestError, DatasetNameDuplicateError
@@ -213,14 +214,14 @@ def test_template_http_responses_mask_api_key(external: MagicMock) -> None:
     api = ExternalApi(app)
 
     class TemplateListResource(Resource):
-        def get(self) -> tuple[dict[str, object], int]:
+        def get(self) -> JsonResponseWithStatus:
             return unwrap(controller.ExternalApiTemplateListApi.get)(
                 controller.ExternalApiTemplateListApi(),
                 controller.ExternalApiTemplateListQuery(),
                 CONTEXT,
             )
 
-        def post(self) -> tuple[dict[str, object], int]:
+        def post(self) -> JsonResponseWithStatus:
             return unwrap(controller.ExternalApiTemplateListApi.post)(
                 controller.ExternalApiTemplateListApi(),
                 controller.ExternalKnowledgeApiPayload(
@@ -230,10 +231,10 @@ def test_template_http_responses_mask_api_key(external: MagicMock) -> None:
             )
 
     class TemplateResource(Resource):
-        def get(self) -> tuple[dict[str, object], int]:
+        def get(self) -> JsonResponseWithStatus:
             return unwrap(controller.ExternalApiTemplateApi.get)(controller.ExternalApiTemplateApi(), CONTEXT, ID)
 
-        def patch(self) -> tuple[dict[str, object], int]:
+        def patch(self) -> JsonResponseWithStatus:
             return unwrap(controller.ExternalApiTemplateApi.patch)(
                 controller.ExternalApiTemplateApi(),
                 controller.ExternalKnowledgeApiPayload(
