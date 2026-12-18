@@ -1,12 +1,13 @@
 'use client'
 
 import type { ProviderConfig } from '@dify/contracts/api/web/types.gen'
-import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
+import type { DialogActions, DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -21,22 +22,20 @@ import ConnectionLoadState from './connection-load-state'
 import { useOptionalWebAppConnections, useWebAppConnections } from './use-connections'
 
 type ApiKeyFormProps = ComponentProps<typeof ApiKeyForm>
-type Props = Omit<ApiKeyFormProps, 'onClose' | 'onSavingChange' | 'schemas'> & {
-  serviceId: string
-  schemas?: ProviderConfig[]
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onCloseComplete?: () => void
-  finalFocus?: DialogContentProps['finalFocus']
-}
+type Props = Omit<ApiKeyFormProps, 'onClose' | 'onSavingChange' | 'schemas'> &
+  Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+    serviceId: string
+    schemas?: ProviderConfig[]
+    onCloseComplete?: () => void
+    finalFocus?: DialogContentProps['finalFocus']
+  }
 
 function SchemaLoadState({
   mode,
-  onClose,
   loading,
   error,
   onRetry,
-}: Pick<ApiKeyFormProps, 'mode' | 'onClose'> & ComponentProps<typeof ConnectionLoadState>) {
+}: Pick<ApiKeyFormProps, 'mode'> & ComponentProps<typeof ConnectionLoadState>) {
   const { t } = useTranslation(['share', 'common'])
   return (
     <>
@@ -52,7 +51,9 @@ function SchemaLoadState({
         <ConnectionLoadState loading={loading} error={error} onRetry={onRetry} />
       </DialogBody>
       <DialogFooter>
-        <Button onClick={onClose}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
+        <DialogClose render={<Button />}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </DialogClose>
       </DialogFooter>
     </>
   )
@@ -68,7 +69,6 @@ function ConnectedApiKeyForm({
     return (
       <SchemaLoadState
         mode={props.mode}
-        onClose={props.onClose}
         loading={query.isPending}
         error={query.isError}
         onRetry={query.isError ? () => void query.refetch() : undefined}
@@ -91,7 +91,7 @@ function ApiKeyContent({
   const connections = useOptionalWebAppConnections()
   if (connections) return <ConnectedApiKeyForm {...props} serviceId={serviceId} />
   if (schemas) return <ApiKeyForm {...props} schemas={schemas} />
-  return <SchemaLoadState mode={props.mode} onClose={props.onClose} error />
+  return <SchemaLoadState mode={props.mode} error />
 }
 
 export default function ApiKeyDialog({
@@ -107,13 +107,19 @@ export default function ApiKeyDialog({
   disabled,
 }: Props) {
   const savingRef = useRef(false)
+  const actionsRef = useRef<DialogActions>(null)
   const contentRef = useRef<HTMLDivElement>(null)
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!savingRef.current) onOpenChange(nextOpen)
+      actionsRef={actionsRef}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && savingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen, details)
       }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) onCloseComplete?.()
@@ -132,7 +138,7 @@ export default function ApiKeyDialog({
           mode={mode}
           connectionName={connectionName}
           onSave={onSave}
-          onClose={() => onOpenChange(false)}
+          onClose={() => actionsRef.current?.close()}
           onSavingChange={(saving) => {
             savingRef.current = saving
           }}

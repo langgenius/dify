@@ -1,24 +1,15 @@
 'use client'
 
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { AccessControlDraft, AccessControlPolicy } from './draft'
 import type { AccessControlAppIcon } from './index'
 import type { AccessControlAnalyticsContext } from '@/features/network-access/analytics'
 import type { AccessPoint } from '@/models/app-access-point'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { PopoverTitle } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { trackNetworkAccessEvent } from '@/features/network-access/analytics'
@@ -42,6 +33,7 @@ type AccessControlStatusPanelProps = {
   updating?: boolean
   readOnly?: boolean
   onEnabledChange: (enabled: boolean) => void
+  pauseDialogHandle: AlertDialogHandle
 }
 
 export function AccessControlStatusPanel({
@@ -55,9 +47,9 @@ export function AccessControlStatusPanel({
   updating = false,
   readOnly = false,
   onEnabledChange,
+  pauseDialogHandle,
 }: AccessControlStatusPanelProps) {
   const { t } = useTranslation(['appOverview', 'common', 'deployments', 'navigation', 'tools'])
-  const [confirmPause, setConfirmPause] = useState(false)
   const selectedPolicy = policies.find((policy) => policy.id === draft.selectedPolicyId)
   const summary = selectedPolicy ? splitPolicySummary(selectedPolicy.allowed_cidrs) : undefined
   const coverage = getInServiceCoverage(draft.scopes, availableAccessPoints)
@@ -68,9 +60,7 @@ export function AccessControlStatusPanel({
     trigger: t(($) => $['settings.trigger'], { ns: 'navigation' }),
   }
   const policyName = selectedPolicy?.name
-  const trackToggle = (
-    action: 'turned_on' | 'turn_off_attempted' | 'turn_off_confirmed' | 'turn_off_cancelled',
-  ) => {
+  const trackToggle = (action: 'turned_on' | 'turn_off_attempted') => {
     if (draft.selectedPolicyId)
       trackNetworkAccessEvent('access_control_interaction', {
         ...analyticsContext,
@@ -132,7 +122,7 @@ export function AccessControlStatusPanel({
                 return
               }
               trackToggle('turn_off_attempted')
-              setConfirmPause(true)
+              pauseDialogHandle.open(null)
             }}
           />
         </Field>
@@ -219,40 +209,6 @@ export function AccessControlStatusPanel({
           })}
         </div>
       </div>
-
-      <AlertDialog open={confirmPause} onOpenChange={setConfirmPause}>
-        <AlertDialogContent className="w-100">
-          <div className="flex flex-col gap-2 p-6 pb-4">
-            <AlertDialogTitle>
-              {t(($) => $['studio.accessControl.turnOffTitle'], { ns: 'deployments' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['studio.accessControl.turnOffDescription'], {
-                ns: 'deployments',
-              })}
-            </AlertDialogDescription>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton
-              variant="secondary"
-              onClick={() => trackToggle('turn_off_cancelled')}
-            >
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={readOnly || updating}
-              onClick={() => {
-                if (readOnly || updating) return
-                trackToggle('turn_off_confirmed')
-                onEnabledChange(false)
-                setConfirmPause(false)
-              }}
-            >
-              {t(($) => $['studio.accessControl.turnOffConfirm'], { ns: 'deployments' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

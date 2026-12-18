@@ -3,7 +3,8 @@ import type { TriggerWithProvider } from '../block-selector/types'
 import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
-import type { Node, ToolWithProvider } from '../types'
+import type { Node } from '../types'
+import type { ToolIconSources } from '../utils/tool-icon-sources'
 import type { ToolProviderCollections } from '../utils/tool-provider'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
@@ -25,14 +26,6 @@ const isToolNode = (data: Node['data']): data is ToolNodeType => data.type === B
 
 const isDataSourceNode = (data: Node['data']): data is DataSourceNodeType =>
   data.type === BlockEnum.DataSource
-
-type IconValue = ToolWithProvider['icon']
-
-export type ToolIconSources = {
-  toolIcon?: IconValue
-  toolIconDark?: IconValue
-  toolProviderType?: ToolWithProvider['type']
-}
 
 const resolveIconByTheme = (theme: string | undefined, sources: ToolIconSources) =>
   theme === 'dark' ? sources.toolIconDark || sources.toolIcon : sources.toolIcon
@@ -58,7 +51,7 @@ type NodeIconOptions = {
   triggerPlugins?: TriggerWithProvider[]
 }
 
-export const findNodeIconSources = ({
+const findNodeIconSources = ({
   data,
   collections,
   dataSourceList,

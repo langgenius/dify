@@ -1,3 +1,4 @@
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import type { CredentialTypeEnum as CredentialType } from '../types'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
@@ -37,7 +38,7 @@ type ConnectionPickerAction = {
   disabled?: boolean
 }
 
-type ConnectionPickerProps = {
+type ConnectionPickerProps = Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   variant?: 'card' | 'inline'
   warning?: boolean
   groups: ConnectionPickerGroup[]
@@ -46,8 +47,6 @@ type ConnectionPickerProps = {
   unavailable?: boolean
   disabled?: boolean
   loadError?: ConnectionPickerLoadError
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onSelect: (id: string) => void
   renderActions?: (id: string) => ReactNode
   actions?: {

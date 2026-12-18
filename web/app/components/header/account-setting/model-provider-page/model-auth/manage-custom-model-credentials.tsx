@@ -1,3 +1,4 @@
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ComponentProps } from 'react'
 import type {
   CustomConfigurationModelFixedFields,
@@ -14,11 +15,10 @@ import {
 import Authorized from './authorized'
 import { getCustomModels } from './hooks/get-custom-models'
 
-type ManageCustomModelCredentialsProps = {
+type ManageCustomModelCredentialsProps = Pick<PopoverProps, 'onOpenChange'> & {
   provider: ModelProvider
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  isOpen?: boolean
-  onOpenChange?: (open: boolean) => void
+  isOpen?: PopoverProps['open']
 }
 const ManageCustomModelCredentials = ({
   provider,

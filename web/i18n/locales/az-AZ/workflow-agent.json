@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Daxili konfiqurasiya",
   "nodes.agent.roster.inlineSetup.type": "Yalnız bu düyündə",
   "nodes.agent.roster.makeCopy": "Nüsxə yarat",
-  "nodes.agent.roster.more": "Daha çox agent əməliyyatı",
   "nodes.agent.roster.openPanel": "{{name}} haqqında ətraflı məlumatı aç",
   "nodes.agent.roster.panelLabel": "{{name}} haqqında ətraflı məlumat",
   "nodes.agent.sessionContinuity.description": "Aktiv olduqda agent bu söhbət daxilində tarixçəsini saxlayır. Deaktiv olduqda hər istifadəçi mesajı üçün yeni sessiya başladır.",

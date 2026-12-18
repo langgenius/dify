@@ -1,3 +1,4 @@
+import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -12,16 +13,14 @@ import {
 type DrawerSide = 'right' | 'left' | 'bottom' | 'top'
 type DrawerSwipeDirection = 'right' | 'left' | 'down' | 'up'
 
-type CompletedDrawerProps = {
-  open: boolean
-  onClose: () => void
-  onOpenChangeComplete?: (open: boolean) => void
-  side?: DrawerSide
-  panelClassName?: string
-  panelContentClassName?: string
-  modal?: boolean
-  children: ReactNode
-}
+export type CompletedDrawerProps = Required<Pick<DrawerProps, 'open'>> &
+  Pick<DrawerProps, 'modal' | 'onOpenChangeComplete'> & {
+    onClose: () => void
+    side?: DrawerSide
+    panelClassName?: string
+    panelContentClassName?: string
+    children: ReactNode
+  }
 
 const SIDE_TO_SWIPE_DIRECTION: Record<DrawerSide, DrawerSwipeDirection> = {
   right: 'right',

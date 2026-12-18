@@ -1,9 +1,11 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -23,9 +25,7 @@ import Recipient from './recipient'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type EmailConfigureModalProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type EmailConfigureModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onConfirm: (data: EmailConfig) => void
   config?: EmailConfig
   nodesOutputVars?: NodeOutPutVar[]
@@ -213,9 +213,9 @@ const EmailConfigureModal = ({
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button className="w-18" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button className="w-18" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
+            </DialogClose>
             <Button variant="primary" className="w-18" type="submit">
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>
