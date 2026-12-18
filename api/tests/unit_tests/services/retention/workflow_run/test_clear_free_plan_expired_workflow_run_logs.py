@@ -427,24 +427,30 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
 
     class TestTriggerLogMethods:
         @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-        def test_delete_trigger_logs(self, cleanup: WorkflowRunCleanup, sqlite_session: Session) -> None:
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.SQLAlchemyWorkflowTriggerLogRepository"
-            ) as repo_class:
-                instance = repo_class.return_value
-                instance.delete_by_run_ids.return_value = 5
-                result = cleanup._delete_trigger_logs(sqlite_session, ["r1", "r2"])
+        def test_delete_trigger_logs(self, repo: FakeRepo, sqlite_session: Session) -> None:
+            trigger_repo = FakeTriggerLogRepository(delete_result=5)
+            cleanup = WorkflowRunCleanup(
+                days=30,
+                batch_size=10,
+                workflow_run_repo=repo,
+                trigger_log_repo_factory=lambda session: trigger_repo,
+            )
+            result = cleanup._delete_trigger_logs(sqlite_session, ["r1", "r2"])
             assert result == 5
+            assert trigger_repo.deleted == [["r1", "r2"]]
 
         @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-        def test_count_trigger_logs(self, cleanup: WorkflowRunCleanup, sqlite_session: Session) -> None:
-            with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.SQLAlchemyWorkflowTriggerLogRepository"
-            ) as repo_class:
-                instance = repo_class.return_value
-                instance.count_by_run_ids.return_value = 3
-                result = cleanup._count_trigger_logs(sqlite_session, ["r1"])
+        def test_count_trigger_logs(self, repo: FakeRepo, sqlite_session: Session) -> None:
+            trigger_repo = FakeTriggerLogRepository(count_result=3)
+            cleanup = WorkflowRunCleanup(
+                days=30,
+                batch_size=10,
+                workflow_run_repo=repo,
+                trigger_log_repo_factory=lambda session: trigger_repo,
+            )
+            result = cleanup._count_trigger_logs(sqlite_session, ["r1"])
             assert result == 3
+            assert trigger_repo.counted == [["r1"]]
 
     # ---------------------------------------------------------------------------
     # _count_node_executions_by_run_ids / _delete_node_executions_by_run_ids
@@ -513,6 +519,30 @@ class FakeBillingService:
         if self.plans_error is not None:
             raise self.plans_error
         return {tenant_id: self.plans[tenant_id] for tenant_id in tenant_ids if tenant_id in self.plans}
+
+
+class FakeTriggerLogRepository:
+    """
+    In-memory WorkflowRunCleanupTriggerLogRepository for retention cleanup tests.
+
+    Preconditions: delete_result/count_result configure the result of each operation.
+    Postconditions: delete_by_run_ids and count_by_run_ids record their requested run IDs and
+    return the configured results.
+    """
+
+    def __init__(self, delete_result: int = 0, count_result: int = 0) -> None:
+        self.delete_result = delete_result
+        self.count_result = count_result
+        self.deleted: list[list[str]] = []
+        self.counted: list[list[str]] = []
+
+    def delete_by_run_ids(self, run_ids: Sequence[str]) -> int:
+        self.deleted.append(list(run_ids))
+        return self.delete_result
+
+    def count_by_run_ids(self, run_ids: Sequence[str]) -> int:
+        self.counted.append(list(run_ids))
+        return self.count_result
 
 
 class FakeSleep:

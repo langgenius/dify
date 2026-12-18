@@ -254,6 +254,31 @@ class WorkflowRunCleanupRepository(Protocol):
         ...
 
 
+class WorkflowRunCleanupTriggerLogRepository(Protocol):
+    """
+    Trigger log cleanup operations required by WorkflowRunCleanup.
+
+    SQLAlchemyWorkflowTriggerLogRepository structurally satisfies this protocol. Tests may supply a
+    lightweight fake implementing only these cleanup-facing methods.
+    """
+
+    def delete_by_run_ids(self, run_ids: Sequence[str]) -> int:
+        """
+        Delete trigger logs for the given workflow run identifiers.
+
+        Postconditions: returns the number of deleted trigger log rows.
+        """
+        ...
+
+    def count_by_run_ids(self, run_ids: Sequence[str]) -> int:
+        """
+        Count trigger logs for the given workflow run identifiers.
+
+        Postconditions: returns the number of matching trigger log rows.
+        """
+        ...
+
+
 class WorkflowRunCleanupBillingService(Protocol):
     """
     Billing operations required by WorkflowRunCleanup.
@@ -301,6 +326,7 @@ class WorkflowRunCleanup:
         free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
         cleanup_whitelist: Callable[[], set[str]] | None = None,
         billing_service: WorkflowRunCleanupBillingService | None = None,
+        trigger_log_repo_factory: Callable[[Session], WorkflowRunCleanupTriggerLogRepository] | None = None,
         *,
         sleep: Callable[[float], None] = time.sleep,
     ):
@@ -335,6 +361,11 @@ class WorkflowRunCleanup:
         self._cleanup_whitelist: set[str] | None = None
         self._billing_service: WorkflowRunCleanupBillingService = (
             billing_service if billing_service is not None else BillingService
+        )
+        self._trigger_log_repo_factory: Callable[[Session], WorkflowRunCleanupTriggerLogRepository] = (
+            trigger_log_repo_factory
+            if trigger_log_repo_factory is not None
+            else lambda session: SQLAlchemyWorkflowTriggerLogRepository(session)
         )
         self._sleep: Callable[[float], None] = sleep
         self.dry_run = dry_run
@@ -678,12 +709,10 @@ class WorkflowRunCleanup:
         return self._cleanup_whitelist
 
     def _delete_trigger_logs(self, session: Session, run_ids: Sequence[str]) -> int:
-        trigger_repo = SQLAlchemyWorkflowTriggerLogRepository(session)
-        return trigger_repo.delete_by_run_ids(run_ids)
+        return self._trigger_log_repo_factory(session).delete_by_run_ids(run_ids)
 
     def _count_trigger_logs(self, session: Session, run_ids: Sequence[str]) -> int:
-        trigger_repo = SQLAlchemyWorkflowTriggerLogRepository(session)
-        return trigger_repo.count_by_run_ids(run_ids)
+        return self._trigger_log_repo_factory(session).count_by_run_ids(run_ids)
 
     @staticmethod
     def _empty_related_counts() -> RelatedCountsDict:
