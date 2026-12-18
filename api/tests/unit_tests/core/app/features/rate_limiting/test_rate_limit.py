@@ -2,7 +2,7 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from datetime import timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
