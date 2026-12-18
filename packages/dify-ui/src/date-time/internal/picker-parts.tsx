@@ -266,9 +266,7 @@ function PickerRoot({
     if (
       contains(triggerRef.current, nextTarget) ||
       contains(clearRef.current, nextTarget) ||
-      contains(popupRef.current, nextTarget) ||
-      (nextTarget?.hasAttribute('data-base-ui-focus-guard') &&
-        nextTarget.parentElement === popupRef.current?.parentElement)
+      contains(popupRef.current, nextTarget)
     )
       return
     if (focusOwnerRef.current !== triggerRef) return
