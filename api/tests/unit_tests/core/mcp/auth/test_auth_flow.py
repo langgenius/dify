@@ -634,7 +634,7 @@ class TestAuthorizationFlow:
             requests.append(request)
             return httpx.Response(
                 400,
-                text="{\"error\":\"invalid_redirect_uri\"}",
+                text='{"error":"invalid_redirect_uri"}',
                 request=request,
             )
 
@@ -648,7 +648,8 @@ class TestAuthorizationFlow:
 
         with httpx.Client(transport=httpx.MockTransport(handle_registration)) as client:
             with pytest.raises(
-                ValueError, match=('Client registration failed: HTTP 400, Response: \\{"error":"invalid_redirect_uri"\\}')
+                ValueError,
+                match=('Client registration failed: HTTP 400, Response: \\{"error":"invalid_redirect_uri"\\}'),
             ) as exc_info:
                 register_client(
                     "https://api.example.com",

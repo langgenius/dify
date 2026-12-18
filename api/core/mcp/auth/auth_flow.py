@@ -43,9 +43,7 @@ class _HttpPost(Protocol):
     def __call__(self, url: str, *, data: dict[str, str]) -> httpx.Response: ...
 
     @overload
-    def __call__(
-        self, url: str, *, json: object, headers: dict[str, str]
-    ) -> httpx.Response: ...
+    def __call__(self, url: str, *, json: object, headers: dict[str, str]) -> httpx.Response: ...
 
 
 class _RedisStateClient(Protocol):
