@@ -269,7 +269,7 @@ export function AgentSkillUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true, className: 'fixed' }}>
+      <DialogContent backdropProps={{ forceRender: true }}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['agentDetail.configure.skills.upload.title'])}</DialogTitle>
           <DialogDescription>

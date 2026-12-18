@@ -526,11 +526,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -1062,11 +1057,6 @@ export type TextToSpeechPayload = {
   streaming?: boolean | null
   text: string
   voice?: string | null
-}
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
 }
 
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
@@ -7157,7 +7147,6 @@ export type PostAppsByAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -8581,7 +8570,6 @@ export type PostAppsByAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   404: AppNotFoundError | ErrorResponse
@@ -8592,9 +8580,7 @@ export type PostAppsByAppIdTextToAudioError =
   PostAppsByAppIdTextToAudioErrors[keyof PostAppsByAppIdTextToAudioErrors]
 
 export type PostAppsByAppIdTextToAudioResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: null | Blob | File
 }
 
 export type PostAppsByAppIdTextToAudioResponse =

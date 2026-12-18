@@ -1249,7 +1249,7 @@ export default interface Resources {
     noAccessResourcePermission: 'No permission to access this resource'
     noUserInputNode: 'Missing user input node'
     notPublishedYet: 'App is not published yet'
-    openInExplore: 'Open Sidebar Web App'
+    openInExplore: 'Open in Published apps'
     'publishApp.notSet': 'Not set'
     removeOriginal: 'Delete the original app'
     'structOutput.configure': 'Configure'

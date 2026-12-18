@@ -176,11 +176,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -728,11 +723,6 @@ export type TextToSpeechPayload = {
   streaming?: boolean | null
   text: string
   voice?: string | null
-}
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
 }
 
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
@@ -3543,7 +3533,6 @@ export type PostAgentByAgentIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -5288,7 +5277,6 @@ export type PostAgentByAgentIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: ErrorResponse
@@ -5300,7 +5288,7 @@ export type PostAgentByAgentIdTextToAudioError =
   PostAgentByAgentIdTextToAudioErrors[keyof PostAgentByAgentIdTextToAudioErrors]
 
 export type PostAgentByAgentIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostAgentByAgentIdTextToAudioResponse =

@@ -8,8 +8,8 @@ def test_deadline_caps_legacy_callers_and_uses_monotonic_remaining_time() -> Non
     from services.knowledge_fs.text_search_deadline import TextSearchDeadline, TextSearchTimeoutError
 
     with (
-        patch("services.knowledge_fs.text_search_deadline.time.time", return_value=1_000) as wall,
-        patch("services.knowledge_fs.text_search_deadline.time.monotonic", return_value=100) as clock,
+        patch("services.knowledge_fs.search_deadline.time.time", return_value=1_000) as wall,
+        patch("services.knowledge_fs.search_deadline.time.monotonic", return_value=100) as clock,
     ):
         assert TextSearchDeadline.from_epoch_ms(None).remaining() == 50
         assert TextSearchDeadline.from_epoch_ms(2_000_000).remaining() == 50

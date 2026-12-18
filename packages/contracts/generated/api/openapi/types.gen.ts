@@ -1514,6 +1514,7 @@ export type NodeTypeRow = {
 export type OpenApiErrorCode =
   | 'agent_not_published'
   | 'app_mode_mismatch'
+  | 'app_not_published'
   | 'app_unavailable'
   | 'bad_gateway'
   | 'bad_request'

@@ -1099,11 +1099,27 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:web-passport-controller-boundary]
+name = Web passport handlers use application services for identity and access policy
+type = forbidden
+source_modules =
+    controllers.web.passport
+    controllers.web.wraps
+forbidden_modules =
+    extensions.ext_database
+    repositories
+    services.enterprise
+    services.web_passport_gateways
+    services.webapp_access_adapters
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:web-passport-service-boundary]
 name = Web passport application service is framework and persistence neutral
 type = forbidden
 source_modules =
     services.web_passport_service
+    services.entities.passport_entities
 forbidden_modules =
     configs
     controllers
@@ -1319,6 +1335,7 @@ type = forbidden
 source_modules =
     services.trial_app_access_service
     services.trial_app_generation_service
+    services.trial_app_usage
 forbidden_modules =
     controllers
     extensions
@@ -1955,27 +1972,61 @@ allow_indirect_imports = True
 name = App audio operations and values are framework and persistence neutral
 type = forbidden
 source_modules =
-    services.app_audio_service
-    services.audio_types
+    services.app.audio.contracts
+    services.app.audio.upload
+    services.app.audio.service
 forbidden_modules =
+    configs
+    core
+    services.app.audio.provider_gateway
     controllers
     extensions
     flask
     models
     repositories
-    services.audio_service
     sqlalchemy
     werkzeug
 
-[importlinter:contract:console-agent-runtime-controller-boundary]
-name = Console Agent chat and audio handlers do not import repositories directly
+[importlinter:contract:console-audio-controller-boundary]
+name = Console audio handlers access persistence and audio providers through application services
 type = forbidden
 source_modules =
+    controllers.common.audio_errors
+    controllers.common.audio_response
+    controllers.console.audio_common
     controllers.console.app.audio
+    controllers.console.agent.audio
+    controllers.console.explore.audio
+    controllers.service_api.app.audio
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+    extensions.ext_database
+    services.app.audio.provider_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:runtime-audio-controller-boundary]
+name = Trial and Web audio use application services for queries and model calls
+type = forbidden
+source_modules =
+    controllers.console.explore.trial
+    controllers.web.audio
+forbidden_modules =
+    repositories
+    sqlalchemy
+    extensions.ext_database
+    services.app.audio.provider_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:console-agent-runtime-controller-boundary]
+name = Console Agent chat handlers do not import repositories directly
+type = forbidden
+source_modules =
     controllers.console.app.completion
 forbidden_modules =
     repositories
-# The files still host legacy App handlers. Agent routes reach the runtime
+# The file still hosts App handlers. Agent routes reach the runtime
 # through the composition root, which imports concrete repositories.
 allow_indirect_imports = True
 

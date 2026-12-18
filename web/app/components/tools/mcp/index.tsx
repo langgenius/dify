@@ -232,17 +232,15 @@ const MCPList = ({
           ))
         )}
       </div>
-      {detailProvider && (
-        <MCPDetailPanel
-          detail={detailProvider as ToolWithProvider}
-          onHide={() => setCurrentProviderID(undefined)}
-          onUpdate={refreshProviders}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          isTriggerAuthorize={isTriggerAuthorize}
-          onFirstCreate={() => setIsTriggerAuthorize(false)}
-        />
-      )}
+      <MCPDetailPanel
+        detail={detailProvider as ToolWithProvider | undefined}
+        onHide={() => setCurrentProviderID(undefined)}
+        onUpdate={refreshProviders}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        isTriggerAuthorize={isTriggerAuthorize}
+        onFirstCreate={() => setIsTriggerAuthorize(false)}
+      />
       {editingProvider && (
         <MCPModal
           data={editingProvider as ToolWithProvider}

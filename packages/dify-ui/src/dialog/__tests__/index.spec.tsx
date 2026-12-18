@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
@@ -104,6 +104,30 @@ describe('Dialog wrapper', () => {
       await expect
         .element(screen.getByRole('dialog', { name: 'Detached dialog' }))
         .toBeInTheDocument()
+    })
+
+    it('should size the backdrop to the viewport rather than a document taller than it', async () => {
+      const relativeBody = document.createElement('style')
+      relativeBody.textContent = 'body { position: relative }'
+      document.head.append(relativeBody)
+      onTestFinished(() => relativeBody.remove())
+      const screen = await render(
+        <div>
+          <div style={{ height: window.innerHeight * 3 }} />
+          <Dialog open>
+            <DialogPortal>
+              <DialogBackdrop data-testid="dialog-backdrop" />
+              <DialogPopup>
+                <DialogTitle>Scrolled page</DialogTitle>
+              </DialogPopup>
+            </DialogPortal>
+          </Dialog>
+        </div>,
+      )
+
+      expect(document.body.scrollHeight).toBeGreaterThan(window.innerHeight)
+      const backdrop = screen.getByTestId('dialog-backdrop').element()
+      expect(backdrop.getBoundingClientRect().height).toBe(window.innerHeight)
     })
   })
 
