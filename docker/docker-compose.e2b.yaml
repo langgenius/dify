@@ -38,6 +38,10 @@ services:
     profiles:
       - local-agent-sandbox
 
+  local_sandbox_token_check:
+    profiles:
+      - local-agent-sandbox
+
   # This overlay is intended for branch validation and deliberately starts
   # from an isolated PostgreSQL data volume.
   db_postgres:
