@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import uuid4
 
 from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
-from pydantic import Field, WithJsonSchema, computed_field, field_validator
+from pydantic import Field, PlainSerializer, WithJsonSchema, computed_field, field_validator
 
 from core.entities.execution_extra_content import ExecutionExtraContentDomainModel
 from fields.base import ResponseModel
@@ -96,6 +96,8 @@ class MessageListItem(ResponseModel):
 
 
 class WebMessageListItem(MessageListItem):
+    # The WebApp decimal schema rejects exponent notation, including zero at the database's seven-place scale.
+    total_price: Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), when_used="json")] | None = None
     agent_calls: list[CallLogExchange] = Field(
         default_factory=list,
         exclude_if=lambda value: not value,
