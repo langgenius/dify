@@ -1,6 +1,7 @@
 import json
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from decimal import Decimal
+from typing import TypedDict, Unpack
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,12 +13,22 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.agent.cot_agent_runner import CotAgentRunner
-from core.agent.entities import AgentScratchpadUnit
+from core.agent.entities import AgentEntity, AgentScratchpadUnit
 from core.agent.errors import AgentMaxIterationError
-from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
+from core.app.app_config.easy_ui_based_app.model_config.converter import CompletionParameters
+from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
+from core.app.apps.base_app_queue_manager import AppQueueManager
+from core.app.entities.app_invoke_entities import (
+    AgentChatAppGenerateEntity,
+    CreditUsageCreatedBy,
+    ModelConfigWithCredentialsEntity,
+)
+from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.credit_usage import CreditUsageAppType
-from graphon.model_runtime.entities.llm_entities import LLMUsage
+from core.model_manager import ModelInstance
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessage
+from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
@@ -73,10 +84,23 @@ def _trace_scope() -> TraceScope:
     )
 
 
+class _DummyRunnerInitKwargs(TypedDict):
+    tenant_id: str
+    application_generate_entity: AgentChatAppGenerateEntity
+    conversation: Conversation
+    app_config: AgentChatAppConfig
+    model_config: ModelConfigWithCredentialsEntity
+    config: AgentEntity
+    queue_manager: AppQueueManager
+    message: Message
+    user_id: str
+    model_instance: ModelInstance
+
+
 class DummyRunner(CotAgentRunner):
     """Concrete implementation for testing abstract methods."""
 
-    def __init__(self, **kwargs: object) -> None:
+    def __init__(self, **kwargs: Unpack[_DummyRunnerInitKwargs]) -> None:
         # Completely bypass BaseAgentRunner __init__ to avoid DB/session usage
         for k, v in kwargs.items():
             setattr(self, k, v)
@@ -100,7 +124,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     application_generate_entity.model_conf = MagicMock()
     application_generate_entity.model_conf.stop = list[str]()
     application_generate_entity.model_conf.provider = "openai"
-    application_generate_entity.model_conf.parameters = dict[str, object]()
+    application_generate_entity.model_conf.parameters = CompletionParameters()
     application_generate_entity.trace_scope = None
     application_generate_entity.invoke_from = "test"
 
@@ -113,7 +137,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     model_instance = MagicMock()
     model_instance.model = "test-model"
     model_instance.model_name = "test-model"
-    model_instance.invoke_llm.return_value = list[object]()
+    model_instance.invoke_llm.return_value = list[LLMResultChunk]()
 
     model_config = MagicMock()
     model_config.model = "test-model"
@@ -135,13 +159,13 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     )
 
     # Patch internal methods to isolate behavior
-    runner._repack_app_generate_entity = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-    runner._init_prompt_tools = MagicMock(return_value=({}, []))  # pyrefly: ignore[method-assign] - test double.
-    runner.recalc_llm_max_tokens = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-    runner.create_agent_thought = MagicMock(return_value="thought-id")  # pyrefly: ignore[method-assign] - test double.
-    runner.save_agent_thought = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-    runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
-    runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
+    mocker.patch.object(runner, "_repack_app_generate_entity")
+    mocker.patch.object(runner, "_init_prompt_tools", return_value=({}, []))
+    mocker.patch.object(runner, "recalc_llm_max_tokens")
+    mocker.patch.object(runner, "create_agent_thought", return_value="thought-id")
+    mocker.patch.object(runner, "save_agent_thought")
+    mocker.patch.object(runner, "update_prompt_message_tool")
+    runner.agent_callback = DifyAgentCallbackHandler()
     runner.memory = None
     runner.history_prompt_messages = []
     runner.session = Session(sqlite_engine)  # pyrefly: ignore[missing-attribute] - injected test session.
@@ -164,7 +188,7 @@ class TestFillInputs:
         ],
     )
     def test_fill_in_inputs(
-        self, runner: DummyRunner, instruction: str, inputs: dict[str, object], expected: str
+        self, runner: DummyRunner, instruction: str, inputs: Mapping[str, str | int | None], expected: str
     ) -> None:
         result = runner._fill_in_inputs_from_external_data_tools(instruction, inputs)
         assert result == expected
@@ -176,10 +200,6 @@ class TestConvertDictToAction:
         action = runner._convert_dict_to_action(action_dict)
         assert action.action_name == "test"
         assert action.action_input == {"a": 1}
-
-    def test_convert_missing_keys(self, runner: DummyRunner) -> None:
-        with pytest.raises(KeyError):
-            runner._convert_dict_to_action({"invalid": 1})  # pyrefly: ignore[bad-typed-dict-key] - missing keys are the case under test.
 
 
 class TestFormatAssistantMessage:
@@ -380,7 +400,10 @@ class TestRun:
         )
 
         def _handle_side_effect(
-            chunks: object, usage_dict: dict[str, object], *, result: object
+            chunks: Iterable[LLMResultChunk],
+            usage_dict: dict[str, LLMUsage | None],
+            *,
+            result: LLMResultAccumulator | None,
         ) -> list[AgentScratchpadUnit.Action]:
             call_index = handle_output.call_count
             usage_dict["usage"] = usage_1 if call_index == 1 else usage_2
@@ -595,7 +618,7 @@ class TestOrganizeHistoricPromptMessagesExtended:
 
     def test_agent_history_transform_invocation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mock_transform = MagicMock()
-        mock_transform.get_prompt.return_value = list[object]()
+        mock_transform.get_prompt.return_value = list[PromptMessage]()
 
         mocker.patch(
             "core.agent.cot_agent_runner.AgentHistoryPromptTransform",

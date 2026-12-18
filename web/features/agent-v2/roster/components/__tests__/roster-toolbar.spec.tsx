@@ -15,15 +15,31 @@ vi.mock('@/features/agent-v2/permissions', () => ({
 
 // The real template picker, plus a way to finish a creation without running the import flow.
 vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
+  const { useState } = await import('react')
   const { default: CreateAppTemplateDialog } =
     await importOriginal<typeof import('@/features/app-creation/template-dialog')>()
   return {
-    default: (props: Parameters<typeof CreateAppTemplateDialog>[0]) => (
-      <>
-        <CreateAppTemplateDialog {...props} />
-        {props.open && <button onClick={props.onCreated}>Finish template creation</button>}
-      </>
-    ),
+    default: function MockCreateAppTemplateDialog(
+      props: Parameters<typeof CreateAppTemplateDialog>[0],
+    ) {
+      const [isOpen, setIsOpen] = useState(Boolean(props.open))
+      return (
+        <>
+          <CreateAppTemplateDialog
+            {...props}
+            onOpenChange={(nextOpen, details) => {
+              setIsOpen(nextOpen)
+              props.onOpenChange?.(nextOpen, details)
+            }}
+          />
+          {(props.open ?? isOpen) && (
+            <button type="button" onClick={props.onCreated}>
+              Finish template creation
+            </button>
+          )}
+        </>
+      )
+    },
   }
 })
 
