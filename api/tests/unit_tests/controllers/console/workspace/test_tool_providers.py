@@ -6,7 +6,7 @@ from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from inspect import unwrap
 from types import ModuleType, SimpleNamespace
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
@@ -67,6 +67,8 @@ from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolPr
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter
 from enums import DeploymentEdition
+from extensions.ext_application_services import build_application_services
+from extensions.ext_redis import RedisClientWrapper
 from libs.helper import dump_response
 from models import Account as _tool_providers_Account
 from models import BuiltinToolProvider, Tenant, TenantAccountJoin
@@ -266,13 +268,20 @@ def make_account(*, id: str = "u", role: TenantAccountRole = TenantAccountRole.E
 class TestToolProviderApisCases:
     @staticmethod
     @pytest.fixture
-    def credential_query() -> Generator[MagicMock]:
-        query = create_autospec(CredentialQuery, instance=True, spec_set=True)
-        with patch(
-            "controllers.console.workspace.tool_providers.application_services",
-            return_value=SimpleNamespace(credential_queries=query),
-        ):
-            yield query
+    def credential_query(
+        app: Flask,
+        sqlite_session_factory: sessionmaker[Session],
+        redis_transport: tuple[RedisClientWrapper, MagicMock],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> CredentialQuery:
+        services = build_application_services(
+            database_client=sqlite_session_factory,
+            deployment_edition=DeploymentEdition.COMMUNITY,
+            initialization_password="",
+            redis=redis_transport[0],
+        )
+        monkeypatch.setitem(app.extensions, "application_services", services)
+        return services.credential_queries
 
     class TestUtils:
         def test_is_valid_url(self) -> None:
@@ -399,7 +408,7 @@ class TestToolProviderApisCases:
                 req = BuiltinToolUpdatePayload(**payload)
                 assert method(api, req, "t", make_account(), "provider")["result"] == "success"
 
-        def test_get_credentials(self, app: Flask, credential_query: MagicMock) -> None:
+        def test_get_credentials(self, app: Flask, credential_query: CredentialQuery) -> None:
             api = ToolBuiltinProviderGetCredentialsApi()
             method = unwrap(api.get)
 
@@ -454,7 +463,7 @@ class TestToolProviderApisCases:
                 req = BuiltinProviderDefaultCredentialPayload(id="c1")
                 assert method(api, req, "t", "provider")["result"] == "success"
 
-        def test_get_credential_info(self, app: Flask, credential_query: MagicMock) -> None:
+        def test_get_credential_info(self, app: Flask, credential_query: CredentialQuery) -> None:
             api = ToolBuiltinProviderGetCredentialInfoApi()
             method = unwrap(api.get)
 
@@ -594,23 +603,22 @@ class TestToolProviderApisCases:
             api = ToolWorkflowProviderCreateApi()
             method = unwrap(api.post)
 
-            payload = {
-                "workflow_app_id": "123e4567-e89b-12d3-a456-426614174000",
-                "name": "n",
-                "label": "l",
-                "description": "d",
-                "icon": emoji_icon(),
-                "parameters": list[dict[str, object]](),
-            }
+            payload = WorkflowToolCreatePayload(
+                workflow_app_id="123e4567-e89b-12d3-a456-426614174000",
+                name="n",
+                label="l",
+                description="d",
+                icon=emoji_icon(),
+            )
 
             with (
-                app.test_request_context("/", json=payload),
+                app.test_request_context("/"),
                 patch(
                     "controllers.console.workspace.tool_providers.WorkflowToolManageService.create_workflow_tool",
                     return_value={"result": "success"},
                 ) as create_workflow_tool,
             ):
-                assert method(api, WorkflowToolCreatePayload(**payload), "t", make_account()) == {"result": "success"}
+                assert method(api, payload, "t", make_account()) == {"result": "success"}
 
             create_workflow_tool.assert_called_once()
             assert create_workflow_tool.call_args.kwargs["icon"] == emoji_icon()
@@ -1060,7 +1068,7 @@ def _invoke_oauth_start(
     *,
     query_string: str = "",
     provider: str = _OAUTH_PROVIDER_PATH,
-) -> object:
+) -> Response:
     """Call ToolPluginOAuthApi.get bypassing decorators (matches the pattern
     used by test_builtin_provider_credentials_get_reads_repeated_include_ids)."""
     api = controller_module.ToolPluginOAuthApi()
