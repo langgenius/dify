@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import email
+import email.policy
 import json
 import operator
 from collections.abc import Iterator
@@ -166,6 +168,56 @@ class TestApiToolRequestAssemblyCases:
     def test_invalid_number_body_keeps_existing_fallback(schema: dict[str, Any]) -> None:
         tool = _build_tool()
         assert tool._convert_body_property_type(schema, "not-a-number") == "not-a-number"
+
+    @staticmethod
+    def test_multipart_body_without_files_is_sent_as_multipart(monkeypatch: pytest.MonkeyPatch) -> None:
+        properties = {
+            "name": {"type": "string"},
+            "count": {"type": "integer"},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "public": {"type": "boolean"},
+            "note": {"type": "string", "default": None},
+            "attachment": {"type": "string", "format": "binary"},
+        }
+        tool = _build_tool(
+            openapi={
+                "parameters": [],
+                "requestBody": {"content": {"multipart/form-data": {"schema": {"properties": properties}}}},
+            }
+        )
+        sent_requests: list[httpx.Request] = []
+
+        def capture_request(request: httpx.Request) -> httpx.Response:
+            sent_requests.append(request)
+            return httpx.Response(200)
+
+        with httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            tool.do_http_request(
+                "https://api.example.com/items",
+                "POST",
+                {},
+                {"name": "alice", "count": "2", "tags": '["a", "b"]', "public": True},
+            )
+
+        (request,) = sent_requests
+        content_type = request.headers["content-type"]
+        assert content_type.startswith("multipart/form-data; boundary=")
+        message = email.message_from_bytes(
+            f"Content-Type: {content_type}\r\n\r\n".encode() + request.content, policy=email.policy.default
+        )
+        sent_fields = [
+            (part.get_param("name", header="content-disposition"), part.get_filename(), part.get_content())
+            for part in message.iter_parts()
+        ]
+        assert sent_fields == [
+            ("name", None, "alice"),
+            ("count", None, "2"),
+            ("tags", None, "a"),
+            ("tags", None, "b"),
+            ("public", None, "true"),
+            ("note", None, ""),
+        ]
 
     @staticmethod
     @pytest.mark.usefixtures("setup_http_mock")
