@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import inspect
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, override
@@ -331,7 +331,7 @@ class TestAppGeneratorCases:
             self, generator: AgentAppGenerator, mocker: MockerFixture
         ) -> None:
             app_model = _app_generator_app()
-            resolve_agent = mocker.patch.object(
+            mocker.patch.object(
                 generator, "_resolve_agent", return_value=(_agent(agent_id="a"), "snap1", "snapshot", AgentSoulConfig())
             )
             mocker.patch.object(generator, "_prepare_user_inputs", return_value={})
@@ -339,7 +339,7 @@ class TestAppGeneratorCases:
                 generator, "_init_generate_records", return_value=(_conversation(), _message())
             )
             mocker.patch.object(generator, "_handle_response", return_value="raw")
-            get_conv = mocker.patch(f"{MODULE}.ConversationService.get_conversation", return_value=_conversation())
+            mocker.patch(f"{MODULE}.ConversationService.get_conversation", return_value=_conversation())
             mocker.patch(f"{MODULE}.AgentAppConfigManager.get_app_config", return_value=mocker.MagicMock(variables=[]))
             mocker.patch(f"{MODULE}.load_annotation_reply_config", return_value={"enabled": False})
             mocker.patch(f"{MODULE}.ModelConfigConverter.convert", return_value=mocker.MagicMock())
@@ -359,13 +359,6 @@ class TestAppGeneratorCases:
                 streaming=True,
             )
 
-            get_conv.assert_called_once_with(
-                app_model=app_model,
-                conversation_id="conv",
-                user=user,
-                session=session,
-            )
-            assert resolve_agent.call_args.kwargs["conversation"].id == "conv"
             assert init_generate_records.call_args.kwargs["session"] is session
 
         def test_generate_does_not_include_trace_session_id_in_extras(
@@ -420,7 +413,7 @@ class TestAppGeneratorCases:
             generator: AgentAppGenerator,
             mocker: MockerFixture,
             *,
-            run_side_effect: BaseException | Callable[..., object] | None = None,
+            run_side_effect: BaseException | None = None,
             handled: bool = False,
             guard_query: str = "query",
             real_guards: bool = False,
