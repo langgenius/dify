@@ -6,10 +6,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
@@ -32,18 +30,17 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 type DialogMode = 'create' | 'edit' | 'promote'
 type MatchPolicy = GoldenQuestionDraft['matchPolicy']
 
-type GoldenQuestionDialogProps = {
+export type GoldenQuestionDialogContentProps = {
   evidenceOptions?: readonly GoldenQuestionEvidenceOption[]
   error?: string
   initialValue: GoldenQuestionDraft
   knowledgeSpaceId: string
   mode: DialogMode
-  onOpenChange: (open: boolean) => void
   onSubmit: (draft: GoldenQuestionDraft) => Promise<void>
-  open: boolean
   pending?: boolean
-  sessionKey?: string
 }
+
+const emptyEvidenceOptions: readonly GoldenQuestionEvidenceOption[] = []
 
 function parseTags(value: string) {
   return value
@@ -52,53 +49,15 @@ function parseTags(value: string) {
     .filter(Boolean)
 }
 
-export function GoldenQuestionDialog({
-  evidenceOptions,
-  error,
-  initialValue,
-  knowledgeSpaceId,
-  mode,
-  onOpenChange,
-  onSubmit,
-  open,
-  pending,
-  sessionKey,
-}: GoldenQuestionDialogProps) {
-  return (
-    <Dialog
-      open={open}
-      // A pending save keeps the dialog open, so its failure has somewhere to show.
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && pending) return
-        onOpenChange(nextOpen)
-      }}
-      disablePointerDismissal
-    >
-      <DialogContent className="w-140">
-        <GoldenQuestionDialogSession
-          key={sessionKey}
-          evidenceOptions={evidenceOptions}
-          error={error}
-          initialValue={initialValue}
-          knowledgeSpaceId={knowledgeSpaceId}
-          mode={mode}
-          onSubmit={onSubmit}
-          pending={pending}
-        />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function GoldenQuestionDialogSession({
-  evidenceOptions = [],
+export function GoldenQuestionDialogContent({
+  evidenceOptions = emptyEvidenceOptions,
   error,
   initialValue,
   knowledgeSpaceId,
   mode,
   onSubmit,
   pending = false,
-}: Omit<GoldenQuestionDialogProps, 'onOpenChange' | 'open' | 'sessionKey'>) {
+}: GoldenQuestionDialogContentProps) {
   const { i18n, t } = useTranslation(['dataset', 'knowledgeQuality', 'knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()

@@ -1,17 +1,20 @@
 """OpenAPI JSON rendering tests for Flask-RESTX API blueprints."""
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from flask import Blueprint, Flask
+from pydantic.json_schema import JsonSchemaValue
 
+from constants.audio import AUDIO_MIME_TYPES
 from tests.unit_tests.conftest import app as app  # noqa: PLC0414
 
 
 @pytest.fixture(autouse=True)
-def _swagger_config(config_overrides) -> None:
+def _swagger_config(config_overrides: Callable[..., None]) -> None:
     config_overrides(SWAGGER_UI_ENABLED=True)
 
 
@@ -101,10 +104,10 @@ def _schema_refs(value: object) -> set[str]:
     return refs
 
 
-def _parameters_by_name(operation: dict[str, object]) -> dict[str, dict[str, object]]:
+def _parameters_by_name(operation: dict[str, object]) -> dict[str, JsonSchemaValue]:
     parameters = operation.get("parameters", [])
     assert isinstance(parameters, list)
-    result: dict[str, dict[str, object]] = {}
+    result: dict[str, JsonSchemaValue] = {}
     for parameter in parameters:
         if not isinstance(parameter, dict):
             continue
@@ -125,7 +128,7 @@ def _get_operations(payload: dict[str, object]) -> Iterator[tuple[str, dict[str,
             yield path, operation
 
 
-def _multipart_form_schema(operation: dict[str, object]) -> dict[str, object]:
+def _multipart_form_schema(operation: dict[str, object]) -> JsonSchemaValue:
     request_body = operation.get("requestBody")
     assert isinstance(request_body, dict)
     content = request_body.get("content")
@@ -137,7 +140,7 @@ def _multipart_form_schema(operation: dict[str, object]) -> dict[str, object]:
     return schema
 
 
-def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) -> dict[str, object]:
+def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) -> JsonSchemaValue:
     request_body = operation.get("requestBody")
     assert isinstance(request_body, dict)
     content = request_body.get("content")
@@ -150,7 +153,9 @@ def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) 
     ref = schema.get("$ref")
     if isinstance(ref, str):
         schema_name = ref.removeprefix("#/components/schemas/")
-        resolved = payload["components"]["schemas"][schema_name]
+        components = payload["components"]
+        assert isinstance(components, dict)
+        resolved = components["schemas"][schema_name]
         assert isinstance(resolved, dict)
         return resolved
 
@@ -178,7 +183,7 @@ def _response_content_types(operation: dict[str, object], status_code: str = "20
 def test_inline_model_name_includes_list_constraints(
     first_kwargs: dict[str, object],
     second_kwargs: dict[str, object],
-):
+) -> None:
     from flask_restx import fields
 
     from libs.flask_restx_compat import _inline_model_name
@@ -189,7 +194,7 @@ def test_inline_model_name_includes_list_constraints(
     assert _inline_model_name(first_inline_model) != _inline_model_name(second_inline_model)
 
 
-def test_uuid_path_format_is_derived_from_route_converter():
+def test_uuid_path_format_is_derived_from_route_converter() -> None:
     from flask_restx import swagger as restx_swagger
 
     from libs.flask_restx_compat import install_swagger_compatibility
@@ -208,7 +213,7 @@ def test_uuid_path_format_is_derived_from_route_converter():
     }
 
 
-def test_openapi_json_endpoints_render():
+def test_openapi_json_endpoints_render() -> None:
     from controllers.console import bp as console_bp
     from controllers.service_api import bp as service_api_bp
     from controllers.web import bp as web_bp
@@ -238,7 +243,7 @@ def test_openapi_json_endpoints_render():
         get_request_body_paths = [path for path, operation in _get_operations(payload) if "requestBody" in operation]
         assert not get_request_body_paths
 
-    assert app.config["RESTX_INCLUDE_ALL_MODELS"] is True
+    assert app.config["RESTX_INCLUDE_ALL_MODELS"] == True  # noqa: E712
 
 
 def test_console_node_data_migration_documents_canonical_delivery_method_union(
@@ -269,7 +274,7 @@ def test_console_node_data_migration_documents_canonical_delivery_method_union(
     assert action_schema["properties"]["title"]["maxLength"] == 100
 
 
-def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: OpenAPIJSONLoader):
+def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
     from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 
@@ -285,9 +290,11 @@ def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: 
     required_fields = _json_body_schema(payload, preview)["required"]
     assert isinstance(required_fields, list)
     assert "text" in required_fields
-    assert _response_content_types(preview) == set(SUPPORTED_TTS_AUDIO_MIME_TYPES)
-    for media in preview["responses"]["200"]["content"].values():
-        assert media["schema"] == {"type": "string", "format": "binary"}
+    assert _response_content_types(preview) == {*SUPPORTED_TTS_AUDIO_MIME_TYPES, "application/json"}
+    content = preview["responses"]["200"]["content"]
+    assert content["application/json"]["schema"] == {"type": "null"}
+    for media_type in SUPPORTED_TTS_AUDIO_MIME_TYPES:
+        assert content[media_type]["schema"] == {"type": "string", "format": "binary"}
     for status in ("400", "403", "404"):
         assert _response_content_types(preview, status) == {"application/json"}
 
@@ -361,7 +368,7 @@ def test_console_segment_mutation_contracts_survive_admission(openapi_json: Open
     assert parameters["segment_id"]["schema"]["type"] == "array"
 
 
-def test_service_document_file_routes_document_multipart_form_data(openapi_json: OpenAPIJSONLoader):
+def test_service_document_file_routes_document_multipart_form_data(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -398,7 +405,7 @@ def test_service_document_file_routes_document_multipart_form_data(openapi_json:
         assert update_operation["requestBody"]["required"] is False
 
 
-def test_service_openapi_merges_public_api_reference_descriptions(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_merges_public_api_reference_descriptions(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -415,7 +422,7 @@ def test_service_openapi_merges_public_api_reference_descriptions(openapi_json: 
     assert _parameters_by_name(rename_operation)["conversation_id"]["description"] == "Conversation ID."
 
 
-def test_service_document_list_documents_query_params_render(openapi_json: OpenAPIJSONLoader):
+def test_service_document_list_documents_query_params_render(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -426,7 +433,7 @@ def test_service_document_list_documents_query_params_render(openapi_json: OpenA
         assert params[name]["in"] == "query"
 
 
-def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -482,7 +489,7 @@ def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAP
     assert events_params["user"]["required"] is True
 
 
-def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -491,14 +498,13 @@ def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPI
     for path in ("/files/upload", "/audio-to-text"):
         schema = _multipart_form_schema(paths[path]["post"])
         if path == "/audio-to-text":
-            assert schema["properties"]["file"] == {
-                "description": (
-                    "Audio file to transcribe. Supported MIME types: `audio/mp3`, `audio/mpga`, `audio/m4a`, "
-                    "`audio/x-m4a`, `audio/wav`, and `audio/amr`. File size limit is `30 MB`."
-                ),
-                "format": "binary",
-                "type": "string",
-            }
+            file = schema["properties"]["file"]
+            assert file["format"] == "binary"
+            assert file["type"] == "string"
+            assert {"audio/mpeg", "audio/x-wav", "audio/mp4"}.issubset(AUDIO_MIME_TYPES)
+            for description in (paths[path]["post"]["description"], file["description"]):
+                assert "30 MiB" in description
+                assert set(re.findall(r"`(audio/[^`]+)`", description)) == set(AUDIO_MIME_TYPES)
         else:
             assert schema["properties"]["file"] == GENERIC_FILE_SCHEMA
         assert schema["properties"]["user"] == USER_PROPERTY_SCHEMA
@@ -509,7 +515,7 @@ def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPI
     assert pipeline_schema["required"] == ["file"]
 
 
-def test_service_openapi_documents_non_json_response_media_types(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_non_json_response_media_types(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -520,7 +526,10 @@ def test_service_openapi_documents_non_json_response_media_types(openapi_json: O
         "text/event-stream",
     }
     assert _response_content_types(paths["/workflow/{workflow_run_id}/events"]["get"]) == {"text/event-stream"}
-    assert _response_content_types(paths["/text-to-audio"]["post"]) == {
+    speech = paths["/text-to-audio"]["post"]
+    assert speech["responses"]["200"]["content"]["application/json"]["schema"] == {"type": "null"}
+    assert _response_content_types(speech) == {
+        "application/json",
         "audio/aac",
         "audio/flac",
         "audio/mp4",
@@ -535,7 +544,7 @@ def test_service_openapi_documents_non_json_response_media_types(openapi_json: O
     }
 
 
-def test_service_openapi_documents_uuid_params_and_deprecated_routes(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_uuid_params_and_deprecated_routes(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -569,7 +578,7 @@ def test_service_openapi_documents_uuid_params_and_deprecated_routes(openapi_jso
         assert operation["deprecated"] is True
 
 
-def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -585,7 +594,7 @@ def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLo
     assert metadata_params["action"]["schema"]["enum"] == ["disable", "enable"]
 
 
-def test_service_openapi_documents_conditional_payload_schemas(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_conditional_payload_schemas(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -611,7 +620,7 @@ def test_service_openapi_documents_conditional_payload_schemas(openapi_json: Ope
     assert without_text_branch["properties"]["text"]["type"] == "null"
 
 
-def test_service_dataset_response_schemas_omit_console_permission_metadata():
+def test_service_dataset_response_schemas_omit_console_permission_metadata() -> None:
     from controllers.console import bp as console_bp
     from controllers.service_api import bp as service_api_bp
 
@@ -634,7 +643,7 @@ def test_service_dataset_response_schemas_omit_console_permission_metadata():
     assert "permission_keys" in console_schema["properties"]
 
 
-def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: OpenAPIJSONLoader):
+def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     paths = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", False))["paths"]
@@ -649,7 +658,7 @@ def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: 
     assert "archived_document_immutable" in delete_document["responses"]["403"]["description"]
 
 
-def test_service_schemas_only_document_reachable_not_found_responses(openapi_json: OpenAPIJSONLoader):
+def test_service_schemas_only_document_reachable_not_found_responses(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     paths = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", False))["paths"]
@@ -712,7 +721,7 @@ def test_annotation_schemas_document_admission_and_validation_errors(
         assert "unprocessable_entity" in responses["422"]["description"]
 
 
-def test_service_openapi_does_not_encode_docs_coverage_boundaries(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_does_not_encode_docs_coverage_boundaries(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -730,7 +739,7 @@ def test_service_openapi_does_not_encode_docs_coverage_boundaries(openapi_json: 
     assert paths["/datasets/{dataset_id}/documents/{document_id}/update-by-file"]["post"]["deprecated"] is True
 
 
-def test_service_openapi_documents_auth_and_compatibility_payloads(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_auth_and_compatibility_payloads(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -756,7 +765,7 @@ def test_service_openapi_documents_auth_and_compatibility_payloads(openapi_json:
     assert tag_ids_schema["required"] == ["tag_ids", "target_id"]
 
 
-def test_console_account_avatar_query_param_renders_as_query(openapi_json: OpenAPIJSONLoader):
+def test_console_account_avatar_query_param_renders_as_query(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -768,7 +777,7 @@ def test_console_account_avatar_query_param_renders_as_query(openapi_json: OpenA
     assert params["avatar"]["required"] is True
 
 
-def test_console_account_profile_patch_without_legacy_update_routes(openapi_json: OpenAPIJSONLoader):
+def test_console_account_profile_patch_without_legacy_update_routes(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -794,7 +803,7 @@ def test_console_account_profile_patch_without_legacy_update_routes(openapi_json
     assert paths["/account/avatar"]["get"].get("deprecated") is not True
 
 
-def test_console_agent_debug_conversation_refresh_has_no_body(openapi_json: OpenAPIJSONLoader):
+def test_console_agent_debug_conversation_refresh_has_no_body(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", False))
@@ -804,7 +813,7 @@ def test_console_agent_debug_conversation_refresh_has_no_body(openapi_json: Open
     assert "AgentDebugConversationRefreshPayload" not in payload["components"]["schemas"]
 
 
-def test_console_member_invite_documents_bad_request_response(openapi_json: OpenAPIJSONLoader):
+def test_console_member_invite_documents_bad_request_response(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -928,7 +937,7 @@ def test_console_billing_reason_errors_are_documented(openapi_json: OpenAPIJSONL
         assert properties["status"]["const"] == status
 
 
-def test_console_billing_routes_document_error_responses(openapi_json: OpenAPIJSONLoader):
+def test_console_billing_routes_document_error_responses(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -980,7 +989,7 @@ def test_console_billing_routes_document_error_responses(openapi_json: OpenAPIJS
     assert compliance_response["required"] == ["url"]
 
 
-def test_console_model_provider_checkout_route_is_deprecated(openapi_json: OpenAPIJSONLoader):
+def test_console_model_provider_checkout_route_is_deprecated(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -989,7 +998,7 @@ def test_console_model_provider_checkout_route_is_deprecated(openapi_json: OpenA
     assert operation["deprecated"] is True
 
 
-def test_console_plugin_category_list_exported_schema_uses_typed_items(exported_console_json: str):
+def test_console_plugin_category_list_exported_schema_uses_typed_items(exported_console_json: str) -> None:
     payload = json.loads(exported_console_json)
     operation = payload["paths"]["/workspaces/current/plugin/{category}/list"]["get"]
     parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
@@ -1026,7 +1035,7 @@ def test_console_plugin_category_list_exported_schema_uses_typed_items(exported_
         assert field in builtin_tool_schema["properties"]
 
 
-def test_console_installed_plugin_ids_exported_schema_is_lightweight(exported_console_json: str):
+def test_console_installed_plugin_ids_exported_schema_is_lightweight(exported_console_json: str) -> None:
     payload = json.loads(exported_console_json)
     operation = payload["paths"]["/workspaces/current/plugin/installed-ids"]["get"]
     parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
@@ -1098,7 +1107,7 @@ def test_console_datasource_catalog_exports_domain_response_schema(exported_cons
     }
 
 
-def test_console_model_provider_summary_exported_schema_is_lightweight(exported_console_json: str):
+def test_console_model_provider_summary_exported_schema_is_lightweight(exported_console_json: str) -> None:
     payload = json.loads(exported_console_json)
     operation = payload["paths"]["/workspaces/current/model-providers/summary"]["get"]
     assert operation.get("parameters", []) == []

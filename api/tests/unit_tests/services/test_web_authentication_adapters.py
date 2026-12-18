@@ -280,7 +280,6 @@ class SessionQueryFake:
 @dataclass
 class AppAccessFake:
     access_mode: WebAppAccessMode = WebAppAccessMode.PUBLIC
-    permission_required: bool = False
     user_allowed: bool = True
     checked_users: list[tuple[str, str]] = field(default_factory=list)
 
@@ -291,7 +290,7 @@ class AppAccessFake:
 
     def requires_permission_check(self, app_id: str) -> bool:
         assert app_id == "app-1"
-        return self.permission_required
+        raise AssertionError("The session check must use the mode it already read")
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
         self.checked_users.append((user_id, app_id))
@@ -308,13 +307,11 @@ def passport_session_gateway(
     *,
     session: WebAppSessionRecord | None = _DEFAULT_SESSION,
     access_mode: WebAppAccessMode = WebAppAccessMode.PUBLIC,
-    permission_required: bool = False,
     user_allowed: bool = True,
 ) -> tuple[PassportWebAppSessionGateway, SessionQueryFake, AppAccessFake]:
     sessions = SessionQueryFake(session=session)
     access = AppAccessFake(
         access_mode=access_mode,
-        permission_required=permission_required,
         user_allowed=user_allowed,
     )
     return (
@@ -417,31 +414,27 @@ def test_session_verification_treats_decoder_errors_as_invalid() -> None:
 
 
 @pytest.mark.parametrize(
-    ("claims", "permission_required", "user_allowed"),
+    ("claims", "user_allowed"),
     [
-        pytest.param({"token_source": "api"}, False, True, id="wrong-source"),
-        pytest.param({"token_source": "webapp", "user_id": 1}, False, True, id="invalid-user-id"),
+        pytest.param({"token_source": "api"}, True, id="wrong-source"),
+        pytest.param({"token_source": "webapp", "user_id": 1}, True, id="invalid-user-id"),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1"},
-            True,
             False,
             id="permission-denied",
         ),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1", "granted_at": "yesterday", "auth_type": "internal"},
-            False,
             True,
             id="invalid-granted-at",
         ),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1", "granted_at": 100},
-            False,
             True,
             id="missing-auth-type",
         ),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1", "granted_at": 100, "auth_type": "unknown"},
-            False,
             True,
             id="unknown-auth-type",
         ),
@@ -449,17 +442,15 @@ def test_session_verification_treats_decoder_errors_as_invalid() -> None:
 )
 def test_private_app_claims_reject_invalid_authorization(
     claims: dict[str, object],
-    permission_required: bool,
     user_allowed: bool,
 ) -> None:
     gateway, _, access = passport_session_gateway(
         access_mode=WebAppAccessMode.PRIVATE,
-        permission_required=permission_required,
         user_allowed=user_allowed,
     )
 
     assert gateway._verify_webapp_auth_claims(claims, "app-1") is False
-    if permission_required and isinstance(claims.get("user_id"), str):
+    if not user_allowed:
         assert access.checked_users == [("user-1", "app-1")]
 
 
@@ -520,7 +511,6 @@ def test_session_verification_requires_auth_type_for_current_access_mode(
 ) -> None:
     gateway, _, _ = passport_session_gateway(
         access_mode=access_mode,
-        permission_required=access_mode in {WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL},
     )
     claims = valid_session_claims(token_source="webapp", user_id="user-1", granted_at=100, auth_type=auth_type)
     settings_updated_at = datetime.fromtimestamp(100, tz=UTC)

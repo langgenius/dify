@@ -1,7 +1,7 @@
 """Rename through real Web admission, application service, and SQLite persistence."""
 
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from http import HTTPStatus
@@ -18,7 +18,7 @@ from werkzeug.test import TestResponse
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from controllers.web.conversation import ConversationRenameApi
 from core.errors.error import ProviderTokenNotInitError
-from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from graphon.file import File, FileTransferMethod, FileType
 from libs.external_api import ExternalApi
@@ -35,23 +35,15 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Message, Site
 from models.workflow import WorkflowType
-from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.conversation_repository import ConversationRepository
 from services.conversation_name_generator import DefaultModelConversationNameGenerator
 from services.conversation_name_service import ConversationNameService
-from services.web_identity_service import WebIdentityService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message, make_workflow
 from tests.helpers.unit.services.tracing_ports import untraced_scopes
 
 _CREATED_AT = datetime(2026, 1, 2, 3, 4, 5)
 _UPDATED_AT = datetime(2026, 1, 3, 3, 4, 5)
 _INPUTS: dict[str, JsonValue] = {"text": "", "list": [], "zero": 0, "flag": False, "null": None}
-
-
-@dataclass
-class _Services:
-    conversation_names: ConversationNameService
-    web_identity: WebIdentityService
 
 
 @dataclass(frozen=True)
@@ -63,7 +55,7 @@ class _Harness:
     factory: sessionmaker[Session]
     repository_factory: sessionmaker[Session]
     api: ExternalApi
-    web_identity: WebIdentityService
+    services: ApplicationServices
     passport: str
     admission_sessions: list[Session]
     repository_sessions: list[Session]
@@ -90,11 +82,10 @@ class _Harness:
 
 @pytest.fixture
 def harness(
-    config_overrides: Callable[..., None],
+    web_services: ApplicationServices,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[_Harness]:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, SECRET_KEY="conversation-rename-test-secret-key")
     target = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()))
     end_user = make_end_user(end_user_id=str(uuid4()), tenant_id=target.tenant_id, app_id=target.id)
     site = Site(
@@ -161,17 +152,12 @@ def harness(
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(app)
     event.listen(db.session.session_factory, "after_begin", track_provider)
-    web_identity = WebIdentityService(
-        accounts=SQLAlchemyAccountRepository(session_factory=sqlite_session_factory),
-        allow_console_login=False,
-        allow_webapp_login=False,
-    )
-    app.extensions["application_services"] = _Services(
+    app.extensions["application_services"] = replace(
+        web_services,
         conversation_names=ConversationNameService(
             conversations=ConversationRepository(session_factory=repository_factory),
             generate_name=DefaultModelConversationNameGenerator(trace_scopes=untraced_scopes()),
         ),
-        web_identity=web_identity,
     )
     api = ExternalApi(app)
     api.add_resource(ConversationRenameApi, "/conversations/<uuid:c_id>/name")
@@ -183,7 +169,7 @@ def harness(
         sqlite_session_factory,
         repository_factory,
         api,
-        web_identity,
+        web_services,
         passport,
         admission_sessions,
         repository_sessions,

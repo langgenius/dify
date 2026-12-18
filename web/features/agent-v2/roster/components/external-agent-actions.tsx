@@ -252,12 +252,12 @@ function EditAgentInfoLoader({
   onReset: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const detail = useQuery(
-    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+  const detail = useQuery({
+    ...consoleQuery.externalAgents.byAgentId.get.queryOptions({
       input: { params: { agent_id: agentId } },
     }),
-  )
-  const [reload, setReload] = useState(0)
+    refetchOnWindowFocus: false,
+  })
   const activeRef = useRef(false)
   useEffect(() => {
     activeRef.current = true
@@ -290,17 +290,14 @@ function EditAgentInfoLoader({
   }
   return (
     <EditAgentInfo
-      key={reload}
+      key={detail.data.asset.metadata_revision}
       asset={detail.data.asset}
       pending={pending}
       error={error}
       onSubmit={onSubmit}
       onReload={() => {
         void detail.refetch().then((result) => {
-          if (activeRef.current && result.data && !result.error) {
-            onReset()
-            setReload((current) => current + 1)
-          }
+          if (activeRef.current && result.data && !result.error) onReset()
         })
       }}
     />
