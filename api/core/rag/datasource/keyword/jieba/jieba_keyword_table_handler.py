@@ -5,6 +5,8 @@ from collections.abc import Callable, Iterator
 from operator import itemgetter
 from typing import cast
 
+from jieba import Tokenizer
+
 
 def _is_han_character(char: str) -> bool:
     code = ord(char)
@@ -49,15 +51,15 @@ def _iter_script_runs(word: str) -> Iterator[tuple[bool, str]]:
 class _UnicodeAwareTokenizer:
     """Keep non-Han Unicode words intact while letting jieba segment Han runs."""
 
-    def __init__(self, base_cut: Callable[[str], Iterator[str]]) -> None:
-        self._base_cut = base_cut
+    def __init__(self, base: Tokenizer) -> None:
+        self._base = base
 
     def cut(self, sentence: str) -> Iterator[str]:
         normalized = unicodedata.normalize("NFC", sentence)
         for word in _iter_unicode_words(normalized):
             for is_han, part in _iter_script_runs(word):
                 if is_han:
-                    yield from self._base_cut(part)
+                    yield from self._base.cut(part)
                 else:
                     yield part
 
@@ -135,6 +137,7 @@ class JiebaKeywordTableHandler:
         class _SimpleTFIDF:
             def __init__(self):
                 self.stop_words = STOPWORDS
+                self.tokenizer: Tokenizer | None = None
                 self._lcut = getattr(jieba, "lcut", None)
 
             def extract_tags(self, sentence: str, top_k: int | None = 20, **kwargs):
@@ -166,10 +169,10 @@ class JiebaKeywordTableHandler:
     def extract_keywords(self, text: str, max_keywords_per_chunk: int | None = 10) -> set[str]:
         """Extract keywords with JIEBA tfidf."""
         tfidf = self._tfidf
-        base_cut = getattr(getattr(tfidf, "tokenizer", None), "cut", None)
-        if _has_non_han_word(text) and callable(base_cut):
+        base_tokenizer = tfidf.tokenizer
+        if _has_non_han_word(text) and isinstance(base_tokenizer, Tokenizer):
             tfidf = copy.copy(tfidf)
-            tfidf.tokenizer = _UnicodeAwareTokenizer(base_cut)  # pyrefly: ignore[missing-attribute]
+            tfidf.tokenizer = _UnicodeAwareTokenizer(base_tokenizer)  # pyrefly: ignore[bad-assignment]
         keywords = tfidf.extract_tags(
             sentence=text,
             topK=max_keywords_per_chunk or 10,
