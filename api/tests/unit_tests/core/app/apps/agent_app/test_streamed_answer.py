@@ -16,7 +16,6 @@ from core.app.entities.task_entities import (
 )
 
 
-# spec: agent-v2-conversation-runtime/stream-a-terminal-answer-once
 @pytest.mark.parametrize("simple", [True, False])
 @pytest.mark.parametrize(
     ("parts", "answer", "tail"),
@@ -29,12 +28,20 @@ from core.app.entities.task_entities import (
         ([], "standalone", "standalone"),
     ],
 )
+# spec: agent-v2-conversation-runtime/stream-a-terminal-answer-once
 def test_agent_app_answer_delivery(simple: bool, parts: list[str], answer: str, tail: str) -> None:
     """Only subtract already delivered text from the same live segment."""
 
     def events() -> Generator[AppStreamResponse]:
         for response in (
-            *(AgentMessageStreamResponse(task_id="t", id="m", answer=part) for part in parts),
+            *(
+                item
+                for part in parts
+                for item in (
+                    AgentThoughtStreamResponse(task_id="t", id="answer", position=0, thought="", tool=""),
+                    AgentMessageStreamResponse(task_id="t", id="m", answer=part),
+                )
+            ),
             PingStreamResponse(task_id="t"),
             MessageStreamResponse(task_id="t", id="m", answer=answer),
             MessageEndStreamResponse(task_id="t", id="m"),

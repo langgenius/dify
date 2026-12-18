@@ -30,7 +30,12 @@ def _project_answer(frames: Generator[dict[str, Any] | str]) -> Generator[dict[s
                     if remainder:
                         yield {**frame, "answer": remainder}
                 case _:
-                    if frame["event"] in ("message_end", "message_replace", "agent_thought", "error"):
+                    # Answer-only thought updates come between agent_message
+                    # chunks and do not end the current assistant segment.
+                    new_activity = frame["event"] == "agent_thought" and any(
+                        frame.get(key) for key in ("tool", "thought", "tool_activity", "observation")
+                    )
+                    if new_activity or frame["event"] in ("message_end", "message_replace", "error"):
                         text.clear()
                     yield frame
 
