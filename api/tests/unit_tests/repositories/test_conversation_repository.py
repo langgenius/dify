@@ -1414,6 +1414,51 @@ def test_snapshots_match_existing_response_fields_and_close_all_read_sessions(
         event.remove(sqlite_engine, "checkin", checked_in)
 
 
+def test_console_page_counts_feedback_per_conversation_and_source(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, console_data: ConsoleData
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        rows = [_console_conversation(session, console_data) for _ in range(2)]
+        feedback = (
+            (rows[0], FeedbackRating.LIKE, FeedbackFromSource.USER),
+            (rows[0], FeedbackRating.LIKE, FeedbackFromSource.USER),
+            (rows[0], FeedbackRating.DISLIKE, FeedbackFromSource.USER),
+            (rows[1], FeedbackRating.DISLIKE, FeedbackFromSource.USER),
+            (rows[1], FeedbackRating.LIKE, FeedbackFromSource.ADMIN),
+        )
+        for row, rating, source in feedback:
+            message = _console_message(session, row)
+            session.add(
+                MessageFeedback(
+                    app_id=console_data.app_id,
+                    conversation_id=row.id,
+                    message_id=message.id,
+                    rating=rating,
+                    from_source=source,
+                )
+            )
+        ids = [row.id for row in rows]
+
+    feedback_queries: list[str] = []
+
+    def record(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        if "message_feedbacks" in statement:
+            feedback_queries.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record)
+    try:
+        page = _page(sqlite_session_factory, console_data)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record)
+
+    assert len(feedback_queries) == 1  # One grouped query for the page, not four per conversation.
+    stats = {item.id: (item.user_feedback_stats, item.admin_feedback_stats) for item in page.items}
+    assert stats == {
+        ids[0]: ({"like": 2, "dislike": 1}, {"like": 0, "dislike": 0}),
+        ids[1]: ({"like": 0, "dislike": 1}, {"like": 1, "dislike": 0}),
+    }
+
+
 def test_empty_page_preserves_requested_page_and_limit(
     sqlite_session_factory: sessionmaker[Session], console_data: ConsoleData
 ) -> None:
