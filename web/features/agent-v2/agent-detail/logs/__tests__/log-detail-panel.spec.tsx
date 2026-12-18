@@ -4,7 +4,7 @@ import type {
 } from '@dify/contracts/api/console/agent/types.gen'
 import { Drawer } from '@langgenius/dify-ui/drawer'
 import { QueryClient } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { AgentLogDetailPanel } from '../components/log-detail-panel'
@@ -215,5 +215,97 @@ describe('AgentLogDetailPanel', () => {
       screen.queryByRole('button', { name: /appLog.table.header.(adminRate|userRate)/ }),
     ).not.toBeInTheDocument()
     expect(mocks.feedbackMutationFn).not.toHaveBeenCalled()
+  })
+
+  it('hydrates sorted agent_thoughts attachments alongside message bubble files', async () => {
+    const user = userEvent.setup()
+    renderPanel(webappLog, {
+      ...webappMessages,
+      data: [
+        {
+          ...webappMessages.data[0]!,
+          answer: 'Report ready',
+          agent_thoughts: [
+            {
+              id: 'thought-2',
+              message_id: 'message-1',
+              position: 2,
+              tool: 'chart_tool',
+              tool_input: '{"type":"bar"}',
+              observation: 'Chart generated',
+              tool_labels: {
+                chart_tool: { en_US: 'Chart Generator', zh_Hans: '图表生成' },
+              },
+              files: ['file-chart'],
+            },
+            {
+              id: 'thought-1',
+              message_id: 'message-1',
+              position: 1,
+              tool: 'report_tool',
+              tool_input: '{"format":"pdf"}',
+              observation: 'PDF generated',
+              tool_labels: {
+                report_tool: { en_US: 'Report Generator', zh_Hans: '报告生成' },
+              },
+              files: ['file-report', 'missing-file-id'],
+            },
+          ],
+          message_files: [
+            {
+              id: 'file-input',
+              filename: 'input.pdf',
+              type: 'document',
+              mime_type: 'application/pdf',
+              size: 16,
+              transfer_method: 'local_file',
+              belongs_to: 'user',
+              url: 'https://files.test/input.pdf?sign=input',
+            },
+            {
+              id: 'file-report',
+              filename: 'report.pdf',
+              type: 'document',
+              mime_type: 'application/pdf',
+              size: 42,
+              transfer_method: 'tool_file',
+              belongs_to: 'assistant',
+              url: 'https://files.test/report.pdf?sign=report',
+            },
+            {
+              id: 'file-chart',
+              filename: 'chart.pdf',
+              type: 'document',
+              mime_type: 'application/pdf',
+              size: 28,
+              transfer_method: 'tool_file',
+              belongs_to: 'assistant',
+              url: 'https://files.test/chart.pdf?sign=chart',
+            },
+          ],
+        },
+      ],
+    })
+
+    expect(await screen.findByText('Report ready')).toBeInTheDocument()
+    const question = screen.getByTestId('question-content')
+    expect(within(question).getByRole('button', { name: 'input.pdf' })).toBeInTheDocument()
+
+    const agentContent = screen.getByTestId('agent-roster-response-content')
+    const thinkingToggle = within(agentContent).getByRole('button', {
+      name: /agentV2\.agentDetail\.configure\.answer\.thinking/,
+    })
+    expect(thinkingToggle).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(thinkingToggle)
+
+    const reportTool = await within(agentContent).findByText('Report Generator')
+    const chartTool = within(agentContent).getByText('Chart Generator')
+    expect(reportTool.compareDocumentPosition(chartTool) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(within(agentContent).getByRole('button', { name: 'report.pdf' })).toBeInTheDocument()
+    expect(within(agentContent).getByRole('button', { name: 'chart.pdf' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'report.pdf' })).toHaveLength(2)
   })
 })

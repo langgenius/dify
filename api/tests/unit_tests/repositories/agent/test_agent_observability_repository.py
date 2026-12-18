@@ -8,6 +8,8 @@ from io import StringIO
 from sqlite3 import Connection
 from tempfile import TemporaryFile
 from typing import TextIO
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from dify_agent.layers.prompt import Config as PromptConfig
@@ -17,13 +19,17 @@ from psycopg2 import OperationalError as PostgresOperationalError
 from psycopg2 import errors as postgres_errors
 from sqlalchemy import Connection as SQLAlchemyConnection
 from sqlalchemy import Engine, Select, event, select
+from sqlalchemy.engine import ExecutionContext
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observability_service_InvokeFrom
+from core.tools.signature import verify_tool_file_signature
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from fields.agent_fields import AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.file import FileTransferMethod, FileType
+from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import Agent, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
@@ -34,9 +40,11 @@ from models.enums import (
     FeedbackFromSource,
     FeedbackRating,
     InvokeFrom,
+    MessageFileBelongsTo,
     MessageStatus,
 )
-from models.model import App, AppMode, Conversation, Message, MessageAgentThought, MessageFeedback
+from models.model import App, AppMode, Conversation, Message, MessageAgentThought, MessageFeedback, MessageFile
+from models.tools import ToolFile
 from models.workflow import (
     Workflow,
     WorkflowExecutionStatus,
@@ -59,7 +67,14 @@ from services.agent.observability_contracts import AgentLogExportCounts, AgentLo
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
+from tests.helpers.unit.model_factories import (
+    make_account,
+    make_app,
+    make_conversation,
+    make_end_user,
+    make_message,
+    make_upload_file,
+)
 
 
 def test_log_message_thoughts_are_page_scoped_batched_and_detached(
@@ -223,6 +238,333 @@ def _agent_observability_service_message(
     message.created_at = timestamp
     message.updated_at = timestamp
     return message
+
+
+@pytest.mark.parametrize(
+    ("message_count", "remote_url", "remote_filename", "remote_mime_type"),
+    [
+        (1, "https://remote.test/remote.pdf?token=test", "remote.pdf", "application/pdf"),
+        (6, "https://remote.test/remote.pdf?token=test", "remote.pdf", "application/pdf"),
+        (1, "https://files.example/report.pdf#page=2", "report.pdf", "application/pdf"),
+        (1, "https://files.example/my%20file.pdf", "my file.pdf", "application/pdf"),
+        (1, "https://files.example?id=1", "", None),
+        (1, "https://files.example/dir/%2e%2e", "", None),
+        (1, "https://files.example/dir/.", "", None),
+        (1, "https://files.example/dir%5C..%5Creport.pdf", "report.pdf", "application/pdf"),
+        (1, "https://files.example/dir%5C..", "", None),
+    ],
+)
+def test_log_files_are_batch_loaded_tenant_scoped_and_read_only(
+    sqlite_session: Session,
+    message_count: int,
+    remote_url: str,
+    remote_filename: str,
+    remote_mime_type: str | None,
+) -> None:
+    app = _agent_observability_service_app()
+    foreign_upload = make_upload_file(tenant_id="foreign-tenant")
+    foreign_tool = ToolFile(
+        tenant_id="foreign-tenant",
+        user_id="account-1",
+        conversation_id=None,
+        file_key="foreign/output",
+        name="secret.pdf",
+        mimetype="application/pdf",
+    )
+    messages = [_agent_observability_service_message(message_id=str(uuid4())) for _ in range(message_count)]
+    uploads = []
+    tools = []
+    attachments = []
+    legacy_attachments = []
+    expected_by_message = {}
+    for msg_index, message in enumerate(messages):
+        upload = make_upload_file(name=f"input-{msg_index}.pdf", mime_type="application/pdf", extension="pdf")
+        tool = ToolFile(
+            tenant_id=app.tenant_id,
+            user_id="account-1",
+            conversation_id=None,
+            file_key=f"generated/output-{msg_index}",
+            name=f"output-{msg_index}",
+            mimetype="application/pdf",
+            size=42 + msg_index,
+        )
+        uploads.append(upload)
+        tools.append(tool)
+        specs = [
+            (FileTransferMethod.LOCAL_FILE, upload.id, None, MessageFileBelongsTo.USER),
+            (FileTransferMethod.REMOTE_URL, upload.id, "https://untrusted.test/input.pdf", MessageFileBelongsTo.USER),
+            (FileTransferMethod.REMOTE_URL, None, remote_url, None),
+            (
+                FileTransferMethod.TOOL_FILE,
+                tool.id,
+                f"https://untrusted.test/files/tools/{uuid4()}.exe",
+                MessageFileBelongsTo.ASSISTANT,
+            ),
+            (FileTransferMethod.TOOL_FILE, None, f"/files/tools/{tool.id}.exe", MessageFileBelongsTo.ASSISTANT),
+            (FileTransferMethod.TOOL_FILE, str(uuid4()), None, MessageFileBelongsTo.ASSISTANT),
+            (FileTransferMethod.LOCAL_FILE, str(uuid4()), None, MessageFileBelongsTo.USER),
+            (FileTransferMethod.REMOTE_URL, str(uuid4()), "https://remote.test/missing.pdf", MessageFileBelongsTo.USER),
+            (FileTransferMethod.LOCAL_FILE, foreign_upload.id, None, MessageFileBelongsTo.USER),
+            (FileTransferMethod.TOOL_FILE, foreign_tool.id, None, MessageFileBelongsTo.ASSISTANT),
+            (FileTransferMethod.TOOL_FILE, None, "/files/tools/invalid.pdf", MessageFileBelongsTo.ASSISTANT),
+            (FileTransferMethod.DATASOURCE_FILE, upload.id, None, MessageFileBelongsTo.USER),
+            (FileTransferMethod.LOCAL_FILE, None, None, MessageFileBelongsTo.USER),
+            (FileTransferMethod.REMOTE_URL, None, None, MessageFileBelongsTo.USER),
+            (FileTransferMethod.REMOTE_URL, None, "", MessageFileBelongsTo.USER),
+        ]
+        message_attachments = []
+        for index, (method, file_id, url, belongs_to) in enumerate(specs):
+            attachment = MessageFile(
+                message_id=message.id,
+                type=FileType.DOCUMENT,
+                transfer_method=method,
+                upload_file_id=file_id,
+                url=url,
+                belongs_to=belongs_to,
+                created_by="account-1",
+                created_by_role=CreatorUserRole.ACCOUNT,
+            )
+            attachment.created_at = datetime(2026, 11, 1) + timedelta(seconds=index)
+            attachments.append(attachment)
+            message_attachments.append(attachment)
+            if method == FileTransferMethod.TOOL_FILE and file_id is None and url == f"/files/tools/{tool.id}.exe":
+                legacy_attachments.append(attachment)
+        expected_by_message[message.id] = (message_attachments[:5], upload, tool)
+    sqlite_session.add_all([*messages, *uploads, foreign_upload, *tools, foreign_tool, *attachments])
+    sqlite_session.commit()
+    queries = []
+
+    def reject_writes(_session: Session, *_args) -> None:
+        raise AssertionError("Log serialization must not flush or commit")
+
+    def capture_sql(
+        _conn: SQLAlchemyConnection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: ExecutionContext | None,
+        _executemany: bool,
+    ) -> None:
+        queries.append(statement)
+
+    bind = sqlite_session.get_bind()
+    event.listen(sqlite_session, "before_commit", reject_writes)
+    event.listen(sqlite_session, "before_flush", reject_writes)
+    event.listen(bind, "before_cursor_execute", capture_sql)
+    try:
+        payload = AgentObservabilityQueries(sqlite_session).list_log_messages(
+            app=app,
+            agent_id="agent-1",
+            conversation_id="conversation-1",
+            params=AgentLogQueryParams(sources=("webapp",), limit=100),
+        )
+    finally:
+        event.remove(sqlite_session, "before_commit", reject_writes)
+        event.remove(sqlite_session, "before_flush", reject_writes)
+        event.remove(bind, "before_cursor_execute", capture_sql)
+
+    response = AgentLogMessageListResponse.model_validate(payload)
+    assert len(response.data) == message_count
+    assert {message.id for message in response.data} == set(expected_by_message)
+    for message in response.data:
+        expected_attachments, msg_upload, msg_tool = expected_by_message[message.id]
+        files = message.message_files
+        assert [file.id for file in files] == [attachment.id for attachment in expected_attachments]
+        assert [file.filename for file in files] == [
+            msg_upload.name,
+            msg_upload.name,
+            remote_filename,
+            msg_tool.name,
+            msg_tool.name,
+        ]
+        assert [file.belongs_to for file in files] == ["user", "user", None, "assistant", "assistant"]
+        for file in files[:2]:
+            assert file.upload_file_id == msg_upload.id
+            assert file.url
+            parsed_upload = urlsplit(file.url)
+            upload_query = parse_qs(parsed_upload.query)
+            assert f"/files/{msg_upload.id}/" in parsed_upload.path
+            assert "untrusted.test" not in file.url
+            assert file_helpers.verify_file_signature(
+                upload_file_id=msg_upload.id,
+                timestamp=upload_query["timestamp"][0],
+                nonce=upload_query["nonce"][0],
+                sign=upload_query["sign"][0],
+            )
+            assert not file_helpers.verify_file_signature(
+                upload_file_id=str(uuid4()),
+                timestamp=upload_query["timestamp"][0],
+                nonce=upload_query["nonce"][0],
+                sign=upload_query["sign"][0],
+            )
+        assert files[2].url == remote_url
+        assert files[2].mime_type == remote_mime_type
+        for file in files[3:]:
+            assert file.url
+            parsed_tool = urlsplit(file.url)
+            tool_query = parse_qs(parsed_tool.query)
+            assert "untrusted.test" not in file.url
+            assert parsed_tool.path == f"/files/tools/{msg_tool.id}.pdf"
+            assert verify_tool_file_signature(
+                msg_tool.id,
+                tool_query["timestamp"][0],
+                tool_query["nonce"][0],
+                tool_query["sign"][0],
+            )
+            assert not verify_tool_file_signature(
+                str(uuid4()),
+                tool_query["timestamp"][0],
+                tool_query["nonce"][0],
+                tool_query["sign"][0],
+            )
+            assert file.upload_file_id == msg_tool.id
+            assert file.mime_type == "application/pdf"
+            assert file.size == msg_tool.size
+    for table in ("message_files", "upload_files", "tool_files"):
+        assert sum(f"FROM {table}" in query for query in queries) == 1
+    assert all(query.lstrip().upper().startswith("SELECT") for query in queries)
+    assert not sqlite_session.dirty
+    assert not sqlite_session.new
+    assert all(attachment.upload_file_id is None for attachment in legacy_attachments)
+
+
+def test_log_messages_align_agent_thought_files_with_signed_message_files(sqlite_session: Session) -> None:
+    """Agent Logs must project matching IDs between `agent_thoughts[*].files` and signed `message_files`."""
+    app = _agent_observability_service_app()
+    conversation = make_conversation(
+        conversation_id="conversation-1",
+        app_id=app.id,
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id="account-1",
+        invoke_from=_agent_observability_service_InvokeFrom.EXPLORE,
+    )
+    message = _agent_observability_service_message(message_id=str(uuid4()))
+    tool_file = ToolFile(
+        tenant_id=app.tenant_id,
+        user_id="account-1",
+        conversation_id=conversation.id,
+        file_key="generated/chart.png",
+        name="chart.png",
+        mimetype="image/png",
+        size=128,
+    )
+    sqlite_session.add_all([app, conversation, message, tool_file])
+    sqlite_session.flush()
+
+    attachment = MessageFile(
+        message_id=message.id,
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        url=f"/files/tools/{tool_file.id}.png",
+        upload_file_id=tool_file.id,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        created_by="account-1",
+        created_by_role=CreatorUserRole.ACCOUNT,
+    )
+    sqlite_session.add(attachment)
+    sqlite_session.flush()
+
+    thought = MessageAgentThought(
+        message_id=message.id,
+        position=1,
+        thought="",
+        tool="chart_render",
+        tool_labels_str=json.dumps({"chart_render": {"en_US": "Chart Render", "zh_Hans": "Chart Render"}}),
+        tool_meta_str="{}",
+        tool_input="{}",
+        observation="Rendered chart",
+        message="",
+        message_token=0,
+        message_unit_price=Decimal(0),
+        message_price_unit=Decimal("0.001"),
+        message_files=json.dumps([attachment.id]),
+        answer="",
+        answer_token=0,
+        answer_unit_price=Decimal(0),
+        answer_price_unit=Decimal("0.001"),
+        tokens=0,
+        total_price=Decimal(0),
+        currency="USD",
+        latency=0,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+    )
+    sqlite_session.add(thought)
+    sqlite_session.commit()
+
+    payload = AgentObservabilityQueries(sqlite_session).list_log_messages(
+        app=app,
+        agent_id="agent-1",
+        conversation_id=conversation.id,
+        params=AgentLogQueryParams(sources=("webapp",), limit=20),
+    )
+    response = AgentLogMessageListResponse.model_validate(payload)
+
+    assert len(response.data) == 1
+    projected = response.data[0]
+    assert len(projected.message_files) == 1
+    projected_file = projected.message_files[0]
+    assert projected_file.id == attachment.id
+    assert projected_file.upload_file_id == tool_file.id
+    assert projected_file.filename == "chart.png"
+    assert projected_file.belongs_to == "assistant"
+    assert projected_file.url
+    parsed_url = urlsplit(projected_file.url)
+    query = parse_qs(parsed_url.query)
+    assert parsed_url.path == f"/files/tools/{tool_file.id}.png"
+    assert verify_tool_file_signature(
+        tool_file.id,
+        query["timestamp"][0],
+        query["nonce"][0],
+        query["sign"][0],
+    )
+
+    assert len(projected.agent_thoughts) == 1
+    assert projected.agent_thoughts[0].files == [attachment.id]
+    assert projected.agent_thoughts[0].files == [file.id for file in projected.message_files]
+
+
+def test_log_messages_leave_pending_session_changes_unflushed(sqlite_session: Session) -> None:
+    """Reading attachments must leave unrelated pending writes with their caller."""
+    app = _agent_observability_service_app()
+    message = _agent_observability_service_message()
+    upload = make_upload_file(name="input.pdf", mime_type="application/pdf", extension="pdf")
+    attachment = MessageFile(
+        message_id=message.id,
+        type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        upload_file_id=upload.id,
+        belongs_to=MessageFileBelongsTo.USER,
+        created_by="account-1",
+        created_by_role=CreatorUserRole.ACCOUNT,
+    )
+    sqlite_session.add_all([app, message, upload, attachment])
+    sqlite_session.commit()
+    pending_upload = make_upload_file()
+    sqlite_session.add(pending_upload)
+    app.name = "Pending app edit"
+
+    def reject_writes(_session: Session, *_args: object) -> None:
+        raise AssertionError("Log queries must not flush or commit pending changes")
+
+    event.listen(sqlite_session, "before_flush", reject_writes)
+    event.listen(sqlite_session, "before_commit", reject_writes)
+    try:
+        payload = AgentObservabilityQueries(sqlite_session).list_log_messages(
+            app=app,
+            agent_id="agent-1",
+            conversation_id=message.conversation_id,
+            params=AgentLogQueryParams(sources=("webapp",)),
+        )
+    finally:
+        event.remove(sqlite_session, "before_flush", reject_writes)
+        event.remove(sqlite_session, "before_commit", reject_writes)
+
+    response = AgentLogMessageListResponse.model_validate(payload)
+    assert [file.filename for file in response.data[0].message_files] == ["input.pdf"]
+    assert list(sqlite_session.new) == [pending_upload]
+    assert list(sqlite_session.dirty) == [app]
+    assert app.name == "Pending app edit"
 
 
 def _feedback(
@@ -570,7 +912,9 @@ class TestAgentObservabilityQueriesCases:
         ]
         monkeypatch.setattr(service, "_list_webapp_messages", lambda **kwargs: [webapp_message])
         monkeypatch.setattr(service, "_list_message_feedbacks", lambda **kwargs: {})
-        monkeypatch.setattr(service, "serialize_log_message", lambda message, feedbacks=(): webapp_row)
+        monkeypatch.setattr(
+            service, "serialize_log_message", lambda message, feedbacks=(), message_files=(): webapp_row
+        )
         monkeypatch.setattr(service, "_list_workflow_messages", lambda **kwargs: workflow_rows)
 
         payload = service.list_log_messages(
@@ -1275,6 +1619,7 @@ class TestAgentObservabilityQueriesCases:
                 {"rating": "like", "content": "Useful", "from_source": "user"},
                 {"rating": "dislike", "content": "Needs more detail", "from_source": "admin"},
             ],
+            "message_files": [],
             "message_tokens": 3,
             "answer_tokens": 4,
             "total_tokens": 7,
@@ -1338,6 +1683,7 @@ class TestAgentObservabilityQueriesCases:
             "from_account_id": None,
             "feedback_enabled": False,
             "feedbacks": [],
+            "message_files": [],
             "message_tokens": 10,
             "answer_tokens": 5,
             "total_tokens": 15,

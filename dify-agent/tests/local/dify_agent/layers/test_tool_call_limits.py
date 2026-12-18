@@ -347,3 +347,24 @@ def test_failed_execution_marker_only_applies_to_an_admitted_dispatch() -> None:
     assert TOOL_EXECUTION_FAILED_METADATA_KEY not in success.metadata
     with pytest.raises(ValueError, match="unexecuted"):
         guard.result(ToolCallReservation(3, 3, False, "call_limit_reached"), "not executed", failed=True)
+
+
+def test_guard_result_preserves_existing_tool_return_fields_and_merges_metadata() -> None:
+    guard = ToolCallLimitGuard("identity", 3)
+    inner = ToolReturn(
+        "rendered chart",
+        content="extra content",
+        metadata={
+            "dify_plugin_blob_files": ["00000000-0000-4000-8000-000000000001"],
+            TOOL_CALL_LIMIT_METADATA_KEY: {"used": 999},
+        },
+        tools=["deferred_tool"],
+    )
+    annotated = guard.result(ToolCallReservation(1, 3, True), inner, failed=True)
+    assert annotated.return_value == "rendered chart"
+    assert annotated.content == "extra content"
+    assert annotated.tools == ["deferred_tool"]
+    assert annotated.metadata["dify_plugin_blob_files"] == ["00000000-0000-4000-8000-000000000001"]
+    assert annotated.metadata[TOOL_EXECUTION_FAILED_METADATA_KEY] is True
+    limit_meta = ToolCallLimitMetadata.model_validate(annotated.metadata[TOOL_CALL_LIMIT_METADATA_KEY])
+    assert limit_meta.used == 1 and limit_meta.limit == 3 and limit_meta.execution_status == "executed"
