@@ -203,7 +203,7 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
-          <SelectTrigger aria-describedby={descriptionId} size="large">
+          <SelectTrigger aria-describedby={descriptionId} size="lg">
             <SelectValue>
               {value === 'true'
                 ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
@@ -1171,7 +1171,7 @@ function AddSourcePageContent({
                     <SourceSyncPolicyField
                       disabled={websiteSetupLocked}
                       draft={providerDraft}
-                      size="medium"
+                      size="md"
                       triggerClassName="w-full sm:w-75.25"
                       onDraftChange={updateSourceDraft}
                     />
@@ -1232,7 +1232,7 @@ function AddSourcePageContent({
           {sourceType === 'websiteCrawl' && !websiteReady && (
             <SourceSyncPolicyField
               draft={providerDraft}
-              size="medium"
+              size="md"
               triggerClassName="w-full sm:w-75.25"
               onDraftChange={updateSourceDraft}
             />

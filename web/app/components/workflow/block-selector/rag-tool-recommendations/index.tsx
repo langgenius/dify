@@ -105,7 +105,7 @@ export function RAGToolRecommendations({
               />
               <Button
                 variant="ghost"
-                size="medium"
+                size="md"
                 className="w-full justify-start ps-3 pe-2 text-start focus-visible:-outline-offset-2"
                 onClick={onLoadMore}
               >

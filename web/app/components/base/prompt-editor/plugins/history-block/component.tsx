@@ -1,5 +1,5 @@
 import type { RoleName } from '../../types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +12,27 @@ type HistoryBlockComponentProps = {
   nodeKey: string
   roleName?: RoleName
   onEditRole: () => void
+}
+
+function HistoryUpdates({
+  eventEmitter,
+  onUpdate,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onUpdate: (roleName: RoleName) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (typeof event === 'string') return
+
+    if (
+      event.type === UPDATE_HISTORY_EVENT_EMITTER &&
+      event.payload &&
+      typeof event.payload === 'object'
+    )
+      onUpdate(event.payload as RoleName)
+  })
+
+  return null
 }
 
 const HistoryBlockComponent = ({
@@ -27,22 +48,12 @@ const HistoryBlockComponent = ({
   const { eventEmitter } = useEventEmitterContextContext()
   const [localRoleName, setLocalRoleName] = useState<RoleName>(roleName)
 
-  eventEmitter?.useSubscription((event?: EventEmitterValue) => {
-    if (typeof event === 'string') return
-
-    if (
-      event?.type === UPDATE_HISTORY_EVENT_EMITTER &&
-      event.payload &&
-      typeof event.payload === 'object'
-    )
-      setLocalRoleName(event.payload as RoleName)
-  })
-
   return (
     <div
       className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent ps-1 pe-0.5 text-util-colors-pink-pink-700 hover:bg-util-colors-pink-pink-100 ${open ? 'bg-util-colors-pink-pink-100' : 'bg-util-colors-pink-pink-50'} ${isSelected && 'border-util-colors-pink-pink-400!'} `}
       ref={ref}
     >
+      {eventEmitter && <HistoryUpdates eventEmitter={eventEmitter} onUpdate={setLocalRoleName} />}
       <span
         aria-hidden
         className="me-1 i-custom-vender-solid-general-message-clock-circle h-3.5 w-3.5"

@@ -297,7 +297,7 @@ function AppListCatalogContent({
                     <span>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
                     <Button
                       loading={isFetchingNextPage}
-                      size="small"
+                      size="sm"
                       variant="secondary"
                       onClick={() => void onFetchNextPage()}
                     >

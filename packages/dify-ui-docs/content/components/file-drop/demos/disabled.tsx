@@ -25,7 +25,7 @@ export function FileDropDisabledDemo() {
           Upgrade to upload more documents.
         </p>
       </div>
-      <FileDropTrigger render={<Button size="small" />} aria-describedby={reasonId}>
+      <FileDropTrigger render={<Button size="sm" />} aria-describedby={reasonId}>
         Choose files
       </FileDropTrigger>
     </FileDrop>

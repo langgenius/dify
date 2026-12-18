@@ -15,6 +15,7 @@ type DrawerSwipeDirection = 'right' | 'left' | 'down' | 'up'
 type CompletedDrawerProps = {
   open: boolean
   onClose: () => void
+  onOpenChangeComplete?: (open: boolean) => void
   side?: DrawerSide
   panelClassName?: string
   panelContentClassName?: string
@@ -40,24 +41,24 @@ const DRAWER_POPUP_CLASS_NAME = [
 export function CompletedDrawer({
   open,
   onClose,
+  onOpenChangeComplete,
   side = 'right',
   children,
   panelClassName,
   panelContentClassName,
   modal = false,
 }: CompletedDrawerProps) {
-  if (!open) return null
-
   return (
     <Drawer
       open={open}
       modal={modal}
       swipeDirection={SIDE_TO_SWIPE_DIRECTION[side]}
-      disablePointerDismissal
+      disablePointerDismissal={!modal}
       onOpenChange={(nextOpen) => !nextOpen && onClose()}
+      onOpenChangeComplete={onOpenChangeComplete}
     >
       <DrawerPortal>
-        {modal && <DrawerBackdrop onClick={onClose} />}
+        {modal && <DrawerBackdrop />}
         <DrawerViewport className="pointer-events-none">
           <DrawerPopup
             aria-modal={modal ? 'true' : 'false'}

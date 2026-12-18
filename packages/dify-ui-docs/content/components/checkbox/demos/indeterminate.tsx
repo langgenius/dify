@@ -28,7 +28,7 @@ export function CheckboxIndeterminateDemo() {
         </FieldDescription>
       </Field>
       <Button
-        size="small"
+        size="sm"
         disabled={grant === 'mixed'}
         onClick={() => setGrant('mixed')}
         className="ms-6"

@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "值不能為空",
   "errorMsg.authRequired": "請先授權",
   "errorMsg.configureModel": "請配置模型",
+  "errorMsg.configureTestRunConnection": "請設定測試執行連線。",
   "errorMsg.duplicateOutputVariable": "輸出節點變數「{{variable}}」重複。輸出節點變數名稱必須唯一。",
   "errorMsg.endUserAuthWithTrigger": "包含觸發器的工作流程不支援應用程式使用者授權。",
   "errorMsg.fieldRequired": "{{field}} 不能為空",

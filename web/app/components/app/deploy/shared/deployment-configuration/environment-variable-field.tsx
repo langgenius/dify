@@ -194,7 +194,7 @@ export const EnvironmentVariableField = memo(
               aria-label={t(($) => $['deployDrawer.envVarSource.ariaLabel'], {
                 key: slot.key,
               })}
-              size="small"
+              size="sm"
               className="h-7 w-auto max-w-48 shrink-0 border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg"
             >
               <SelectValue>{sourceLabel}</SelectValue>

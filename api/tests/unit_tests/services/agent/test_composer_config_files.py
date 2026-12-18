@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
+from extensions.application_services.agent import build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from models.agent import (
     Agent,
@@ -62,6 +63,7 @@ class AssetTargetArgs(TypedDict, closed=True):
 def assets(sqlite_session_factory: sessionmaker[Session]) -> AgentConfigService:
     """Build the real asset service over the same database as Composer."""
     return AgentConfigService(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         configs=AgentConfigRepository(session_factory=sqlite_session_factory),
         files=FileGrantRepository(session_factory=sqlite_session_factory),
     )

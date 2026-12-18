@@ -100,7 +100,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                 />
                 <Button
                   variant="primary"
-                  size="small"
+                  size="sm"
                   disabled={!url}
                   onClick={() => handleSaveLink(url)}
                 >
@@ -127,7 +127,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                 <div className="mx-1 h-3.5 w-px bg-divider-regular"></div>
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="me-0.5 px-2 text-text-tertiary"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -139,7 +139,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                 </Button>
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="px-2 text-text-tertiary"
                   onClick={handleUnlink}
                 >

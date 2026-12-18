@@ -5,7 +5,12 @@ import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { Inputs } from '@/models/debug'
 import type { Annotation } from '@/models/log'
-import type { IOnDataMoreInfo, StreamCallbacks, StreamSender } from '@/service/event-stream'
+import type {
+  AgentThoughtEvent,
+  IOnDataMoreInfo,
+  StreamCallbacks,
+  StreamSender,
+} from '@/service/event-stream'
 import type { VisionFile } from '@/types/app'
 import type { FileResponse, ReasoningChunkResponse } from '@/types/workflow'
 import { findLast, findLastIndex, uniqBy } from 'es-toolkit/compat'
@@ -80,6 +85,7 @@ type SendCallback = {
     getAbortController: GetAbortController,
   ) => Promise<unknown>
   onConversationComplete?: (conversationId: string, workflowRunId?: string) => void
+  onAnswerComplete?: (conversationId: string, tree: ChatItemInTree[]) => Promise<void>
   onUnhandledEvent?: StreamCallbacks['onUnhandledEvent']
   onSendSettled?: (hasError?: boolean) => void
   onNotifyError?: StreamCallbacks['onNotifyError']
@@ -273,23 +279,18 @@ function mergeMessageEndFiles(
 /** Normalize SSE file IDs before a thought enters the display state. */
 function mergeStreamingThought(
   currentThought: ThoughtItem | undefined,
-  nextThought: ThoughtItem,
+  nextThought: AgentThoughtEvent,
 ): ThoughtItem {
   // SSE uses message_files for IDs; history uses files, and the UI keeps resolved objects.
-  const streamedFiles: (string | FileEntity)[] = nextThought.message_files ?? []
+  const streamedFileIds = (nextThought.message_files ?? []).filter(
+    (file): file is string => typeof file === 'string',
+  )
   return {
     ...nextThought,
     files: Array.from(
-      new Set([
-        ...(currentThought?.files ?? []),
-        ...(nextThought.files ?? []),
-        ...streamedFiles.filter((file): file is string => typeof file === 'string'),
-      ]),
+      new Set([...(currentThought?.files ?? []), ...(nextThought.files ?? []), ...streamedFileIds]),
     ),
-    message_files: mergeStreamingFiles([
-      ...(currentThought?.message_files ?? []),
-      ...streamedFiles.filter((file): file is FileEntity => typeof file !== 'string'),
-    ]),
+    message_files: currentThought?.message_files ?? [],
   }
 }
 
@@ -297,7 +298,7 @@ function mergeStreamingThought(
 // calls that thought is not always the last one, so it is looked up by id from the end.
 function upsertStreamingThought(
   responseItem: ChatItemInTree,
-  thought: ThoughtItem,
+  thought: AgentThoughtEvent,
   isNewAgent: boolean | undefined,
 ) {
   const thoughts = responseItem.agent_thoughts ?? (responseItem.agent_thoughts = [])
@@ -454,13 +455,15 @@ function abortWorkflowEventsRequest(abortController: AbortController | null) {
   abortController?.abort(new DOMException('The user aborted a request.', 'AbortError'))
 }
 
+const emptyChatTree: ChatItemInTree[] = []
+
 export const useChat = (
   config?: ChatConfig,
   formSettings?: {
     inputs: Inputs
     inputsForm: InputForm[]
   },
-  prevChatTree?: ChatItemInTree[],
+  history?: ChatItemInTree[],
   stopChat?: (taskId: string) => void | Promise<unknown>,
   clearChatList?: boolean,
   clearChatListCallback?: (state: boolean) => void,
@@ -506,8 +509,14 @@ export const useChat = (
   const params = useParams<{ appId?: string; token?: string }>()
   const pathname = usePathname()
 
-  const [chatTree, setChatTree] = useState<ChatItemInTree[]>(prevChatTree || [])
-  const chatTreeRef = useRef<ChatItemInTree[]>(chatTree)
+  const prevChatTree = history?.length ? history : emptyChatTree
+  const [localChatTree, setLocalChatTree] = useState<ChatItemInTree[]>()
+  const chatTree = localChatTree ?? prevChatTree
+  const chatTreeRef = useRef<ChatItemInTree[] | undefined>(undefined)
+  const setChatTree = useCallback((tree: ChatItemInTree[]) => {
+    chatTreeRef.current = tree
+    setLocalChatTree(tree)
+  }, [])
   const [targetMessageId, setTargetMessageId] = useState<string>()
   const threadMessages = useMemo(
     () => getThreadMessages(chatTree, targetMessageId),
@@ -586,7 +595,7 @@ export const useChat = (
   /** Find the target node by bfs and then operate on it */
   const produceChatTreeNode = useCallback(
     (targetId: string, operation: (node: ChatItemInTree) => void) => {
-      return produce(chatTreeRef.current, (draft) => {
+      return produce(chatTreeRef.current ?? prevChatTree, (draft) => {
         const queue: ChatItemInTree[] = [...draft]
         while (queue.length > 0) {
           const current = queue.shift()!
@@ -598,7 +607,7 @@ export const useChat = (
         }
       })
     },
-    [],
+    [prevChatTree],
   )
 
   type UpdateChatTreeNode = {
@@ -618,9 +627,8 @@ export const useChat = (
         }
       })
       setChatTree(nextState)
-      chatTreeRef.current = nextState
     },
-    [produceChatTreeNode],
+    [produceChatTreeNode, setChatTree],
   )
 
   const handleResponding = useCallback((isResponding: boolean) => {
@@ -865,7 +873,7 @@ export const useChat = (
       setSuggestedQuestions([])
       cb?.()
     },
-    [stopLocalResponse],
+    [setChatTree, stopLocalResponse],
   )
 
   const createAudioPlayerManager = useCallback(() => {
@@ -904,6 +912,7 @@ export const useChat = (
       {
         onGetSuggestedQuestions,
         onConversationComplete,
+        onAnswerComplete,
         onSendSettled,
         onNotifyError,
         isPublicAPI,
@@ -974,6 +983,9 @@ export const useChat = (
 
           try {
             if (hasError) return
+
+            if (onAnswerComplete && chatTreeRef.current)
+              await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
 
             if (onConversationComplete)
               onConversationComplete(conversationIdRef.current, workflowRunId)
@@ -1296,9 +1308,8 @@ export const useChat = (
         })
       }
       setChatTree(nextState)
-      chatTreeRef.current = nextState
     },
-    [chatTree, produceChatTreeNode],
+    [chatTree, produceChatTreeNode, setChatTree],
   )
 
   const handleSend = useCallback(
@@ -1314,6 +1325,7 @@ export const useChat = (
         onGetConversationMessages,
         onGetSuggestedQuestions,
         onConversationComplete,
+        onAnswerComplete,
         onUnhandledEvent,
         onSendSettled,
         onNotifyError,
@@ -1596,6 +1608,8 @@ export const useChat = (
               })
             }
 
+            if (!hasError && onAnswerComplete && chatTreeRef.current)
+              await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
             notifyConversationComplete(completedWorkflowRunId)
 
             if (
@@ -2014,7 +2028,7 @@ export const useChat = (
       handleResponding,
       formatTime,
       createAudioPlayerManager,
-      formSettings,
+      formSettings?.inputsForm,
       options.isNewAgent,
       ensureWorkflowEventsSubscription,
       markWorkflowEventsPending,
@@ -2085,12 +2099,14 @@ export const useChat = (
     [chatList, updateChatTreeNode],
   )
 
-  const syncChatTree = useCallback((nextTree: ChatItemInTree[]) => {
-    if (isRespondingRef.current) return false
-    chatTreeRef.current = nextTree
-    setChatTree(nextTree)
-    return true
-  }, [])
+  const syncChatTree = useCallback(
+    (nextTree: ChatItemInTree[]) => {
+      if (isRespondingRef.current) return false
+      setChatTree(nextTree)
+      return true
+    },
+    [setChatTree],
+  )
 
   const handleSwitchSibling = useCallback(
     (siblingMessageId: string, callbacks: SendCallback) => {
@@ -2111,7 +2127,7 @@ export const useChat = (
         return undefined
       }
 
-      const targetMessage = findMessageInTree(chatTreeRef.current, siblingMessageId)
+      const targetMessage = findMessageInTree(chatTreeRef.current ?? prevChatTree, siblingMessageId)
       if (
         targetMessage?.workflow_run_id &&
         targetMessage.humanInputFormDataList &&
@@ -2120,7 +2136,7 @@ export const useChat = (
         handleResume(targetMessage.id, targetMessage.workflow_run_id, callbacks)
       }
     },
-    [setTargetMessageId, handleResume],
+    [setTargetMessageId, handleResume, prevChatTree],
   )
 
   useEffect(() => {
@@ -2130,6 +2146,7 @@ export const useChat = (
 
   return {
     chatList,
+    isFollowingHistory: localChatTree === undefined && targetMessageId === undefined,
     setTargetMessageId,
     isResponding,
     setIsResponding,

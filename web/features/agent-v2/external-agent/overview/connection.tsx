@@ -28,7 +28,7 @@ export type ExternalAgentConnectionProps = {
 export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
   const { overview } = props
   const { t, i18n } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const viewDocs = t(($) => $['userProfile.helpCenter'], { ns: 'common' })
   const canManage = useAtomValue(isCurrentWorkspaceManagerAtom)
   const canEditConnection = canManage && !props.readOnly

@@ -56,7 +56,7 @@ const InputsFormNode = ({ collapsed, setCollapsed }: Props) => {
           {collapsed && (
             <Button
               className="text-text-tertiary uppercase"
-              size="small"
+              size="sm"
               variant="ghost"
               onClick={() => setCollapsed(false)}
             >
@@ -66,7 +66,7 @@ const InputsFormNode = ({ collapsed, setCollapsed }: Props) => {
           {!collapsed && currentConversationId && (
             <Button
               className="text-text-tertiary uppercase"
-              size="small"
+              size="sm"
               variant="ghost"
               onClick={() => setCollapsed(true)}
             >

@@ -54,7 +54,7 @@
   "connections.setup.required_other": "需要建立全部 {{count}} 個連接。",
   "connections.setup.selectConnection": "選擇連接",
   "connections.setup.startUsingApp": "開始使用應用程式",
-  "connections.setup.title": "連接服務以開始對話",
+  "connections.setup.title": "連接服務以開始使用此應用程式",
   "generation.batchFailed.info": "{{num}} 次執行失敗",
   "generation.batchFailed.outputPlaceholder": "無輸出內容",
   "generation.batchFailed.retry": "重試",

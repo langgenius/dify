@@ -98,7 +98,7 @@ export default function WebAppConnectionSetup({
       />
       <Button
         variant="primary"
-        size="large"
+        size="lg"
         disabled={!state.canRun || state.isMutating}
         loading={
           state.status === 'loading' || state.preflight.status === 'checking' || state.isMutating

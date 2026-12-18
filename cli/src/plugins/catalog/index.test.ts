@@ -20,6 +20,7 @@ const LOGIN: Login = {
   workspaceId: null,
   tokenStorage: 'file',
   insecure: false,
+  deviceId: null,
 }
 let dir: string
 beforeEach(() => {

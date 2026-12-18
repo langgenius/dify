@@ -49,7 +49,7 @@ export function nonNullableVariantPropsContracts(
 ) {
   expectTypeOf<SampleProps['size']>().toEqualTypeOf<'small' | 'large' | undefined>()
   expectTypeOf<SampleProps['disabled']>().toEqualTypeOf<boolean | undefined>()
-  expectTypeOf<ButtonProps['size']>().toEqualTypeOf<'small' | 'medium' | 'large' | undefined>()
+  expectTypeOf<ButtonProps['size']>().toEqualTypeOf<'sm' | 'md' | 'lg' | undefined>()
   expectTypeOf<ButtonProps['tone']>().toEqualTypeOf<'default' | 'destructive' | undefined>()
   expectTypeOf<IconButtonProps['size']>().toEqualTypeOf<
     'xs' | 'sm' | 'md' | 'lg' | 'xl' | undefined
@@ -59,8 +59,8 @@ export function nonNullableVariantPropsContracts(
   >()
   expectTypeOf<KbdProps['color']>().toEqualTypeOf<'gray' | 'white' | undefined>()
   expectTypeOf<KbdProps['disabled']>().toEqualTypeOf<boolean | undefined>()
-  expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<'medium' | 'large' | undefined>()
-  expectTypeOf<TextareaProps['size']>().toEqualTypeOf<'small' | 'medium' | 'large' | undefined>()
+  expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<'md' | 'lg' | undefined>()
+  expectTypeOf<TextareaProps['size']>().toEqualTypeOf<'sm' | 'md' | 'lg' | undefined>()
 
   const validSample: SampleProps = { size: undefined, disabled: true }
   const validBooleanUndefinedSample: SampleProps = { disabled: undefined }

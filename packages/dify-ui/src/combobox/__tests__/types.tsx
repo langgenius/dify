@@ -49,7 +49,7 @@ export function comboboxActionsTypeContract() {
   return <Combobox actionsRef={actionsRef} />
 }
 
-export function comboboxVariantTypeContracts(optionalSize?: 'small' | 'medium' | 'large') {
+export function comboboxVariantTypeContracts(optionalSize?: 'sm' | 'md' | 'lg') {
   const validSizes = (
     <React.Fragment>
       <ComboboxInputGroup size={undefined} />

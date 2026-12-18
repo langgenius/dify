@@ -46,7 +46,7 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
       closeOnClick={false}
       className={buttonVariants({
         variant: 'ghost',
-        size: 'medium',
+        size: 'md',
         className:
           'w-[calc(100%-8px)] justify-start px-2 data-highlighted:bg-components-button-ghost-bg-hover',
       })}

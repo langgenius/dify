@@ -426,6 +426,12 @@ describe('useFormState', () => {
         await result.current.handleSave()
       })
 
+      expect(configWithWeights.weights?.vector_setting).toEqual({
+        vector_weight: 0.7,
+        embedding_provider_name: '',
+        embedding_model_name: '',
+      })
+
       // Verify that weights were included and embedding model info was added
       expect(updateDatasetSetting).toHaveBeenCalledWith({
         params: { dataset_id: 'dataset-1' },

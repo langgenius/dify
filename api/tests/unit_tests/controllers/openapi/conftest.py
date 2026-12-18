@@ -3,26 +3,35 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from types import SimpleNamespace
-from typing import Protocol, runtime_checkable
+from typing import Final, Protocol, runtime_checkable
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.spec import EndpointSpec
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext
 from models import Account, App, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
+from tests.helpers.unit.controllers.openapi.auth._world import (
+    GRANT_ACCESS_SERVICES,
+    MOUNT,
+    admit_for_real,
+    openapi_verifier,
+    verifying_with,
+)
+
+# The bearer `admitted_bearer` seeds, fixed so tests that build their own Authorization header can name it.
+ADMITTED_TOKEN: Final = "dfoa_admitted"
 
 
 @runtime_checkable
@@ -50,8 +59,9 @@ def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
 
 
 @pytest.fixture
-def openapi_app() -> Flask:
+def openapi_app(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Flask:
     # the real factory: flask-restx wire behaviour (404 route suggestions) is app config
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
     app = create_flask_app_with_configs()
     app.config["TESTING"] = True
     app.register_blueprint(openapi_bp)
@@ -80,6 +90,7 @@ class AdmittedWorld:
 def admitted_bearer(
     openapi_app: Flask,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> AdmittedWorld:
@@ -88,9 +99,9 @@ def admitted_bearer(
     `@endpoint` stacks `@accepts` *inside* the guard, so a 422 is only observable
     on the wire once auth has passed. Everything here is world — one owner account
     in one workspace owning one API-enabled app — plus the two process seams the
-    router already treats as pluggable: the bound authenticator, and the
-    flask-login mount, which needs a real Flask login manager it has no reason to
-    carry here.
+    router already treats as pluggable: the shared bearer check, pointed at a real
+    device token row, and the flask-login mount, which needs a real Flask login
+    manager it has no reason to carry here.
     """
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, RBAC_ENABLED=False)
 
@@ -127,7 +138,7 @@ def admitted_bearer(
     )
     sqlite_session.commit()
 
-    token = AuthContext(
+    auth = AuthContext(
         subject_email=account.email,
         subject_issuer="dify:account",
         account_id=uuid.UUID(account_id),
@@ -136,18 +147,15 @@ def admitted_bearer(
         token_type=TokenType.OAUTH_ACCOUNT,
         expires_at=None,
     )
-    monkeypatch.setattr(
-        "controllers.openapi.auth.router.get_authenticator",
-        lambda: SimpleNamespace(authenticate=lambda _token: token),
-    )
-    monkeypatch.setattr("controllers.openapi.auth.pipelines._mount_flask_login", lambda _user: None)
+    token = admit_for_real(monkeypatch, sqlite_session_factory, auth, token=ADMITTED_TOKEN)
+    monkeypatch.setattr(MOUNT, lambda _user: None)
 
     return AdmittedWorld(
         client=openapi_app.test_client(),
         workspace_id=workspace_id,
         app_id=app_id,
         member_id=str(uuid.uuid4()),
-        headers={"Authorization": "Bearer dfoa_admitted", CATALOG_HEADER: catalog_for(openapi_app)[1]},
+        headers={"Authorization": f"Bearer {token}", CATALOG_HEADER: catalog_for(openapi_app)[1]},
     )
 
 

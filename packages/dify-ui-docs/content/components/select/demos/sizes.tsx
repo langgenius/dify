@@ -20,9 +20,9 @@ const logLevels = [
 ]
 
 const sizes = [
-  { size: 'small', label: 'Small', defaultValue: 'warning' },
-  { size: 'medium', label: 'Medium', defaultValue: 'info' },
-  { size: 'large', label: 'Large', defaultValue: 'debug' },
+  { size: 'sm', label: 'Small', defaultValue: 'warning' },
+  { size: 'md', label: 'Medium', defaultValue: 'info' },
+  { size: 'lg', label: 'Large', defaultValue: 'debug' },
 ] as const
 
 export function SelectSizesDemo() {

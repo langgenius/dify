@@ -60,7 +60,7 @@ export const ChecklistPluginGroup = memo(({ items }: { items: ChecklistItem[] })
           render={
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={handleInstallAll}
               disabled={dependencies.length === 0}
             />

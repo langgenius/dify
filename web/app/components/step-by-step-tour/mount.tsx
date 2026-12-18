@@ -826,7 +826,7 @@ function SkipRecoveryPrompt({
               <div className="flex h-12 items-end justify-end pt-4">
                 <PopoverClose
                   ref={dismissRef}
-                  render={<Button variant="primary" size="medium" className="w-20" />}
+                  render={<Button variant="primary" size="md" className="w-20" />}
                 >
                   {dismissLabel}
                 </PopoverClose>
