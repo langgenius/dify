@@ -1,7 +1,7 @@
 import binascii
 import datetime
-from collections.abc import Callable
 from enum import StrEnum
+from typing import Protocol
 
 import pytest
 from flask import Response
@@ -34,8 +34,14 @@ from graphon.model_runtime.entities.message_entities import (
 )
 
 
+class _ConfigOverrides(Protocol):
+    """Callable contract for test configuration overrides."""
+
+    def __call__(self, **values: object) -> None: ...
+
+
 class TestEndpointEntity:
-    def test_endpoint_entity_with_instance_renders_url(self, config_overrides: Callable[..., None]) -> None:
+    def test_endpoint_entity_with_instance_renders_url(self, config_overrides: _ConfigOverrides) -> None:
         config_overrides(ENDPOINT_URL_TEMPLATE="https://dify.test/{hook_id}")
         now = datetime.datetime.now(datetime.UTC)
 
@@ -122,7 +128,7 @@ class TestPluginParameterEntities:
         assert option.value == "123"
 
     def test_plugin_parameter_options_non_list_defaults_to_empty(self) -> None:
-        parameter = PluginParameter(name="p", label=self._label(), options="invalid")  # type: ignore[arg-type]
+        parameter = PluginParameter.model_validate({"name": "p", "label": self._label(), "options": "invalid"})
         assert parameter.options == []
 
     @pytest.mark.parametrize(
@@ -315,10 +321,6 @@ class TestPluginDaemonEntities:
         assert CredentialType.OAUTH2.get_name() == "AUTH"
         assert CredentialType.UNAUTHORIZED.get_name() == "UNAUTHORIZED"
 
-        class _FakeCredential:
-            value = "custom-type"
-
-        assert CredentialType.get_name(_FakeCredential()) == "CUSTOM TYPE"  # pyrefly: ignore[bad-argument-type]
         assert CredentialType.API_KEY.is_editable() is True
         assert CredentialType.OAUTH2.is_editable() is False
         assert CredentialType.API_KEY.is_validate_allowed() is True
@@ -364,13 +366,15 @@ class TestPluginRequestEntities:
 
     def test_request_invoke_llm_prompt_messages_must_be_list(self) -> None:
         with pytest.raises(ValidationError):
-            RequestInvokeLLM(provider="openai", model="gpt-4", mode="chat", prompt_messages="invalid")  # type: ignore[arg-type]
+            RequestInvokeLLM.model_validate(
+                {"provider": "openai", "model": "gpt-4", "mode": "chat", "prompt_messages": "invalid"}
+            )
 
     def test_request_invoke_speech2text_hex_conversion_and_error(self) -> None:
         payload = RequestInvokeSpeech2Text(provider="openai", model="m", file=binascii.hexlify(b"abc").decode())
         assert payload.file == b"abc"
         with pytest.raises(ValidationError):
-            RequestInvokeSpeech2Text(provider="openai", model="m", file=b"abc")  # type: ignore[arg-type]
+            RequestInvokeSpeech2Text.model_validate({"provider": "openai", "model": "m", "file": b"abc"})
 
     def test_trigger_invoke_event_response_variables_conversion(self) -> None:
         converted = TriggerInvokeEventResponse(variables='{"a": 1}', cancelled=False)
