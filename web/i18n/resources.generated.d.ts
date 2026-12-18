@@ -4523,7 +4523,7 @@ export default interface Resources {
     'appRetention.confirm': 'Confirm selection'
     'appRetention.deadline': 'If you don’t confirm by {{date}}, your {{limit}} most recently used apps (including agents) will stay active. All other apps will be disabled.'
     'appRetention.dialogDescription': 'Your workspace can keep up to {{limit}} active apps (including agents).'
-    'appRetention.noticeDescription': 'Your {{limit}} most recently used apps stay active. You can change this selection once by {{date}}.'
+    'appRetention.noticeDescription': 'Your {{limit}} most recently used apps (including agents) stay active. You can change this selection once by {{date}}.'
     'appRetention.noticeTitle': 'Your paid plan ended on {{date}}'
     'appRetention.selection': '{{selected}} of {{limit}} selected'
     'appRetention.warning': 'You can confirm your selection only once'

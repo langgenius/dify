@@ -7,7 +7,7 @@
   "appRetention.confirm": "Confirmer la sélection",
   "appRetention.deadline": "Sans confirmation d’ici le {{date}}, les {{limit}} dernières applications que vous avez utilisées (agents compris) resteront actives. Toutes les autres seront désactivées.",
   "appRetention.dialogDescription": "Votre espace de travail peut garder jusqu’à {{limit}} applications actives (agents compris).",
-  "appRetention.noticeDescription": "Les {{limit}} dernières applications que vous avez utilisées restent actives. Vous pouvez modifier cette sélection une fois d’ici le {{date}}.",
+  "appRetention.noticeDescription": "Les {{limit}} dernières applications que vous avez utilisées (agents compris) restent actives. Vous pouvez modifier cette sélection une fois d’ici le {{date}}.",
   "appRetention.noticeTitle": "Votre forfait payant a pris fin le {{date}}",
   "appRetention.selection": "{{selected}} sur {{limit}} sélectionnées",
   "appRetention.warning": "Vous ne pouvez confirmer votre sélection qu’une seule fois",

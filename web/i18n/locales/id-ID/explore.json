@@ -7,7 +7,7 @@
   "appRetention.confirm": "Konfirmasi pilihan",
   "appRetention.deadline": "Jika Anda tidak mengonfirmasi paling lambat {{date}}, {{limit}} aplikasi yang terakhir Anda gunakan (termasuk agen) akan tetap aktif. Semua aplikasi lainnya akan dinonaktifkan.",
   "appRetention.dialogDescription": "Ruang kerja Anda dapat mempertahankan hingga {{limit}} aplikasi aktif (termasuk agen).",
-  "appRetention.noticeDescription": "{{limit}} aplikasi yang terakhir Anda gunakan akan tetap aktif. Anda dapat mengubah pilihan ini satu kali paling lambat {{date}}.",
+  "appRetention.noticeDescription": "{{limit}} aplikasi yang terakhir Anda gunakan (termasuk agen) akan tetap aktif. Anda dapat mengubah pilihan ini satu kali paling lambat {{date}}.",
   "appRetention.noticeTitle": "Paket berbayar Anda berakhir pada {{date}}",
   "appRetention.selection": "{{selected}} dari {{limit}} dipilih",
   "appRetention.warning": "Anda hanya dapat mengonfirmasi pilihan satu kali",

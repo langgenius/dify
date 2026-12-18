@@ -7,7 +7,7 @@
   "appRetention.confirm": "चयन की पुष्टि करें",
   "appRetention.deadline": "अगर आप {{date}} तक पुष्टि नहीं करते हैं, तो हाल ही में इस्तेमाल किए गए आपके {{limit}} ऐप (एजेंटों सहित) सक्रिय रहेंगे। बाकी सभी ऐप निष्क्रिय कर दिए जाएँगे।",
   "appRetention.dialogDescription": "आपके कार्यस्थान में अधिकतम {{limit}} ऐप (एजेंटों सहित) सक्रिय रह सकते हैं।",
-  "appRetention.noticeDescription": "हाल ही में इस्तेमाल किए गए आपके {{limit}} ऐप सक्रिय रहेंगे। आप {{date}} तक इस चयन को एक बार बदल सकते हैं।",
+  "appRetention.noticeDescription": "हाल ही में इस्तेमाल किए गए आपके {{limit}} ऐप (एजेंटों सहित) सक्रिय रहेंगे। आप {{date}} तक इस चयन को एक बार बदल सकते हैं।",
   "appRetention.noticeTitle": "आपका सशुल्क प्लान {{date}} को समाप्त हो गया",
   "appRetention.selection": "{{limit}} में से {{selected}} चुने गए",
   "appRetention.warning": "आप अपने चयन की पुष्टि केवल एक बार कर सकते हैं",

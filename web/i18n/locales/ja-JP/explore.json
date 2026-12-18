@@ -7,7 +7,7 @@
   "appRetention.confirm": "選択を確定",
   "appRetention.deadline": "{{date}}までに確定しない場合、最も最近使用したアプリ（エージェントを含む）{{limit}} 件が引き続き有効になります。それ以外のアプリは無効になります。",
   "appRetention.dialogDescription": "ワークスペースでは、アプリ（エージェントを含む）を最大 {{limit}} 件まで有効な状態で維持できます。",
-  "appRetention.noticeDescription": "最近使用したアプリのうち {{limit}} 件が引き続き有効になります。{{date}}までに一度だけ選択を変更できます。",
+  "appRetention.noticeDescription": "最近使用したアプリ（エージェントを含む）のうち {{limit}} 件が引き続き有効になります。{{date}}までに一度だけ選択を変更できます。",
   "appRetention.noticeTitle": "有料プランは{{date}}に終了しました",
   "appRetention.selection": "{{limit}} 件中 {{selected}} 件を選択",
   "appRetention.warning": "選択を確定できるのは一度だけです",

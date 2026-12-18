@@ -7,7 +7,7 @@
   "appRetention.confirm": "Auswahl bestätigen",
   "appRetention.deadline": "Wenn du deine Auswahl bis zum {{date}} nicht bestätigst, bleiben deine {{limit}} zuletzt verwendeten Apps (einschließlich Agenten) aktiv. Alle anderen Apps werden deaktiviert.",
   "appRetention.dialogDescription": "In deinem Workspace können bis zu {{limit}} Apps (einschließlich Agenten) aktiv bleiben.",
-  "appRetention.noticeDescription": "Deine {{limit}} zuletzt verwendeten Apps bleiben aktiv. Du kannst diese Auswahl bis zum {{date}} einmal ändern.",
+  "appRetention.noticeDescription": "Deine {{limit}} zuletzt verwendeten Apps (einschließlich Agenten) bleiben aktiv. Du kannst diese Auswahl bis zum {{date}} einmal ändern.",
   "appRetention.noticeTitle": "Dein kostenpflichtiger Tarif endete am {{date}}",
   "appRetention.selection": "{{selected}} von {{limit}} ausgewählt",
   "appRetention.warning": "Du kannst deine Auswahl nur einmal bestätigen",

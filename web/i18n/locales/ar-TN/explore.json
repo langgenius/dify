@@ -7,7 +7,7 @@
   "appRetention.confirm": "تأكيد الاختيار",
   "appRetention.deadline": "إذا لم تؤكد اختيارك بحلول {{date}}، فستظل أحدث {{limit}} تطبيقات استخدمتها (بما في ذلك الوكلاء) نشطة. ستُعطَّل جميع التطبيقات الأخرى.",
   "appRetention.dialogDescription": "يمكن لمساحة العمل الاحتفاظ بما يصل إلى {{limit}} تطبيقًا نشطًا (بما في ذلك الوكلاء).",
-  "appRetention.noticeDescription": "سيظل آخر {{limit}} تطبيقًا استخدمتها نشطًا. يمكنك تغيير هذا الاختيار مرة واحدة بحلول {{date}}.",
+  "appRetention.noticeDescription": "سيظل آخر {{limit}} تطبيقًا استخدمتها (بما في ذلك الوكلاء) نشطًا. يمكنك تغيير هذا الاختيار مرة واحدة بحلول {{date}}.",
   "appRetention.noticeTitle": "انتهت خطتك المدفوعة في {{date}}",
   "appRetention.selection": "تم اختيار {{selected}} من أصل {{limit}}",
   "appRetention.warning": "يمكنك تأكيد اختيارك مرة واحدة فقط",

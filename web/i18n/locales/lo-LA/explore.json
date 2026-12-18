@@ -7,7 +7,7 @@
   "appRetention.confirm": "ຢືນຢັນການເລືອກ",
   "appRetention.deadline": "ຖ້າທ່ານບໍ່ຢືນຢັນພາຍໃນ {{date}}, ແອັບ {{limit}} ອັນທີ່ທ່ານໃຊ້ຫຼ້າສຸດ (ລວມທັງເອເຈັນ) ຈະຍັງນຳໃຊ້ໄດ້. ແອັບອື່ນທັງໝົດຈະຖືກປິດໃຊ້ງານ.",
   "appRetention.dialogDescription": "ພື້ນທີ່ເຮັດວຽກຂອງທ່ານສາມາດເກັບແອັບທີ່ນຳໃຊ້ໄດ້ສູງສຸດ {{limit}} ອັນ (ລວມທັງເອເຈັນ).",
-  "appRetention.noticeDescription": "ແອັບ {{limit}} ອັນທີ່ທ່ານໃຊ້ຫຼ້າສຸດຈະຍັງນຳໃຊ້ໄດ້. ທ່ານສາມາດປ່ຽນການເລືອກໄດ້ໜຶ່ງຄັ້ງພາຍໃນ {{date}}.",
+  "appRetention.noticeDescription": "ແອັບ {{limit}} ອັນທີ່ທ່ານໃຊ້ຫຼ້າສຸດ (ລວມທັງເອເຈັນ) ຈະຍັງນຳໃຊ້ໄດ້. ທ່ານສາມາດປ່ຽນການເລືອກໄດ້ໜຶ່ງຄັ້ງພາຍໃນ {{date}}.",
   "appRetention.noticeTitle": "ແພັກເກດແບບເສຍຄ່າຂອງທ່ານສິ້ນສຸດລົງໃນວັນທີ {{date}}",
   "appRetention.selection": "ເລືອກແລ້ວ {{selected}} ຈາກ {{limit}}",
   "appRetention.warning": "ທ່ານສາມາດຢືນຢັນການເລືອກໄດ້ພຽງເທື່ອດຽວ",

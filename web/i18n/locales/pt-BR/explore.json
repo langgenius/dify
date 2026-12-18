@@ -7,7 +7,7 @@
   "appRetention.confirm": "Confirmar seleção",
   "appRetention.deadline": "Se você não confirmar até {{date}}, os {{limit}} aplicativos que você usou mais recentemente (incluindo agentes) continuarão ativos. Todos os outros serão desativados.",
   "appRetention.dialogDescription": "Seu espaço de trabalho pode manter até {{limit}} aplicativos ativos (incluindo agentes).",
-  "appRetention.noticeDescription": "Os {{limit}} aplicativos que você usou mais recentemente continuam ativos. Você pode alterar essa seleção uma vez até {{date}}.",
+  "appRetention.noticeDescription": "Os {{limit}} aplicativos que você usou mais recentemente (incluindo agentes) continuam ativos. Você pode alterar essa seleção uma vez até {{date}}.",
   "appRetention.noticeTitle": "Seu plano pago terminou em {{date}}",
   "appRetention.selection": "{{selected}} de {{limit}} selecionados",
   "appRetention.warning": "Você só pode confirmar sua seleção uma vez",

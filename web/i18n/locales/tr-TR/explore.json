@@ -7,7 +7,7 @@
   "appRetention.confirm": "Seçimi onayla",
   "appRetention.deadline": "{{date}} tarihine kadar onaylamazsan en son kullandığın {{limit}} uygulama (ajanlar dahil) etkin kalır. Diğer tüm uygulamalar devre dışı bırakılır.",
   "appRetention.dialogDescription": "Çalışma alanında en fazla {{limit}} uygulama (ajanlar dahil) etkin kalabilir.",
-  "appRetention.noticeDescription": "En son kullandığın {{limit}} uygulama etkin kalır. Bu seçimi {{date}} tarihine kadar bir kez değiştirebilirsin.",
+  "appRetention.noticeDescription": "En son kullandığın {{limit}} uygulama (ajanlar dahil) etkin kalır. Bu seçimi {{date}} tarihine kadar bir kez değiştirebilirsin.",
   "appRetention.noticeTitle": "Ücretli planın {{date}} tarihinde sona erdi",
   "appRetention.selection": "{{limit}} uygulamadan {{selected}} tanesi seçildi",
   "appRetention.warning": "Seçimini yalnızca bir kez onaylayabilirsin",

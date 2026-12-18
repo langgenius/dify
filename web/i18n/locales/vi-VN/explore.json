@@ -7,7 +7,7 @@
   "appRetention.confirm": "Xác nhận lựa chọn",
   "appRetention.deadline": "Nếu bạn không xác nhận trước hạn {{date}}, {{limit}} ứng dụng bạn dùng gần đây nhất (bao gồm cả tác nhân) sẽ tiếp tục hoạt động. Tất cả ứng dụng còn lại sẽ bị vô hiệu hóa.",
   "appRetention.dialogDescription": "Không gian làm việc của bạn có thể duy trì tối đa {{limit}} ứng dụng đang hoạt động (bao gồm cả tác nhân).",
-  "appRetention.noticeDescription": "{{limit}} ứng dụng bạn dùng gần đây nhất sẽ tiếp tục hoạt động. Bạn có thể thay đổi lựa chọn này một lần trước hạn {{date}}.",
+  "appRetention.noticeDescription": "{{limit}} ứng dụng bạn dùng gần đây nhất (bao gồm cả tác nhân) sẽ tiếp tục hoạt động. Bạn có thể thay đổi lựa chọn này một lần trước hạn {{date}}.",
   "appRetention.noticeTitle": "Gói trả phí của bạn đã kết thúc vào {{date}}",
   "appRetention.selection": "Đã chọn {{selected}} trên {{limit}}",
   "appRetention.warning": "Bạn chỉ có thể xác nhận lựa chọn một lần",

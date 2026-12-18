@@ -7,7 +7,7 @@
   "appRetention.confirm": "Confirmă selecția",
   "appRetention.deadline": "Dacă nu confirmi până la {{date}}, ultimele {{limit}} aplicații pe care le-ai folosit (inclusiv agenții) vor rămâne active. Toate celelalte aplicații vor fi dezactivate.",
   "appRetention.dialogDescription": "Spațiul tău de lucru poate păstra până la {{limit}} aplicații active (inclusiv agenții).",
-  "appRetention.noticeDescription": "Ultimele {{limit}} aplicații pe care le-ai folosit rămân active. Poți modifica selecția o singură dată până la {{date}}.",
+  "appRetention.noticeDescription": "Ultimele {{limit}} aplicații pe care le-ai folosit (inclusiv agenții) rămân active. Poți modifica selecția o singură dată până la {{date}}.",
   "appRetention.noticeTitle": "Planul tău plătit a expirat la {{date}}",
   "appRetention.selection": "{{selected}} din {{limit}} selectate",
   "appRetention.warning": "Poți confirma selecția o singură dată",
