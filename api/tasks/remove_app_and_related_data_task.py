@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Protocol
 
 import click
 import sqlalchemy as sa
@@ -204,13 +204,66 @@ class _AppCleanupRun:
                 self.first_error = error
 
 
+# ``Callable`` cannot require the keyword-only ``session_maker`` these steps take.
+class _DeleteMessages(Protocol):
+    """Delete one app's messages.
+
+    Preconditions: ``session_maker`` is bound. Postcondition: the app's message
+    rows are removed, or the call raises.
+    """
+
+    def __call__(self, tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None: ...
+
+
+class _DeleteOffload(Protocol):
+    """Delete draft-variable offload blobs and their metadata.
+
+    Preconditions: ``session_maker`` is bound. Postcondition: the returned count
+    is the number of offload records cleaned, or the call raises
+    ``_DraftVariableOffloadCleanupError`` for blobs that remain.
+    """
+
+    def __call__(self, file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int: ...
+
+
+class _ArchiveObjectStore(Protocol):
+    """List and delete archived workflow-run objects.
+
+    Preconditions: ``prefix`` and ``key`` are archive object keys. Postcondition:
+    ``list_objects`` returns the matching keys, and ``delete_object`` removes
+    that key or raises.
+    """
+
+    def list_objects(self, prefix: str) -> list[str]: ...
+
+    def delete_object(self, key: str) -> None: ...
+
+
+class _ObjectDeleter(Protocol):
+    """Delete one stored object by key.
+
+    Preconditions: ``key`` identifies an object. Postcondition: the object is
+    absent, or the call raises.
+    """
+
+    def delete(self, key: str) -> None: ...
+
+
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
-def remove_app_and_related_data_task(self, tenant_id: str, app_id: str, *, delete_messages: Any | None = None) -> None:
+def remove_app_and_related_data_task(
+    self,
+    tenant_id: str,
+    app_id: str,
+    *,
+    delete_messages: _DeleteMessages | None = None,
+) -> None:
     """Delete everything an already-deleted App owned.
 
     Precondition: the App row is committed deleted, so no later request can
     reach rows this task leaves behind. Cleanup starts only after the external
     invocation fence commits. If fencing fails, retry before any cleanup step.
+    ``delete_messages`` None means ``_delete_app_messages``. A caller passes a
+    replacement to delete messages through that callable instead.
     Postconditions: after fencing, every cleanup step whose retry evidence is
     intact is attempted, even after earlier failures. Cleanup failures cause
     a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
@@ -646,7 +699,17 @@ def _delete_app_workflow_archive_logs(tenant_id: str, app_id: str, *, session_ma
     )
 
 
-def _delete_archived_workflow_run_files(tenant_id: str, app_id: str, *, archive_storage: Any | None = None) -> None:
+def _delete_archived_workflow_run_files(
+    tenant_id: str,
+    app_id: str,
+    *,
+    archive_storage: _ArchiveObjectStore | None = None,
+) -> None:
+    """Delete archived workflow-run objects for one app.
+
+    ``archive_storage`` None means the configured archive client. A caller
+    passes a store to delete through that store instead.
+    """
     prefix = f"{tenant_id}/app_id={app_id}/"
     if archive_storage is None:
         try:
@@ -706,7 +769,7 @@ def _delete_conversation_variables(*, app_id: str):
         logger.info(click.style(f"Deleted conversation variables for app {app_id}", fg="green"))
 
 
-def _delete_app_messages(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
+def _delete_app_messages(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
     def del_message(session: Session, message_id: str):
         session.execute(
             delete(MessageFeedback)
@@ -824,7 +887,7 @@ def delete_draft_variables_batch(
     batch_size: int = 1000,
     *,
     session_maker: sessionmaker[Session],
-    delete_offload: Any | None = None,
+    delete_offload: _DeleteOffload | None = None,
 ) -> int:
     """
     Delete draft variables for an app in batches.
@@ -838,6 +901,7 @@ def delete_draft_variables_batch(
         app_id: The ID of the app whose draft variables should be deleted
         batch_size: Number of records to delete per batch
         session_maker: Bound maker for the short-lived sessions this batch opens.
+        delete_offload: Offload cleanup. Omit it to use ``_delete_draft_variable_offload_data``.
 
     Returns:
         Total number of records deleted
@@ -916,9 +980,12 @@ def _delete_draft_variable_offload_data(
     file_ids: list[str],
     *,
     session_maker: sessionmaker[Session],
-    object_storage: Any | None = None,
+    object_storage: _ObjectDeleter | None = None,
 ) -> int:
     """Delete exclusively owned draft-variable offload files and their metadata.
+
+    ``object_storage`` None means the process-wide storage client. A caller
+    passes a deleter to remove blobs through that client instead.
 
     ``DraftVariableSaver`` creates a fresh UploadFile for every offload record;
     no production path attaches those uploads to another owner. Keep both rows
@@ -1069,7 +1136,7 @@ def _delete_workflow_trigger_logs(tenant_id: str, app_id: str, *, session_maker:
 
 def _delete_records(
     query_sql: str,
-    params: dict[str, Any],
+    params: dict[str, str],
     delete_func: Callable[[Session, str], None],
     name: str,
     *,
