@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import {
   Sheet,
   SheetBody,
@@ -13,63 +12,43 @@ import {
   SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
 
-const groups = [
+const notifications = [
+  { title: 'Export finished', detail: 'quarterly-summary.csv is ready to download.', time: '2m' },
+  { title: 'New comment', detail: 'Mina replied to your note on the intro section.', time: '18m' },
+  { title: 'Storage almost full', detail: 'You have used 92% of your space.', time: '1h' },
+  { title: 'Invitation accepted', detail: 'Leo joined the Design workspace.', time: '3h' },
+  { title: 'Backup completed', detail: 'All 1,240 files were backed up.', time: 'Yesterday' },
   {
-    name: 'General',
-    shortcuts: [
-      { action: 'Search', keys: ['⌘', 'K'] },
-      { action: 'Open settings', keys: ['⌘', ','] },
-      { action: 'Toggle sidebar', keys: ['⌘', 'B'] },
-    ],
-  },
-  {
-    name: 'Editing',
-    shortcuts: [
-      { action: 'Undo', keys: ['⌘', 'Z'] },
-      { action: 'Redo', keys: ['⌘', '⇧', 'Z'] },
-      { action: 'Duplicate', keys: ['⌘', 'D'] },
-      { action: 'Delete', keys: ['⌫'] },
-    ],
-  },
-  {
-    name: 'Canvas',
-    shortcuts: [
-      { action: 'Zoom in', keys: ['⌘', '+'] },
-      { action: 'Zoom out', keys: ['⌘', '-'] },
-      { action: 'Fit to screen', keys: ['⇧', '1'] },
-      { action: 'Pan', keys: ['Space'] },
-    ],
+    title: 'Password changed',
+    detail: 'Your password was updated from a new device.',
+    time: 'Mon',
   },
 ]
 
 export function SheetHeroDemo() {
   return (
     <Sheet>
-      <SheetTrigger render={<Button />}>Keyboard shortcuts</SheetTrigger>
+      <SheetTrigger render={<Button />}>Notifications</SheetTrigger>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Keyboard shortcuts</SheetTitle>
-          <SheetDescription>Available anywhere in the editor.</SheetDescription>
+          <SheetTitle>Notifications</SheetTitle>
+          <SheetDescription>6 updates from the past week.</SheetDescription>
           <SheetHeaderCloseButton aria-label="Close" />
         </SheetHeader>
-        <SheetBody className="flex flex-col gap-5">
-          {groups.map((group) => (
-            <section key={group.name} className="flex flex-col gap-2">
-              <h3 className="system-xs-medium-uppercase text-text-tertiary">{group.name}</h3>
-              <ul className="flex flex-col gap-2 system-sm-regular text-text-secondary">
-                {group.shortcuts.map((shortcut) => (
-                  <li key={shortcut.action} className="flex items-center justify-between gap-4">
-                    {shortcut.action}
-                    <KbdGroup>
-                      {shortcut.keys.map((key) => (
-                        <Kbd key={key}>{key}</Kbd>
-                      ))}
-                    </KbdGroup>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+        <SheetBody>
+          <ul className="flex flex-col divide-y divide-divider-subtle">
+            {notifications.map((notification) => (
+              <li key={notification.title} className="flex gap-3 py-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p className="system-sm-medium text-text-primary">{notification.title}</p>
+                  <p className="system-xs-regular text-text-tertiary">{notification.detail}</p>
+                </div>
+                <span className="shrink-0 system-xs-regular text-text-quaternary">
+                  {notification.time}
+                </span>
+              </li>
+            ))}
+          </ul>
         </SheetBody>
         <SheetFooter>
           <SheetClose render={<Button />}>Done</SheetClose>
