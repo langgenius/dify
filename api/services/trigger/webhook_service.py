@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.wsgi import get_input_stream
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -185,7 +186,7 @@ class WebhookService:
                 - body: Request body (varies by content type; JSON parsing errors raise ValueError)
                 - files: Uploaded files (if any)
         """
-        cls._validate_content_length()
+        cls._validate_body_size()
 
         data = {
             "method": request.method,
@@ -248,13 +249,29 @@ class WebhookService:
         return result
 
     @classmethod
-    def _validate_content_length(cls) -> None:
-        """Validate request content length against maximum allowed size."""
+    def _validate_body_size(cls) -> None:
+        """Reject oversized bodies before parsing or storing files.
+
+        Cache a bounded read when the request has no declared body length so
+        the body remains available to the extractors.
+        """
+        max_body_size = dify_config.WEBHOOK_REQUEST_BODY_MAX_SIZE
+        request_limit = request.max_content_length
+        if request_limit is not None:
+            max_body_size = min(max_body_size, request_limit)
+
         content_length = request.content_length
-        if content_length and content_length > dify_config.WEBHOOK_REQUEST_BODY_MAX_SIZE:
+        if content_length is None:
+            # Allow one extra byte to distinguish overflow from a body exactly at the limit.
+            request.stream = get_input_stream(request.environ, max_content_length=max_body_size + 1)
+            if len(request.get_data(cache=True)) > max_body_size:
+                raise RequestEntityTooLarge(
+                    f"Webhook request too large: body exceeds maximum allowed size of {max_body_size} bytes"
+                )
+        elif content_length > max_body_size:
             raise RequestEntityTooLarge(
                 f"Webhook request too large: {content_length} bytes exceeds maximum allowed size "
-                f"of {dify_config.WEBHOOK_REQUEST_BODY_MAX_SIZE} bytes"
+                f"of {max_body_size} bytes"
             )
 
     @classmethod
