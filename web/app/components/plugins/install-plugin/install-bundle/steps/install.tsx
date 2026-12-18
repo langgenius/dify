@@ -4,7 +4,7 @@ import type { InstallBundleCompleteCallback } from '../index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import { memo, useCallback, useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCanInstallPluginFromMarketplace } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useInstallOrUpdate, usePluginTaskList } from '@/service/use-plugins'
@@ -57,13 +57,13 @@ const Install = ({
 
   const { check, stop } = checkTaskStatus()
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     stop()
     onCancel()
-  }, [onCancel, stop])
+  }
 
   const { invalidatePluginTasks } = usePluginTaskList()
-  const getSelectedVersionInfo = useCallback(() => {
+  const getSelectedVersionInfo = () => {
     return selectedPlugins.map((plugin) => {
       const pluginDetail = installedInfo?.[getPluginKey(plugin)]
       return {
@@ -72,7 +72,7 @@ const Install = ({
         toInstallVersion: plugin.version,
       }
     })
-  }, [installedInfo, selectedPlugins])
+  }
 
   // Install from marketplace and github
   const { mutate: installOrUpdate, isPending: isInstalling } = useInstallOrUpdate({

@@ -4,14 +4,14 @@ import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { getNodeInfoById } from './variable/utils'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isGlobalVar,
   isRagVariableVar,
   isSystemVar,
-} from './variable/utils'
+} from './variable/var-prefix'
 import VariableLabelInSelect from './variable/variable-label/variable-label-in-select'
 
 type VariableTagProps = {

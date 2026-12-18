@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  Dialog,
   DialogContent,
   DialogHeader,
   DialogHeaderCloseButton,
@@ -70,38 +69,25 @@ function LocalTextFilePreviewBody({ file }: { file: File }) {
   )
 }
 
-export function LocalFilePreview({
-  file,
-  onOpenChange,
-  open,
-}: {
-  file?: File
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
-  return (
-    <Dialog open={open && Boolean(file)} onOpenChange={onOpenChange}>
-      {file &&
-        (documentUploadFileExtension(file.name) === 'pdf' ? (
-          // The preview content owns the object URL for the lifetime of its mounted popup.
-          <FilePreviewContent
-            kind="pdf"
-            file={{
-              id: file.name,
-              name: file.name,
-              originalFile: file,
-              size: file.size,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: TransferMethod.local_file,
-              supportFileType: 'document',
-            }}
-          />
-        ) : (
-          <DialogContent className="h-180 max-h-[80dvh] w-240 overflow-hidden">
-            <LocalTextFilePreviewBody file={file} />
-          </DialogContent>
-        ))}
-    </Dialog>
+export function LocalFilePreviewContent({ file }: { file: File }) {
+  return documentUploadFileExtension(file.name) === 'pdf' ? (
+    // The preview content owns the object URL for the lifetime of its mounted popup.
+    <FilePreviewContent
+      kind="pdf"
+      file={{
+        id: file.name,
+        name: file.name,
+        originalFile: file,
+        size: file.size,
+        type: 'application/pdf',
+        progress: 100,
+        transferMethod: TransferMethod.local_file,
+        supportFileType: 'document',
+      }}
+    />
+  ) : (
+    <DialogContent className="h-180 max-h-[80dvh] w-240 overflow-hidden">
+      <LocalTextFilePreviewBody file={file} />
+    </DialogContent>
   )
 }
