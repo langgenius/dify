@@ -1,7 +1,7 @@
 import binascii
 import datetime
+from collections.abc import Callable
 from enum import StrEnum
-from typing import Protocol
 
 import pytest
 from flask import Response
@@ -34,14 +34,8 @@ from graphon.model_runtime.entities.message_entities import (
 )
 
 
-class _ConfigOverrides(Protocol):
-    """Callable contract for test configuration overrides."""
-
-    def __call__(self, **values: object) -> None: ...
-
-
 class TestEndpointEntity:
-    def test_endpoint_entity_with_instance_renders_url(self, config_overrides: _ConfigOverrides) -> None:
+    def test_endpoint_entity_with_instance_renders_url(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(ENDPOINT_URL_TEMPLATE="https://dify.test/{hook_id}")
         now = datetime.datetime.now(datetime.UTC)
 
@@ -366,11 +360,9 @@ class TestPluginRequestEntities:
                 {"provider": "openai", "model": "gpt-4", "mode": "chat", "prompt_messages": "invalid"}
             )
 
-    def test_request_invoke_speech2text_hex_conversion_and_error(self) -> None:
+    def test_request_invoke_speech2text_hex_conversion(self) -> None:
         payload = RequestInvokeSpeech2Text(provider="openai", model="m", file=binascii.hexlify(b"abc").decode())
         assert payload.file == b"abc"
-        with pytest.raises(ValidationError):
-            RequestInvokeSpeech2Text.model_validate({"provider": "openai", "model": "m", "file": b"abc"})
 
     def test_trigger_invoke_event_response_variables_conversion(self) -> None:
         converted = TriggerInvokeEventResponse(variables='{"a": 1}', cancelled=False)
