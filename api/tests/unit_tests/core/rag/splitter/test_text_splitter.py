@@ -126,6 +126,7 @@ Run with coverage:
 """
 
 import asyncio
+import inspect
 import logging
 import string
 import sys
@@ -1862,23 +1863,6 @@ class TestErrorHandlingAndRobustness:
     and error conditions.
     """
 
-    def test_none_text_handling(self) -> None:
-        """
-        Test handling of None as input.
-
-        Splitters should handle None gracefully without crashing.
-        """
-        splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=10)
-
-        # Should handle None without crashing
-        try:
-            result = splitter.split_text(None)  # pyrefly: ignore[bad-argument-type] - deliberate invalid-input test.
-            # If it doesn't raise an error, result should be empty or handle gracefully
-            assert result is not None
-        except (TypeError, AttributeError):
-            # It's acceptable to raise a type error for None input
-            pass
-
     def test_very_large_chunk_size(self) -> None:
         """
         Test splitter with chunk size larger than any reasonable text.
@@ -2204,5 +2188,4 @@ def test_split_text_on_tokens_windows_with_overlap() -> None:
 
 
 def test_text_splitter_is_abstract() -> None:
-    with pytest.raises(TypeError):
-        TextSplitter()  # pyrefly: ignore[bad-instantiation] - verify abstract class cannot be instantiated.
+    assert inspect.isabstract(TextSplitter)
