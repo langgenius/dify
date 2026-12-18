@@ -74,19 +74,24 @@ def change_during_audio_parse(
     app: Flask, monkeypatch: pytest.MonkeyPatch, operation: str, change: Callable[[], None]
 ) -> None:
     """Commit one independent change between initial admission and application dispatch."""
-    method = "get_data" if operation == "text-to-audio" else "_load_form_data"
-    original = getattr(app.request_class, method)
-    changed = False
 
-    def on_read(self, *args, **kwargs):
-        nonlocal changed
-        value = original(self, *args, **kwargs)
-        if not changed:
-            changed = True
-            change()
-        return value
+    def after_read[**P, R](original: Callable[P, R]) -> Callable[P, R]:
+        changed = False
 
-    monkeypatch.setattr(app.request_class, method, on_read)
+        def on_read(*args: P.args, **kwargs: P.kwargs) -> R:
+            nonlocal changed
+            value = original(*args, **kwargs)
+            if not changed:
+                changed = True
+                change()
+            return value
+
+        return on_read
+
+    if operation == "text-to-audio":
+        monkeypatch.setattr(app.request_class, "get_data", after_read(app.request_class.get_data))
+    else:
+        monkeypatch.setattr(app.request_class, "_load_form_data", after_read(app.request_class._load_form_data))
 
 
 def checked_audio_stream(engine: Engine) -> Iterator[bytes]:

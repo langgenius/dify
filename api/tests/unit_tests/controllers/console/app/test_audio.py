@@ -4,8 +4,8 @@ import io
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from enum import StrEnum
 from http import HTTPStatus
-from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -72,7 +72,10 @@ def _agent(harness: Harness, scope: AgentScope = AgentScope.WORKFLOW_ONLY) -> Ag
     )
 
 
-type _RunPermission = Literal["granted", "denied", "revoked"]
+class _RunPermission(StrEnum):
+    GRANTED = "granted"
+    DENIED = "denied"
+    REVOKED = "revoked"
 
 
 def _record_access(
@@ -80,13 +83,13 @@ def _record_access(
 ) -> list[tuple[str, str]]:
     """Record each decision and optionally revoke the grant during request parsing."""
     calls: list[tuple[str, str]] = []
-    allowed = permission != "denied"
+    allowed = permission != _RunPermission.DENIED
 
     def revoke() -> None:
         nonlocal allowed
         allowed = False
 
-    if permission == "revoked":
+    if permission == _RunPermission.REVOKED:
         change_during_audio_parse(client.application, monkeypatch, endpoint, revoke)
 
     def check(tenant_id: str, account_id: str, *, scene: str, resource_id: str, resource_type: str) -> bool:
@@ -104,7 +107,7 @@ def _record_access(
     ("scope", "exists"),
     [(AgentScope.ROSTER, True), (AgentScope.WORKFLOW_ONLY, True), (AgentScope.WORKFLOW_ONLY, False)],
 )
-@pytest.mark.parametrize("permission", ["granted", "denied", "revoked"])
+@pytest.mark.parametrize("permission", list(_RunPermission))
 @pytest.mark.parametrize("endpoint", ["audio-to-text", "text-to-audio"])
 # spec: agent-v2-authoring/ee-agent-speech-input-rejects-unauthorized-callers-without-provisioning
 # spec: agent-v2-authoring/ee-revoked-run-permission-blocks-agent-audio
@@ -150,7 +153,7 @@ def test_agent_audio_checks_agent_before_runtime_lookup(
                 path, headers=harness.headers, json={"text": "test", "voice": "echo"}, buffered=True
             )
     assert set(calls) == {(RBACPermission.AGENT_TEST_AND_RUN, str(AGENT_ID))}
-    allowed = permission == "granted"
+    allowed = permission == _RunPermission.GRANTED
     assert response.status_code == (403 if not allowed else 200 if exists else 404), response.data
     assert persistence_events == []
     assert bool(audio_runtime.resolutions) == (allowed and exists)
@@ -546,8 +549,9 @@ class TestConsoleAudioSessionBoundary:
 
             return call
 
-        for operation in ("speech_to_text", "text_to_speech", "get_voices"):
-            monkeypatch.setattr(audio_provider_gateway, operation, checked(getattr(audio_provider_gateway, operation)))
+        monkeypatch.setattr(audio_provider_gateway, "speech_to_text", checked(audio_provider_gateway.speech_to_text))
+        monkeypatch.setattr(audio_provider_gateway, "text_to_speech", checked(audio_provider_gateway.text_to_speech))
+        monkeypatch.setattr(audio_provider_gateway, "get_voices", checked(audio_provider_gateway.get_voices))
         event.listen(Session, "do_orm_execute", record_orm_execute)
         try:
             yield observed
@@ -865,7 +869,7 @@ class TestConsoleAudioSessionBoundary:
     @staticmethod
     @pytest.mark.parametrize("endpoint", ["audio-to-text", "text-to-audio"])
     @pytest.mark.parametrize("bound", [False, True])
-    @pytest.mark.parametrize("permission", ["granted", "denied", "revoked"])
+    @pytest.mark.parametrize("permission", list(_RunPermission))
     def test_run_permission_for_non_maintainer(
         console_audio_harness: _ConsoleAudioHarness,
         sqlite_session: Session,
@@ -917,7 +921,7 @@ class TestConsoleAudioSessionBoundary:
             if bound
             else {(RBACPermission.APP_TEST_AND_RUN, app_id)}
         )
-        allowed = permission == "granted"
+        allowed = permission == _RunPermission.GRANTED
         assert response.status_code == (200 if allowed else 403), response.data
         assert bool(audio_runtime.resolutions) == allowed
         assert persistence_events == []

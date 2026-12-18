@@ -205,14 +205,14 @@ class InstalledAppsListApi(Resource):
                 mode=query.mode,
                 sort_by=query.sort_by,
             )
-        except WebAppAccessUnavailableError as error:
-            logger.exception(
+        except WebAppAccessUnavailableError:
+            logger.warning(
                 "Installed app list access check failed: workspace_id=%s account_id=%s request_id=%s",
                 request_context.active_workspace_id,
                 request_context.account_id,
                 request_context.request_id,
             )
-            raise WebAppAccessUnavailableHTTPError() from error
+            raise WebAppAccessUnavailableHTTPError() from None
         installed_app_list = [
             _installed_app_response_data(
                 installed_app,
