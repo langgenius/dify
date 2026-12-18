@@ -279,10 +279,10 @@ class TestGetUserTenant:
             tenant_model: Tenant | None = None,
             user_model: EndUser | None = None,
             **kwargs: object,
-        ) -> dict[str, object]:
+        ) -> tuple[Tenant, EndUser]:
             assert tenant_model is not None
             assert user_model is not None
-            return {"tenant": tenant_model, "user": user_model}
+            return tenant_model, user_model
 
         _persist_tenant(sqlite_plugin_engine)
         _persist_end_user(
@@ -296,8 +296,7 @@ class TestGetUserTenant:
             with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
                 result = protected_view()
 
-        tenant_model = result["tenant"]
-        user_model = result["user"]
+        tenant_model, user_model = result
         assert isinstance(tenant_model, Tenant)
         assert isinstance(user_model, EndUser)
         assert tenant_model.id == "tenant123"
@@ -350,10 +349,10 @@ class TestGetUserTenant:
             tenant_model: Tenant | None = None,
             user_model: EndUser | None = None,
             **kwargs: object,
-        ) -> dict[str, object]:
+        ) -> tuple[Tenant, EndUser]:
             assert tenant_model is not None
             assert user_model is not None
-            return {"tenant": tenant_model, "user": user_model}
+            return tenant_model, user_model
 
         _persist_tenant(sqlite_plugin_engine)
         _persist_end_user(
@@ -368,8 +367,7 @@ class TestGetUserTenant:
             with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
                 result = protected_view()
 
-        tenant_model = result["tenant"]
-        user_model = result["user"]
+        tenant_model, user_model = result
         assert isinstance(tenant_model, Tenant)
         assert isinstance(user_model, EndUser)
         assert tenant_model.id == "tenant123"
