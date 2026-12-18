@@ -12,7 +12,6 @@ project-excludes = [
   "controllers/console/app/test_generator.py",
   "controllers/console/app/test_workflow.py",
   "controllers/console/datasets/test_datasets_document.py",
-  "controllers/console/datasets/test_external.py",
   "controllers/console/test_wraps.py",
   "controllers/console/workspace/test_tool_providers.py",
   "controllers/inner_api/plugin/test_wraps.py",
