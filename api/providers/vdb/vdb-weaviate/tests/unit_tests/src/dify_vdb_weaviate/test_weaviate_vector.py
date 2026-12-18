@@ -7,16 +7,20 @@ from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from dify_vdb_weaviate import weaviate_vector as weaviate_vector_module
 from dify_vdb_weaviate.weaviate_vector import (
     _INTEGRATION_NAME,
     WeaviateConfig,
     WeaviateVector,
+    _delete_objects,
     _integration_version,
     _register_integration,
 )
 from sqlalchemy.orm import Session
+from weaviate.classes.query import Filter, FilterReturn
+from weaviate.exceptions import UnexpectedStatusCodeError
 
 from core.rag.models.document import Document
 from models.dataset import Dataset
@@ -67,20 +71,6 @@ class _BM25Hit:
     metadata: _BM25Score | None = None
 
 
-class _FakeUnexpectedStatusCodeError(Exception):
-    """Stand-in for ``weaviate.exceptions.UnexpectedStatusCodeError``.
-
-    The real class has a read-only ``status_code`` property; the
-    production code only reads ``.status_code`` off the exception, so
-    a plain attribute is enough. We patch the module-level reference
-    in the production module so the ``except`` clause catches ours.
-    """
-
-    def __init__(self, status_code: int) -> None:
-        super().__init__(f"status={status_code}")
-        self.status_code = status_code
-
-
 @pytest.fixture(autouse=True)
 def _isolate_weaviate_client() -> Generator[None]:
     """Close any client left by integration tests and release each unit test's cached client."""
@@ -89,43 +79,13 @@ def _isolate_weaviate_client() -> Generator[None]:
     weaviate_vector_module._shutdown_weaviate_client()
 
 
-def _make_vector() -> tuple[WeaviateVector, MagicMock]:
-    """Build a vector with an isolated client cache and return the client for assertions."""
-    client: MagicMock = MagicMock()
-    client.is_ready.return_value = True
-    client.collections.exists.return_value = True
-    client.collections.use.return_value = client.data
-
-    with patch("weaviate.connect_to_custom", return_value=client):
-        vector = WeaviateVector(
-            collection_name="Test_Collection",
-            config=WeaviateConfig(endpoint="http://localhost:8080"),
-            attributes=["doc_id"],
-        )
-    return vector, client
-
-
-def _collection(client: MagicMock) -> MagicMock:
-    """Resolve ``client.collections.use().data`` as a typed MagicMock.
-
-    Centralised so the same ``client.data`` instance is reused -- the
-    production code reaches the Weaviate collection's ``data`` object
-    via ``v._client.collections.use(name).data``; we mirror that path
-    so ``delete_by_id`` / ``delete_many`` side effects wired on the
-    returned mock are observed by the production calls.
-    """
-    col: MagicMock = client.collections.use.return_value
-    return col.data
-
-
 class TestGetUuidsUsesDocId:
     """_get_uuids must return one id per input document, positionally aligned."""
 
     def test_doc_id_passes_through(self) -> None:
-        v, _client = _make_vector()
         docs = [Document(page_content="x", metadata={"doc_id": "doc-aaa-1"})]
 
-        uuids = v._get_uuids(docs)
+        uuids = WeaviateVector._get_uuids(docs)
 
         assert uuids == ["doc-aaa-1"]
 
@@ -134,14 +94,13 @@ class TestGetUuidsUsesDocId:
         returned list so the parallel ``objs`` list in ``add_texts``
         never goes out of alignment with the input documents.
         """
-        v, _client = _make_vector()
         docs = [
             Document(page_content="x", metadata={"doc_id": "doc-aaa-1"}),
             Document(page_content="y", metadata={}),
             Document(page_content="z", metadata={"doc_id": "doc-ccc-3"}),
         ]
 
-        uuids = v._get_uuids(docs)
+        uuids = WeaviateVector._get_uuids(docs)
 
         assert uuids[0] == "doc-aaa-1"
         assert uuids[2] == "doc-ccc-3"
@@ -155,90 +114,78 @@ class TestGetUuidsUsesDocId:
         assert parsed.version == 4
 
     def test_all_doc_ids_present(self) -> None:
-        v, _client = _make_vector()
         docs = [
             Document(page_content="x", metadata={"doc_id": "a"}),
             Document(page_content="y", metadata={"doc_id": "b"}),
             Document(page_content="z", metadata={"doc_id": "c"}),
         ]
 
-        assert v._get_uuids(docs) == ["a", "b", "c"]
+        assert WeaviateVector._get_uuids(docs) == ["a", "b", "c"]
+
+
+@dataclasses.dataclass
+class _CollectionData:
+    """Store fresh object IDs and record the SDK filters used to clean up legacy rows."""
+
+    ids: set[str] = dataclasses.field(default_factory=set)
+    filters: list[FilterReturn] = dataclasses.field(default_factory=list)
+    direct_error: int = 404
+    filter_error: int | None = None
+
+    def delete_by_id(self, uuid: str) -> None:
+        """Remove an existing ID or return the configured SDK error for a missing object."""
+        if uuid not in self.ids:
+            raise UnexpectedStatusCodeError("delete by id", httpx.Response(self.direct_error))
+        self.ids.remove(uuid)
+
+    def delete_many(self, *, where: FilterReturn) -> None:
+        """Record the filter even when the server rejects the metadata delete."""
+        self.filters.append(where)
+        if self.filter_error is not None:
+            raise UnexpectedStatusCodeError("delete by filter", httpx.Response(self.filter_error))
 
 
 class TestDeleteByIdsBackwardCompatible:
-    """#41714 backwards-compatibility: legacy UUID5 objects whose Weaviate
-    UUID no longer matches ``index_node_id`` are reaped via the
-    ``doc_id``-metadata filter."""
-
-    def test_legacy_object_with_matching_doc_id_is_reaped(self) -> None:
-        """A legacy object whose ``doc_id`` matches the supplied
-        ``index_node_id`` must be reaped even though its Weaviate UUID
-        no longer matches.
-        """
-        v, client = _make_vector()
-        col = _collection(client)
-        col.delete_by_id.side_effect = _FakeUnexpectedStatusCodeError(404)
-
-        with patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", _FakeUnexpectedStatusCodeError):
-            v.delete_by_ids(["doc-aaa-1"])
-
-        # Best-effort direct delete ran for each id.
-        assert col.delete_by_id.call_count == 1
-        # And the metadata catch-up filter ran with the same ids.
-        col.delete_many.assert_called_once()
-        kwargs = col.delete_many.call_args.kwargs
-        where = kwargs["where"]
-        # Filter.by_property("doc_id").contains_any(["doc-aaa-1"])
-        assert "doc_id" in str(where)
-        assert "doc-aaa-1" in str(where)
+    def test_missing_uuid_still_cleans_up_legacy_rows_and_later_ids(self) -> None:
+        """A missing direct ID must not block later deletes or the metadata pass."""
+        data = _CollectionData(ids={"fresh", "unrelated"})
+        _delete_objects(data, ["legacy", "fresh"])
+        assert data.ids == {"unrelated"}
+        assert data.filters == [Filter.by_property("doc_id").contains_any(["legacy", "fresh"])]
 
     def test_fresh_object_is_reaped_by_direct_delete(self) -> None:
-        """A fresh object whose Weaviate UUID equals the supplied
-        ``index_node_id`` is reaped by the direct delete, and the
-        metadata-filter pass is a redundant no-op (no rows match).
-        """
-        v, client = _make_vector()
-        col = _collection(client)
-
-        v.delete_by_ids(["doc-aaa-1"])
-
-        col.delete_by_id.assert_called_once_with("doc-aaa-1")
-        # The metadata filter always runs, but it's a no-op when the row
-        # is already gone (Weaviate's ``delete_many`` returns an empty
-        # result set against the cleared UUID).
-        col.delete_many.assert_called_once()
-        where = col.delete_many.call_args.kwargs["where"]
-        assert "doc_id" in str(where)
-        assert "doc-aaa-1" in str(where)
+        """Direct deletion must still be followed by the metadata pass."""
+        data = _CollectionData(ids={"fresh"})
+        _delete_objects(data, ["fresh"])
+        assert not data.ids
+        assert data.filters == [Filter.by_property("doc_id").contains_any(["fresh"])]
 
     def test_non_404_error_propagates(self) -> None:
-        """A non-404 (e.g. 500) error on direct delete must propagate,
-        not be swallowed as if it were a 404.
-        """
-        import pytest
-
-        v, client = _make_vector()
-        col = _collection(client)
-        col.delete_by_id.side_effect = _FakeUnexpectedStatusCodeError(500)
-
-        with (
-            patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", _FakeUnexpectedStatusCodeError),
-            pytest.raises(_FakeUnexpectedStatusCodeError),
-        ):
-            v.delete_by_ids(["doc-aaa-1"])
+        """A direct delete failure must stop the metadata pass."""
+        data = _CollectionData(direct_error=500)
+        with pytest.raises(UnexpectedStatusCodeError) as exc:
+            _delete_objects(data, ["doc-aaa-1"])
+        assert exc.value.status_code == 500
+        assert not data.filters
 
     def test_delete_many_404_is_swallowed(self) -> None:
-        """The metadata-filter 404 (column doesn't exist) is also
-        swallowed -- the schema may not have been migrated yet.
-        """
-        v, client = _make_vector()
-        col = _collection(client)
-        col.delete_by_id.side_effect = _FakeUnexpectedStatusCodeError(404)
-        col.delete_many.side_effect = _FakeUnexpectedStatusCodeError(404)
+        """A missing metadata property is tolerated for legacy collections."""
+        data = _CollectionData(filter_error=404)
+        _delete_objects(data, ["legacy"])
+        assert data.filters == [Filter.by_property("doc_id").contains_any(["legacy"])]
 
-        # Neither path raises.
-        with patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", _FakeUnexpectedStatusCodeError):
-            v.delete_by_ids(["doc-aaa-1"])
+    def test_delete_many_server_error_propagates(self) -> None:
+        """Only a 404 may be ignored during the metadata pass."""
+        data = _CollectionData(filter_error=500)
+        with pytest.raises(UnexpectedStatusCodeError) as exc:
+            _delete_objects(data, ["legacy"])
+        assert exc.value.status_code == 500
+
+    def test_empty_ids_skip_metadata_delete(self) -> None:
+        """An empty cleanup request must not send a filter."""
+        data = _CollectionData()
+        _delete_objects(data, [])
+        assert not data.filters
 
 
 def test_init_client_with_valid_config():

@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 import uuid as _uuid
-from typing import Any, override
+from typing import Any, Protocol, override
 from urllib.parse import urlparse
 
 import weaviate
@@ -22,7 +22,7 @@ from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 from weaviate.classes.data import DataObject
 from weaviate.classes.init import Auth
-from weaviate.classes.query import Filter, MetadataQuery
+from weaviate.classes.query import Filter, FilterReturn, MetadataQuery
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateQueryError
 
 from configs import dify_config
@@ -132,6 +132,41 @@ class WeaviateConfig(BaseModel):
         if not values["endpoint"]:
             raise ValueError("config WEAVIATE_ENDPOINT is required")
         return values
+
+
+class _DeleteData(Protocol):
+    """The collection operations needed to clean up fresh and legacy objects."""
+
+    def delete_by_id(self, uuid: str, /) -> object:
+        """Delete one UUID, reporting failures through SDK exceptions."""
+        ...
+
+    def delete_many(self, *, where: FilterReturn) -> object:
+        """Delete objects matching the filter, reporting failures through SDK exceptions."""
+        ...
+
+
+def _delete_objects(data: _DeleteData, ids: list[str]) -> None:
+    """Delete segment IDs by UUID and then by metadata for legacy UUID5 rows.
+
+    An empty request does nothing. Missing objects or properties (404) do not
+    stop cleanup. Other failures propagate without rolling back earlier deletes.
+    """
+    if not ids:
+        return
+
+    for uid in ids:
+        try:
+            data.delete_by_id(uid)
+        except UnexpectedStatusCodeError as e:
+            if e.status_code != 404:
+                raise
+
+    try:
+        data.delete_many(where=Filter.by_property("doc_id").contains_any(ids))
+    except UnexpectedStatusCodeError as e:
+        if e.status_code != 404:
+            raise
 
 
 class WeaviateVector(BaseVector):
@@ -325,8 +360,9 @@ class WeaviateVector(BaseVector):
             except Exception as e:
                 logger.warning("Could not add property %s: %s", prop.name, e)
 
+    @staticmethod
     @override
-    def _get_uuids(self, texts: list[Document]) -> list[str]:
+    def _get_uuids(texts: list[Document]) -> list[str]:
         """
         Generate canonical Weaviate object ids for each document.
 
@@ -462,27 +498,7 @@ class WeaviateVector(BaseVector):
             return
 
         col = self._client.collections.use(self._collection_name)
-
-        # 1. Best-effort direct delete by UUID for the fresh-write path.
-        #    404s mean the object was never written (or was written under
-        #    a different UUID), which is expected for legacy rows.
-        for uid in ids:
-            try:
-                col.data.delete_by_id(uid)
-            except UnexpectedStatusCodeError as e:
-                if e.status_code != 404:
-                    raise
-
-        # 2. Backward-compatible catch-up: the legacy UUID5 path (or any
-        #    other source) wrote rows whose Weaviate UUID no longer
-        #    matches ``index_node_id``. Reap them by the ``doc_id``
-        #    metadata so a delete pass never leaves orphans behind.
-        if ids:
-            try:
-                col.data.delete_many(where=Filter.by_property("doc_id").contains_any(ids))
-            except UnexpectedStatusCodeError as e:
-                if e.status_code != 404:
-                    raise
+        _delete_objects(col.data, ids)
 
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
