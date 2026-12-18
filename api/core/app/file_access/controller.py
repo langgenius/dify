@@ -89,9 +89,13 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
         """Constrain a tool-file query using trusted scope facts; preserve all existing predicates."""
         resolved_scope = scope or self.current_scope()
         if resolved_scope is None:
-            return stmt
+            return stmt.where(ToolFile.agent_run_id.is_(None))
 
-        scoped_stmt = stmt.where(ToolFile.tenant_id == resolved_scope.tenant_id)
+        permitted_tool_ids = resolved_scope.granted_tool_file_ids
+        scoped_stmt = stmt.where(
+            ToolFile.tenant_id == resolved_scope.tenant_id,
+            or_(ToolFile.agent_run_id.is_(None), ToolFile.id.in_(permitted_tool_ids)),
+        )
         if not resolved_scope.requires_user_ownership:
             return scoped_stmt
 
@@ -135,9 +139,6 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
     ) -> ToolFile | None:
         """Given an open session and trusted scope, return the authorized tool file or None without writes."""
         resolved_scope = scope or self.current_scope()
-        if resolved_scope is None:
-            return session.get(ToolFile, file_id)
-
         stmt = self.apply_tool_file_filters(
             select(ToolFile).where(ToolFile.id == file_id),
             scope=resolved_scope,

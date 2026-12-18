@@ -5,9 +5,14 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, Protocol, TypedDict
 
-from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.agent_config_entities import AgentCallCandidateRef, AgentSoulConfig, WorkflowNodeJobConfig
 from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
-from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
+from services.entities.agent_entities import (
+    ComposerCandidateReceipt,
+    ComposerSavePayload,
+    ComposerSaveStrategy,
+    ComposerVariant,
+)
 from services.entities.app_entities import AppCreationSettings, CreateAppParams
 
 
@@ -85,6 +90,8 @@ class WorkflowComposerState:
     backing_app_id: str | None = None
     debug_conversation_id: str | None = None
     debug_conversation_message_count: int = 0
+    config_revision: str = "0"
+    candidate_operation: ComposerCandidateReceipt | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +132,12 @@ class WorkflowComposerRosterSaved:
 
 class WorkflowComposerStore(Protocol):
     """Resolve tenant-owned targets and return detached Composer state."""
+
+    def call_agent_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str
+    ) -> tuple[str | None, tuple[AgentCallCandidateRef, ...]]:
+        """Read the effective parent and saved references without initializing Build state."""
+        ...
 
     def get(
         self,
@@ -185,6 +198,18 @@ class WorkflowComposerStore(Protocol):
         payload: ComposerSavePayload,
     ) -> WorkflowComposerState:
         """Recheck ownership and atomically persist the authorized job and graph."""
+        ...
+
+    def add_call_agent(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+    ) -> WorkflowComposerState:
+        """Add one typed target or return its original receipt and the current inline configuration."""
         ...
 
     def version_publication_app_id(
@@ -261,6 +286,8 @@ def render_workflow_composer_state(state: WorkflowComposerState) -> dict[str, ob
         "app_id": state.app_id,
         "workflow_id": state.workflow_id,
         "node_id": state.node_id,
+        "config_revision": state.config_revision,
+        "candidate_operation": state.candidate_operation.model_dump(mode="json") if state.candidate_operation else None,
     }
     if state.binding is not None:
         agent = state.agent

@@ -36,7 +36,11 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.model import Conversation
+from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
+from services.agent.build_session_store import AgentBuildApplyChangedError
+from services.agent.prompt_mentions import agent_mention_tokens
+from services.evaluation_service import EvaluationService
 from tasks.collect_agent_resources_task import collect_agent_resources
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
@@ -475,6 +479,193 @@ def test_save_build_draft_requires_agent_soul(harness: Harness, build_state: Bui
         draft = session.get_one(AgentConfigDraft, build_state.draft_id)
         assert draft.config_snapshot_dict["prompt"]["system_prompt"] == "My draft"
         assert draft.agent_workspace_binding_id == build_state.binding_id
+
+
+@pytest.fixture
+def delegation_build_soul(harness: Harness, build_state: BuildState) -> AgentSoulConfig:
+    """Check out two ordered candidates and repeated Agent tokens into the personal and shared drafts."""
+    first, second = str(uuid4()), str(uuid4())
+    soul = AgentSoulConfig.model_validate(
+        {
+            "prompt": {
+                "system_prompt": f"Ask [§agent:{first}:First§], then [§agent:{second}:Second§] "
+                f"and [§agent:{first}:Again§]. Keep [§report:Report:output§]."
+            },
+            "call_agents": [{"agent_id": first, "kind": "dify"}, {"agent_id": second, "kind": "external"}],
+            "allow_temporary_agents": True,
+            "config_note": "Original note",
+        }
+    )
+    with harness.sessions.begin() as session:
+        for draft_id in (build_state.draft_id, build_state.shared_draft_id):
+            session.get_one(AgentConfigDraft, draft_id).config_snapshot = soul
+    return soul
+
+
+@pytest.mark.parametrize("echo_protected_fields", [False, True])
+def test_builder_save_preserves_delegation_and_allows_ordinary_prompt_edits(
+    harness: Harness, build_state: BuildState, delegation_build_soul: AgentSoulConfig, echo_protected_fields: bool
+) -> None:
+    original = delegation_build_soul
+    prompt = f"New introduction. {original.prompt.system_prompt} New ending."
+    soul = original.model_dump(mode="json") if echo_protected_fields else {}
+    soul.update({"prompt": {"system_prompt": prompt}, "config_note": "Edited note"})
+    saved = build_state.request(
+        harness,
+        "PUT",
+        payload={"variant": "agent_app", "save_strategy": "save_to_current_version", "agent_soul": soul},
+    )
+    assert saved.status_code == HTTPStatus.OK, saved.get_json()
+    result = AgentSoulConfig.model_validate(saved.get_json()["agent_soul"])
+    assert result.call_agents == original.call_agents
+    assert result.allow_temporary_agents is True
+    assert result.prompt.system_prompt == prompt
+    assert result.config_note == "Edited note"
+
+
+def test_builder_save_omitting_prompt_preserves_its_agent_tokens(
+    harness: Harness, build_state: BuildState, delegation_build_soul: AgentSoulConfig
+) -> None:
+    saved = build_state.request(
+        harness,
+        "PUT",
+        payload={
+            "variant": "agent_app",
+            "save_strategy": "save_to_current_version",
+            "agent_soul": {"config_note": "Only this changes"},
+        },
+    )
+    assert saved.status_code == HTTPStatus.OK, saved.get_json()
+    result = AgentSoulConfig.model_validate(saved.get_json()["agent_soul"])
+    assert result.prompt == delegation_build_soul.prompt
+    assert result.call_agents == delegation_build_soul.call_agents
+    assert result.allow_temporary_agents is True
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "add_candidate",
+        "remove_candidate",
+        "reorder_candidates",
+        "change_kind",
+        "temporary",
+        "add",
+        "remove",
+        "relabel",
+        "reorder",
+    ],
+)
+def test_builder_save_rejects_delegation_edits_atomically(
+    harness: Harness, build_state: BuildState, delegation_build_soul: AgentSoulConfig, mutation: str
+) -> None:
+    soul = delegation_build_soul.model_copy(deep=True)
+    tokens = agent_mention_tokens(soul.prompt.system_prompt)
+    if mutation == "add_candidate":
+        soul = AgentSoulConfig.model_validate(
+            {
+                **soul.model_dump(mode="json"),
+                "call_agents": [
+                    *soul.model_dump(mode="json")["call_agents"],
+                    {"agent_id": str(uuid4()), "kind": "dify"},
+                ],
+            }
+        )
+    elif mutation == "remove_candidate":
+        soul.call_agents = []
+    elif mutation == "reorder_candidates":
+        soul.call_agents = list(reversed(soul.call_agents))
+    elif mutation == "change_kind":
+        soul.call_agents = [
+            soul.call_agents[0].model_copy(update={"kind": soul.call_agents[1].kind}),
+            soul.call_agents[1],
+        ]
+    elif mutation == "temporary":
+        soul.allow_temporary_agents = False
+    elif mutation == "add":
+        soul.prompt.system_prompt += tokens[0]
+    elif mutation == "remove":
+        soul.prompt.system_prompt = soul.prompt.system_prompt.replace(tokens[0], "")
+    elif mutation == "relabel":
+        soul.prompt.system_prompt = soul.prompt.system_prompt.replace(":First§]", ":Changed§]")
+    else:
+        soul.prompt.system_prompt = " ".join(reversed(tokens))
+    soul.config_note = "Must not commit"
+    rejected = build_state.request(
+        harness,
+        "PUT",
+        payload={
+            "variant": "agent_app",
+            "save_strategy": "save_to_current_version",
+            "agent_soul": soul.model_dump(mode="json"),
+        },
+    )
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST, rejected.get_json()
+    assert rejected.get_json()["code"] == "invalid_composer_config_error"
+    with harness.sessions() as session:
+        draft = session.get_one(AgentConfigDraft, build_state.draft_id)
+        assert AgentSoulConfig.model_validate(draft.config_snapshot_dict) == delegation_build_soul
+        assert draft.agent_workspace_binding_id == build_state.binding_id
+
+
+def test_builder_apply_preserves_latest_shared_temporary_setting(
+    harness: Harness, build_state: BuildState, delegation_build_soul: AgentSoulConfig
+) -> None:
+    repository = AgentAppRepository(
+        session_factory=harness.sessions, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+    )
+    source = repository.prepare_build_apply(
+        tenant_id=harness.tenant_id, agent_id=build_state.agent_id, account_id=harness.account_id
+    )
+    with harness.sessions.begin() as session:
+        shared = session.get_one(AgentConfigDraft, build_state.shared_draft_id)
+        shared.config_snapshot = delegation_build_soul.model_copy(update={"allow_temporary_agents": False})
+    repository.commit_build_apply(
+        tenant_id=harness.tenant_id,
+        agent_id=build_state.agent_id,
+        account_id=harness.account_id,
+        source=source,
+        snapshot=None,
+    )
+    with harness.sessions() as session:
+        shared_soul = AgentSoulConfig.model_validate(
+            session.get_one(AgentConfigDraft, build_state.shared_draft_id).config_snapshot_dict
+        )
+        assert shared_soul.allow_temporary_agents is False
+        assert shared_soul.call_agents == delegation_build_soul.call_agents
+        assert shared_soul.prompt == delegation_build_soul.prompt
+
+
+def test_builder_apply_rejects_concurrent_shared_reference_changes(
+    harness: Harness, build_state: BuildState, delegation_build_soul: AgentSoulConfig
+) -> None:
+    repository = AgentAppRepository(
+        session_factory=harness.sessions, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+    )
+    source = repository.prepare_build_apply(
+        tenant_id=harness.tenant_id, agent_id=build_state.agent_id, account_id=harness.account_id
+    )
+    edited = delegation_build_soul.model_copy(deep=True)
+    edited.prompt.system_prompt += f"[§agent:{str(uuid4())}:New explicit reference§]"
+    with harness.sessions.begin() as session:
+        session.get_one(AgentConfigDraft, build_state.shared_draft_id).config_snapshot = edited
+    with pytest.raises(AgentBuildApplyChangedError):
+        repository.commit_build_apply(
+            tenant_id=harness.tenant_id,
+            agent_id=build_state.agent_id,
+            account_id=harness.account_id,
+            source=source,
+            snapshot=None,
+        )
+    with harness.sessions() as session:
+        shared = session.get_one(AgentConfigDraft, build_state.shared_draft_id)
+        assert AgentSoulConfig.model_validate(shared.config_snapshot_dict) == edited
+        assert (
+            session.get_one(AgentConfigDraft, build_state.draft_id).agent_workspace_binding_id == build_state.binding_id
+        )
+        assert (
+            session.get_one(AgentWorkspaceBinding, build_state.binding_id).status == AgentWorkingResourceStatus.ACTIVE
+        )
 
 
 @pytest.mark.usefixtures("memory_broker")

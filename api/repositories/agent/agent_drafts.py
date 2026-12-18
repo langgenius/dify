@@ -242,6 +242,7 @@ def create_composer_snapshot(
     version_note: str | None,
     home_snapshot_id: str | None,
     previous_snapshot_id: str | None = None,
+    summary: str | None = None,
 ) -> AgentConfigSnapshot:
     """Append a snapshot and its audit revision within the locked Agent transaction."""
     next_version = (
@@ -259,6 +260,7 @@ def create_composer_snapshot(
         version=next_version,
         config_snapshot=agent_soul,
         home_snapshot_id=home_snapshot_id,
+        summary=summary,
         version_note=version_note,
         created_by=account_id,
     )

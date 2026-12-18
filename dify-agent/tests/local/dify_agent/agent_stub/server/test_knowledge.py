@@ -643,3 +643,45 @@ def test_final_report_retries_with_stable_identity_after_session_close():
         await redis.aclose()
 
     asyncio.run(scenario())
+
+
+def test_knowledge_session_handles_temporary_call_and_authority_in_execution_context():
+    from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+    from dify_agent.layers.execution_context.configs import AgentCallFileAuthority, TemporaryCallCapability
+
+    async def scenario():
+        redis = FakeRedis()
+        store = RedisKnowledgeSessionStore(redis)
+        await redis.set(run_record_key(store.prefix, "run-temp"), json.dumps({"status": "running"}))
+        base = DifyExecutionContextLayerConfig(
+            tenant_id=CONTEXT.tenant_id,
+            user_id=CONTEXT.user_id,
+            user_from=CONTEXT.user_from,
+            app_id=CONTEXT.app_id,
+            agent_mode="agent_app",
+            invoke_from="debugger",
+        )
+        temp_ctx = base.model_copy(
+            update={
+                "temporary_call": TemporaryCallCapability(call_id=uuid4(), dispatch_token=uuid4()),
+                "agent_call_authority": AgentCallFileAuthority(run_id=str(uuid4()), capability="cap.sig"),
+            }
+        )
+        session = await store.create(
+            run_id="run-temp", execution_context=temp_ctx, bindings=[BINDING], agent_supports_vision=False
+        )
+        resumed = await store.create(
+            run_id="run-temp-2",
+            execution_context=base.model_copy(
+                update={
+                    "temporary_call": TemporaryCallCapability(call_id=uuid4(), dispatch_token=uuid4()),
+                }
+            ),
+            bindings=[BINDING],
+            agent_supports_vision=False,
+            resume_budget_id=session.budget_id,
+        )
+        assert resumed.budget_id == session.budget_id
+        await redis.aclose()
+
+    asyncio.run(scenario())

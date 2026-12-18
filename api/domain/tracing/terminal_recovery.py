@@ -28,7 +28,9 @@ def message_terminal_due(
     Raises:
         TraceRunError: The terminal can no longer arrive.
     """
-    invocations = list(run.invocations.values())
+    # A delegated invocation is optional. Capture the committed root terminal
+    # first so the shared export lease can apply its bounded collection window.
+    invocations = [invocation for invocation in run.invocations.values() if invocation.agent_call_id is None]
     pending_agent_stop = progress.agent_app and progress.agent_stop_requested
     if progress.paused and not pending_agent_stop:
         return False

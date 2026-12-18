@@ -39,6 +39,12 @@ def retire_conversation(*, app_model: App, conversation: Conversation, session: 
     all lifecycle changes together, then enqueue cleanup after that commit.
     This function neither commits nor dispatches background tasks.
     """
+    # Temporary Call allocation holds this same owner row until its binding is durable.
+    session.execute(
+        select(Conversation.id)
+        .where(Conversation.id == conversation.id, Conversation.app_id == app_model.id)
+        .with_for_update()
+    ).scalar_one()
     workspaces = AgentWorkspaceRepository(session=session)
     binding_id = conversation.agent_workspace_binding_id
     if binding_id is not None:

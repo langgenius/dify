@@ -88,3 +88,90 @@ prompt. Draft merge and publication retain their existing lifecycle.
 See [run lifecycle](concepts/run-lifecycle/index.md),
 [resources](concepts/runtime-resources/index.md), and the
 [operations guide](guide/index.md).
+
+## API-issued delegation
+
+The optional `agent_call` capability exposes `call_agent`, `continue_agent_call`,
+`query_agent_call`, `wait_agent_call`, `supplement_agent_call`, and
+`stop_agent_call`. Its API-prepared Config contains an opaque capability,
+safe versioned candidate Cards and a temporary-creation grant. Models select
+stable target IDs; display names grant no authority. URL, inner key, Parent
+scope and idempotency keys are never tool arguments. The layer borrows the
+server's configured inner-API transport and uses the actual backend run ID.
+
+When calling `call_agent` with `selector="temporary"`, the Parent can supply
+an optional `task_name` such as `Quote comparison`. Thinking and Call logs use
+the trimmed name, limited to 64 characters. A blank name leaves the Call
+unnamed. Continuations inherit the original name. Configured Agent targets
+ignore this field.
+
+Both configured Dify children and temporary children can call
+`deliver_agent_call_file` with a workspace `path` or a stored `reference`.
+To name a single output, pass `variable_name="report"` and `variable_type="file"`.
+To deliver an array, call the tool once per member with the same name,
+`variable_type="array[file]"` and an explicit zero-based `variable_index`
+from 0 to 9999. Names are trimmed and limited to 128 characters. Omit all
+three fields for an unnamed file. The returned receipt is unchanged.
+
+Questions and ready results enter the next model request, sharing one delivery
+ledger with explicit waits. A question is counted as seen only after its
+trusted update or wait result reached a successful model request. A proactive
+supplement can carry new information or files. To answer a particular question,
+pass its `question_sequence` to `supplement_agent_call`. Set `unavailable=true`
+when the Parent cannot answer a Dify or temporary child's question. External
+Agents use their original Task's supported input. After the user supplies
+missing information, `continue_agent_call` can resume the context of a
+finished or confirmed stopped Call. If stop confirmation is still pending,
+the runtime allows up to three seconds for the previous Call to finish.
+It reuses the original continuation key only after a definite refusal.
+Expired input requests are informational and cannot accept a supplement.
+
+A Dify or temporary child checks for unread supplements before submitting its
+answer. When new input is waiting, the same Call reviews that input in order
+and discards the provisional answer without repeating completed tools. If the
+child seals its input first, the Parent receives a refusal even while the
+terminal result is still in transit. An accepted supplement confirms admission
+to that Call. It does not guarantee a successful answer if execution is
+cancelled, times out or exceeds its limits. A child can perform at most eight
+additional reviews.
+
+Dify and temporary children can use `request_parent_input` with a question,
+`completed_work` and any partial artifacts. Use `deliver_agent_call_file` for
+actual file delivery. A reply to this question resumes the same Call. A
+timeout (30 seconds by default, 60 maximum) or an explicit refusal ends the
+child with the known work, missing input, artifacts and reason. It does not
+run a model to infer an answer. Declared output formats still apply.
+
+When this tool supplies the final result, the native `run_succeeded` event
+also includes `data.agent_call_input_gap_reason`. Its values distinguish a
+confirmed timeout (`parent_input_timeout`), an explicit refusal
+(`parent_input_unavailable`) and an unconfirmed response
+(`parent_input_unconfirmed`). The output retains the work, missing input,
+artifacts and reason. Ordinary replies omit this marker even if they contain
+identical JSON. Continuing a child starts a fresh run without the marker.
+
+When the child has committed to this outcome, the Parent allows up to five
+seconds for the terminal result to arrive before closing the remaining work.
+
+When a Parent has delegated work, it checks for unseen questions before
+publishing a final answer. While it decides, prospective answer text and
+structured output stay private. Ordinary tool activity continues to stream.
+A pending question redirects the same run to another model request, keeping
+completed tool results and discarding the draft. The run fails if the check
+cannot be completed or eight additional reviews do not suffice. The original
+run deadline, cancellation and step limits apply throughout. A late question
+cannot reopen a committed answer.
+
+A wait timeout leaves the Call running. An execution deadline returns an
+`ended` observation for that Call so the Parent can keep working while stop
+confirmation is pending. A closed Parent cancels the native run
+without another model request. Normal completion leaves lifecycle closure to
+the API; native failure/cancellation makes a bounded best-effort close request.
+
+Transport delivery tokens never enter model messages. Successful actual model
+requests append private `agent_call` State receipts containing `call_id` and
+`delivery_token`, together with `run_id`. These are checkpoint-eligible records,
+not acknowledgements: the API must persist the SessionSnapshot before ACK and
+close. A failed model request produces no eligible receipt. State contains no
+capability or configuration. Child execution and file handoff belong to their
+separate adapters; this layer does not submit directly to arbitrary recipients.

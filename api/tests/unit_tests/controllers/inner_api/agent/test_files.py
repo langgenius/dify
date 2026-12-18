@@ -30,6 +30,8 @@ from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
 from models.model import EndUser
 from models.tools import ToolFile
 from repositories.plugin_end_user_repository import PluginEndUserRepository
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
 from services.plugin_file_upload_service import PluginUploadUserFrom
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant, make_upload_file
@@ -458,3 +460,139 @@ def test_download_request_rejects_inaccessible_file(targets: _FileTargets, file_
     assert response.status_code == HTTPStatus.NOT_FOUND
     assert response.get_json()["code"] == "file_not_accessible"
     assert response.get_json()["message"] == message
+
+
+class _FakeCallFiles:
+    def __init__(self, *, owner: RunFileOwner, allow_media: bool = True, fail_error: str | None = None) -> None:
+        self._owner = owner
+        self._allow_media = allow_media
+        self._fail_error = fail_error
+        self.calls: list[tuple[object, ...]] = []
+
+    def open(self, authority: FileAuthority) -> RunFileOwner:
+        self.calls.append(("open", authority.run_id))
+        if self._fail_error is not None:
+            raise CallFileError(self._fail_error)
+        return self._owner
+
+    def upload_uri(self, owner: RunFileOwner, name: str, mime_type: str, max_size: int) -> str:
+        self.calls.append(("upload_uri", owner.run_id, name, mime_type, max_size))
+        return f"/files/agent-call/upload?ticket={owner.run_id}"
+
+    def uses_scoped_download(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> bool:
+        self.calls.append(("uses_scoped_download", owner.run_id, reference, local_file))
+        return True
+
+    def download_uri(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> tuple[CallFile, str]:
+        self.calls.append(("download_uri", owner.run_id, reference, local_file))
+        return (
+            CallFile(id="file-1", reference=reference, name="granted.png", mime_type="image/png", size=12),
+            "/files/agent-call/download?ticket=signed",
+        )
+
+    def can_use_model_media(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> bool:
+        self.calls.append(("can_use_model_media", owner.run_id, reference, local_file))
+        return self._allow_media
+
+
+@dataclass(frozen=True)
+class _FakeServices:
+    agent_call_files: _FakeCallFiles
+
+
+def _owner(*, child_call_id: str | None = None) -> RunFileOwner:
+    return RunFileOwner(
+        scope=ParentScope(
+            tenant_id=str(uuid4()),
+            app_id=str(uuid4()),
+            root_run_id=str(uuid4()),
+            parent_run_id=str(uuid4()),
+            parent_agent_id=str(uuid4()),
+            principal_kind=PrincipalKind.ACCOUNT,
+            principal_id=str(uuid4()),
+            surface=ParentSurface.AGENT_APP,
+            conversation_id=str(uuid4()),
+        ),
+        run_id=str(uuid4()),
+        child_call_id=child_call_id,
+    )
+
+
+def test_agent_call_authority_upload_and_download_paths(targets: _FileTargets, monkeypatch: pytest.MonkeyPatch) -> None:
+    reference = build_file_reference(record_id=str(uuid4()))
+    parent_owner = _owner()
+    child_owner = _owner(child_call_id=str(uuid4()))
+    authority = {"run_id": parent_owner.run_id, "capability": f"{parent_owner.scope.parent_run_id}.sig"}
+
+    # Scoped upload succeeds with agent_call_authority and maps CallFileError to HTTP 403
+    monkeypatch.setattr(
+        "controllers.inner_api.agent.files.application_services",
+        lambda: _FakeServices(_FakeCallFiles(owner=parent_owner)),
+    )
+    upload_payload = {
+        "tenant_id": parent_owner.scope.tenant_id,
+        "user_id": parent_owner.scope.principal_id,
+        "filename": "out.txt",
+        "mimetype": "text/plain",
+        "max_size": 1024,
+        "agent_call_authority": authority,
+    }
+    res = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json=upload_payload)
+    assert res.status_code == HTTPStatus.OK
+    assert res.get_json() == {"upload_uri": f"/files/agent-call/upload?ticket={parent_owner.run_id}"}
+
+    monkeypatch.setattr(
+        "controllers.inner_api.agent.files.application_services",
+        lambda: _FakeServices(_FakeCallFiles(owner=parent_owner, fail_error="permission_denied")),
+    )
+    denied = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json=upload_payload)
+    assert denied.status_code == HTTPStatus.FORBIDDEN
+
+    # Scoped parent local_file and datasource_file return allow_model_media=True with bound frontend URL
+    monkeypatch.setattr(
+        "controllers.inner_api.agent.files.application_services",
+        lambda: _FakeServices(_FakeCallFiles(owner=parent_owner, allow_media=True)),
+    )
+    for method in ("local_file", "datasource_file"):
+        dl_payload = {
+            "tenant_id": parent_owner.scope.tenant_id,
+            "user_id": parent_owner.scope.principal_id,
+            "user_from": "account",
+            "invoke_from": "debugger",
+            "file": {"transfer_method": method, "reference": reference},
+            "for_frontend": True,
+            "agent_call_authority": authority,
+        }
+        dl_res = targets.client.post(_DOWNLOAD_ROUTE, headers=_HEADERS, json=dl_payload)
+        assert dl_res.status_code == HTTPStatus.OK
+        dl_body = dl_res.get_json()
+        assert dl_body["allow_model_media"] is True
+        assert dl_body["download_uri"] == f"{_FILES_URL}/files/agent-call/download?ticket=signed"
+
+    # Child authority is blocked on datasource_file and remote_url (P0-1)
+    monkeypatch.setattr(
+        "controllers.inner_api.agent.files.application_services",
+        lambda: _FakeServices(_FakeCallFiles(owner=child_owner, allow_media=False)),
+    )
+    child_authority = {
+        "run_id": child_owner.run_id,
+        "call_id": child_owner.child_call_id,
+        "dispatch_token": str(uuid4()),
+    }
+    for file_mapping in (
+        {"transfer_method": "datasource_file", "reference": reference},
+        {"transfer_method": "remote_url", "url": "https://example.com/secret.pdf"},
+    ):
+        blocked = targets.client.post(
+            _DOWNLOAD_ROUTE,
+            headers=_HEADERS,
+            json={
+                "tenant_id": child_owner.scope.tenant_id,
+                "user_id": child_owner.scope.principal_id,
+                "user_from": "account",
+                "invoke_from": "debugger",
+                "file": file_mapping,
+                "agent_call_authority": child_authority,
+            },
+        )
+        assert blocked.status_code == HTTPStatus.FORBIDDEN

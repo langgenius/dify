@@ -5,7 +5,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import starmap
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -20,15 +19,15 @@ from models.enums import AppStatus, TagType
 from models.external_agent import (
     ExternalAgentConnectionRevision,
     ExternalAgentContextSlot,
-    ExternalAgentFileLease,
     ExternalAgentHead,
     ExternalAgentInvocation,
     ExternalAgentOperation,
     ExternalAgentVerification,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone
-from models.model import App, Tag, TagBinding, UploadFile
+from models.model import App, Tag, TagBinding
 from models.workflow import Workflow
+from repositories.file.icon_uploads import owned_icon_file_ids
 from repositories.tag_repository import TagRepository
 from services.external_agents.contracts import (
     AssetPage,
@@ -289,46 +288,15 @@ class ExternalAssetRepository:
         )
         return {str(agent_id): int(count) for agent_id, count in session.execute(stmt)}
 
-    @staticmethod
-    def _icon_file_ids(session: Session, tenant_id: str, file_ids: Sequence[str]) -> frozenset[str]:
-        def is_id(value: str) -> bool:
-            try:
-                UUID(value)
-            except ValueError:
-                return False
-            return True
-
-        ids = tuple(identifier for identifier in dict.fromkeys(file_ids) if is_id(identifier))
-        if not ids:
-            return frozenset()
-        temporary_origin = (
-            select(ExternalAgentFileLease.id)
-            .where(
-                ExternalAgentFileLease.file_id == UploadFile.id,
-                or_(ExternalAgentFileLease.temporary_copy.is_(True), ExternalAgentFileLease.purpose == "output"),
-            )
-            .exists()
-        )
-        return frozenset(
-            session.scalars(
-                select(UploadFile.id).where(
-                    UploadFile.tenant_id == tenant_id,
-                    UploadFile.id.in_(ids),
-                    UploadFile.mime_type.like("image/%"),
-                    ~temporary_origin,
-                )
-            )
-        )
-
     def owned_icon_file_ids(self, *, tenant_id: str, file_ids: Sequence[str]) -> frozenset[str]:
         """Admit ordinary image uploads in one query; never renew a temporary BYOA file."""
         with self._sessions() as session:
-            return self._icon_file_ids(session, tenant_id, file_ids)
+            return owned_icon_file_ids(session, tenant_id=tenant_id, file_ids=file_ids)
 
-    @classmethod
-    def _validate_icon(cls, session: Session, tenant_id: str, icon_type: object, icon: object) -> None:
+    @staticmethod
+    def _validate_icon(session: Session, tenant_id: str, icon_type: object, icon: object) -> None:
         if icon_type == "image" and (
-            not isinstance(icon, str) or icon not in cls._icon_file_ids(session, tenant_id, (icon,))
+            not isinstance(icon, str) or icon not in owned_icon_file_ids(session, tenant_id=tenant_id, file_ids=(icon,))
         ):
             raise ExternalAgentInvalidInputError(
                 "Image icon must reference an available image uploaded in this workspace."

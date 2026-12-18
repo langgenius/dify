@@ -43,6 +43,7 @@ const MESSAGE_ID_3 = '019a0000-0000-7000-8000-000000000203'
 const webappLog: AgentLogConversationItemResponse = {
   conversation_id: CONVERSATION_ID,
   id: CONVERSATION_ID,
+  is_sub_agent: false,
   message_count: 1,
   source: {
     app_id: TEST_APP_ID,

@@ -32,6 +32,13 @@ class BaseStorage(ABC):
     def exists(self, filename: str) -> bool:
         raise NotImplementedError
 
+    def exists_for_read(self, filename: str) -> bool:
+        """Check an authorized object and propagate errors when absence cannot be established.
+
+        Providers whose legacy existence probe masks errors must override this method.
+        """
+        return self.exists(filename)
+
     @abstractmethod
     def delete(self, filename: str) -> None:
         """Delete ``filename``; succeed when the object is already absent."""

@@ -54,7 +54,10 @@ def message_sender_scope(app_id: str, *, end_user_id: str | None, account_id: st
 
 
 def _web_guest_identity_pair(
-    app_id: str, *, end_user_id: str, guest_id: str | sa.SQLColumnExpression[str | None]
+    app_id: str,
+    *,
+    end_user_id: str | sa.SQLColumnExpression[str | None],
+    guest_id: str | sa.SQLColumnExpression[str | None],
 ) -> sa.ColumnElement[bool]:
     """Match a mapped Web owner and a guest identity in their app and tenant."""
     guest = aliased(EndUser)
@@ -68,7 +71,24 @@ def _web_guest_identity_pair(
             guest.id == guest_id,
             guest.account_id.is_(None),
         )
-    ).correlate(Message)
+    ).correlate(Message, Conversation)
+
+
+def end_user_turn_owner_matches(app_id: str) -> sa.ColumnElement[bool]:
+    """Match an already joined message and conversation, including a transferred Web guest."""
+    return sa.and_(
+        Conversation.from_account_id.is_(None),
+        sa.or_(
+            Conversation.from_end_user_id == Message.from_end_user_id,
+            sa.and_(
+                Message.invoke_from == InvokeFrom.WEB_APP,
+                _web_conversation_origin(),
+                _web_guest_identity_pair(
+                    app_id, end_user_id=Conversation.from_end_user_id, guest_id=Message.from_end_user_id
+                ),
+            ),
+        ),
+    )
 
 
 def _web_conversation_origin() -> sa.ColumnElement[bool]:

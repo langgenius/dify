@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from libs.agent_prompt_tokens import MAX_MENTION_LABEL_LENGTH, agent_mention_tokens
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, WorkflowPreviousNodeOutputRef
 from services.agent.prompt_mentions import (
     MAX_MENTION_REF_ID_LENGTH,
@@ -16,11 +17,14 @@ from services.agent.prompt_mentions import (
     SOUL_PROMPT_ALLOWED_KINDS,
     MentionKind,
     PromptMention,
+    agent_mention_ids,
     build_node_job_mention_resolver,
     build_soul_mention_resolver,
     expand_prompt_mentions,
     extract_workflow_node_output_selectors,
     extract_workflow_variable_selectors,
+    find_malformed_mention_markers,
+    invalid_agent_mention_ids,
     normalize_previous_node_output_selector,
     parse_prompt_mentions,
     scrub_mention_markers,
@@ -57,6 +61,61 @@ def test_parse_supports_legacy_bare_output_tokens() -> None:
 def test_parse_ignores_legacy_template_forms_and_unknown_kinds() -> None:
     prompt = "{{var}} {{#context#}} {{#sys.query#}} [§bogus_kind:x§]"
     assert parse_prompt_mentions(prompt) == []
+
+
+def test_agent_mentions_keep_text_order_repetitions_and_legacy_grammar() -> None:
+    candidate_id = "abcdefab-1111-2222-3333-abcdefabcdef"
+    first = f"[§agent:{candidate_id.upper()}:Delivery§]"
+    second = "[§agent:not-a-uuid:Missing§]"
+    third = f"[§agent:{candidate_id}:Again§]"
+    prompt = f"{first} [§agent:Legacy title:output§] {second} §output:old:Old§ {third} {{#node.output#}}"
+    assert agent_mention_ids(prompt) == (candidate_id, "not-a-uuid", candidate_id)
+    assert agent_mention_tokens(prompt) == (first, second, third)
+    mentions = parse_prompt_mentions(prompt)
+    assert [mention.kind for mention in mentions] == [
+        MentionKind.AGENT,
+        MentionKind.OUTPUT,
+        MentionKind.AGENT,
+        MentionKind.OUTPUT,
+        MentionKind.AGENT,
+    ]
+    soul = AgentSoulConfig.model_validate(
+        {"prompt": {"system_prompt": prompt}, "call_agents": [{"agent_id": candidate_id, "kind": "dify"}]}
+    )
+    assert invalid_agent_mention_ids(soul) == ["not-a-uuid"]
+    assert "Delivery" in expand_prompt_mentions(prompt, build_soul_mention_resolver(soul))
+    assert soul.prompt.system_prompt == prompt
+
+
+def test_invalid_agent_mentions_keep_first_occurrence_order_and_raw_malformed_tokens() -> None:
+    prompt = "[§agent:missing-b:B§] [§agent:missing-a:A§] [§agent:missing-b:Again§] [§agent:§]"
+    soul = AgentSoulConfig.model_validate({"prompt": {"system_prompt": prompt}})
+    assert invalid_agent_mention_ids(soul) == ["missing-b", "missing-a"]
+    assert agent_mention_tokens(prompt)[-1] == "[§agent:§]"
+    assert find_malformed_mention_markers(prompt) == ["[§agent:§]"]
+
+
+def test_agent_named_output_is_tracked_without_changing_legacy_output_mentions() -> None:
+    agent_id = "abcdefab-1111-2222-3333-abcdefabcdef"
+    token = f"[§agent:{agent_id}:output§]"
+    prompt = f"{token} [§agent:Legacy title:output§] {token}"
+    assert [(mention.kind, mention.ref_id, mention.label) for mention in parse_prompt_mentions(prompt)] == [
+        (MentionKind.AGENT, agent_id, "output"),
+        (MentionKind.OUTPUT, "agent", "Legacy title"),
+        (MentionKind.AGENT, agent_id, "output"),
+    ]
+    assert agent_mention_ids(prompt) == (agent_id, agent_id)
+    assert agent_mention_tokens(prompt) == (token, token)
+    soul = AgentSoulConfig.model_validate({"prompt": {"system_prompt": prompt}})
+    assert invalid_agent_mention_ids(soul) == [agent_id]
+    assert expand_prompt_mentions(token, build_soul_mention_resolver(soul)) == "output"
+
+
+def test_raw_agent_tokens_preserve_malformed_and_oversized_legacy_shapes() -> None:
+    malformed = "[§agent:§]"
+    oversized = f"[§agent:{'x' * (MAX_MENTION_LABEL_LENGTH + 1)}:output§]"
+    prompt = f"[§agent:Legacy title:output§] {malformed} {oversized} {malformed}"
+    assert agent_mention_tokens(prompt) == (malformed, oversized, malformed)
 
 
 def test_parse_skips_oversized_id_or_label() -> None:
@@ -292,5 +351,6 @@ def test_per_surface_allowlists_match_design() -> None:
         MentionKind.CLI_TOOL,
         MentionKind.KNOWLEDGE,
         MentionKind.HUMAN,
+        MentionKind.AGENT,
     } == SOUL_PROMPT_ALLOWED_KINDS
     assert {MentionKind.NODE_OUTPUT, MentionKind.OUTPUT, MentionKind.HUMAN} == NODE_JOB_PROMPT_ALLOWED_KINDS

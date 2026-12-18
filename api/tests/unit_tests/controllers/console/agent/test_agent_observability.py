@@ -44,10 +44,15 @@ from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from machinery.context import RequestContext
 from models import Account
-from models.agent import Agent, AgentScope, AgentSource
+from models.account import TenantAccountJoin, TenantAccountRole
+from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentStatus
+from models.agent_call import AgentCall, AgentCallContext
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
-from models.model import App, AppMode, MessageAgentThought
+from models.model import App, AppMode, IconType, MessageAgentThought
+from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
+from services.agent.observability_contracts import AgentLogExportQuery
 from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_conversation, make_message
@@ -329,6 +334,259 @@ def test_agent_chat_history_and_logs_return_persisted_activity_without_tracing(h
         )
 
 
+# spec: agent-v2-conversation-runtime/filter-delegated-logs-by-visible-caller
+# spec: agent-v2-conversation-runtime/distinguish-direct-runs-from-incoming-delegations
+# spec: agent-v2-conversation-runtime/read-a-continued-delegation
+# spec: agent-v2-conversation-runtime/show-the-immediate-caller-in-a-nested-delegation
+# spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
+def test_agent_logs_distinguish_direct_and_continued_child_conversations(
+    harness: Harness, sqlite_engine: Engine
+) -> None:
+    """Attribute both turns to their immediate caller without disclosing its IDs or logs."""
+    agent_id, app_id, direct_id, _ = _persist_native_activity_message(harness)
+    caller, caller_app = harness.create_agent(name="Procurement")
+    context_id, parent_run_id = str(uuid4()), str(uuid4())
+    root_run_id = str(uuid4())
+    first, follow = str(uuid4()), str(uuid4())
+    with harness.sessions.begin() as session:
+        target = session.get_one(App, app_id)
+        target.name = "Research"
+        target.icon_type = IconType.EMOJI
+        target.icon = "🔍"
+        target.icon_background = "#EEEEEE"
+        parent = session.get_one(Agent, caller)
+        parent.icon_type = AgentIconType.EMOJI
+        parent.icon = "📦"
+        parent.icon_background = "#FFEAD5"
+        session.add(
+            AgentCallContext(
+                id=context_id,
+                tenant_id=harness.tenant_id,
+                app_id=caller_app,
+                parent_agent_id=caller,
+                principal_kind="account",
+                principal_id=harness.account_id,
+                surface="agent_app",
+                target_kind="dify",
+                target_id=agent_id,
+                generation=2,
+            )
+        )
+        session.add(
+            make_conversation(
+                conversation_id=context_id,
+                app_id=app_id,
+                mode=AppMode.AGENT,
+                from_source=ConversationFromSource.CONSOLE,
+                from_account_id=harness.account_id,
+            )
+        )
+        for call_id in (first, follow):
+            session.add(
+                AgentCall(
+                    id=call_id,
+                    tenant_id=harness.tenant_id,
+                    parent_run_id=parent_run_id,
+                    root_run_id=root_run_id,
+                    target_kind="dify",
+                    target_id=agent_id,
+                    context_id=context_id,
+                    previous_call_id=first if call_id == follow else None,
+                    idempotency_digest=call_id,
+                    request_fingerprint=call_id,
+                    status="succeeded",
+                )
+            )
+            session.add(
+                make_message(
+                    message_id=call_id,
+                    app_id=app_id,
+                    conversation_id=context_id,
+                    query="Run again" if call_id == follow else "Run",
+                    message={},
+                    answer="Complete",
+                    from_source=ConversationFromSource.CONSOLE,
+                    from_account_id=harness.account_id,
+                )
+            )
+    base = f"/console/api/agent/{agent_id}/logs"
+    listing = harness.client.get(base, headers=harness.headers)
+    assert listing.status_code == HTTPStatus.OK
+    assert listing.get_json()["total"] == 2
+    rows = {row["conversation_id"]: row for row in listing.get_json()["data"]}
+    assert rows[direct_id]["is_sub_agent"] is False
+    assert rows[direct_id]["caller_agent_name"] is None
+    assert rows[context_id]["is_sub_agent"] is True
+    assert rows[context_id]["caller_agent_name"] == "Procurement"
+    assert rows[context_id]["message_count"] == 2
+    direct_source = rows[direct_id]["source"]
+    assert direct_source["app_name"] == "Research"
+    assert direct_source["app_icon"] == "🔍"
+    source = rows[context_id]["source"]
+    assert source == {
+        **direct_source,
+        "app_name": "Procurement",
+        "app_icon_type": "emoji",
+        "app_icon": "📦",
+        "app_icon_background": "#FFEAD5",
+    }
+    assert source["id"] == f"webapp:{app_id}"
+    assert source["app_id"] == app_id
+    assert source["type"] == "webapp"
+    detail_path = f"{base}/{context_id}/messages"
+    detail = harness.client.get(detail_path, query_string={"sources": source["id"]}, headers=harness.headers)
+    assert detail.status_code == HTTPStatus.OK
+    assert {message["id"] for message in detail.get_json()["data"]} == {first, follow}
+    for response in (listing, detail):
+        assert parent_run_id not in response.get_data(as_text=True)
+        assert caller not in response.get_data(as_text=True)
+        assert caller_app not in response.get_data(as_text=True)
+        assert root_run_id not in response.get_data(as_text=True)
+    assert "caller_agent_name" not in detail.get_data(as_text=True)
+    catalog_url = f"/console/api/agent/{agent_id}/log-sources"
+    catalog = harness.client.get(catalog_url, headers=harness.headers)
+    assert catalog.status_code == HTTPStatus.OK
+    options = catalog.get_json()["groups"][0]["sources"]
+    assert [item["app_name"] for item in options] == ["Research", "Procurement"]
+    assert caller not in catalog.get_data(as_text=True)
+    assert caller_app not in catalog.get_data(as_text=True)
+    direct_key = options[0]["id"]
+    assert direct_key == f"direct:{app_id}"
+    caller_key = options[1]["id"]
+    assert caller_key.startswith("caller:")
+    assert options[1]["app_id"] == app_id
+    for selectors, expected in (
+        ([source["id"]], {context_id, direct_id}),
+        ([direct_key], {direct_id}),
+        ([caller_key], {context_id}),
+        ([caller_key, direct_key], {context_id, direct_id}),
+        (["caller:unknown"], set()),
+    ):
+        result = harness.client.get(
+            base, query_string={"sources": selectors, "limit": 1}, headers=harness.headers
+        ).get_json()
+        assert result["total"] == len(expected)
+        assert all(row["conversation_id"] in expected for row in result["data"])
+    by_caller = harness.client.get(detail_path, query_string={"sources": caller_key}, headers=harness.headers)
+    assert by_caller.get_json()["total"] == 2
+    assert (
+        harness.client.get(detail_path, query_string={"sources": direct_key}, headers=harness.headers).get_json()[
+            "total"
+        ]
+        == 0
+    )
+    other_id, _ = harness.create_agent(name="Other")
+    unrelated = harness.client.get(
+        f"/console/api/agent/{other_id}/logs", query_string={"sources": caller_key}, headers=harness.headers
+    )
+    assert unrelated.get_json()["total"] == 0
+    export = harness.client.get(
+        f"/console/api/agent/{agent_id}/log-exports/preview",
+        query_string={"sources": caller_key},
+        headers=harness.headers,
+    )
+    assert export.get_json()["counts"] == {"log_count": 1, "row_count": 2}
+    context = RequestContext("request", None, harness.account_id, harness.tenant_id)
+    visible = {caller}
+    repo = SQLAlchemyAgentObservabilityRepository(session_factory=harness.sessions, visible_agent_ids=lambda _: visible)
+
+    def install_function(connection: Connection, _record: object, _proxy: object) -> None:
+        connection.create_function("CONVERT_TZ", 3, lambda x, _from, _to: x)
+
+    event.listen(sqlite_engine, "checkout", install_function)
+    try:
+        for selector, conversations, messages in (
+            (caller_key, {context_id}, 2),
+            (direct_key, {direct_id}, 1),
+            (source["id"], {direct_id, context_id}, 3),
+        ):
+            query = AgentLogExportQuery(sources=(selector,), start=None, end=None, end_user_ids=())
+            filters = repo.resolve_log_export_filters(context, agent_id, query)
+            exported = list(repo.iter_export_rows(tenant_id=harness.tenant_id, agent_id=agent_id, filters=filters))
+            assert len(exported) == messages
+            assert {record.conversation_id for record in exported} == conversations
+            with config_overrides_context(DB_TYPE="mysql"):
+                response = harness.client.get(
+                    f"/console/api/agent/{agent_id}/statistics/summary",
+                    query_string={"source": selector},
+                    headers=harness.headers,
+                )
+            assert response.status_code == HTTPStatus.OK
+            assert response.get_json()["summary"]["total_messages"] == messages
+    finally:
+        event.remove(sqlite_engine, "checkout", install_function)
+
+    visible.clear()
+    denied_query = AgentLogExportQuery(sources=(caller_key,), start=None, end=None, end_user_ids=())
+    counts = repo.count_export_logs(context, agent_id, denied_query)
+    assert counts is not None
+    assert counts.row_count == 0
+    with pytest.raises(ValueError, match="Unsupported Agent log source"):
+        repo.resolve_log_export_filters(context, agent_id, denied_query)
+    assert "Procurement" not in json.dumps(repo.list_log_sources(context, agent_id))
+
+    for path in (base, detail_path):
+        filtered = harness.client.get(f"{path}?sources=webapp:{uuid4()}", headers=harness.headers)
+        assert filtered.get_json()["total"] == 0
+
+    # Search can select only a later direct message without changing how the conversation originated.
+    with harness.sessions.begin() as session:
+        parent = session.get_one(Agent, caller)
+        parent.name = "采购助手"
+        parent.icon_type = AgentIconType.LINK
+        parent.icon = "https://example.org/purchase.png"
+        parent.icon_background = None
+        session.add(
+            make_message(
+                message_id=str(uuid4()),
+                app_id=app_id,
+                conversation_id=context_id,
+                query="Review results",
+                message={},
+                answer="Reviewed",
+                from_source=ConversationFromSource.CONSOLE,
+                from_account_id=harness.account_id,
+                invoke_from=InvokeFrom.EXPLORE,
+            )
+        )
+    for filters, count in (
+        ("keyword=Reviewed", 1),
+        ("sources=webapp&sources=explore", 3),
+        ("sources=explore&sources=webapp", 3),
+    ):
+        result = harness.client.get(f"{base}?{filters}", headers=harness.headers).get_json()
+        child = next(row for row in result["data"] if row["conversation_id"] == context_id)
+        assert child["is_sub_agent"] is True
+        assert child["caller_agent_name"] == "采购助手"
+        assert child["source"] == {
+            **source,
+            "app_name": "采购助手",
+            "app_icon_type": "link",
+            "app_icon": "https://example.org/purchase.png",
+            "app_icon_background": None,
+        }
+        assert child["message_count"] == count
+        assert harness.client.get(f"{detail_path}?{filters}", headers=harness.headers).get_json()["total"] == count
+
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, caller).status = AgentStatus.ARCHIVED
+    assert len(harness.client.get(catalog_url, headers=harness.headers).get_json()["data"]) == 1
+    assert (
+        harness.client.get(base, query_string={"sources": caller_key}, headers=harness.headers).get_json()["total"] == 0
+    )
+    archived = harness.client.get(f"{base}?keyword=Reviewed", headers=harness.headers)
+    (child,) = archived.get_json()["data"]
+    assert child["is_sub_agent"] is True
+    assert child["caller_agent_name"] is None
+    assert child["source"] == {
+        **source,
+        "app_name": "—",
+        "app_icon_type": None,
+        "app_icon": None,
+        "app_icon_background": None,
+    }
+
+
 def test_logs_and_messages_respect_agent_scope_and_account_timezone(harness: Harness) -> None:
     agent_id, app_id = harness.create_agent()
     other_id, other_app = harness.create_agent(tenant_id=str(uuid4()))
@@ -449,6 +707,48 @@ def test_workflow_only_agent_resolves_its_backing_app(harness: Harness, has_back
     repeated = harness.client.get(url, headers=harness.headers)
     assert repeated.status_code == HTTPStatus.OK
     assert repeated.get_json()["data"][0]["app_id"] == resolved_app_id
+
+
+# spec: agent-v2-conversation-runtime/restrict-agent-logs-without-rbac
+@pytest.mark.parametrize("role", list(TenantAccountRole))
+def test_legacy_agent_logs_require_an_editing_role(harness: Harness, role: TenantAccountRole) -> None:
+    """Authorize log readers before looking up any resource, even with a known or forged Call ID."""
+    agent_id, _, conversation_id, message_id = _persist_native_activity_message(harness)
+    with harness.sessions.begin() as session:
+        membership = session.scalars(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == harness.tenant_id, TenantAccountJoin.account_id == harness.account_id
+            )
+        ).one()
+        membership.role = role
+    base = f"/console/api/agent/{agent_id}"
+    convo = f"{base}/logs/{conversation_id}/messages"
+    calls = f"{convo}/{message_id}/agent-calls"
+    app = f"/console/api/apps/{uuid4()}"
+    node = f"{app}/workflow-app-logs/{uuid4()}"
+    last = f"{app}/workflows/draft/nodes/node/last-run/{uuid4()}/agent-calls"
+    log_paths = (f"{base}/logs", f"{base}/log-sources", convo)
+    if role in (TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR):
+        for path in log_paths:
+            assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.OK
+    else:
+        for path in (
+            *log_paths,
+            f"{base}/logs/identity-options",
+            calls,
+            f"{calls}?call_id={uuid4()}",
+            f"{calls}?call_id={uuid4()}&view=internal_trace",
+            f"{calls}/{uuid4()}/files/{uuid4()}",
+            f"{base}/logs/agent-calls/{uuid4()}",
+            f"{base}/logs/agent-calls/{uuid4()}/children/{uuid4()}/files/{uuid4()}",
+            f"{node}/agent-call-node-executions",
+            f"{node}/node-executions/{uuid4()}/agent-calls",
+            f"{node}/agent-calls/{uuid4()}/files/{uuid4()}",
+            last,
+            f"{last}/{uuid4()}/files/{uuid4()}",
+        ):
+            response = harness.client.get(path, headers=harness.headers)
+            assert response.status_code == HTTPStatus.FORBIDDEN, path
 
 
 def test_rbac_denies_each_observability_route_before_query(harness: Harness) -> None:

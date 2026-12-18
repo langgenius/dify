@@ -125,6 +125,7 @@ class ExternalOrigin(StrEnum):
     NODE_DEBUG = "node_debug"
     WORKFLOW_DEBUG = "workflow_debug"
     OVERVIEW_TEST = "overview_test"
+    AGENT_CALL = "agent_call"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

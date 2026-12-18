@@ -140,6 +140,92 @@ export const zBrandingModel = z.object({
 export const zButtonStyle = z.enum(['accent', 'default', 'ghost', 'primary'])
 
 /**
+ * CallLogAuthorization
+ *
+ * Retained provider action with an optional verified help path.
+ */
+export const zCallLogAuthorization = z.object({
+  path: z.string().nullish(),
+  path_available: z.boolean(),
+  reason: z.string().nullish(),
+})
+
+/**
+ * CallLogMessageRole
+ */
+export const zCallLogMessageRole = z.enum(['parent', 'subagent'])
+
+/**
+ * CallLogMessageType
+ */
+export const zCallLogMessageType = z.enum([
+  'authorization_required',
+  'input_required',
+  'input_unavailable',
+  'needs_input',
+  'progress',
+  'supplement',
+])
+
+/**
+ * CallLogStatus
+ */
+export const zCallLogStatus = z.enum([
+  'authorization_required',
+  'dispatching',
+  'failed',
+  'input_required',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * CallReplyState
+ */
+export const zCallReplyState = z.enum(['no_reply', 'pending', 'received'])
+
+/**
+ * CallStatus
+ */
+export const zCallStatus = z.enum([
+  'dispatching',
+  'failed',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * CallLogStatusDetails
+ *
+ * Independent lifecycle facts; business replies are only in Input, Output and Messages.
+ */
+export const zCallLogStatusDetails = z.object({
+  authorization: zCallLogAuthorization.nullish(),
+  cancel_dispatched_at: z.iso.datetime().nullish(),
+  deadline_at: z.iso.datetime().nullish(),
+  last_execution_state: z.string().nullish(),
+  lifecycle_status: zCallStatus,
+  reason: z.string().nullish(),
+  stop_confirmed_at: z.iso.datetime().nullish(),
+  stop_confirmed_source: z.string().nullish(),
+  stop_requested_at: z.iso.datetime().nullish(),
+  stop_requested_reason: z.string().nullish(),
+  terminal_at: z.iso.datetime().nullish(),
+  wait_ended_at: z.iso.datetime().nullish(),
+  wait_ended_reason: z.string().nullish(),
+})
+
+/**
  * ChangeEmailResetPayload
  */
 export const zChangeEmailResetPayload = z.object({
@@ -1347,6 +1433,25 @@ export const zI18nObject = z.object({
 })
 
 /**
+ * IconType
+ *
+ * Supported App and Site icon representations.
+ */
+export const zIconType = z.enum(['emoji', 'image', 'link'])
+
+/**
+ * CallTargetIcon
+ *
+ * Display-only icon of an admitted target. Uploaded images use a signed URL.
+ */
+export const zCallTargetIcon = z.object({
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: zIconType,
+  icon_url: z.string().nullish(),
+})
+
+/**
  * InvalidAccountPasswordError
  *
  * The password does not satisfy the account password policy.
@@ -1427,6 +1532,29 @@ export const zInvalidUploadTokenError = zErrorResponse.and(
 export const zJsonValueType = z.unknown()
 
 export const zJsonValue = z.unknown()
+
+/**
+ * CallInputGap
+ *
+ * Display data for a native child that concluded without the requested input.
+ */
+export const zCallInputGap = z.object({
+  artifacts: z.array(zJsonValue),
+  completed_work: z.string(),
+  missing_input: z.string(),
+  reason: z.enum(['parent_input_timeout', 'parent_input_unavailable', 'parent_input_unconfirmed']),
+})
+
+/**
+ * CallLogMessage
+ */
+export const zCallLogMessage = z.object({
+  created_at: z.iso.datetime(),
+  payload: zJsonValue.optional(),
+  role: zCallLogMessageRole,
+  sequence: z.int(),
+  type: zCallLogMessageType,
+})
 
 /**
  * EndUserConnectionCreatePayload
@@ -2186,6 +2314,39 @@ export const zSystemParameters = z.object({
 })
 
 /**
+ * TargetKind
+ */
+export const zTargetKind = z.enum(['dify', 'external', 'temporary'])
+
+/**
+ * CallLogExchange
+ *
+ * Handoff fields shared by runtime Thinking and admitted Console Call logs.
+ */
+export const zCallLogExchange = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  has_more: z.boolean().optional().default(false),
+  input: zJsonValue.optional(),
+  input_gap: zCallInputGap.nullish(),
+  last_sequence: z.int().optional().default(0),
+  messages: z.array(zCallLogMessage).optional(),
+  next_sequence: z.int().optional().default(0),
+  output: zJsonValue.optional(),
+  previous_call_id: z.string().nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  status_message: z.string().nullish(),
+  target_icon: zCallTargetIcon.nullish(),
+  target_id: z.string(),
+  target_kind: zTargetKind,
+  target_name: z.string().nullish(),
+  task_name: z.string().nullish(),
+})
+
+/**
  * TextToAudioPayload
  */
 export const zTextToAudioPayload = z.object({
@@ -2936,6 +3097,7 @@ export const zWebLoginUnavailableError = zErrorResponse.and(
  * WebMessageListItem
  */
 export const zWebMessageListItem = z.object({
+  agent_calls: z.array(zCallLogExchange).optional(),
   agent_thoughts: z.array(zAgentThought),
   answer: z.string(),
   answer_tokens: z.int().optional().default(0),
@@ -3201,6 +3363,7 @@ export const zWebAppHumanInputV2SubmitResponseWritable = z.record(z.string(), z.
  * WebMessageListItem
  */
 export const zWebMessageListItemWritable = z.object({
+  agent_calls: z.array(zCallLogExchange).optional(),
   agent_thoughts: z.array(zAgentThought),
   answer: z.string(),
   answer_tokens: z.int().optional().default(0),

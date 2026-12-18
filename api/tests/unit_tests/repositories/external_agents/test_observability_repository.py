@@ -1624,6 +1624,8 @@ def test_monitor_and_trace_recheck_membership_actor_and_admitted_app_scope(sessi
         access.trace_read(CONTEXT._replace(resource_app_ids=frozenset()), owner)
     with pytest.raises(ObservationAccessDeniedError, match="test_owner_required"):
         access.trace_read(CONTEXT, replace(owner, origin="overview_test", app_id=None, initiator_id=EDITOR))
+    with pytest.raises(ObservationAccessDeniedError, match="agent_call_trace_read_unavailable"):
+        access.trace_read(CONTEXT, replace(owner, origin="agent_call"))
     permissions.allowed = frozenset()
     with pytest.raises(ObservationAccessDeniedError):
         service.trace(CONTEXT, identifier, TraceQuery(), now=NOW)

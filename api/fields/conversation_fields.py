@@ -24,6 +24,7 @@ from models.model import (
 from models.model import (
     Message as MessageModel,
 )
+from services.agent_calls.logs import CallLogExchange
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 type AnyJSONValue = Any
@@ -255,6 +256,11 @@ class AgentThought(ResponseModel):
 
 
 class MessageDetail(ResponseModel):
+    agent_calls: list[CallLogExchange] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces.",
+    )
     retriever_resources: list[RetrievalSourceMetadata] = Field(default_factory=list)
     id: str
     conversation_id: str

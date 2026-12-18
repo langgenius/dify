@@ -50,6 +50,17 @@ class WorkflowAgentWorkspaceRetirementLayer(Layer):
         if not workflow_run_id:
             logger.warning("Skipping Workflow Agent Workspace retirement: workflow_run_id is missing")
             return
+        # Only a terminal event from this admitted runtime may close all
+        # Agent Parents within the actual Workflow run.
+        from extensions.ext_application_services import application_agent_call_launch
+
+        launch = application_agent_call_launch()
+        if launch is not None:
+            launch.close_workflow_run(
+                tenant_id=self._dify_run_context.tenant_id,
+                app_id=self._dify_run_context.app_id,
+                workflow_run_id=workflow_run_id,
+            )
         try:
             workspace_ids = WorkflowAgentWorkspaceStore().retire_workflow_run(
                 tenant_id=self._dify_run_context.tenant_id,

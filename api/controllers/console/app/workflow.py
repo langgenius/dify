@@ -20,6 +20,11 @@ from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotF
 import services
 from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    publication_request_context,
+    workflow_call_agent_publication_http_error,
+)
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, NewAppResponse, SimpleResultResponse
@@ -91,6 +96,7 @@ from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
+from services.agent_call_publication import CallAgentPublicationError
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
@@ -1200,7 +1206,7 @@ class PublishedWorkflowApi(Resource):
 
         return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
 
-    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
+    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError, *CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @setup_required
@@ -1217,35 +1223,39 @@ class PublishedWorkflowApi(Resource):
         """
 
         workflow_service = WorkflowService()
-        with session_factory.get_session_maker().begin() as session:
-            try:
-                workflow = workflow_service.publish_workflow(
-                    session=session,
-                    app_model=app_model,
-                    account=current_user,
-                    marked_name=args.marked_name or "",
-                    marked_comment=args.marked_comment or "",
-                )
-            except WorkflowToolEndUserAuthError as exc:
-                raise BadRequest(str(exc)) from exc
-            except EvaluationDisabledError as exc:
-                raise NotFound() from exc
-            except EvaluationPlanRequiredError as exc:
-                raise PaidPlanRequiredError() from exc
-            except EvaluationEntitlementUnavailableError as exc:
-                raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
-            except TriggerNodeLimitExceededServiceError as exc:
-                raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
+        try:
+            with session_factory.get_session_maker().begin() as session:
+                try:
+                    workflow = workflow_service.publish_workflow(
+                        session=session,
+                        app_model=app_model,
+                        account=current_user,
+                        marked_name=args.marked_name or "",
+                        marked_comment=args.marked_comment or "",
+                    )
+                except WorkflowToolEndUserAuthError as exc:
+                    raise BadRequest(str(exc)) from exc
+                except EvaluationDisabledError as exc:
+                    raise NotFound() from exc
+                except EvaluationPlanRequiredError as exc:
+                    raise PaidPlanRequiredError() from exc
+                except EvaluationEntitlementUnavailableError as exc:
+                    raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+                except TriggerNodeLimitExceededServiceError as exc:
+                    raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
 
-            # Update app_model within the same session to ensure atomicity
-            app_model_in_session = session.get(App, app_model.id)
-            if app_model_in_session:
-                app_model_in_session.workflow_id = workflow.id
-                app_model_in_session.updated_by = current_user.id
-                app_model_in_session.updated_at = naive_utc_now()
+                # Update app_model within the same session to ensure atomicity
+                app_model_in_session = session.get(App, app_model.id)
+                if app_model_in_session:
+                    app_model_in_session.workflow_id = workflow.id
+                    app_model_in_session.updated_by = current_user.id
+                    app_model_in_session.updated_at = naive_utc_now()
 
-            workflow_created_at = TimestampField().format(workflow.created_at)
-            graph_text = workflow.graph
+                workflow_created_at = TimestampField().format(workflow.created_at)
+                graph_text = workflow.graph
+        except CallAgentPublicationError as exc:
+            context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
+            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
 
         warning = advisory_variable_reference_warning(graph_text)
         payload: dict[str, object] = {
@@ -1259,7 +1269,7 @@ class PublishedWorkflowApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/publish/evaluation")
 class EvaluationPublishedWorkflowApi(Resource):
-    @error_responses(PaidPlanRequiredError)
+    @error_responses(PaidPlanRequiredError, *CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.doc("publish_evaluation_workflow")
     @console_ns.doc(description="Publish the draft as a reusable evaluation workflow")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -1287,6 +1297,9 @@ class EvaluationPublishedWorkflowApi(Resource):
                 marked_name=args.marked_name or "",
                 marked_comment=args.marked_comment or "",
             )
+        except CallAgentPublicationError as exc:
+            context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
+            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         except EvaluationDisabledError as exc:

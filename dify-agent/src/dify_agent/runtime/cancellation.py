@@ -1,9 +1,14 @@
 """Private cancellation coordination types shared by schedulers and run stores."""
 
+import asyncio
 from datetime import datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
+
+
+class RunScopeClosed(asyncio.CancelledError):
+    """The trusted owner closed this run's scope before the cancel command reached it."""
 
 
 class RunCancellationIntent(BaseModel):
@@ -16,4 +21,4 @@ class RunCancellationIntent(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
-__all__ = ["RunCancellationIntent"]
+__all__ = ["RunCancellationIntent", "RunScopeClosed"]

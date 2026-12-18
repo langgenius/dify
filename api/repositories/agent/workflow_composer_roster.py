@@ -17,6 +17,7 @@ from repositories.agent.agent_app_composer_queries import require_native_compose
 from repositories.agent.agent_drafts import create_composer_snapshot, find_agent_snapshot
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.agent.agent_skill_bindings import copy_agent_bindings
+from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
@@ -26,6 +27,7 @@ from services.agent.workflow_composer_store import (
     WorkflowComposerRosterNameConflictError,
     WorkflowComposerRosterSource,
 )
+from services.agent_call_publication import CallAgentCheckSource
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy
 from services.entities.app_entities import AppCreationSettings, CreateAppParams
 
@@ -141,6 +143,20 @@ def stage_roster_save(
     except IntegrityError as exc:
         raise WorkflowComposerRosterNameConflictError from exc
 
+    require_valid_call_agents(
+        session,
+        tenant_id=tenant_id,
+        sources=(
+            CallAgentCheckSource(
+                agent_id=agent.id,
+                soul=source.soul,
+                node_id=node_id,
+                source_name=agent.name,
+                maintainer_id=account_id,
+                inline=False,
+            ),
+        ),
+    )
     operation = (
         AgentConfigRevisionOperation.SAVE_NEW_AGENT
         if payload.save_strategy == ComposerSaveStrategy.SAVE_AS_NEW_AGENT
@@ -156,6 +172,7 @@ def stage_roster_save(
         version_note=payload.version_note,
         home_snapshot_id=None,
         previous_snapshot_id=agent.active_config_snapshot_id,
+        summary=agent.description or None,
     )
     agent.active_config_snapshot_id = version.id
     agent.active_config_has_model = agent_soul_has_model(source.soul)

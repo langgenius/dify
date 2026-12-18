@@ -36,6 +36,9 @@ from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
 from services.system_feature_service import SystemFeatureService
 
+# Log metadata and attachment routes must use the same legacy role gate as log contents.
+LOG_READER_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
 
 def console_personal_account_admission[T, **P, R](
     view: Callable[Concatenate[T, AccountRequestContext, P], R],

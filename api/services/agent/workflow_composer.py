@@ -3,7 +3,12 @@
 from collections.abc import Callable
 
 from machinery.context import RequestContext
-from models.agent_config_entities import AgentSoulConfig, DeclaredOutputConfig, effective_declared_outputs
+from models.agent_config_entities import (
+    AgentSoulConfig,
+    DeclaredOutputConfig,
+    WorkflowNodeJobConfig,
+    effective_declared_outputs,
+)
 from models.agent_soul_state import backfill_cli_tool_ids
 from services.agent.app_composer import (
     ComposerKnowledgeAuthorization,
@@ -86,8 +91,15 @@ class WorkflowComposer:
             if publishes:
                 self._require_datasets(tenant_id, soul)
 
-        validation = composer_validation_findings(payload)
         match payload.save_strategy:
+            case ComposerSaveStrategy.ADD_CALL_AGENT:
+                state = self._store.add_call_agent(
+                    tenant_id=tenant_id,
+                    target=target,
+                    node_id=node_id,
+                    account_id=context.account_id,
+                    payload=payload,
+                )
             case ComposerSaveStrategy.NODE_JOB_ONLY:
                 state = self._store.save_node_job(
                     tenant_id=tenant_id,
@@ -112,6 +124,14 @@ class WorkflowComposer:
                 )
             case ComposerSaveStrategy.SAVE_AS_NEW_AGENT | ComposerSaveStrategy.SAVE_TO_ROSTER:
                 state = self._save_roster(context, target, node_id=node_id, payload=payload)
+        validation = composer_validation_findings(
+            ComposerSavePayload(
+                variant=ComposerVariant.WORKFLOW,
+                save_strategy=ComposerSaveStrategy.NODE_JOB_ONLY,
+                agent_soul=AgentSoulConfig.model_validate(state.agent_soul),
+                node_job=WorkflowNodeJobConfig.model_validate(state.node_job),
+            )
+        )
         return {**render_workflow_composer_state(state), "validation": validation}
 
     def validate(

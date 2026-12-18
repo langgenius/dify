@@ -108,12 +108,13 @@ class VerificationResult:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SendRequest:
-    """Validated input Parts with new message ID; context_id is server-returned only."""
+    """One new message with optional IDs read from the exact remote context or active Task."""
 
     message_id: str
     parts: tuple[JsonObject, ...]
     context_id: str | None = None
     accepted_output_modes: tuple[str, ...] = ()
+    task_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from storage3.exceptions import StorageApiError
 
 from extensions.storage.supabase_storage import SupabaseStorage
 
@@ -150,6 +151,19 @@ class TestSupabaseStorage:
         # Verify the correct calls were made
         assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
         mock_client.storage.from_().download.assert_called_with("test.txt")
+
+    def test_read_probe_uses_exact_object(self, storage_with_mock_client: tuple[SupabaseStorage, Mock]) -> None:
+        storage, client = storage_with_mock_client
+        bucket = client.storage.from_.return_value
+        key = "logs/report.csv"
+        assert storage.exists_for_read(key)
+        bucket.info.assert_called_once_with(key)
+        bucket.list.assert_not_called()
+        bucket.info.side_effect = StorageApiError("Not found", "NotFound", "404")
+        assert not storage.exists_for_read(key)
+        bucket.info.side_effect = StorageApiError("Access denied", "AccessDenied", 403)
+        with pytest.raises(StorageApiError):
+            storage.exists_for_read(key)
 
     def test_exists_returns_true_when_file_found(self, storage_with_mock_client: tuple[SupabaseStorage, Mock]) -> None:
         """Test exists returns True when list() returns items."""

@@ -217,7 +217,7 @@ func RunConfigFilesPull(env *Environment, names []string, localDir string, jsonO
 		if err != nil {
 			return fmt.Errorf("request config file %q download URL: %w", name, err)
 		}
-		payload, err := client.DownloadFromURL(download.DownloadURL)
+		payload, err := client.DownloadConfigFile(download)
 		if err != nil {
 			return fmt.Errorf("download config file %q: %w", name, err)
 		}

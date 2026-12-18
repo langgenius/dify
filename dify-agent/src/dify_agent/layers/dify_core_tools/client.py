@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from dify_agent.layers.dify_core_tools.configs import DifyCoreToolConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from dify_agent.layers.execution_context.configs import AgentCallFileAuthority
 
 
 def _is_none(value: object) -> bool:
@@ -57,6 +58,7 @@ class _DifyCoreToolsCaller(BaseModel):
     agent_id: str | None = None
     agent_config_version_id: str | None = None
     trace_session_id: str | None = Field(default=None, exclude_if=_is_none)
+    agent_call_authority: AgentCallFileAuthority | None = Field(default=None, repr=False, exclude_if=_is_none)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -139,6 +141,7 @@ class DifyCoreToolsClient:
                 agent_id=execution_context.agent_id,
                 agent_config_version_id=execution_context.agent_config_version_id,
                 trace_session_id=execution_context.trace_id,
+                agent_call_authority=execution_context.agent_call_authority,
             ),
             tool=_DifyCoreToolsRequestTool(
                 provider_type=tool_config.provider_type,

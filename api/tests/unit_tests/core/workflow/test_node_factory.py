@@ -1,6 +1,7 @@
 import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
@@ -49,6 +50,9 @@ from services.file_service import UploadFileCreator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
+
+if TYPE_CHECKING:
+    from extensions.ext_application_services import ApplicationServices
 
 
 class DummyNode:
@@ -1608,6 +1612,59 @@ class TestNodeFactoryCasesWorkflow:
                 node_data_memory=memory_config,
                 model_instance=sentinel.model_instance,
             )
+
+
+def test_native_agent_call_ports_survive_loop_frame_without_flask_context(
+    account_application_services: "ApplicationServices", config_overrides: Callable[..., None]
+) -> None:
+    """An admitted root owns delegation and file access even on a context-free worker."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from flask import Flask, has_app_context
+
+    from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
+
+    config_overrides(AGENT_BACKEND_USE_FAKE=False, AGENT_BACKEND_BASE_URL="http://agent.invalid")
+    agent = {
+        "id": "child",
+        "data": {
+            "type": "agent",
+            "version": "2",
+            "agent_node_kind": "dify_agent",
+            "title": "Delegate",
+            "container_id": "rounds",
+        },
+    }
+    edges: list[dict[str, str]] = []
+    graph = {"nodes": [agent], "edges": edges}
+
+    def state() -> RuntimeState:
+        return RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow")
+
+    def factory() -> DifyNodeFactory:
+        return DifyNodeFactory(
+            init_params=build_test_graph_init_params(graph_config=graph),
+            runtime_state=state(),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=account_application_services.files,
+        )
+
+    app = Flask(__name__)
+    app.extensions["application_services"] = account_application_services
+    with app.app_context():
+        root = factory()
+
+    def child() -> DifyAgentNode:
+        assert not has_app_context()
+        frame = root.with_runtime_state(state()).with_graph_config(graph)
+        node = frame.with_runtime_state(state()).create_node(agent)
+        assert isinstance(node, DifyAgentNode)
+        return node
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        nested = pool.submit(child).result(timeout=10)
+    assert nested._runtime_request_builder._call_launch is account_application_services.agent_call_launch
+    assert nested._output_file_authority == account_application_services.agent_call_files.workflow_output_tool_ids
 
 
 def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
