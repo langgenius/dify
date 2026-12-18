@@ -2797,9 +2797,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/preserve-manual-memoization": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2939,9 +2936,6 @@
     }
   },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 5
     }
@@ -2985,11 +2979,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/app-selector/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 3
     }
   },
   "web/app/components/plugins/plugin-detail-panel/detail-header/__tests__/index.spec.tsx": {
@@ -3050,15 +3039,7 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-common-modal-state.ts": {
-    "react/preserve-manual-memoization": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-oauth-client-state.ts": {
-    "react/preserve-manual-memoization": {
       "count": 1
     }
   },
@@ -3114,11 +3095,6 @@
   "web/app/components/plugins/plugin-detail-panel/tool-selector/components/__tests__/schema-dialog.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/tool-selector/hooks/use-tool-selector.ts": {
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/tool-selector/index.tsx": {

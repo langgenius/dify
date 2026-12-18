@@ -155,6 +155,7 @@ export const useOAuthClientState = ({
   }, [providerName, deleteOAuth, onOpenChange, t])
 
   // Save handler
+  const oauthParams = oauthConfig?.params
   const handleSave = useCallback(
     (needAuth: boolean) => {
       const isCustom = clientType === ClientTypeEnum.Custom
@@ -174,9 +175,9 @@ export const useOAuthClientState = ({
         if (!clientFormValues || !clientFormValues.isCheckValidated) return
         const clientParams = { ...clientFormValues.values }
         // Preserve hidden values if unchanged
-        if (clientParams.client_id === oauthConfig?.params.client_id)
+        if (clientParams.client_id === oauthParams?.client_id)
           clientParams.client_id = '[__HIDDEN__]'
-        if (clientParams.client_secret === oauthConfig?.params.client_secret)
+        if (clientParams.client_secret === oauthParams?.client_secret)
           clientParams.client_secret = '[__HIDDEN__]'
         params.client_params = clientParams
       }
@@ -196,7 +197,7 @@ export const useOAuthClientState = ({
       clientType,
       providerName,
       oauthClientSchema,
-      oauthConfig?.params,
+      oauthParams,
       configureOAuth,
       handleAuthorization,
       onOpenChange,

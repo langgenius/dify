@@ -146,12 +146,12 @@ const Authorized = ({
   // Lifted state for the "+ Add API Key" modal so it isn't unmounted when the
   // popover closes due to outside-click detection on the modal's portal.
   const [isAddApiKeyOpen, setIsAddApiKeyOpen] = useState(false)
-  const handleAddApiKeyClick = useCallback(() => {
+  const handleAddApiKeyClick = () => {
     if (!canCreateCredential) return
 
     setMergedIsOpen(false)
     setIsAddApiKeyOpen(true)
-  }, [canCreateCredential, setMergedIsOpen])
+  }
   const handleRemove = useCallback(() => {
     if (!canManageCredential) return
 
