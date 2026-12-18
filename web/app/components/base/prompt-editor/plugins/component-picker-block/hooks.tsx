@@ -333,13 +333,14 @@ export const useOptions = (
   const variableOptions = useVariableOptions(variableBlock, queryString)
   const externalToolOptions = useExternalToolOptions(externalToolBlockType, queryString)
 
+  const showWorkflowVariables = workflowVariableBlockType?.show
+  const workflowVariables = workflowVariableBlockType?.variables
+  const selectableWorkflowVariables = workflowVariableBlockType?.selectableVariables
+  const showCurrent = currentBlockType?.show
+  const generatorType = currentBlockType?.generatorType
   const workflowVariableOptions = useMemo(() => {
-    if (!workflowVariableBlockType?.show) return []
-    const res = [
-      ...(workflowVariableBlockType.selectableVariables ??
-        workflowVariableBlockType.variables ??
-        []),
-    ]
+    if (!showWorkflowVariables) return []
+    const res = [...(selectableWorkflowVariables ?? workflowVariables ?? [])]
     if (errorMessageBlockType?.show && res.findIndex((v) => v.nodeId === 'error_message') === -1) {
       res.unshift({
         nodeId: 'error_message',
@@ -366,8 +367,8 @@ export const useOptions = (
         ],
       })
     }
-    if (currentBlockType?.show && res.findIndex((v) => v.nodeId === 'current') === -1) {
-      const title = currentBlockType.generatorType === 'prompt' ? 'current_prompt' : 'current_code'
+    if (showCurrent && res.findIndex((v) => v.nodeId === 'current') === -1) {
+      const title = generatorType === 'prompt' ? 'current_prompt' : 'current_code'
       res.unshift({
         nodeId: 'current',
         title,
@@ -382,13 +383,13 @@ export const useOptions = (
     }
     return res
   }, [
-    workflowVariableBlockType?.show,
-    workflowVariableBlockType?.variables,
-    workflowVariableBlockType?.selectableVariables,
+    showWorkflowVariables,
+    workflowVariables,
+    selectableWorkflowVariables,
     errorMessageBlockType?.show,
     lastRunBlockType?.show,
-    currentBlockType?.show,
-    currentBlockType?.generatorType,
+    showCurrent,
+    generatorType,
   ])
 
   return useMemo(() => {

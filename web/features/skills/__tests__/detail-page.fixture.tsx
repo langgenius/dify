@@ -160,10 +160,12 @@ vi.mock('@/hooks/use-timestamp', () => ({
   }),
 }))
 
-vi.mock('@/features/tag-management/tag-management-dialog', () => ({
-  TagManagementDialog: ({ show }: { show: boolean }) =>
-    show ? <div role="dialog">common.tag.manageTags</div> : null,
-}))
+vi.mock('@/features/tag-management/tag-management-dialog', async () => {
+  const { DialogContent } = await import('@langgenius/dify-ui/dialog')
+  return {
+    TagManagementDialogContent: () => <DialogContent>common.tag.manageTags</DialogContent>,
+  }
+})
 
 vi.mock('@/next/link', () => ({
   default: ({ children, href, ...props }: { children: ReactNode; href: string }) => (

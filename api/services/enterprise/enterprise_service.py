@@ -18,9 +18,7 @@ from services.enterprise.base import (
     MCPTokenError,
 )
 from services.entities.feature_entities import LicenseStatus
-from services.errors.enterprise import (
-    EnterpriseServiceError,
-)
+from services.errors.enterprise import EnterpriseServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +27,6 @@ DEFAULT_WORKSPACE_JOIN_TIMEOUT_SECONDS = 1.0
 LICENSE_STATUS_CACHE_KEY = "enterprise:license:status"
 VALID_LICENSE_CACHE_TTL = 600  # 10 minutes — valid licenses are stable
 INVALID_LICENSE_CACHE_TTL = 30  # 30 seconds — short so admin fixes are picked up quickly
-
-
-PERMISSION_CHECK_MODES: frozenset[WebAppAccessMode] = frozenset(
-    {WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL}
-)
 
 
 class WebAppSettings(BaseModel):
@@ -286,11 +279,14 @@ class EnterpriseService:
 
     class WebAppAuth:
         @classmethod
-        def is_user_allowed_to_access_webapp(cls, user_id: str, app_id: str):
+        def is_user_allowed_to_access_webapp(cls, user_id: str, app_id: str) -> bool:
+            """Return only explicit permission decisions, including for callers outside the policy gateway."""
             params = {"userId": user_id, "appId": app_id}
             data = EnterpriseRequest.send_request("GET", "/webapp/permission", params=params)
 
-            return data.get("result", False)
+            if not isinstance(data, dict) or not isinstance(result := data.get("result"), bool):
+                raise EnterpriseServiceError("Invalid Web App permission response.")
+            return result
 
         @classmethod
         def batch_is_user_allowed_to_access_webapps(cls, user_id: str, app_ids: list[str]):

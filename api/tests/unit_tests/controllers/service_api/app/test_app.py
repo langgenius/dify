@@ -6,7 +6,6 @@ the controller delegates application queries to the App Definition service.
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -23,7 +22,8 @@ from controllers.service_api.app.error import AgentNotPublishedError, AppUnavail
 from controllers.service_api.app.site import AppSiteApi
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.model import App, AppMode
+from models.enums import ApiTokenType
+from models.model import ApiToken, App, AppMode
 from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
     AppDefinitionSummary,
@@ -33,14 +33,13 @@ from services.app_definition_query_service import (
 
 
 @dataclass(frozen=True)
-class _DatabaseBinding:
-    session: scoped_session[Session]
+class _Services:
+    app_definitions: Mock
 
 
 @dataclass(frozen=True)
-class _Token:
-    app_id: str
-    tenant_id: str
+class _DatabaseBinding:
+    session: scoped_session[Session]
 
 
 @dataclass(frozen=True)
@@ -133,10 +132,8 @@ def app_db(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Mo
 def authenticated_controller(app_db: AppDatabase, monkeypatch: pytest.MonkeyPatch) -> AppDatabase:
     """Patch only token validation and Flask login signaling around real ORM auth."""
 
-    monkeypatch.setattr(
-        "controllers.service_api.wraps.validate_and_get_api_token",
-        Mock(return_value=_Token(app_id=app_db.app_id, tenant_id=app_db.tenant_id)),
-    )
+    token = ApiToken(app_id=app_db.app_id, tenant_id=app_db.tenant_id, type=ApiTokenType.APP, token="app-test")
+    monkeypatch.setattr("controllers.service_api.wraps.validate_and_get_api_token", lambda _scope: token)
     current_app = Mock()
     current_app.login_manager = Mock()
     current_app._get_current_object.return_value = Mock()
@@ -156,7 +153,7 @@ def test_get_parameters_queries_authenticated_app(
     monkeypatch.setattr(
         app_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/parameters", headers={"Authorization": "Bearer token"}):
@@ -185,7 +182,7 @@ def test_get_parameters_maps_query_errors(
     monkeypatch.setattr(
         app_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/parameters", headers={"Authorization": "Bearer token"}):
@@ -201,7 +198,7 @@ def test_get_meta_queries_authenticated_app(
     monkeypatch.setattr(
         app_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/meta", headers={"Authorization": "Bearer token"}):
@@ -220,7 +217,7 @@ def test_get_meta_maps_unavailable_definition_to_app_unavailable(
     monkeypatch.setattr(
         app_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/meta", headers={"Authorization": "Bearer token"}):
@@ -250,7 +247,7 @@ def test_get_info_queries_authenticated_app(
     monkeypatch.setattr(
         app_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/info", headers={"Authorization": "Bearer token"}):
@@ -276,7 +273,7 @@ def test_get_info_maps_unavailable_app(
     monkeypatch.setattr(
         app_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/info", headers={"Authorization": "Bearer token"}):
@@ -310,7 +307,7 @@ def test_get_site_configuration_queries_authenticated_app(
     monkeypatch.setattr(
         site_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/site", headers={"Authorization": "Bearer token"}):
@@ -332,7 +329,7 @@ def test_get_site_configuration_maps_missing_site_to_forbidden(
     monkeypatch.setattr(
         site_controller,
         "application_services",
-        Mock(return_value=SimpleNamespace(app_definitions=app_definitions)),
+        lambda: _Services(app_definitions),
     )
 
     with flask_app.test_request_context("/site", headers={"Authorization": "Bearer token"}):
