@@ -983,9 +983,24 @@ def _without_draft_agent_sync(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+class _NoDraftVariables:
+    def __init__(self, session: Session) -> None:
+        del session
+
+    def delete_app_workflow_variables(self, app_id: str) -> None:
+        del app_id
+
+
+def _without_draft_writes(monkeypatch: pytest.MonkeyPatch, session: Session) -> None:
+    """A stand-in Session has nothing to clear or commit when the import saves the draft."""
+    monkeypatch.setattr("services.app_dsl_service.WorkflowDraftVariableService", _NoDraftVariables)
+    monkeypatch.setattr(session, "commit", lambda: None, raising=False)
+
+
 def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), execute=Mock(), commit=Mock(), get=Mock()))
+    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), get=Mock()))
     _without_draft_agent_sync(monkeypatch)
+    _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
     app = SimpleNamespace(
         id="app-1",
@@ -1024,7 +1039,8 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
 
 
 def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), execute=Mock(), commit=Mock(), get=Mock()))
+    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), commit=Mock(), get=Mock()))
+    _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
     app = SimpleNamespace(
         id="app-1",
