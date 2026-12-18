@@ -602,10 +602,10 @@ export const stylingContractRules = {
         },
         {
           pattern: '^SheetContent$',
-          allow: ['w-*', 'max-w-[calc(100vw-*rem)]'],
-          deny: ['w-[*]', 'w-screen', 'max-w-[calc(100vw-0*rem)]'],
+          allow: ['w-*'],
+          deny: ['w-[*]'],
           message:
-            '"{{className}}" is outside the SheetContent styling contract. The sheet owns its edge, inset, height, corner radius, chrome and motion; callers may set its width with w-* and change the viewport margin with max-w-[calc(100vw-Nrem)], where N is at least 1 so the inset stays on screen.',
+            '"{{className}}" is outside the SheetContent styling contract. The sheet owns its edge, inset, height, corner radius, chrome and motion, and keeps itself within the viewport; callers set only its width with w-*.',
         },
         {
           pattern: '^DialogPopup$',

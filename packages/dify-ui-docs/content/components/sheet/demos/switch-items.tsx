@@ -27,7 +27,7 @@ const colors: Color[] = [
 
 export function SheetSwitchItemsDemo() {
   return (
-    <Sheet<Color> modal={false} disablePointerDismissal>
+    <Sheet<Color> modal={false}>
       {({ payload }) => (
         <React.Fragment>
           <div className="flex w-full max-w-40 flex-col gap-2">
@@ -59,10 +59,6 @@ export function SheetSwitchItemsDemo() {
                 style={{ backgroundColor: payload?.hex }}
               />
               <dl className="flex flex-col gap-3 system-sm-regular">
-                <div className="flex justify-between gap-4">
-                  <dt className="text-text-tertiary">HEX</dt>
-                  <dd className="font-mono text-text-primary">{payload?.hex}</dd>
-                </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-text-tertiary">RGB</dt>
                   <dd className="font-mono text-text-primary">{payload?.rgb}</dd>

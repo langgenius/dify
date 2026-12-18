@@ -3,19 +3,15 @@ import type { DifyOwnedAttributes } from '../../../src/pipeline/api/dify-attribu
 
 export const attributes = {
   SheetContent: {
-    dataAttributes: [
+    internal: [
       {
         name: 'data-side',
-        type: "'start' | 'end'",
-        description: 'The edge of the viewport the sheet docks to.',
+        reason: 'Places the sheet and its motion; callers set only the width.',
       },
       {
         name: 'data-modal',
-        type: null,
-        description: 'Present when the sheet is modal.',
+        reason: 'Switches the corner radius; callers set only the width.',
       },
-    ],
-    internal: [
       {
         name: '--sheet-offset',
         reason: 'Distance the sheet travels off its edge while entering and leaving.',

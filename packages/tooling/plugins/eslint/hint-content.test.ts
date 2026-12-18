@@ -212,8 +212,8 @@ it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () =>
   const diagnostics = lintFixture(`
     import { SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '@langgenius/dify-ui/sheet'
     const examples = <>
-      <SheetContent className="w-100 max-w-[calc(100vw-2rem)] sm:w-160" />
-      <SheetContent className="top-16 right-0 rounded-2xl w-[420px] shadow-none max-w-[calc(100vw-0.5rem)]" />
+      <SheetContent className="w-100 sm:w-160" />
+      <SheetContent className="top-16 right-0 rounded-2xl w-[420px] shadow-none max-w-[calc(100vw-2rem)]" />
       <SheetTitle className="sr-only" />
       <SheetTitle className="system-md-semibold" />
       <SheetHeader className="px-6" />
@@ -227,7 +227,7 @@ it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () =>
     'rounded-2xl',
     'w-[420px]',
     'shadow-none',
-    'max-w-[calc(100vw-0.5rem)]',
+    'max-w-[calc(100vw-2rem)]',
     'system-md-semibold',
     'px-6',
     'overflow-visible',

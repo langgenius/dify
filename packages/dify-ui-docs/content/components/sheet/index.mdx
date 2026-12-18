@@ -1,6 +1,6 @@
 ---
 title: Sheet
-description: A side panel that floats at a screen edge for details, settings and inspectors, with header, body and footer parts.
+description: A panel that floats at a screen edge beside the page, with header, body and footer parts.
 ---
 
 import { SheetHeroDemo } from './demos/hero'
@@ -12,10 +12,10 @@ import { SheetSwitchItemsDemo } from './demos/switch-items'
 
 ## Usage guidelines
 
-- Use `Sheet` for a panel that slides in from a screen edge without gestures, such as details, settings or an inspector. A centered task uses `Dialog`; a panel the user swipes or drags between snap points uses `Drawer`.
-- A sheet is modal by default: a backdrop covers the page, focus stays inside and the page does not scroll. Set `modal={false}` when the user keeps working with the page behind it, such as moving between rows while the sheet shows the current one; it then renders no backdrop. Pair it with `disablePointerDismissal` when clicks on the page should not close it. `modal="trap-focus"` keeps focus inside without a backdrop or scroll lock.
-- The sheet owns its inset, height, corner radius and motion. `side` picks the edge, `end` by default and following the writing direction; set the width with `w-*`.
-- Compose `SheetHeader`, `SheetBody` and `SheetFooter` inside `SheetContent`; `SheetBody` scrolls between the other two. Every sheet has a `SheetTitle`, and `SheetHeaderCloseButton` is the standard corner close icon.
+- Use `Sheet` for a panel that slides in from a screen edge without gestures. A centered task uses `Dialog`; a panel the user swipes or drags between snap points uses `Drawer`.
+- A sheet is modal by default. Set `modal={false}` when the user keeps working with the page behind it, and pair it with `disablePointerDismissal` when clicks on the page should not close it.
+- `side` picks the edge, `end` by default and following the writing direction. Set the width with `w-*`; the rest of the geometry is fixed.
+- Compose `SheetHeader`, `SheetBody` and `SheetFooter` inside `SheetContent`; `SheetBody` scrolls between the other two. Every sheet has a `SheetTitle`. Give `SheetHeaderCloseButton` an `aria-label`, and use `SheetClose` with `render` for footer actions.
 - Open and close it like a [`Dialog`](/components/dialog): a trigger under the root, `payload` for items of a list, and `createSheetHandle` for a trigger outside the root.
 
 ## Anatomy
@@ -58,7 +58,7 @@ import {
 
 ### Switching items while the sheet stays open
 
-With `modal={false}` and `disablePointerDismissal`, the colors stay clickable while the sheet is open, and choosing another one replaces its content in place through `payload`. The sheet docks to the `start` edge here so it doesn't cover the list.
+With `modal={false}`, the colors stay clickable while the sheet is open, and choosing another one replaces its content in place.
 
 <Demo preview={<SheetSwitchItemsDemo />}>
   <include meta='title="switch-items.tsx"'>./demos/switch-items.tsx</include>

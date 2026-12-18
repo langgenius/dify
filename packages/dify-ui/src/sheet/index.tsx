@@ -72,7 +72,7 @@ function SheetContent({ children, className, side = 'end', ...props }: SheetCont
       <BaseDialog.Popup
         className={(state) =>
           cn(
-            'fixed inset-y-2 flex w-120 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg text-text-primary shadow-xl outline-hidden data-modal:rounded-2xl',
+            'fixed inset-y-2 flex w-120 max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg text-text-primary shadow-xl outline-hidden data-modal:rounded-2xl',
             'data-[side=end]:inset-e-2 data-[side=start]:inset-s-2',
             'data-[side=end]:[--sheet-offset:calc(100%+0.5rem)] data-[side=start]:[--sheet-offset:calc(-100%-0.5rem)] rtl:data-[side=end]:[--sheet-offset:calc(-100%-0.5rem)] rtl:data-[side=start]:[--sheet-offset:calc(100%+0.5rem)]',
             'transition-[translate,box-shadow] duration-200 data-ending-style:translate-x-(--sheet-offset) data-ending-style:shadow-none data-starting-style:translate-x-(--sheet-offset) data-starting-style:shadow-none motion-reduce:transition-none',

@@ -37,12 +37,16 @@ function getBackdrop() {
   return getBackdrops()[0] ?? null
 }
 
-function getEndingRect(element: HTMLElement) {
+function getRectWith(element: HTMLElement, attribute: string) {
   element.style.transition = 'none'
-  element.setAttribute('data-ending-style', '')
+  element.setAttribute(attribute, '')
   const rect = getRect(element)
-  element.removeAttribute('data-ending-style')
+  element.removeAttribute(attribute)
   return rect
+}
+
+function getVeilOpacity(element: Element) {
+  return getComputedStyle(element, '::after').opacity
 }
 
 async function widenViewport() {
@@ -161,7 +165,6 @@ describe('Sheet', () => {
 
       await expect.element(screen.getByRole('dialog', { name: 'Permissions' })).toBeVisible()
       await expect.poll(() => getBackdrops().length).toBe(1)
-      expect(getBackdrops()).toHaveLength(1)
     })
 
     it('should leave the backdrop to the parent when a modal sheet opens from a modal sheet', async () => {
@@ -180,6 +183,45 @@ describe('Sheet', () => {
 
       await expect.element(screen.getByRole('dialog', { name: 'Credentials' })).toBeVisible()
       await expect.poll(() => getBackdrops().length).toBe(1)
+    })
+
+    it('should dim a modal sheet while a nested dialog is open', async () => {
+      const screen = await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Tool settings</SheetTitle>
+            <Dialog open>
+              <DialogContent>
+                <DialogTitle>Credentials</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const sheet = screen.getByRole('dialog', { name: 'Tool settings', includeHidden: true })
+      await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
+      expect(getComputedStyle(sheet.element(), '::after').content).not.toBe('none')
+      await expect.poll(() => getVeilOpacity(sheet.element())).toBe('1')
+    })
+
+    it('should not dim a non-modal sheet while a nested dialog is open', async () => {
+      const screen = await render(
+        <Sheet open modal={false}>
+          <SheetContent>
+            <SheetTitle>Plugin details</SheetTitle>
+            <Dialog open>
+              <DialogContent>
+                <DialogTitle>Install</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const sheet = screen.getByRole('dialog', { name: 'Plugin details', includeHidden: true })
+      await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
+      expect(getComputedStyle(sheet.element(), '::after').content).toBe('none')
     })
 
     it('should keep the page behind usable while a non-modal sheet stays open', async () => {
@@ -261,7 +303,7 @@ describe('Sheet', () => {
       { name: 'end side, right-to-left', side: 'end', dir: 'rtl', offscreen: 'left' },
       { name: 'start side, right-to-left', side: 'start', dir: 'rtl', offscreen: 'right' },
     ] as const)(
-      'should leave the viewport entirely toward its edge ($name)',
+      'should enter from and leave toward its edge entirely ($name)',
       async ({ side, dir, offscreen }) => {
         await widenViewport()
         document.documentElement.dir = dir
@@ -275,9 +317,12 @@ describe('Sheet', () => {
         )
 
         const sheet = screen.getByRole('dialog', { name: 'Moving sheet' }).element() as HTMLElement
-        const rect = getEndingRect(sheet)
-        const distancePastEdge = offscreen === 'right' ? rect.left - window.innerWidth : -rect.right
-        expect(distancePastEdge).toBeGreaterThanOrEqual(0)
+        const viewportWidth = document.documentElement.clientWidth
+        for (const attribute of ['data-starting-style', 'data-ending-style']) {
+          const rect = getRectWith(sheet, attribute)
+          const distancePastEdge = offscreen === 'right' ? rect.left - viewportWidth : -rect.right
+          expect(distancePastEdge, attribute).toBeGreaterThanOrEqual(0)
+        }
       },
     )
   })
