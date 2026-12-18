@@ -48,7 +48,7 @@ export function AgentRosterDetailDialogContent({
           className={(state) =>
             cn(
               'pointer-events-auto fixed top-14 bottom-1 flex min-h-0 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl bg-components-panel-bg text-text-primary shadow-2xl ring-[0.5px] shadow-shadow-shadow-5 ring-divider-subtle outline-hidden',
-              'transition-[transform,opacity] duration-200 data-ending-style:translate-x-full data-ending-style:scale-100 data-starting-style:translate-x-full data-starting-style:scale-100 motion-reduce:transition-none',
+              'transition-[translate] duration-200 data-ending-style:translate-x-full data-starting-style:translate-x-full motion-reduce:transition-none',
               typeof className === 'function' ? className(state) : className,
             )
           }

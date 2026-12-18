@@ -108,9 +108,7 @@ type DialogPopupProps = BaseDialog.Popup.Props
 function DialogPopup({ className, ...props }: DialogPopupProps) {
   return (
     <BaseDialog.Popup
-      className={(state) =>
-        cn('relative', modalPopupAnimationClassName, resolveClassName(className, state))
-      }
+      className={(state) => cn('relative', resolveClassName(className, state))}
       {...props}
     />
   )
@@ -151,6 +149,7 @@ function DialogContent({ children, className, backdropProps, ...props }: DialogC
             'fixed top-1/2 left-1/2 flex max-h-[calc(100dvh-2rem)] w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto overscroll-none',
             modalSurfaceClassName,
             modalStackClassName,
+            modalPopupAnimationClassName,
             resolveClassName(className, state),
           )
         }
