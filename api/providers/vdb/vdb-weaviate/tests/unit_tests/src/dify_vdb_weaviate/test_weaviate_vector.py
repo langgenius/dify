@@ -2,6 +2,7 @@ import dataclasses
 import datetime
 import json
 import unittest
+from collections.abc import Generator
 from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import MagicMock, patch
@@ -81,9 +82,11 @@ class _FakeUnexpectedStatusCodeError(Exception):
 
 
 @pytest.fixture(autouse=True)
-def _isolate_weaviate_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep constructors from reusing a live client or leaking a fake into the next test."""
-    monkeypatch.setattr(weaviate_vector_module, "_weaviate_client", None)
+def _isolate_weaviate_client() -> Generator[None]:
+    """Close any client left by integration tests and release each unit test's cached client."""
+    weaviate_vector_module._shutdown_weaviate_client()
+    yield
+    weaviate_vector_module._shutdown_weaviate_client()
 
 
 def _make_vector() -> tuple[WeaviateVector, MagicMock]:
