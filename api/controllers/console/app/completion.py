@@ -1,6 +1,6 @@
 import json
 import logging
-from collections.abc import Generator, Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
 import services
+from clients.agent_backend import AgentBackendError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
@@ -39,6 +40,7 @@ from controllers.console.wraps import (
     with_current_user_id,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.agent.workspace import AgentWorkspaceError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
@@ -47,7 +49,7 @@ from core.errors.error import (
 )
 from core.helper.trace_id_helper import get_external_trace_id
 from extensions.ext_application_services import application_services
-from graphon.model_runtime.errors.invoke import InvokeError
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
@@ -127,30 +129,6 @@ class ChatMessagePayload(BaseMessagePayload):
 def _is_explicit_blocking_request(raw_payload: object, payload: ChatMessagePayload) -> bool:
     """Distinguish an explicit blocking request from the legacy payload default."""
     return isinstance(raw_payload, dict) and "response_mode" in raw_payload and payload.response_mode == "blocking"
-
-
-_BUILD_CHAT_FINALIZATION_QUERY = """Finalize this Build chat configuration for the agent.
-
-This step is only for persisting Agent config changes discovered in the current Build chat. Do not install packages,
-edit workspace files, run validation or debugging commands, make exploratory checks, or perform other work.
-
-Use only the current Build chat message history to identify changes that need to be persisted. Do not inspect, test, or
-validate old config unless the message history already shows that the old config is invalid.
-
-Only update the build-draft config note when the current Build chat contains durable context that later runs need.
-Write the config note in the language used by the message history.
-Do not create, update, delete, inspect, or fill gaps in other Agent config resources, including config files, config
-skills, config env, tools, models, knowledge, or prompt settings.
-
-When updating the config note with the Agent config CLI usage provided in the runtime prompt, record only durable
-context needed by later runs, such as:
-
-- what you installed or configured outside the workspace for this agent,
-- where those external updates live, including CLI tools, packages, and persistent $HOME paths,
-- how the agent should use it in later runs,
-- any setup, authentication, or user action still required.
-
-After config persistence completes, respond FINISHED."""
 
 
 register_schema_models(console_ns, CompletionMessagePayload, ChatMessagePayload)
@@ -334,7 +312,7 @@ class AgentBuildChatFinalizeApi(Resource):
         ProviderQuotaExceededError,
     )
     @console_ns.doc("finalize_agent_build_chat")
-    @console_ns.doc(description="Run a build-draft Agent App turn that asks the agent to push config updates")
+    @console_ns.doc(description="Finalize Build chat synchronously without recording a chat message")
     @console_ns.doc(params={"agent_id": "Agent ID"})
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
@@ -343,24 +321,15 @@ class AgentBuildChatFinalizeApi(Resource):
         allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
     )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
-        """Drain the admitted account's Build turn to the first message-end event."""
-        args: dict[str, Any] = {
-            "query": _BUILD_CHAT_FINALIZATION_QUERY,
-            "inputs": {},
-            "response_mode": "streaming",
-            "draft_type": "debug_build",
-            "auto_generate_name": False,
-        }
-        trace_id = get_external_trace_id(request)
-        if trace_id:
-            args["external_trace_id"] = trace_id
-        with _chat_generation_errors():
-            stream = application_services().agent_apps.runtime.generate_chat(
-                context, str(agent_id), args=args, draft_type=AgentConfigDraftType.DEBUG_BUILD, conversation_id=None
-            )
-        if isinstance(stream, Mapping):
-            raise CompletionRequestError("Build chat finalization did not complete.")
-        _drain_streaming_generate_response(stream)
+        """Finalize the admitted account's Build draft and return success without creating a chat message."""
+        default_error_message = "Build chat finalization failed."
+        with _chat_generation_errors(default_agent_error_message=default_error_message):
+            try:
+                application_services().agent_apps.runtime.finalize_build_chat(
+                    context, str(agent_id), external_trace_id=get_external_trace_id(request)
+                )
+            except AgentWorkspaceError as e:
+                raise CompletionRequestError(str(e) or default_error_message) from e
         return {"result": "success"}, HTTPStatus.OK
 
 
@@ -431,49 +400,6 @@ def _create_chat_message(*, session: Session, current_user: Account, app_model: 
     )
 
 
-def _drain_streaming_generate_response(response: Iterable[str]) -> None:
-    """Consume a streamed app-generate response until a terminal message event arrives.
-
-    Finalize keeps the normal Agent App streaming path so the existing queue,
-    persistence, and runtime-session behavior stay intact. The console API only
-    changes the HTTP boundary: it drains the SSE stream server-side and returns
-    success after the generated build-chat message reaches ``message_end``.
-    """
-    try:
-        for chunk in response:
-            for raw_event in chunk.split("\n\n"):
-                if not raw_event.strip():
-                    continue
-
-                event_name: str | None = None
-                data_lines: list[str] = []
-                for line in raw_event.splitlines():
-                    if line.startswith("event: "):
-                        event_name = line.removeprefix("event: ").strip()
-                    elif line.startswith("data: "):
-                        data_lines.append(line.removeprefix("data: "))
-
-                if not data_lines:
-                    if event_name == "ping":
-                        continue
-                    continue
-
-                payload = json.loads("\n".join(data_lines))
-                if not isinstance(payload, dict):
-                    continue
-
-                payload_event = payload.get("event")
-                if payload_event == "message_end":
-                    return
-                if payload_event == "error":
-                    raise CompletionRequestError(str(payload.get("message") or "Build chat finalization failed."))
-    finally:
-        if isinstance(response, _ClosableStream):
-            response.close()
-
-    raise CompletionRequestError("Build chat finalization did not complete.")
-
-
 def _generate_chat_message(
     *,
     session: Session,
@@ -482,6 +408,7 @@ def _generate_chat_message(
     args: dict[str, Any],
     streaming: bool,
 ):
+    """Generate an admitted Console chat request using the shared error contract."""
     with _chat_generation_errors():
         return application_services().app_generation.generate(
             session=session,
@@ -494,8 +421,12 @@ def _generate_chat_message(
 
 
 @contextmanager
-def _chat_generation_errors() -> Generator[None]:
-    """Translate the existing generation errors before an HTTP stream has started."""
+def _chat_generation_errors(*, default_agent_error_message: str = "Agent request failed.") -> Generator[None]:
+    """Translate synchronous chat and finalization failures to Console response errors.
+
+    Configuration ValueErrors propagate. Empty backend errors use the supplied fallback;
+    synchronous workspace persistence errors remain 500 unless translated by the caller.
+    """
     try:
         yield
     except AgentConsoleConversationMissingError as exc:
@@ -525,10 +456,14 @@ def _chat_generation_errors() -> Generator[None]:
         raise
     except CompletionRequestError:
         raise
+    except InvokeAuthorizationError as e:
+        raise CompletionRequestError("Incorrect API key provided") from e
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
-    except ValueError as e:
-        raise e
+    except AgentBackendError as e:
+        raise CompletionRequestError(str(e) or default_agent_error_message) from e
+    except ValueError:
+        raise
     except Exception as e:
         logger.exception("internal server error.")
         raise InternalServerError() from e

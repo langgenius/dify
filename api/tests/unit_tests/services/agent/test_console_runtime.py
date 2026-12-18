@@ -22,6 +22,10 @@ from tests.helpers.unit.agent_model_factories import (
 )
 
 
+def _unexpected_finalize_build_chat(**_kwargs: object) -> None:
+    pytest.fail("Chat generation must not invoke build-chat finalization")
+
+
 @pytest.mark.parametrize("draft_type", [AgentConfigDraftType.DRAFT, AgentConfigDraftType.DEBUG_BUILD])
 def test_generate_chat_for_app_uses_distinct_backing_app_for_debug_mapping(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], draft_type: AgentConfigDraftType
@@ -63,6 +67,7 @@ def test_generate_chat_for_app_uses_distinct_backing_app_for_debug_mapping(
         session_factory=sqlite_session_factory,
         preview_enabled=lambda: True,
         generate=generate,
+        finalize_build_chat=_unexpected_finalize_build_chat,
         collect_resources=collect_resources,
     )
     response = runtime.generate_chat_for_app(
@@ -137,6 +142,7 @@ class TestAgentPreviewRotation:
             session_factory=sqlite_session_factory,
             preview_enabled=lambda: True,
             generate=generate,
+            finalize_build_chat=_unexpected_finalize_build_chat,
             collect_resources=collect_resources,
         )
         response = runtime.generate_chat_for_app(
@@ -179,6 +185,7 @@ class TestAgentPreviewRotation:
             session_factory=sqlite_session_factory,
             preview_enabled=lambda: True,
             generate=generate,
+            finalize_build_chat=_unexpected_finalize_build_chat,
             collect_resources=collect_resources,
         )
         with pytest.raises(RuntimeError, match="commit failed"):
