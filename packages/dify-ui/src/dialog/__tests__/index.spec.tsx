@@ -146,6 +146,46 @@ describe('Dialog wrapper', () => {
       expect(dialog.element().getAttribute('class')).not.toContain('nested-dialogs')
     })
 
+    it('should render the backdrop of a dialog opened from a trap-focus dialog', async () => {
+      const screen = await render(
+        <Dialog open modal="trap-focus">
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open>
+                <DialogContent backdropProps={{ id: 'nested-backdrop' }}>
+                  <DialogTitle>Confirm changes</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
+      await expect.poll(() => document.querySelector('#nested-backdrop')).not.toBeNull()
+    })
+
+    it('should let an explicit forceRender of false keep the nested backdrop hidden', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open>
+                <DialogContent backdropProps={{ id: 'nested-backdrop', forceRender: false }}>
+                  <DialogTitle>Confirm changes</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
+      expect(document.querySelector('#nested-backdrop')).toBeNull()
+    })
+
     it('should connect a detached trigger to the dialog', async () => {
       const handle = createDialogHandle()
       const screen = await render(

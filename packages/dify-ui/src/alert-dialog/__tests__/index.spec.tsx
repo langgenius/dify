@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '../../dialog'
+import { Drawer, DrawerPopup, DrawerPortal, DrawerTitle, DrawerViewport } from '../../drawer'
 import { Field, FieldLabel } from '../../field'
 import { Input } from '../../input'
 import {
@@ -82,6 +83,32 @@ describe('AlertDialog wrapper', () => {
   })
 
   describe('Nesting', () => {
+    it('should render the backdrop of an alert dialog opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Plugin details</DrawerTitle>
+                <AlertDialog open>
+                  <AlertDialogContent backdropProps={{ id: 'nested-backdrop' }}>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Remove endpoint?</AlertDialogTitle>
+                    </AlertDialogHeader>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Remove endpoint?' }))
+        .toBeVisible()
+      await expect.poll(() => document.querySelector('#nested-backdrop')).not.toBeNull()
+    })
+
     it('should render the backdrop of an alert dialog opened from a non-modal dialog', async () => {
       const screen = await render(
         <Dialog open modal={false}>

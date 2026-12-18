@@ -128,7 +128,7 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
 }
 
 /**
- * A centered modal dialog surface bundled with a portal and backdrop.
+ * A centered modal dialog surface bundled with a portal and, when the dialog is modal, a backdrop.
  * Renders a `<div>` element.
  */
 function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
