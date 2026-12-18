@@ -434,8 +434,7 @@ class TestAuthorizationFlow:
 
         assert "does not support response type code" in str(exc_info.value)
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_exchange_authorization_success(self, mock_post: MagicMock) -> None:
+    def test_exchange_authorization_success(self) -> None:
         """Test successful authorization code exchange."""
         mock_response = httpx.Response(
             200,
@@ -447,7 +446,7 @@ class TestAuthorizationFlow:
             },
             headers={"content-type": "application/json"},
         )
-        mock_post.return_value = mock_response
+        client, requests = _client_with_outcomes([mock_response])
 
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -457,14 +456,16 @@ class TestAuthorizationFlow:
         )
         client_info = OAuthClientInformation(client_id="test-client-id", client_secret="test-secret")
 
-        tokens = exchange_authorization(
-            "https://api.example.com",
-            metadata,
-            client_info,
-            "auth-code-123",
-            "code-verifier-xyz",
-            "https://redirect.example.com",
-        )
+        with client:
+            tokens = exchange_authorization(
+                "https://api.example.com",
+                metadata,
+                client_info,
+                "auth-code-123",
+                "code-verifier-xyz",
+                "https://redirect.example.com",
+                http_post=client.post,
+            )
 
         assert tokens.access_token == "new-access-token"
         assert tokens.token_type == "Bearer"
@@ -472,36 +473,39 @@ class TestAuthorizationFlow:
         assert tokens.refresh_token == "new-refresh-token"
 
         # Verify request
-        mock_post.assert_called_once_with(
-            "https://auth.example.com/token",
-            data={
-                "grant_type": "authorization_code",
-                "client_id": "test-client-id",
-                "client_secret": "test-secret",
-                "code": "auth-code-123",
-                "code_verifier": "code-verifier-xyz",
-                "redirect_uri": "https://redirect.example.com",
-            },
-        )
+        assert len(requests) == 1
+        request = requests[0]
+        assert request.method == "POST"
+        assert str(request.url) == "https://auth.example.com/token"
+        assert dict(httpx.QueryParams(request.content.decode())) == {
+            "grant_type": "authorization_code",
+            "client_id": "test-client-id",
+            "client_secret": "test-secret",
+            "code": "auth-code-123",
+            "code_verifier": "code-verifier-xyz",
+            "redirect_uri": "https://redirect.example.com",
+        }
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_exchange_authorization_failure(self, mock_post: MagicMock) -> None:
+    def test_exchange_authorization_failure(self) -> None:
         """Test failed authorization code exchange."""
         mock_response = httpx.Response(400)
-        mock_post.return_value = mock_response
+        client, requests = _client_with_outcomes([mock_response])
 
         client_info = OAuthClientInformation(client_id="test-client-id")
 
-        with pytest.raises(ValueError, match="Token exchange failed: HTTP 400") as exc_info:
-            exchange_authorization(
-                "https://api.example.com",
-                None,
-                client_info,
-                "invalid-code",
-                "code-verifier",
-                "https://redirect.example.com",
-            )
+        with client:
+            with pytest.raises(ValueError, match="Token exchange failed: HTTP 400") as exc_info:
+                exchange_authorization(
+                    "https://api.example.com",
+                    None,
+                    client_info,
+                    "invalid-code",
+                    "code-verifier",
+                    "https://redirect.example.com",
+                    http_post=client.post,
+                )
 
+        assert len(requests) == 1
         assert "Token exchange failed: HTTP 400" in str(exc_info.value)
 
     @patch("core.helper.ssrf_proxy.post")

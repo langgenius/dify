@@ -36,6 +36,12 @@ class _HttpGet(Protocol):
     def __call__(self, url: str, *, headers: dict[str, str]) -> httpx.Response: ...
 
 
+class _HttpPost(Protocol):
+    """The HTTP POST boundary used by OAuth token exchange; ssrf_proxy.post and httpx.Client.post satisfy it."""
+
+    def __call__(self, url: str, *, data: dict[str, str]) -> httpx.Response: ...
+
+
 class _RedisStateClient(Protocol):
     """The Redis commands the OAuth state helpers need; RedisClientWrapper satisfies it."""
 
@@ -481,8 +487,15 @@ def exchange_authorization(
     authorization_code: str,
     code_verifier: str,
     redirect_uri: str,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthTokens:
-    """Exchanges an authorization code for an access token."""
+    """Exchange an authorization code for an access token.
+
+    Sends one form-encoded token request and returns parsed tokens. Unsupported
+    grants or unsuccessful responses raise ValueError. By default, requests use
+    the SSRF-safe ssrf_proxy.post; callers may inject another HTTP dependency.
+    """
     grant_type = MCPSupportGrantType.AUTHORIZATION_CODE.value
 
     if metadata:
@@ -503,7 +516,8 @@ def exchange_authorization(
     if client_information.client_secret:
         params["client_secret"] = client_information.client_secret
 
-    response = ssrf_proxy.post(token_url, data=params)
+    post = ssrf_proxy.post if http_post is None else http_post
+    response = post(token_url, data=params)
     if not response.is_success:
         raise ValueError(f"Token exchange failed: HTTP {response.status_code}")
     return _parse_token_response(response)
