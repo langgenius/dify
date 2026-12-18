@@ -74,6 +74,7 @@ from core.workflow.nodes.human_input.entities import (
     FileListInputConfig,
     FormDefinition,
     HumanInputNodeData,
+    HumanInputNodeDataFull,
     ParagraphInputConfig,
     SelectInputConfig,
     StringListSource,
@@ -372,7 +373,7 @@ def _build_human_input_node(
         node_data=typed_node_data,
         delivery_methods=runtime._resolve_delivery_methods(node_data=typed_node_data),
         display_in_ui=runtime._display_in_ui(node_data=typed_node_data),
-        file_reference_factory=_EntitiesTestfilereferencefactory(),  # pyrefly: ignore[bad-argument-type]
+        file_reference_factory=_EntitiesTestfilereferencefactory(),
     )
     return HumanInputNode(
         node_id=node_id,
@@ -830,14 +831,12 @@ class TestHumanInputNodeVariableResolution:
 
         config = {
             "id": "human",
-            "data": {
-                "type": "human-input",
-                "title": "Human Input",
-                "form_content": "Provide your name",
-                "inputs": list[object](),
-                "user_actions": [{"id": "submit", "title": "Submit"}],
-                "delivery_methods": [{"enabled": True, "type": "webapp", "config": dict[str, object]()}],
-            },
+            "data": HumanInputNodeDataFull(
+                title="Human Input",
+                form_content="Provide your name",
+                user_actions=[UserActionConfig(id="submit", title="Submit")],
+                delivery_methods=[WebAppDeliveryMethod(enabled=True)],
+            ),
         }
 
         runtime = DifyHumanInputNodeRuntime(
@@ -1177,7 +1176,12 @@ class _FakeFormRepository:
     def __init__(self, form: HumanInputFormEntity) -> None:
         self._form = form
 
-    def get_form(self, *_args: object, **_kwargs: object) -> HumanInputFormEntity:
+    def create_form(self, params: FormCreateParams) -> HumanInputFormEntity:
+        """Reject creation because these tests start with an existing form."""
+        raise AssertionError(f"unexpected form creation for node {params.node_id}")
+
+    def get_form(self, node_id: str, *, form_id: str | None = None) -> HumanInputFormEntity | None:
+        del node_id, form_id
         return self._form
 
     def mark_timeout(self, _node_id: str, *, form_id: str) -> HumanInputFormEntity:
@@ -1214,9 +1218,9 @@ def _create_human_input_node(
         else HumanInputNodeData.model_validate(config["data"])
     )
     callback = DifyHITLCallback(
-        form_repository=repo,  # pyrefly: ignore[bad-argument-type]
+        form_repository=repo,
         node_data=node_data,
-        file_reference_factory=_HumanInputFormFilledEventTestfilereferencefactory(),  # pyrefly: ignore[bad-argument-type]
+        file_reference_factory=_HumanInputFormFilledEventTestfilereferencefactory(),
     )
     node = HumanInputNode(
         node_id=config["id"],
