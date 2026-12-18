@@ -131,14 +131,13 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
 
   if (isQuotaLockedConsoleResource(appDetailError)) {
     const canExport =
-      appDetail &&
-      isPermissionContextReady &&
-      getAppACLCapabilities(appDetail.permission_keys, permissionOptions).canImportExportDSL
+      lockedResource?.can_export ??
+      (appDetail &&
+        isPermissionContextReady &&
+        getAppACLCapabilities(appDetail.permission_keys, permissionOptions).canImportExportDSL)
+    const resource = lockedResource ?? appDetail
     return (
-      <AppPlanLockedDetails
-        resource={lockedResource ?? appDetail}
-        exportableApp={canExport ? appDetail : undefined}
-      />
+      <AppPlanLockedDetails resource={resource} exportableApp={canExport ? resource : undefined} />
     )
   }
   if (appDetailError && !appDetail) {

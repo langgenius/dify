@@ -14,7 +14,7 @@ import Link from '@/next/link'
 
 type AppPlanLockedDetailsProps = Readonly<{
   resource?: Pick<AppDetailWithSite, 'name'> & NonNullable<AppIconProps['icon']>
-  exportableApp?: AppDetailWithSite
+  exportableApp?: Pick<AppDetailWithSite, 'id' | 'name'>
   returnToAgents?: boolean
 }>
 
@@ -50,7 +50,11 @@ export function AppPlanLockedDetails({
               className="shrink-0"
               loading={isExporting}
               onClick={() =>
-                void exportAppDsl({ appId: exportableApp.id, appName: exportableApp.name })
+                void exportAppDsl({
+                  appId: exportableApp.id,
+                  appName: exportableApp.name,
+                  includeSecret: false,
+                })
               }
             >
               {t(($) => $['operation.export'], { ns: 'common' })}

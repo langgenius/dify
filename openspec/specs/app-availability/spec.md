@@ -17,6 +17,13 @@ The Console SHALL use the workspace App's availability to prevent users from ope
 - **AND** the editor and its navigation are unavailable while the App is locked
 - **AND** the view shows the App name and icon when the Console receives its authorized display identity
 
+#### Scenario: Export a quota-locked App from a direct link
+
+- **GIVEN** a user opens a direct link to a quota-locked App before viewing its editor
+- **WHEN** the user is authorized to export the App
+- **THEN** the locked header shows an Export action that downloads the App configuration without secret values
+- **AND** users without export permission see the locked view without the Export action
+
 #### Scenario: Show full-page loading during initial App access check
 
 - **WHEN** a user opens an App and its initial detail query is pending

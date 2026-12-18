@@ -22,10 +22,19 @@ export function getQuotaLockedConsoleResourceDetails(
   if (!isQuotaLockedConsoleResource(error) || error.code !== expectedCode) return undefined
   const { data } = error
   if (typeof data !== 'object' || data === null || !('details' in data)) return undefined
+  const { details } = data
+  if (typeof details !== 'object' || details === null) return undefined
 
-  const result = zQuotaDisabledResourceDetails.safeParse(data.details)
+  const result = zQuotaDisabledResourceDetails.safeParse(details)
   if (!result.success || result.data.id.toLowerCase() !== resourceId.toLowerCase()) return undefined
-  return result.data.name.trim() ? result.data : undefined
+  if (!result.data.name.trim()) return undefined
+
+  const canExport =
+    expectedCode === 'app_disabled' && 'can_export' in details ? details.can_export : undefined
+  return {
+    ...result.data,
+    can_export: typeof canExport === 'boolean' ? canExport : undefined,
+  }
 }
 
 export function retryConsoleResourceDetail(failureCount: number, error: unknown) {

@@ -161,7 +161,6 @@ describe('AppDetailLayout', () => {
               name: 'Locked Demo App',
               icon_type: 'emoji',
               icon: '📚',
-              permission_keys: [AppACLPermission.ImportExportDSL],
             },
           },
           { status: 403 },
