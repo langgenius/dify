@@ -21,7 +21,6 @@ project-excludes = [
   "controllers/service_api/dataset/test_segment.py",
   "controllers/service_api/dataset/test_document.py",
   "controllers/service_api/test_wraps.py",
-  "controllers/service_api/test___init__.py",
   "core/agent/test_cot_agent_runner.py",
   "core/agent/test_fc_agent_runner.py",
   "core/app/apps/advanced_chat/test_app_generator.py",
@@ -41,7 +40,6 @@ project-excludes = [
   "core/app/workflow/layers/test_observability.py",
   "core/llm_generator/test_llm_generator.py",
   "core/mcp/auth/test_auth_flow.py",
-  "core/mcp/client/test_sse_client.py",
   "core/mcp/client/test_streamable_client.py",
   "core/mcp/test_mcp_client.py",
   "core/plugin/entities/test_plugin_daemon.py",
@@ -69,7 +67,6 @@ project-excludes = [
   "services/retention/workflow_run/test_clear_free_plan_expired_workflow_run_logs.py",
   "services/retention/workflow_run/test_restore_archived_workflow_run.py",
   "services/test_billing_service.py",
-  "services/test_snippet_generate_service.py",
   "tasks/app_generate/test_workflow_execute_task.py",
 ]
 

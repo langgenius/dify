@@ -35,7 +35,6 @@ import { RetrievalChangeTip, RetrievalSection } from './retrieval-section'
 
 type SettingsModalProps = {
   currentDataset: DatasetDetailWithPartialMembersResponse
-  height?: string
   onCancel: () => void
   onSave: (newDataset: DatasetDetailWithPartialMembersResponse) => void
 }
@@ -48,12 +47,7 @@ const labelClass = `
   flex w-[168px] shrink-0
 `
 
-const SettingsModal = ({
-  currentDataset,
-  height = 'calc(100vh - 72px)',
-  onCancel,
-  onSave,
-}: SettingsModalProps) => {
+const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps) => {
   const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
@@ -232,7 +226,7 @@ const SettingsModal = ({
     <div
       className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{
-        height,
+        height: 'calc(100vh - 72px)',
       }}
       ref={ref}
     >
