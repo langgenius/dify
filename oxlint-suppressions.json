@@ -5680,11 +5680,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/agent-access/personal-token-dialogs.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -5731,11 +5726,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/documents/detail/tasks/drawer.tsx": {
-    "react/refs": {
-      "count": 5
-    }
-  },
   "web/features/new-rag/documents/detail/tasks/task-row.tsx": {
     "react/refs": {
       "count": 1
@@ -5743,14 +5733,6 @@
   },
   "web/features/new-rag/documents/detail/workflow-boundary.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/documents/metadata/drawer.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 2
     }
   },
@@ -5769,11 +5751,6 @@
   },
   "web/features/new-rag/documents/tasks/auxiliary-read-guard.ts": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/documents/tasks/documents-drawer.tsx": {
-    "react/exhaustive-effect-dependencies": {
       "count": 1
     }
   },
@@ -5801,9 +5778,6 @@
     }
   },
   "web/features/new-rag/quality/golden-question-dialog.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5899,16 +5873,6 @@
   },
   "web/features/new-rag/tidy/pair-card.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/upgrade/knowledge-upgrade-dialog.tsx": {
-    "react/refs": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/upload/__tests__/local-file-preview.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },

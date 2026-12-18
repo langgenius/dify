@@ -5,13 +5,14 @@ import type {
   KnowledgeFsQualityReplayResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { BadgeTone } from '@langgenius/dify-ui/badge'
-import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
+import type { DialogActions, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { RetrievalMode } from '../components/retrieval-mode-segmented-control'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
+  createDialogHandle,
   Dialog,
   DialogBody,
   DialogClose,
@@ -21,6 +22,7 @@ import {
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
+  DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import {
   queryOptions,
@@ -102,9 +104,10 @@ export function EvaluationReport({
   const { i18n, t } = useTranslation(['knowledgeQuality', 'knowledgeSpace'])
   const { t: tWorkflow } = useTranslation(['workflow'])
   const { space } = useKnowledgeSpace()
+  const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
-  const [runDialogOpen, setRunDialogOpen] = useState(false)
-  const [selectedEvidenceItemId, setSelectedEvidenceItemId] = useState<string>()
+  const runDialogActionsRef = useRef<DialogActions>(null)
+  const [evidenceDialog] = useState(() => createDialogHandle<ReplayItem>())
   const detailOptions =
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.byRunId.get.queryOptions({
       input: { params: { control_space_id: knowledgeSpaceId, run_id: runId } },
@@ -170,9 +173,17 @@ export function EvaluationReport({
             {formatQualityReportCreatedAt(run.created_at, i18n.language)}
           </p>
         </div>
-        <Button onClick={() => setRunDialogOpen(true)}>
-          {tWorkflow(($) => $['singleRun.reRun'])}
-        </Button>
+        {canEdit && (
+          <Dialog actionsRef={runDialogActionsRef}>
+            <DialogTrigger render={<Button>{tWorkflow(($) => $['singleRun.reRun'])}</Button>} />
+            <DialogContent>
+              <RunEvaluationForm
+                onClose={() => runDialogActionsRef.current?.close()}
+                onRunStarted={onRunStarted}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       {run.error && (
@@ -273,7 +284,7 @@ export function EvaluationReport({
                           matched: diff.matched_count,
                           question: item.question,
                         })}
-                        onClick={() => setSelectedEvidenceItemId(item.id)}
+                        onClick={() => evidenceDialog.openWithPayload(item)}
                       >
                         {new Intl.NumberFormat(i18n.language).format(diff.matched_count)} /{' '}
                         {new Intl.NumberFormat(i18n.language).format(diff.expected_count)}
@@ -293,37 +304,14 @@ export function EvaluationReport({
         </table>
       </div>
 
-      <EvidenceDetailsDialog
-        item={run.items.find((item) => item.id === selectedEvidenceItemId)}
-        runId={runId}
-        onOpenChange={(open) => {
-          if (!open) setSelectedEvidenceItemId(undefined)
-        }}
-      />
-      <RunEvaluationDialog
-        open={runDialogOpen}
-        onOpenChange={setRunDialogOpen}
-        onRunStarted={onRunStarted}
-      />
+      <Dialog handle={evidenceDialog}>
+        {({ payload }) => (
+          <DialogContent className="w-160 overflow-hidden">
+            {payload && <EvidenceDetailsContent item={payload} runId={runId} />}
+          </DialogContent>
+        )}
+      </Dialog>
     </section>
-  )
-}
-
-function EvidenceDetailsDialog({
-  item,
-  onOpenChange,
-  runId,
-}: {
-  item?: ReplayItem
-  onOpenChange: NonNullable<DialogProps['onOpenChange']>
-  runId: string
-}) {
-  return (
-    <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
-      <DialogContent className="w-160 overflow-hidden">
-        {item && <EvidenceDetailsContent item={item} runId={runId} />}
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -453,36 +441,19 @@ function EvidenceDetailCard({ evidence }: { evidence: KnowledgeFsQualityReplayEv
   )
 }
 
-function RunEvaluationButton({ onClick }: { onClick: () => void }) {
+function RunEvaluationButton({ handle }: { handle: DialogHandle<unknown> }) {
   const { t } = useTranslation(['knowledgeQuality'])
 
   return (
-    <Button variant="primary" onClick={onClick}>
-      <span aria-hidden className="i-ri-play-circle-line size-4" />
-      {t(($) => $['qualityPage.evaluation.run'], { ns: 'knowledgeQuality' })}
-    </Button>
-  )
-}
-
-function RunEvaluationDialog({
-  onOpenChange,
-  onRunStarted,
-  open,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
-  onRunStarted: (runId: string) => void
-}) {
-  const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
-  const actionsRef = useRef<DialogActions>(null)
-
-  return (
-    <Dialog actionsRef={actionsRef} open={canEdit && open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <RunEvaluationForm
-          onClose={() => actionsRef.current?.close()}
-          onRunStarted={onRunStarted}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogTrigger
+      handle={handle}
+      render={
+        <Button variant="primary">
+          <span aria-hidden className="i-ri-play-circle-line size-4" />
+          {t(($) => $['qualityPage.evaluation.run'], { ns: 'knowledgeQuality' })}
+        </Button>
+      }
+    />
   )
 }
 
@@ -627,7 +598,7 @@ export function QualityEvaluationPanel({
   const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
   const queryClient = useQueryClient()
-  const [dialogOpen, setDialogOpen] = useState(false)
+  const [runDialog] = useState(() => createDialogHandle())
   const listOptions =
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.get.infiniteOptions({
       input: (pageParam) => ({
@@ -666,7 +637,7 @@ export function QualityEvaluationPanel({
       <section className="min-w-0">
         {canEdit && runs.length > 0 && !actionSlot && (
           <div className="flex justify-end">
-            <RunEvaluationButton onClick={() => setDialogOpen(true)} />
+            <RunEvaluationButton handle={runDialog} />
           </div>
         )}
 
@@ -695,7 +666,7 @@ export function QualityEvaluationPanel({
             </p>
             {canEdit && (
               <div className="mt-3">
-                <RunEvaluationButton onClick={() => setDialogOpen(true)} />
+                <RunEvaluationButton handle={runDialog} />
               </div>
             )}
           </div>
@@ -786,14 +757,14 @@ export function QualityEvaluationPanel({
       </section>
 
       {canEdit && runs.length > 0 && actionSlot
-        ? createPortal(<RunEvaluationButton onClick={() => setDialogOpen(true)} />, actionSlot)
+        ? createPortal(<RunEvaluationButton handle={runDialog} />, actionSlot)
         : null}
 
-      <RunEvaluationDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        onRunStarted={onOpenReport}
-      />
+      <Dialog handle={runDialog}>
+        <DialogContent>
+          <RunEvaluationForm onClose={() => runDialog.close()} onRunStarted={onOpenReport} />
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
