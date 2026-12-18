@@ -24,11 +24,15 @@ from controllers.web.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
+from controllers.web.error import (
+    InvokeRateLimitError as InvokeRateLimitHttpError,
+)
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode, EndUser
 from services.app_generate_service import AppGenerateService
+from services.errors.llm import InvokeRateLimitError
 from tests.helpers.unit.model_factories import make_app, make_end_user
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -151,6 +155,22 @@ class TestCompletionApi:
         with app.test_request_context("/completion-messages", method="POST"):
             with pytest.raises(ProviderModelCurrentlyNotSupportError):
                 CompletionApi().post(_completion_app(), _end_user())
+
+    @patch(
+        "services.app_generate_service.AppGenerateService.generate",
+        side_effect=InvokeRateLimitError("Concurrent request limit exceeded"),
+    )
+    @patch("controllers.web.completion.web_ns")
+    def test_rate_limit_error(self, mock_ns: MagicMock, mock_gen: MagicMock, app: Flask) -> None:
+        mock_ns.payload = {"inputs": dict[str, object]()}
+
+        with app.test_request_context("/completion-messages", method="POST"):
+            with pytest.raises(InvokeRateLimitHttpError) as exc_info:
+                CompletionApi().post(_completion_app(), _end_user())
+
+        assert exc_info.value.code == 429
+        assert exc_info.value.error_code == "rate_limit_error"
+        assert exc_info.value.description == "Concurrent request limit exceeded"
 
 
 # ---------------------------------------------------------------------------
