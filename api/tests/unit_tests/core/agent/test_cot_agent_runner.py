@@ -312,7 +312,6 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
 
@@ -333,7 +332,6 @@ class TestRun:
             "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
-
 
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
