@@ -2,6 +2,7 @@
 
 import type { KnowledgeFsOverviewActivityResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import type { ActivityDateRange, ActivityOperator, ActivityRange } from './overview-activity-types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -421,10 +422,7 @@ function ActivityDateRangePicker({
 function ActivityDrawer({
   onOpenChange,
   open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
+}: Required<Pick<DrawerProps, 'open' | 'onOpenChange'>>) {
   const { t, i18n } = useTranslation(['knowledgeSpace', 'knowledgeOverview', 'knowledgeTasks'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tActivityLog } = useTranslation(['appLog'])

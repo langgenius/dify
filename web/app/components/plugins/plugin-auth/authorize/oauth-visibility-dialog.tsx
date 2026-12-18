@@ -1,8 +1,10 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { CredentialPermission } from '@/models/permission'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -14,9 +16,7 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PermissionSelector from './permission-selector'
 
-type OAuthVisibilityDialogProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type OAuthVisibilityDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   permission: CredentialPermission
   onPermissionChange: (permission: CredentialPermission) => void
   onConfirm: () => Promise<void> | void
@@ -32,9 +32,12 @@ const OAuthVisibilityDialog = ({
   loading = false,
 }: OAuthVisibilityDialogProps) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (loading && !nextOpen) return
-    onOpenChange(nextOpen)
+  const handleOpenChange: NonNullable<DialogProps['onOpenChange']> = (nextOpen, details) => {
+    if (loading && !nextOpen) {
+      details.cancel()
+      return
+    }
+    onOpenChange(nextOpen, details)
   }
 
   return (
@@ -58,9 +61,9 @@ const OAuthVisibilityDialog = ({
           />
         </DialogBody>
         <DialogFooter>
-          <Button disabled={loading} onClick={() => handleOpenChange(false)}>
+          <DialogClose disabled={loading} render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
           <Button variant="primary" loading={loading} onClick={onConfirm}>
             {t(($) => $['auth.authorize'], { ns: 'plugin' })}
           </Button>

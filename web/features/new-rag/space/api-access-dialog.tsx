@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -13,7 +14,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DatasetApiKeyDialogContent } from '@/app/components/api-key/dataset-api-key-dialog-content'
 import { useDatasetApiKeyMutations } from '@/app/components/api-key/use-dataset-api-key-mutations'
@@ -32,11 +33,9 @@ export function KnowledgeFsApiAccessDialog({
   knowledgeSpaceId,
   onOpenChange,
   open,
-}: {
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   status: KnowledgeFsApiAccessStatus
   knowledgeSpaceId: string
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tAppApi } = useTranslation(['appApi'])
@@ -46,6 +45,7 @@ export function KnowledgeFsApiAccessDialog({
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManageApiKey = hasPermission(workspacePermissionKeys, 'dataset.api_key.manage')
   const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
+  const actionsRef = useRef<DialogActions>(null)
   const apiKeyMutations = useDatasetApiKeyMutations()
   // A failure is shown in the endpoint field.
   const { data: apiBaseInfo, error: apiBaseInfoError } = useQuery(
@@ -58,13 +58,13 @@ export function KnowledgeFsApiAccessDialog({
     : ''
 
   const openApiKeyModal = () => {
-    onOpenChange(false)
+    actionsRef.current?.close()
     setApiKeyModalOpen(true)
   }
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog actionsRef={actionsRef} open={open} onOpenChange={onOpenChange}>
         <DialogContent className="w-150 overflow-hidden">
           <DialogHeader>
             <DialogTitle>{t(($) => $.apiAgentAccess)}</DialogTitle>

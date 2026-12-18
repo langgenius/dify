@@ -56,8 +56,12 @@ export function TidyDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next && !pending) onClose()
+      onOpenChange={(next, details) => {
+        if (!next && pending) {
+          details.cancel()
+          return
+        }
+        if (!next) onClose()
       }}
     >
       <DialogContent finalFocus={finalFocus}>

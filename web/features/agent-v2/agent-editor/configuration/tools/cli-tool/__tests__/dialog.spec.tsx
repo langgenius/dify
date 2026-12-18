@@ -47,7 +47,7 @@ describe('CliToolDialog', () => {
       )
 
       expect(onSaveCliTool).not.toHaveBeenCalled()
-      expect(onOpenChange).not.toHaveBeenCalledWith(false)
+      expect(onOpenChange).not.toHaveBeenCalled()
       expect(toast.error).toHaveBeenCalledWith(
         'agentV2.agentDetail.configure.tools.cliDialog.installCommand.required',
       )
@@ -77,7 +77,7 @@ describe('CliToolDialog', () => {
       )
 
       expect(onSaveCliTool).not.toHaveBeenCalled()
-      expect(onOpenChange).not.toHaveBeenCalledWith(false)
+      expect(onOpenChange).not.toHaveBeenCalled()
       expect(toast.error).toHaveBeenCalledWith(
         'agentV2.agentDetail.configure.tools.cliDialog.name.required',
       )
@@ -115,7 +115,7 @@ describe('CliToolDialog', () => {
           installCommand: 'npm install -g @lark/cli',
         }),
       )
-      expect(onOpenChange).toHaveBeenCalledWith(false)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     })
   })
 
@@ -147,7 +147,7 @@ describe('CliToolDialog', () => {
           installCommand: 'npm install -g @lark/cli',
         }),
       )
-      expect(onOpenChange).toHaveBeenCalledWith(false)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     })
 
     it('should remove a CLI tool from the edit footer', async () => {
@@ -171,7 +171,7 @@ describe('CliToolDialog', () => {
       )
 
       expect(onDeleteCliTool).toHaveBeenCalledWith('lark-cli')
-      expect(onOpenChange).toHaveBeenCalledWith(false)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
       expect(onSaveCliTool).not.toHaveBeenCalled()
     })
   })

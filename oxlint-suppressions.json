@@ -2939,9 +2939,6 @@
     }
   },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 5
     }

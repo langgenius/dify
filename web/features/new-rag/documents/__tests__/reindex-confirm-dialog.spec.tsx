@@ -21,7 +21,7 @@ describe('ReindexConfirmDialog', () => {
     expect(onConfirm).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'knowledgeDocuments.reindexDocument' }))
-    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, expect.anything())
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 
