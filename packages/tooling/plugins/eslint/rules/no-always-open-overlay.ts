@@ -15,6 +15,7 @@ const OVERLAY_ROOTS = new Map<string, ReadonlySet<string>>([
   ['@langgenius/dify-ui/popover', new Set(['Popover'])],
   ['@langgenius/dify-ui/preview-card', new Set(['PreviewCard'])],
   ['@langgenius/dify-ui/select', new Set(['Select'])],
+  ['@langgenius/dify-ui/sheet', new Set(['Sheet'])],
   ['@langgenius/dify-ui/time-picker', new Set(['TimePicker'])],
   ['@langgenius/dify-ui/tooltip', new Set(['Tooltip'])],
 ])

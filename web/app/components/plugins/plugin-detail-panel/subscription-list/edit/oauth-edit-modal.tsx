@@ -62,7 +62,7 @@ export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetai
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <OAuthEditModalContent
           onClose={onClose}
           subscription={subscription}

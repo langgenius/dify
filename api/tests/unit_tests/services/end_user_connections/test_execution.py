@@ -23,7 +23,7 @@ from core.app.entities.app_invoke_entities import (
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
-from models.enums import ConversationFromSource
+from models.enums import ConversationFromSource, EndUserType
 from models.enums import InvokeFrom as ConversationInvokeFrom
 from models.model import App, AppMode, Conversation, EndUser
 from models.tools import ToolOAuthTenantClient
@@ -634,3 +634,53 @@ def test_gate_rejects_changed_oauth_client(harness: OAuthHarness, service: Conne
         prepare(harness, service, {"tool-1": connection.id})
     assert harness.base.auth.calls == []
     assert harness.handler.refreshes == []
+
+
+def test_workspace_only_entry_allows_legacy_non_browser_end_user(
+    harness: OAuthHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with harness.base.sessions.begin() as session:
+        app = session.get(App, harness.base.context.app_id)
+        workflow = session.get(Workflow, harness.base.workflow_id)
+        assert app is not None
+        assert workflow is not None
+        workflow.graph = json.dumps({"nodes": [], "edges": []})
+        legacy_user = EndUser(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            type=EndUserType.SERVICE_API,
+            session_id="2",
+            account_id=None,
+        )
+        session.add(legacy_user)
+        session.flush()
+    monkeypatch.setattr(
+        "services.end_user_connection_execution_adapters.EndUserConnectionRepository",
+        lambda **_kwargs: pytest.fail("Workspace-only requests without revision should not query connections"),
+    )
+    assert prepare_web_connection_execution(app=app, user=legacy_user, workflow=workflow, args={}) is None
+
+
+def test_required_connections_still_reject_non_browser_end_user(harness: OAuthHarness) -> None:
+    with harness.base.sessions.begin() as session:
+        app = session.get(App, harness.base.context.app_id)
+        workflow = session.get(Workflow, harness.base.workflow_id)
+        assert app is not None
+        assert workflow is not None
+        legacy_user = EndUser(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            type=EndUserType.SERVICE_API,
+            session_id="2",
+            account_id=None,
+        )
+        session.add(legacy_user)
+        session.flush()
+    with pytest.raises(ConnectionIdentityError):
+        prepare_web_connection_execution(
+            app=app,
+            user=legacy_user,
+            workflow=workflow,
+            args={"connection_revision": harness.base.connection_revision, "connections": {}},
+        )

@@ -15,21 +15,9 @@ type Props = {
   list: DatasetDetailWithPartialMembersResponse[]
   onChange: (list: DatasetDetailWithPartialMembersResponse[]) => void
   readonly?: boolean
-  settingsDrawerBackdropClassName?: string
-  settingsDrawerBackdropForceRender?: boolean
-  settingsDrawerPopupClassName?: string
-  settingsModalHeight?: string
 }
 
-const DatasetList = ({
-  list,
-  onChange,
-  readonly,
-  settingsDrawerBackdropClassName,
-  settingsDrawerBackdropForceRender,
-  settingsDrawerPopupClassName,
-  settingsModalHeight,
-}: Props) => {
+const DatasetList = ({ list, onChange, readonly }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -87,10 +75,6 @@ const DatasetList = ({
               onChange={handleChange(index)}
               readonly={readonly}
               editable={item.editable}
-              settingsDrawerBackdropClassName={settingsDrawerBackdropClassName}
-              settingsDrawerBackdropForceRender={settingsDrawerBackdropForceRender}
-              settingsDrawerPopupClassName={settingsDrawerPopupClassName}
-              settingsModalHeight={settingsModalHeight}
             />
           )
         })
