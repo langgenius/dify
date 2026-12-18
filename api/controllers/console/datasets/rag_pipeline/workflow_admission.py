@@ -7,7 +7,7 @@ from typing import Concatenate
 
 from werkzeug.routing import UUIDConverter
 
-from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
+from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError, ServiceUnavailableError
 from controllers.common.rbac import (
     RBAC_CHECKS_ATTR,
     DatasetByPipeline,
@@ -36,6 +36,10 @@ from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError as ConcurrentUpdate
+from services.knowledge.documents.contracts import (
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
+)
 from services.rag_pipeline.dsl.errors import PipelineDslDependencyError, PipelineExportError
 from services.rag_pipeline.dsl.errors import PipelineNotFoundError as MissingDslPipeline
 from services.rag_pipeline.entity.workflow import PipelineScope
@@ -59,6 +63,12 @@ def workflow_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             raise DraftWorkflowNotSync() from exc
         except DatasetAccessDeniedError as exc:
             raise ForbiddenError(str(exc)) from exc
+        except DocumentVectorSpaceLimitExceededError as exc:
+            raise ForbiddenError(
+                "The capacity of the knowledge storage space has reached the limit of your subscription."
+            ) from exc
+        except DocumentVectorSpaceUnavailableError as exc:
+            raise ServiceUnavailableError(str(exc)) from exc
         except (
             WorkflowNotFoundError,
             DatasetNotFoundError,

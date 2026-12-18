@@ -34,6 +34,10 @@ from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
 from services.feature_service import FeatureService
 from services.file_service import FileService
+from services.knowledge.documents.contracts import (
+    DocumentVectorSpaceLimitExceededError,
+    DocumentVectorSpaceUnavailableError,
+)
 from tests.helpers.unit.model_factories import make_account, make_dataset, make_tenant, make_workflow
 
 WORKSPACE = "10000000-0000-0000-0000-000000000001"
@@ -361,3 +365,36 @@ def test_file_upload_validates_and_preserves_actor_and_limit(
                 OWNER,
                 "2024-01-01T00:00:00+00:00",
             )
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_message"),
+    [
+        (
+            DocumentVectorSpaceLimitExceededError("storage full"),
+            403,
+            "The capacity of the vector space has reached the limit of your subscription.",
+        ),
+        (
+            DocumentVectorSpaceUnavailableError(
+                "Unable to verify vector space usage right now. Please try again later."
+            ),
+            503,
+            "Unable to verify vector space usage right now. Please try again later.",
+        ),
+    ],
+)
+def test_pipeline_run_maps_vector_space_quota_errors(
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected_status: int,
+    expected_message: str,
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> object:
+        raise error
+
+    monkeypatch.setattr(PipelineGenerator, "generate", fail)
+    response = client.post(f"{BASE}/run", json=run_payload(published=True, mode="blocking"))
+    assert response.status_code == expected_status, response.get_json()
+    assert response.get_json()["message"] == expected_message
