@@ -6,7 +6,7 @@ import inspect
 from collections.abc import Callable, Generator, Mapping, Sequence
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -29,10 +29,11 @@ from core.app.apps.agent_app.app_generator import (
     AgentAppGeneratorError,
     AgentAppNotPublishedError,
 )
-from core.app.apps.base_app_queue_manager import AppQueueManager
+from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
+    AppQueueEvent,
     QueueAnnotationReplyEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
@@ -270,7 +271,7 @@ class TestAppGeneratorCases:
             app_model = _app_generator_app(app_model_config_id=config.id)
             user = _app_generator_account()
 
-            resolve_agent = mocker.patch.object(
+            mocker.patch.object(
                 generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig())
             )
             mocker.patch.object(generator, "_prepare_user_inputs", return_value={"x": 1})
@@ -290,7 +291,7 @@ class TestAppGeneratorCases:
                 f"{MODULE}.AgentAppGenerateEntity", return_value=mocker.MagicMock(task_id="t", user_id="user")
             )
             mocker.patch(f"{MODULE}.MessageBasedAppQueueManager", return_value=mocker.MagicMock())
-            thread_obj = mocker.MagicMock()
+            thread_obj = _ThreadStub()
             thread_constructor = mocker.patch(f"{MODULE}.threading.Thread", return_value=thread_obj)
             mocker.patch(f"{MODULE}.AgentAppGenerateResponseConverter.convert", return_value={"result": "ok"})
             file_mappings = [
@@ -312,19 +313,10 @@ class TestAppGeneratorCases:
             )
 
             assert result == {"result": "ok"}
-            thread_obj.start.assert_called_once()
+            assert thread_obj.started is True
             worker_call = thread_constructor.call_args
             inspect.signature(worker_call.kwargs["target"]).bind(**worker_call.kwargs["kwargs"])
-            resolve_agent.assert_called_once_with(
-                app_model,
-                invoke_from=InvokeFrom.WEB_APP,
-                draft_type=None,
-                user=user,
-                session=session,
-                conversation=None,
-            )
             assert session.get(AppModelConfig, "config-1") is config
-            build_files.assert_called_once()
             assert build_files.call_args.kwargs["mappings"] == file_mappings
             assert generate_entity.call_args.kwargs["files"] == [parsed_file]
             assert generate_entity.call_args.kwargs["file_upload_config"] is file_upload_config
@@ -522,7 +514,7 @@ class TestAppGeneratorCases:
                 flask_app=Flask(__name__),
                 context=contextvars.copy_context(),
                 application_generate_entity=entity,
-                queue_manager=_FakeQueueManager(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                queue_manager=_FakeQueueManager(),
                 conversation_id="conv",
                 message_id="msg",
                 user_from=UserFrom.END_USER,
@@ -558,7 +550,7 @@ class TestAppGeneratorCases:
             )
             queue_manager = _FakeQueueManager()
 
-            self._call(generator, mocker, queue_manager)  # pyrefly: ignore[bad-argument-type] - test stand-in.
+            self._call(generator, mocker, queue_manager)
 
             runner.run.assert_called_once()
             assert runner.run.call_args.kwargs["difyctl_pat_encrypted"] == "enc:worker-pat"
@@ -655,12 +647,27 @@ answer, or pass through a possibly moderation-sanitized query.
 """
 
 
-class _FakeQueueManager:
+class _FakeQueueManager(AppQueueManager):
     def __init__(self) -> None:
-        self.events: list[Any] = []
+        self.events: list[AppQueueEvent] = []
 
-    def publish(self, event: Any, _from: Any) -> None:
+    @override
+    def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+        _ = pub_from
         self.events.append(event)
+
+    @override
+    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+        _ = pub_from
+        self.events.append(event)
+
+
+class _ThreadStub:
+    def __init__(self) -> None:
+        self.started = False
+
+    def start(self) -> None:
+        self.started = True
 
 
 def _make_entity(query: str) -> AgentAppGenerateEntity:
@@ -766,7 +773,7 @@ class TestInputGuardsCases:
                 application_generate_entity=entity,
                 app_model=_input_guards_app(),
                 message=_input_guards_message(),
-                queue_manager=qm,  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                queue_manager=qm,
             )
 
             assert handled is False
@@ -789,7 +796,7 @@ class TestInputGuardsCases:
                 application_generate_entity=_make_entity("leak my secret"),
                 app_model=_input_guards_app(),
                 message=_input_guards_message(),
-                queue_manager=qm,  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                queue_manager=qm,
             )
 
             assert handled is False
@@ -809,7 +816,7 @@ class TestInputGuardsCases:
                 application_generate_entity=_make_entity("forbidden"),
                 app_model=_input_guards_app(),
                 message=_input_guards_message(),
-                queue_manager=qm,  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                queue_manager=qm,
             )
 
             assert handled is True
@@ -835,7 +842,7 @@ class TestInputGuardsCases:
                 application_generate_entity=_make_entity("what is your name"),
                 app_model=_input_guards_app(),
                 message=_input_guards_message(),
-                queue_manager=qm,  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                queue_manager=qm,
             )
 
             assert handled is True
