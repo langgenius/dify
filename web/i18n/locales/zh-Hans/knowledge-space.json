@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "重复与近似 · 内容重合的文档",
   "tidy.sectionOverlapHint": "完全相同的可以放心合并 · 其余请先比对",
   "tidy.semanticCoverage": "相似片段覆盖 {{percent}}% 的文本",
+  "tidy.semanticCoverageEstimate": "相似片段覆盖 约 {{percent}}% 的文本",
   "tidy.semanticReason": "覆盖率按其中一份文档的字符数计算。相似片段中的事实可能有差异，停用前请核对两份原文。",
   "tidy.similar": "近似文本",
   "tidy.similarReason": "这些片段存在较多文本重合，请对比原文后再处理。",

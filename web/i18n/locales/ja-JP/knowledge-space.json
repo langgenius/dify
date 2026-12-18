@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "重複・類似 · 内容が重なる文書",
   "tidy.sectionOverlapHint": "完全に同一のものは安全に統合できます · それ以外は先に比較してください",
   "tidy.semanticCoverage": "類似箇所は本文の {{percent}}%",
+  "tidy.semanticCoverageEstimate": "類似箇所は本文の 約 {{percent}}%",
   "tidy.semanticReason": "割合は一方の文書の文字数を基に計算します。事実関係が異なる場合があります。文書を無効にする前に、両方の原文を確認してください。",
   "tidy.similar": "類似テキスト",
   "tidy.similarReason": "これらの箇所はテキストが大きく重複しています。処理前に両方の原文を確認してください。",

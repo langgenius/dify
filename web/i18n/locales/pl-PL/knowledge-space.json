@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Duplikaty i podobne · Dokumenty o powtarzającej się treści",
   "tidy.sectionOverlapHint": "Identyczne kopie można bezpiecznie scalić · pozostałe najpierw porównaj",
   "tidy.semanticCoverage": "Podobne fragmenty obejmują {{percent}}% tekstu",
+  "tidy.semanticCoverageEstimate": "Podobne fragmenty obejmują około {{percent}}% tekstu",
   "tidy.semanticReason": "Pokrycie oblicza się na podstawie liczby znaków w jednym z dokumentów. Fakty mogą się różnić. Porównaj oba źródła przed wyłączeniem dokumentu.",
   "tidy.similar": "Podobny tekst",
   "tidy.similarReason": "Te fragmenty w dużej mierze się pokrywają. Sprawdź oba źródła przed działaniem.",

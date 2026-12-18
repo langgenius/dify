@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Doublons et similaires · Documents qui se répètent",
   "tidy.sectionOverlapHint": "Copies identiques : fusion sans risque · comparez les autres avant",
   "tidy.semanticCoverage": "Les passages similaires couvrent {{percent}} % du texte",
+  "tidy.semanticCoverageEstimate": "Les passages similaires couvrent environ {{percent}} % du texte",
   "tidy.semanticReason": "La couverture se calcule à partir du nombre de caractères de l’un des documents. Les faits peuvent différer. Comparez les deux sources avant de désactiver un document.",
   "tidy.similar": "Texte similaire",
   "tidy.similarReason": "Ces passages présentent un fort chevauchement textuel. Vérifiez les deux sources avant d’agir.",

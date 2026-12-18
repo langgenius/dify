@@ -14,7 +14,7 @@ import {
   Passage,
   StatusAside,
 } from './card-parts'
-import { matchPercent, newestDocument, relativeTime } from './review'
+import { matchPercent, newestDocument, overlapLabelKey, relativeTime } from './review'
 
 export function PairCard({
   busy,
@@ -119,9 +119,7 @@ export function PairCard({
           label={
             isDuplicate
               ? t(($) => $['tidy.identical'])
-              : semantic
-                ? t(($) => $['tidy.semanticCoverage'], { percent })
-                : t(($) => $['tidy.overlap'], { percent })
+              : t(($) => $[overlapLabelKey(finding)], { percent })
           }
         />
       }

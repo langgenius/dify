@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Duplicati e simili · Documenti che si ripetono tra loro",
   "tidy.sectionOverlapHint": "Copie identiche: unione sicura · confronta prima il resto",
   "tidy.semanticCoverage": "I passaggi simili coprono il {{percent}}% del testo",
+  "tidy.semanticCoverageEstimate": "I passaggi simili coprono il circa {{percent}}% del testo",
   "tidy.semanticReason": "La copertura si basa sul numero di caratteri di uno dei documenti. I fatti possono differire. Confronta entrambe le fonti prima di disattivare un documento.",
   "tidy.similar": "Testo simile",
   "tidy.similarReason": "Questi passaggi hanno ampie sovrapposizioni testuali. Verifica entrambe le fonti prima di agire.",

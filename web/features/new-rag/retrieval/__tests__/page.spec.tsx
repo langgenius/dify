@@ -1357,7 +1357,9 @@ describe('RetrievalTestPage', () => {
     await renderPage()
     for (const count of [0, 2]) {
       const record = screen.getByRole('button', { name: new RegExp(`Workflow query ${count}`) })
-      expect(record).toHaveTextContent(`knowledgeSpace.chunkCount ${count}`)
+      expect(record).toHaveTextContent(
+        `knowledgeRetrieval.retrievalTest.recordCount:{"count":${count}}`,
+      )
       expect(record).not.toHaveTextContent('0ms')
     }
   })

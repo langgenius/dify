@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Dvojniki in podobno · Dokumenti, ki se ponavljajo",
   "tidy.sectionOverlapHint": "Enake kopije lahko varno združite · ostalo najprej primerjajte",
   "tidy.semanticCoverage": "Podobni odlomki zajemajo {{percent}} % besedila",
+  "tidy.semanticCoverageEstimate": "Podobni odlomki zajemajo približno {{percent}} % besedila",
   "tidy.semanticReason": "Delež se izračuna na podlagi števila znakov v enem od dokumentov. Dejstva se lahko razlikujejo. Preden onemogočite dokument, primerjajte oba vira.",
   "tidy.similar": "Podobno besedilo",
   "tidy.similarReason": "Ti odlomki se močno prekrivajo. Pred dejanjem preverite oba vira.",

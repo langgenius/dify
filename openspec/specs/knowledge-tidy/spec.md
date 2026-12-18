@@ -145,9 +145,17 @@ The page SHALL present the three kinds of findings the knowledge service reports
 
 #### Scenario: Semantic coverage alongside a conflict
 
-- **GIVEN** a pair has both a possible conflict and full semantic coverage
+- **GIVEN** a pair has both a possible conflict and a semantic coverage finding
 - **WHEN** a reviewer opens the conflict card
-- **THEN** it shows 100% coverage with the same reminder to check the facts and makes no claim of identical content
+- **THEN** the checklist repeats the coverage percentage and reminds the reviewer to compare the facts
+- **AND** the card makes no claim of identical content
+
+#### Scenario: Read a semantic score stored as one
+
+- **GIVEN** a saved semantic score could be full coverage or a fraction rounded up by an older scan
+- **WHEN** a reviewer opens a similarity or conflict card
+- **THEN** the percentage is described as approximately 100% in the text and the accessible meter label
+- **AND** an exact duplicate keeps its separate identical-content label
 
 #### Scenario: Overlap is never shown as identical
 

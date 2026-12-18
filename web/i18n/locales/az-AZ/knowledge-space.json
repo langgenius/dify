@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Təkrar və oxşar · Bir-birini təkrarlayan sənədlər",
   "tidy.sectionOverlapHint": "Eyni nüsxələri təhlükəsiz birləşdirmək olar · qalanlarını əvvəlcə müqayisə edin",
   "tidy.semanticCoverage": "Oxşar hissələr mətnin {{percent}}%-ni əhatə edir",
+  "tidy.semanticCoverageEstimate": "Oxşar hissələr mətnin təxminən {{percent}}%-ni əhatə edir",
   "tidy.semanticReason": "Əhatə faizi sənədlərdən birindəki simvolların sayına əsaslanır. Faktlar fərqlənə bilər. Sənədlərdən birini deaktiv etməzdən əvvəl hər iki mənbəni müqayisə edin.",
   "tidy.similar": "Oxşar mətn",
   "tidy.similarReason": "Bu parçaların mətnləri böyük ölçüdə üst-üstə düşür. Əməliyyatdan əvvəl hər iki mənbəni yoxlayın.",

@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Trùng lặp & tương tự · Các tài liệu có nội dung lặp lại nhau",
   "tidy.sectionOverlapHint": "Bản sao giống hệt có thể hợp nhất an toàn · hãy so sánh phần còn lại trước",
   "tidy.semanticCoverage": "Các đoạn tương tự chiếm {{percent}}% văn bản",
+  "tidy.semanticCoverageEstimate": "Các đoạn tương tự chiếm khoảng {{percent}}% văn bản",
   "tidy.semanticReason": "Tỷ lệ này dựa trên số ký tự trong một tài liệu. Dữ kiện có thể khác nhau. Hãy đối chiếu cả hai nguồn trước khi tắt một trong hai tài liệu.",
   "tidy.similar": "Văn bản tương tự",
   "tidy.similarReason": "Các đoạn này có nhiều văn bản trùng nhau. Xem cả hai nguồn trước khi xử lý.",

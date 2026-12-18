@@ -92,20 +92,37 @@ async function setup(withFinding = false) {
 
 describe('Tidy overlap labels and accessible meter values', () => {
   // spec: knowledge-tidy/semantic-coverage-alongside-a-conflict
-  it('explains that full semantic coverage can coexist with differing facts', async () => {
-    openFindings = [
-      finding,
-      { ...finding, id: 's', kind: 'similar', reason: 'semantic_overlap', similarity: 1 },
-    ]
+  // spec: knowledge-tidy/read-a-semantic-score-stored-as-one
+  it.each([
+    [1, /semanticCoverageEstimate.*"percent":100/],
+    [0.75, /semanticCoverage.*"percent":75/],
+  ] as const)(
+    'keeps semantic coverage %s in the conflict checklist and meter',
+    async (similarity, label) => {
+      openFindings = [
+        finding,
+        { ...finding, id: 's', kind: 'similar', reason: 'semantic_overlap', similarity },
+      ]
+      const screen = await setup()
+      const card = screen.getByRole('article', { name: /knowledgeSpace\.tidy\.pairConflictTitle/ })
+      await expect
+        .element(card.getByRole('meter', { name: label }))
+        .toHaveAttribute('aria-valuenow', String(similarity * 100))
+      await expect.element(card.getByRole('list').getByText(label)).toBeVisible()
+      await expect.element(card.getByText('knowledgeSpace.tidy.semanticReason')).toBeVisible()
+      await expect
+        .element(card.getByText(/knowledgeSpace\.tidy\.pairAlsoSimilar/))
+        .not.toBeInTheDocument()
+    },
+  )
+
+  // spec: knowledge-tidy/read-a-semantic-score-stored-as-one
+  it('qualifies a semantic score that a legacy scan may have rounded up', async () => {
+    openFindings = [{ ...finding, kind: 'similar', reason: 'semantic_overlap', similarity: 1 }]
     const screen = await setup()
-    const card = screen.getByRole('article', { name: /knowledgeSpace\.tidy\.pairConflictTitle/ })
-    await expect
-      .element(card.getByRole('meter', { name: /semanticCoverage.*"percent":100/ }))
-      .toHaveAttribute('aria-valuenow', '100')
-    await expect.element(card.getByText('knowledgeSpace.tidy.semanticReason')).toBeVisible()
-    await expect
-      .element(card.getByText(/knowledgeSpace\.tidy\.pairAlsoSimilar/))
-      .not.toBeInTheDocument()
+    const label = /semanticCoverageEstimate.*"percent":100/
+    await expect.element(screen.getByRole('meter', { name: label })).toBeVisible()
+    await expect.element(screen.getByText(label)).toBeVisible()
   })
 
   // spec: knowledge-tidy/overlap-is-never-shown-as-identical

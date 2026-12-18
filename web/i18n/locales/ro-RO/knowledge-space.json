@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Duplicate și similare · Documente care se repetă între ele",
   "tidy.sectionOverlapHint": "Copiile identice se pot îmbina în siguranță · compară restul mai întâi",
   "tidy.semanticCoverage": "Pasajele similare acoperă {{percent}}% din text",
+  "tidy.semanticCoverageEstimate": "Pasajele similare acoperă aproximativ {{percent}}% din text",
   "tidy.semanticReason": "Acoperirea se calculează pe baza numărului de caractere din unul dintre documente. Faptele pot diferi. Compară ambele surse înainte de a dezactiva un document.",
   "tidy.similar": "Text similar",
   "tidy.similarReason": "Aceste pasaje se suprapun considerabil. Verifică ambele surse înainte de a acționa.",

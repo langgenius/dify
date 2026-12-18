@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Duplikat & serupa · Dokumen yang isinya saling berulang",
   "tidy.sectionOverlapHint": "Salinan identik aman untuk digabungkan · bandingkan sisanya terlebih dahulu",
   "tidy.semanticCoverage": "Bagian serupa mencakup {{percent}}% teks",
+  "tidy.semanticCoverageEstimate": "Bagian serupa mencakup sekitar {{percent}}% teks",
   "tidy.semanticReason": "Cakupan dihitung berdasarkan jumlah karakter dalam salah satu dokumen. Fakta bisa berbeda. Bandingkan kedua sumber sebelum menonaktifkan salah satu dokumen.",
   "tidy.similar": "Teks serupa",
   "tidy.similarReason": "Bagian ini memiliki banyak teks yang tumpang tindih. Tinjau kedua sumber sebelum bertindak.",

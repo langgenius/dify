@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Yinelenen ve benzer · Birbirini tekrarlayan belgeler",
   "tidy.sectionOverlapHint": "Birebir aynı kopyalar güvenle birleştirilebilir · kalanları önce karşılaştırın",
   "tidy.semanticCoverage": "Benzer bölümler metnin %{{percent}} kadarını kapsıyor",
+  "tidy.semanticCoverageEstimate": "Benzer bölümler metnin yaklaşık %{{percent}} kadarını kapsıyor",
   "tidy.semanticReason": "Kapsam, belgelerden birindeki karakter sayısına göre hesaplanır. Bilgiler farklı olabilir. Bir belgeyi devre dışı bırakmadan önce her iki kaynağı karşılaştırın.",
   "tidy.similar": "Benzer metin",
   "tidy.similarReason": "Bu bölümler büyük ölçüde örtüşüyor. İşlem yapmadan önce iki kaynağı da inceleyin.",

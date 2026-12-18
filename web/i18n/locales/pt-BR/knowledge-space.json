@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Duplicados e semelhantes · Documentos que se repetem",
   "tidy.sectionOverlapHint": "Cópias idênticas podem ser mescladas com segurança · compare o restante antes",
   "tidy.semanticCoverage": "Trechos semelhantes cobrem {{percent}}% do texto",
+  "tidy.semanticCoverageEstimate": "Trechos semelhantes cobrem cerca de {{percent}}% do texto",
   "tidy.semanticReason": "A cobertura é calculada com base no número de caracteres de um dos documentos. Os fatos podem diferir. Compare as duas fontes antes de desativar qualquer documento.",
   "tidy.similar": "Texto semelhante",
   "tidy.similarReason": "Estes trechos têm grande sobreposição textual. Revise ambas as fontes antes de agir.",

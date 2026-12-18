@@ -307,6 +307,7 @@
   "tidy.sectionOverlap": "Duplicaten en overlap · Documenten die elkaar herhalen",
   "tidy.sectionOverlapHint": "Identieke kopieën zijn veilig samen te voegen · vergelijk de rest eerst",
   "tidy.semanticCoverage": "Vergelijkbare passages beslaan {{percent}}% van de tekst",
+  "tidy.semanticCoverageEstimate": "Vergelijkbare passages beslaan ongeveer {{percent}}% van de tekst",
   "tidy.semanticReason": "De dekking is gebaseerd op het aantal tekens in één document. Feiten kunnen verschillen. Vergelijk beide bronnen voordat je een document uitschakelt.",
   "tidy.similar": "Vergelijkbare tekst",
   "tidy.similarReason": "Deze passages overlappen sterk. Controleer beide bronnen voordat je actie onderneemt.",
