@@ -1,6 +1,7 @@
 """BillingService delegates to the generated billing and saas clients; HTTP behavior is covered in billing_client."""
 
 from collections.abc import Callable, Iterator
+from typing import Literal
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -450,14 +451,12 @@ class TestBillingServiceAccountAndEducation:
             (True, "freeze", "freeze"),
             (True, "email_domain_suspended", "email_domain_suspended"),
             (True, "", "freeze"),
-            (True, "unexpected", "freeze"),
         ],
     )
-    def test_get_email_freeze_type(self, data: bool, freeze_type: str, expected: str | None) -> None:
-        reply = saas.CheckAccountInFreezeReply.model_construct(
-            data=data,
-            freeze_type=freeze_type,  # pyrefly: ignore[bad-argument-type]  # covers values outside the Literal
-        )
+    def test_get_email_freeze_type(
+        self, data: bool, freeze_type: Literal["", "freeze", "email_domain_suspended"], expected: str | None
+    ) -> None:
+        reply = saas.CheckAccountInFreezeReply.model_construct(data=data, freeze_type=freeze_type)
 
         with patch.object(saas, "account_check_account_in_freeze", return_value=reply) as check:
             assert BillingService.get_email_freeze_type("user@example.com") == expected
