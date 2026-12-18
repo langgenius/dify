@@ -14,7 +14,7 @@ from flask import Flask, Response
 from flask.testing import FlaskClient
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
-from sqlalchemy import inspect, select
+from sqlalchemy import Table, inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.mcp.mcp as module
@@ -42,7 +42,8 @@ def app() -> Iterator[Flask]:
             EndUser.__table__,
             Workflow.__table__,
         ):
-            table.create(db.engine)  # pyrefly: ignore[missing-attribute] - Table at runtime.
+            assert isinstance(table, Table)
+            table.create(db.engine)
         with patch.object(module.session_factory, "get_session_maker", return_value=sessionmaker(db.engine)):
             yield app
 
@@ -144,14 +145,13 @@ def _end_user() -> EndUser:
     )
 
 
-class DummyResult:
-    def model_dump(self, **kwargs: object) -> dict[str, object]:
-        return {"jsonrpc": "2.0", "result": "ok", "id": 1}
+def _jsonrpc_response() -> module.mcp_types.JSONRPCResponse:
+    return module.mcp_types.JSONRPCResponse(jsonrpc="2.0", id=1, result={})
 
 
 @pytest.mark.usefixtures("flask_req_ctx")
 class TestMCPAppApi:
-    @patch.object(module, "handle_mcp_request", return_value=DummyResult(), autospec=True)
+    @patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True)
     def test_success_request(self, mock_handle: MagicMock) -> None:
         fake_payload(
             {
@@ -430,7 +430,7 @@ class TestMCPAppApi:
         api = module.MCPAppApi()
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
-        with patch.object(module, "handle_mcp_request", return_value=DummyResult(), autospec=True):
+        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True):
             post_fn = unwrap(api.post)
             response = post_fn("server-1")
             assert isinstance(response, Response)
@@ -456,7 +456,7 @@ class TestMCPAppApi:
         api = module.MCPAppApi()
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
-        with patch.object(module, "handle_mcp_request", return_value=DummyResult(), autospec=True):
+        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True):
             post_fn = unwrap(api.post)
             response = post_fn("server-1")
             assert isinstance(response, Response)
@@ -718,7 +718,7 @@ class TestMCPProtocolVersionNegotiationApi:
         """Every supported header value is passed through to handle_mcp_request."""
         api = self._make_api()
 
-        with patch.object(module, "handle_mcp_request", return_value=DummyResult(), autospec=True) as mock_handle:
+        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True) as mock_handle:
             self._post(
                 app,
                 api,
@@ -732,7 +732,7 @@ class TestMCPProtocolVersionNegotiationApi:
         """An absent header resolves to the spec's default version (2025-03-26)."""
         api = self._make_api()
 
-        with patch.object(module, "handle_mcp_request", return_value=DummyResult(), autospec=True) as mock_handle:
+        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True) as mock_handle:
             self._post(app, api, _tools_list_payload())
 
         assert mock_handle.call_args.args[-1] == module.mcp_types.DEFAULT_NEGOTIATED_VERSION
