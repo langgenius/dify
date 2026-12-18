@@ -10,8 +10,11 @@ import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import explore from '@/i18n/locales/en-US/explore.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
+import { consoleQuery } from '@/service/console'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
+import { unavailableAppRetentionAdjustment } from '@/test/fixtures/app'
 import { AppRetention } from '../app-retention'
 
 vi.unmock('react-i18next')
@@ -98,15 +101,36 @@ const fake = setupFakeApi(() => {
           },
         },
       },
+      workspaces: {
+        current: {
+          summary: {
+            get: () => ({
+              id: TEST_WORKSPACE_ID,
+              name: 'Workspace',
+              role: 'owner',
+              plan: null,
+              credits: null,
+            }),
+          },
+        },
+      },
     },
   }
 })
 
-async function renderRetention(role: 'owner' | 'admin' = 'owner') {
-  const { wrapper } = createConsoleQueryWrapper({
-    currentWorkspace: { role },
+async function renderRetention(
+  role: 'owner' | 'admin' | null = 'owner',
+  cachedAdjustment?: AppRetentionAdjustmentResponse,
+) {
+  const { queryClient, wrapper } = createConsoleQueryWrapper({
+    currentWorkspace: role ? { role } : null,
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
+  if (cachedAdjustment)
+    queryClient.setQueryData(
+      consoleQuery.billing.appRetentionAdjustment.get.queryKey(),
+      cachedAdjustment,
+    )
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -127,6 +151,40 @@ it('keeps the existing quota notice for an Admin', async () => {
   expect(fake.console.billing.appRetentionAdjustment.get).not.toHaveBeenCalled()
 })
 
+// spec: app-availability/resolve-app-retention-before-showing-the-quota-notice
+it('shows the retention notice directly after checking the workspace role and open window', async () => {
+  const workspace = hold(fake.console.workspaces.current.summary.get)
+  const retention = hold(fake.console.billing.appRetentionAdjustment.get)
+  const screen = await renderRetention(null)
+  const quotaNotice = screen.getByText('App limit reached')
+
+  await workspace.arrived
+  expect(quotaNotice.elements()).toHaveLength(0)
+  workspace.release()
+
+  await retention.arrived
+  expect(quotaNotice.elements()).toHaveLength(0)
+  retention.release()
+
+  await expect.element(screen.getByRole('button', { name: 'Choose apps to keep' })).toBeVisible()
+  expect(quotaNotice.elements()).toHaveLength(0)
+})
+
+// spec: app-availability/resolve-app-retention-before-showing-the-quota-notice
+it('waits for the initial check when the cache says there is no open window', async () => {
+  const retention = hold(fake.console.billing.appRetentionAdjustment.get)
+  const screen = await renderRetention('owner', unavailableAppRetentionAdjustment)
+  const quotaNotice = screen.getByText('App limit reached')
+
+  await retention.arrived
+  expect(quotaNotice.elements()).toHaveLength(0)
+  retention.release()
+
+  await expect.element(screen.getByRole('button', { name: 'Choose apps to keep' })).toBeVisible()
+  expect(quotaNotice.elements()).toHaveLength(0)
+})
+
+// spec: app-availability/resolve-app-retention-before-showing-the-quota-notice
 it('keeps the existing quota notice after the window closes', async () => {
   fake.use({
     console: {

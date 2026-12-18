@@ -10,7 +10,7 @@ import { useAtomValue } from 'jotai'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
+import { currentWorkspaceLoadingAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -156,8 +156,13 @@ function RetentionPrompt({
 }
 
 function WorkspaceAppRetention({ fallback }: { fallback?: ReactNode }) {
-  const { data, refetch } = useQuery(consoleQuery.billing.appRetentionAdjustment.get.queryOptions())
-  if (!hasOpenWindow(data)) return fallback
+  const { data, isPending, isFetching, isFetchedAfterMount, refetch } = useQuery(
+    consoleQuery.billing.appRetentionAdjustment.get.queryOptions(),
+  )
+  if (!hasOpenWindow(data)) {
+    const checkingWindow = isPending || (isFetching && !isFetchedAfterMount)
+    return checkingWindow ? null : fallback
+  }
   return (
     <RetentionPrompt
       key={data.adjustment_id}
@@ -170,7 +175,9 @@ function WorkspaceAppRetention({ fallback }: { fallback?: ReactNode }) {
 
 export function AppRetention({ fallback }: { fallback?: ReactNode }) {
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const isOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
+  if (deploymentEdition === 'CLOUD' && workspaceLoading) return null
   if (deploymentEdition !== 'CLOUD' || !isOwner) return fallback
   return <WorkspaceAppRetention fallback={fallback} />
 }

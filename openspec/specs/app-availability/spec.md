@@ -27,6 +27,14 @@ The Console SHALL use the workspace App's availability to prevent users from ope
 
 When the subscription applies a plan change with an open retention window, the Console SHALL offer the workspace owner the same retention selection from Home, Studio, and Agents. It SHALL use the current workspace's service-provided window, shared limit, candidates, and default selection. Users without permission and workspaces with a closed or unavailable window SHALL have no confirmation entry point.
 
+#### Scenario: Resolve App retention before showing the quota notice
+
+- **GIVEN** a Cloud workspace exceeds its shared App and Agent quota
+- **WHEN** a member opens Studio or Agents while the Console is determining their eligibility for an open retention window
+- **THEN** the Console withholds the quota notice while the check is pending
+- **AND** the Console shows the retention prompt directly when the check confirms an eligible open window
+- **AND** the quota notice is available once the check completes without an eligible open window
+
 #### Scenario: Confirm a shared retention selection once
 
 - **GIVEN** an open retention window with a service-provided mix of Apps and Roster Agents
