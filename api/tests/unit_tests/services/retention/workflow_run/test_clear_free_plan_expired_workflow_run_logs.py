@@ -309,9 +309,14 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
             repo: FakeRepo,
             *,
             free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
+            sleep: FakeSleep | None = None,
         ) -> WorkflowRunCleanup:
             return WorkflowRunCleanup(
-                days=30, batch_size=10, workflow_run_repo=repo, free_tenant_filter=free_tenant_filter
+                days=30,
+                batch_size=10,
+                workflow_run_repo=repo,
+                free_tenant_filter=free_tenant_filter,
+                sleep=sleep or FakeSleep(),
             )
 
         def test_no_rows_stops_immediately(self, repo: FakeRepo) -> None:
@@ -338,10 +343,11 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
                 "pauses": 0,
                 "pause_reasons": 0,
             }
-            c = self._make_cleanup(repo)
-            with patch("services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.time.sleep"):
-                c.run()
+            sleep = FakeSleep()
+            c = self._make_cleanup(repo, sleep=sleep)
+            c.run()
             assert repo.deleted == [["r1"]]
+            assert len(sleep.calls) == 1
 
         def test_delete_exception_reraises(self, repo: FakeRepo) -> None:
             ref = _workflow_run_clear_free_plan_expired_workflow_run_logs_make_ref("t1")
@@ -509,6 +515,21 @@ class FakeBillingService:
         return {tenant_id: self.plans[tenant_id] for tenant_id in tenant_ids if tenant_id in self.plans}
 
 
+class FakeSleep:
+    """
+    Records batch wait requests for WorkflowRunCleanup without sleeping.
+
+    Preconditions: none.
+    Postconditions: calls holds one duration in seconds per wait request; invocation returns immediately.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[float] = []
+
+    def __call__(self, seconds: float) -> None:
+        self.calls.append(seconds)
+
+
 class FakeRepo:
     """
     In-memory WorkflowRunCleanupRepository for retention cleanup tests.
@@ -624,20 +645,23 @@ def create_cleanup(
     *,
     whitelist: set[str] | None = None,
     billing_service: FakeBillingService | None = None,
+    sleep: FakeSleep | None = None,
     **kwargs: Any,
 ) -> WorkflowRunCleanup:
     """
     Create a WorkflowRunCleanup bound to a FakeRepo and an injected whitelist loader and billing service.
 
-    Preconditions: repo is a FakeRepo, billing_service is a FakeBillingService, and kwargs are valid
-    WorkflowRunCleanup arguments.
-    Postconditions: the cleanup reads its whitelist from the injected loader and its billing plans from the
-    injected billing service, and no monkeypatching is applied.
+    Preconditions: repo is a FakeRepo, billing_service is an optional FakeBillingService, sleep is an
+    optional FakeSleep, and kwargs are valid WorkflowRunCleanup arguments.
+    Postconditions: the cleanup reads its whitelist from the injected loader, its billing plans from the
+    injected billing service, waits between batches through the injected sleep, and no monkeypatching is
+    applied.
     """
     return WorkflowRunCleanup(
         workflow_run_repo=repo,
         cleanup_whitelist=lambda: whitelist or set(),
         billing_service=billing_service or FakeBillingService(),
+        sleep=sleep or FakeSleep(),
         **kwargs,
     )
 

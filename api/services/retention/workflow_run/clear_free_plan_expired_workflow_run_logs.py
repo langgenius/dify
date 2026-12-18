@@ -301,17 +301,20 @@ class WorkflowRunCleanup:
         free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
         cleanup_whitelist: Callable[[], set[str]] | None = None,
         billing_service: WorkflowRunCleanupBillingService | None = None,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         """
         Configure a cleanup run.
 
         Preconditions: batch_size is positive; start_from and end_before are both set or both omitted,
         with end_before greater than start_from when both are present. free_tenant_filter overrides tenant
-        eligibility, cleanup_whitelist overrides the whitelist source when supplied, and billing_service
-        overrides the billing service used for cloud-edition eligibility decisions.
-        Postconditions: the instance is bound to workflow_run_repo (or a default repository) and
-        billing_service (or BillingService), with an initialized metrics recorder and an unpopulated
-        whitelist cache.
+        eligibility, cleanup_whitelist overrides the whitelist source when supplied, billing_service
+        overrides the billing service used for cloud-edition eligibility decisions, and sleep overrides
+        the wait function used between batches.
+        Postconditions: the instance is bound to workflow_run_repo (or a default repository),
+        billing_service (or BillingService), and sleep (or time.sleep), with an initialized metrics
+        recorder and an unpopulated whitelist cache.
         """
         if (start_from is None) ^ (end_before is None):
             raise ValueError("start_from and end_before must be both set or both omitted.")
@@ -333,6 +336,7 @@ class WorkflowRunCleanup:
         self._billing_service: WorkflowRunCleanupBillingService = (
             billing_service if billing_service is not None else BillingService
         )
+        self._sleep: Callable[[float], None] = sleep
         self.dry_run = dry_run
         self._metrics = WorkflowRunCleanupMetrics(
             dry_run=dry_run,
@@ -543,7 +547,7 @@ class WorkflowRunCleanup:
                 # Random sleep between batches to avoid overwhelming the database
                 sleep_ms = random.uniform(0, max_batch_interval_ms)  # noqa: S311
                 logger.info("workflow_run_cleanup (batch #%s): sleeping for %.2fms", batch_index, sleep_ms)
-                time.sleep(sleep_ms / 1000)
+                self._sleep(sleep_ms / 1000)
 
             if self.dry_run:
                 if self.window_start:
