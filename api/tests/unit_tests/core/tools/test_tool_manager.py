@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeVar, override
 from unittest.mock import Mock, create_autospec, patch
 
 import pytest
@@ -16,19 +16,23 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import ProviderConfigEncrypter
-from core.plugin.entities.plugin_daemon import CredentialType
+from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthCredentialsResponse
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
     ToolEntity,
     ToolIdentity,
     ToolInvokeFrom,
+    ToolInvokeMessage,
     ToolParameter,
     ToolProviderEntity,
     ToolProviderEntityWithPlugin,
@@ -45,6 +49,20 @@ from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+
+_ModelT = TypeVar("_ModelT", bound=TypeBase)
+
+
+def _plugin_provider_entity(*, name: str = "plugin-provider", icon: str = "plugin.svg") -> ToolProviderEntityWithPlugin:
+    return ToolProviderEntityWithPlugin(
+        identity=ToolProviderIdentity(
+            author="langgenius",
+            name=name,
+            description=I18nObject(en_US=name),
+            icon=icon,
+            label=I18nObject(en_US=name),
+        )
+    )
 
 
 class _CallableSessionProxy:
@@ -68,7 +86,7 @@ class _CallableSessionProxy:
     def expire_all(self) -> None:
         self._session.expire_all()
 
-    def get(self, entity: type[object], ident: object) -> object | None:
+    def get(self, entity: type[_ModelT], ident: object) -> _ModelT | None:
         return self._session.get(entity, ident)
 
     def scalar(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
@@ -185,13 +203,11 @@ class _SimpleContextVar:
 def _setup_list_providers_from_api_mocks(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    tool_database: _ToolDatabase,
     hardcoded_controller: SimpleNamespace,
     plugin_controller: PluginToolProviderController,
     api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
 ) -> None:
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     monkeypatch.setattr(
         "core.tools.tool_manager.dify_config",
         SimpleNamespace(
@@ -256,20 +272,20 @@ def _reset_tool_manager_state() -> Iterator[None]:
     old_loaded = ToolManager._builtin_providers_loaded
     old_labels = ToolManager._builtin_tools_labels.copy()
     old_external = ToolManager._external_hardcoded_provider_classes
-    ToolManager._external_hardcoded_provider_classes = []  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+    ToolManager._external_hardcoded_provider_classes = []
     try:
         yield
     finally:
         ToolManager._credential_resolver = old_credential_resolver
-        ToolManager._hardcoded_providers = old_hardcoded  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+        ToolManager._hardcoded_providers = old_hardcoded
         ToolManager._builtin_providers_loaded = old_loaded
-        ToolManager._builtin_tools_labels = old_labels  # pyrefly: ignore[instance-var-assign] - test overrides class state.
-        ToolManager._external_hardcoded_provider_classes = old_external  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+        ToolManager._builtin_tools_labels = old_labels
+        ToolManager._external_hardcoded_provider_classes = old_external
 
 
 def test_get_hardcoded_provider_loads_cache_when_empty() -> None:
     provider = Mock()
-    ToolManager._hardcoded_providers = {}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+    ToolManager._hardcoded_providers = {}
 
     def _load() -> None:
         ToolManager._hardcoded_providers["weather"] = provider
@@ -283,7 +299,7 @@ def test_get_hardcoded_provider_loads_cache_when_empty() -> None:
 def test_get_builtin_provider_returns_plugin_for_missing_hardcoded() -> None:
     hardcoded = Mock()
     plugin_provider = Mock()
-    ToolManager._hardcoded_providers = {"time": hardcoded}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+    ToolManager._hardcoded_providers = {"time": hardcoded}
 
     with patch.object(ToolManager, "get_plugin_provider", return_value=plugin_provider):
         assert ToolManager.get_builtin_provider("time", "tenant-1") is hardcoded
@@ -489,7 +505,7 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
         credential_type=CredentialType.OAUTH2,
         expires_at=1,
     )
-    refreshed = SimpleNamespace(credentials={"token": "new"}, expires_at=123456)
+    refreshed = PluginOAuthCredentialsResponse(credentials={"token": "new"}, expires_at=123456)
 
     tool_database.session.add(builtin_provider)
     tool_database.session.commit()
@@ -515,8 +531,8 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
     assert tool.fork_tool_runtime.call_args.kwargs["runtime"].credential_id == provider_id
     persisted = tool_database.session.get(BuiltinToolProvider, provider_id)
     assert persisted is not None
-    assert persisted.expires_at == refreshed.expires_at  # pyrefly: ignore[missing-attribute] - refreshed stand-in.
-    assert persisted.encrypted_credentials == json.dumps({"token": "encrypted"})  # pyrefly: ignore[missing-attribute] - persisted model column.
+    assert persisted.expires_at == refreshed.expires_at
+    assert persisted.encrypted_credentials == json.dumps({"token": "encrypted"})
     refresh = mock_oauth_handler_cls.return_value.refresh_credentials
     refresh.assert_called_once()
     assert refresh.call_args.kwargs["user_id"] == builtin_provider.user_id
@@ -793,7 +809,7 @@ def test_get_agent_runtime_apply_runtime_parameters() -> None:
             manager = Mock()
             manager.decrypt_tool_parameters.return_value = {"query": "decrypted"}
             with patch("core.tools.tool_manager.ToolParameterConfigurationManager", return_value=manager):
-                agent_tool = SimpleNamespace(
+                agent_tool = AgentToolEntity(
                     provider_type=ToolProviderType.API,
                     provider_id="api-1",
                     tool_name="search",
@@ -803,7 +819,7 @@ def test_get_agent_runtime_apply_runtime_parameters() -> None:
                 result = ToolManager.get_agent_tool_runtime(
                     tenant_id="tenant-1",
                     app_id="app-1",
-                    agent_tool=agent_tool,  # pyrefly: ignore[bad-argument-type] - stand-in entity.
+                    agent_tool=agent_tool,
                     user_id="user-1",
                     invoke_from=InvokeFrom.DEBUGGER,
                     variable_pool=None,
@@ -878,7 +894,7 @@ def test_get_workflow_runtime_apply_runtime_parameters() -> None:
 
 def test_get_agent_runtime_raises_when_runtime_missing() -> None:
     tool_runtime = SimpleNamespace(runtime=None, get_merged_runtime_parameters=lambda: [])
-    agent_tool = SimpleNamespace(
+    agent_tool = AgentToolEntity(
         provider_type=ToolProviderType.API,
         provider_id="api-1",
         tool_name="search",
@@ -892,7 +908,7 @@ def test_get_agent_runtime_raises_when_runtime_missing() -> None:
                     ToolManager.get_agent_tool_runtime(
                         tenant_id="tenant-1",
                         app_id="app-1",
-                        agent_tool=agent_tool,  # pyrefly: ignore[bad-argument-type] - stand-in entity.
+                        agent_tool=agent_tool,
                     )
 
 
@@ -964,13 +980,13 @@ def test_hardcoded_provider_icon_missing_raises() -> None:
 
 
 def test_list_hardcoded_providers_cache_hit() -> None:
-    ToolManager._hardcoded_providers = {"p": Mock()}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+    ToolManager._hardcoded_providers = {"p": Mock()}
     ToolManager._builtin_providers_loaded = True
     assert list(ToolManager.list_hardcoded_providers()) == list(ToolManager._hardcoded_providers.values())
 
 
 def test_clear_hardcoded_providers_cache_resets() -> None:
-    ToolManager._hardcoded_providers = {"p": Mock()}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+    ToolManager._hardcoded_providers = {"p": Mock()}
     ToolManager._builtin_providers_loaded = True
     ToolManager.clear_hardcoded_providers_cache()
     assert ToolManager._hardcoded_providers == {}
@@ -980,7 +996,11 @@ def test_clear_hardcoded_providers_cache_resets() -> None:
 def test_list_hardcoded_providers_internal_loader() -> None:
     good_provider = SimpleNamespace(
         entity=SimpleNamespace(identity=SimpleNamespace(name="good")),
-        get_tools=lambda: [SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="tool-a", label="A")))],
+        get_tools=lambda: [
+            SimpleNamespace(
+                entity=SimpleNamespace(identity=SimpleNamespace(name="tool-a", label=I18nObject(en_US="A")))
+            )
+        ],
     )
     provider_class = Mock(return_value=good_provider)
 
@@ -990,69 +1010,90 @@ def test_list_hardcoded_providers_internal_loader() -> None:
                 "core.tools.tool_manager.load_single_subclass_from_source",
                 side_effect=[provider_class, RuntimeError("boom")],
             ):
-                ToolManager._hardcoded_providers = {}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
-                ToolManager._builtin_tools_labels = {}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+                ToolManager._hardcoded_providers = {}
+                ToolManager._builtin_tools_labels = {}
                 providers = list(ToolManager._list_hardcoded_providers())
 
     assert providers == [good_provider]
     assert ToolManager._hardcoded_providers["good"] is good_provider
-    assert ToolManager._builtin_tools_labels["tool-a"] == "A"
+    assert ToolManager._builtin_tools_labels["tool-a"] == I18nObject(en_US="A")
     assert ToolManager._builtin_providers_loaded is True
 
 
-@dataclass(frozen=True)
-class _ExternalIdentity:
-    name: str
-    label: str = ""
+class _ExternalBuiltinTool(BuiltinTool):
+    @override
+    def _invoke(
+        self,
+        session: Session,
+        user_id: str,
+        tool_parameters: dict[str, Any],
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+    ) -> ToolInvokeMessage:
+        raise NotImplementedError
 
 
-@dataclass(frozen=True)
-class _ExternalEntity:
-    identity: _ExternalIdentity
-
-
-@dataclass(frozen=True)
-class _ExternalTool:
-    entity: _ExternalEntity
-
-
-class _ExternalProvider:
+class _ExternalProvider(BuiltinToolProviderController):
     created = 0
-    entity = _ExternalEntity(_ExternalIdentity("external"))
 
     def __init__(self) -> None:
         type(self).created += 1
+        identity = ToolProviderIdentity(
+            author="example",
+            name="external",
+            description=I18nObject(en_US="External"),
+            icon="external.svg",
+            label=I18nObject(en_US="External"),
+        )
+        super().__init__(entity=ToolProviderEntity(identity=identity))
 
-    def get_tools(self) -> list[_ExternalTool]:
-        return [_ExternalTool(_ExternalEntity(_ExternalIdentity("external-tool", "External")))]
+    @override
+    def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
+        _ = (user_id, credentials)
+
+    @override
+    def get_tools(self) -> list[BuiltinTool]:
+        identity = ToolIdentity(
+            author="example",
+            name="external-tool",
+            label=I18nObject(en_US="External"),
+            provider="external",
+        )
+        tool = _ExternalBuiltinTool(
+            provider="external",
+            entity=ToolEntity(identity=identity),
+            runtime=ToolRuntime(tenant_id="tenant-1"),
+        )
+        return [tool]
 
 
 def test_registered_external_provider_classes_join_hardcoded_providers() -> None:
     ToolManager._builtin_providers_loaded = True
 
-    ToolManager.register_hardcoded_provider_class(_ExternalProvider)  # pyrefly: ignore[bad-argument-type] - external provider class.
-    ToolManager.register_hardcoded_provider_class(_ExternalProvider)  # pyrefly: ignore[bad-argument-type] - external provider class.
+    ToolManager.register_hardcoded_provider_class(_ExternalProvider)
+    ToolManager.register_hardcoded_provider_class(_ExternalProvider)
     assert not ToolManager._builtin_providers_loaded
 
     with patch("core.tools.tool_manager.listdir", return_value=[]):
-        ToolManager._hardcoded_providers = {}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
-        ToolManager._builtin_tools_labels = {}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+        ToolManager._hardcoded_providers = {}
+        ToolManager._builtin_tools_labels = {}
         providers = list(ToolManager._list_hardcoded_providers())
 
     assert [type(provider) for provider in providers] == [_ExternalProvider]
     assert _ExternalProvider.created == 1
     assert ToolManager._hardcoded_providers["external"] is providers[0]
-    assert ToolManager._builtin_tools_labels["external-tool"] == "External"
+    assert ToolManager._builtin_tools_labels["external-tool"] == I18nObject(en_US="External")
 
 
 def test_get_tool_label_loads_cache_and_handles_missing() -> None:
-    ToolManager._builtin_tools_labels = {}  # pyrefly: ignore[instance-var-assign] - test overrides class state.
+    ToolManager._builtin_tools_labels = {}
 
     def _load() -> None:
-        ToolManager._builtin_tools_labels["tool-a"] = "Label A"  # pyrefly: ignore[unsupported-operation] - stand-in label.
+        ToolManager._builtin_tools_labels["tool-a"] = I18nObject(en_US="Label A")
 
     with patch.object(ToolManager, "load_hardcoded_providers_cache", side_effect=_load):
-        assert ToolManager.get_tool_label("tool-a") == "Label A"
+        assert ToolManager.get_tool_label("tool-a") == I18nObject(en_US="Label A")
         assert ToolManager.get_tool_label("missing") is None
 
 
@@ -1146,9 +1187,7 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     tenant_id = "00000000-0000-0000-0000-000000000001"
     hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
     plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(  # pyrefly: ignore[bad-assignment] - stand-in entity.
-        identity=SimpleNamespace(name="plugin-provider")
-    )
+    plugin_controller.entity = _plugin_provider_entity()
 
     api_db_provider_good = _api_provider(
         provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id, name="api-good"
@@ -1187,13 +1226,14 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
 
     _setup_list_providers_from_api_mocks(
         monkeypatch,
-        tool_database=tool_database,
         hardcoded_controller=hardcoded_controller,
         plugin_controller=plugin_controller,
         api_controller=api_controller,
         workflow_controller=workflow_controller,
     )
-    providers = ToolManager.list_providers_from_api(user_id="user-1", tenant_id=tenant_id, typ="")  # pyrefly: ignore[bad-argument-type] - empty filter selects all.
+    providers = ToolManager.list_providers_from_api(
+        user_id="user-1", tenant_id=tenant_id, typ=None, session_factory=lambda: Session(tool_database.engine)
+    )
 
     names = {provider.name for provider in providers}
     assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
@@ -1366,9 +1406,7 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
 
 def test_get_tool_icon_for_builtin_provider_variants() -> None:
     plugin_provider = object.__new__(PluginToolProviderController)
-    plugin_provider.entity = SimpleNamespace(  # pyrefly: ignore[bad-assignment] - stand-in entity.
-        identity=SimpleNamespace(icon="plugin.svg")
-    )
+    plugin_provider.entity = _plugin_provider_entity(icon="plugin.svg")
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_provider):
         with patch.object(ToolManager, "generate_plugin_tool_icon_url", return_value="plugin-icon"):
@@ -1392,15 +1430,12 @@ def test_get_tool_icon_for_api_workflow_and_mcp() -> None:
 
 def test_get_tool_icon_plugin_error_returns_default() -> None:
     plugin_provider = object.__new__(PluginToolProviderController)
-    plugin_provider.entity = SimpleNamespace(  # pyrefly: ignore[bad-assignment] - stand-in entity.
-        identity=SimpleNamespace(icon="plugin.svg")
-    )
+    plugin_provider.entity = _plugin_provider_entity(icon="plugin.svg")
 
     with patch.object(ToolManager, "get_plugin_provider", return_value=plugin_provider):
         with patch.object(ToolManager, "generate_plugin_tool_icon_url", side_effect=RuntimeError("fail")):
             icon = ToolManager.get_tool_icon("tenant-1", ToolProviderType.PLUGIN, "plugin-provider")
-            assert isinstance(icon, dict)
-            assert icon["background"] == "#252525"
+            assert icon == {"background": "#252525", "content": "\ud83d\ude01"}
 
 
 def test_get_tool_icon_invalid_provider_type_raises() -> None:
