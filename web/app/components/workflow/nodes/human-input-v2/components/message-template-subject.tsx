@@ -115,8 +115,11 @@ const SubjectEditorControls = ({
   return (
     <Popover
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (nextOpen && disabled) return
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen && disabled) {
+          details.cancel()
+          return
+        }
         setOpen(nextOpen)
       }}
     >

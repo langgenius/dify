@@ -65,6 +65,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
     setAnnotationConfig: updateAnnotationReply,
   })
 
+  const embeddingModel = annotationReply?.embedding_model
   const handleSwitch = useCallback(
     async (enabled: boolean) => {
       if (isDisabling) return
@@ -72,7 +73,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
       else {
         setIsDisabling(true)
         try {
-          await handleDisableAnnotation(annotationReply?.embedding_model as any)
+          await handleDisableAnnotation(embeddingModel as any)
         } catch (error) {
           toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
         } finally {
@@ -80,13 +81,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
         }
       }
     },
-    [
-      annotationReply?.embedding_model,
-      handleDisableAnnotation,
-      isDisabling,
-      setIsShowAnnotationConfigInit,
-      t,
-    ],
+    [embeddingModel, handleDisableAnnotation, isDisabling, setIsShowAnnotationConfigInit, t],
   )
 
   const [isHovering, setIsHovering] = useState(false)

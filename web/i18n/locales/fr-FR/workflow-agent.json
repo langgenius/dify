@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Configuration inline",
   "nodes.agent.roster.inlineSetup.type": "Uniquement dans ce nœud",
   "nodes.agent.roster.makeCopy": "Faire une copie",
-  "nodes.agent.roster.more": "Plus d’actions pour l’agent",
   "nodes.agent.roster.openPanel": "Ouvrir les détails de {{name}}",
   "nodes.agent.roster.panelLabel": "Détails de {{name}}",
   "nodes.agent.sessionContinuity.description": "Lorsque cette option est activée, l’agent conserve son historique dans ce chat. Lorsqu’elle est désactivée, il démarre une nouvelle session pour chaque message de l’utilisateur.",
