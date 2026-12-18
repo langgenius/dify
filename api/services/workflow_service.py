@@ -100,6 +100,7 @@ from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.helper import escape_like_pattern
 from models import Account
+from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
@@ -111,7 +112,12 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
-from repositories.app.availability import find_disabled_workflow_tool_provider_ids
+from repositories.app.availability import (
+    DependencyAvailabilityStatus,
+    find_disabled_workflow_tool_provider_ids,
+    load_roster_agent_availability,
+    load_workflow_tool_availability,
+)
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
@@ -2368,6 +2374,108 @@ class WorkflowService:
             if isinstance(provider_id, str) and provider_id:
                 bindings.add((node_id, provider_id))
         return bindings
+
+    @staticmethod
+    def _roster_agent_node_bindings(graph: Mapping[str, Any] | None) -> tuple[set[str], dict[str, str]]:
+        """Extract all graph node IDs and fallback node_id -> roster agent_id mappings."""
+        if not isinstance(graph, Mapping):
+            return set(), {}
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, Sequence) or isinstance(nodes, (str, bytes)):
+            return set(), {}
+        node_ids: set[str] = set()
+        roster_bindings: dict[str, str] = {}
+        for node in nodes:
+            if not isinstance(node, Mapping):
+                continue
+            node_id = node.get("id")
+            if not isinstance(node_id, str) or not node_id:
+                continue
+            node_ids.add(node_id)
+            data = node.get("data")
+            if not isinstance(data, Mapping) or data.get("type") != BuiltinNodeTypes.AGENT:
+                continue
+            binding = data.get("agent_binding")
+            if not isinstance(binding, Mapping):
+                continue
+            if binding.get("binding_type") != WorkflowAgentBindingType.ROSTER_AGENT.value:
+                continue
+            agent_id = binding.get("agent_id")
+            if isinstance(agent_id, str) and agent_id:
+                roster_bindings[node_id] = agent_id
+        return node_ids, roster_bindings
+
+    @classmethod
+    def get_draft_workflow_dependencies(
+        cls,
+        *,
+        workflow: Workflow,
+        session: Session,
+    ) -> list[dict[str, str | None]]:
+        """Return live availability status for all Workflow-as-Tool and Roster Agent dependencies in a draft."""
+        graph = workflow.graph_dict
+        workflow_tool_bindings = cls._workflow_tool_node_bindings(graph)
+        graph_node_ids, fallback_roster_by_node = cls._roster_agent_node_bindings(graph)
+
+        db_bindings = session.scalars(
+            select(WorkflowAgentNodeBinding).where(
+                WorkflowAgentNodeBinding.tenant_id == workflow.tenant_id,
+                WorkflowAgentNodeBinding.workflow_id == workflow.id,
+                WorkflowAgentNodeBinding.workflow_version == Workflow.VERSION_DRAFT,
+            )
+        ).all()
+        db_bound_node_ids: set[str] = set()
+        roster_agent_bindings: set[tuple[str, str]] = set()
+        for binding in db_bindings:
+            if binding.node_id not in graph_node_ids:
+                continue
+            db_bound_node_ids.add(binding.node_id)
+            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and binding.agent_id:
+                roster_agent_bindings.add((binding.node_id, binding.agent_id))
+        for node_id, agent_id in fallback_roster_by_node.items():
+            if node_id not in db_bound_node_ids:
+                roster_agent_bindings.add((node_id, agent_id))
+
+        tool_availability = load_workflow_tool_availability(
+            session,
+            tenant_id=workflow.tenant_id,
+            provider_ids=tuple(provider_id for _, provider_id in workflow_tool_bindings),
+        )
+        agent_availability = load_roster_agent_availability(
+            session,
+            tenant_id=workflow.tenant_id,
+            agent_ids=tuple(agent_id for _, agent_id in roster_agent_bindings),
+        )
+
+        items: list[dict[str, str | None]] = []
+        for node_id, provider_id in sorted(workflow_tool_bindings):
+            record = tool_availability.get(provider_id)
+            status: DependencyAvailabilityStatus = record.status if record is not None else "missing"
+            items.append(
+                {
+                    "node_id": node_id,
+                    "dependency_type": "workflow_tool",
+                    "dependency_id": provider_id,
+                    "app_id": record.app_id if record is not None else None,
+                    "name": record.name if record is not None else None,
+                    "status": status,
+                }
+            )
+        for node_id, agent_id in sorted(roster_agent_bindings):
+            record = agent_availability.get(agent_id)
+            status = record.status if record is not None else "missing"
+            items.append(
+                {
+                    "node_id": node_id,
+                    "dependency_type": "roster_agent",
+                    "dependency_id": agent_id,
+                    "app_id": record.app_id if record is not None else None,
+                    "name": record.name if record is not None else None,
+                    "status": status,
+                }
+            )
+        items.sort(key=lambda item: (item["node_id"] or "", item["dependency_type"] or "", item["dependency_id"] or ""))
+        return items
 
     def validate_graph_structure(self, graph: Mapping[str, Any]):
         """
