@@ -3,7 +3,8 @@
 from typing import override
 from uuid import uuid4
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import String, delete, func, or_, select
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -304,7 +305,7 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 Tenant.status,
                 ResourceAccessTokenRelation,
                 App.id,
-                App.status,
+                sql_cast(App.status, String).label("app_status"),
                 App.enable_api,
                 Dataset.id,
                 Dataset.enable_api,
