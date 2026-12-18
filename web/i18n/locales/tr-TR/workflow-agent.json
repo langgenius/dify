@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Parametre şemasını görüntülemek için tıklayın",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> {{original}} karakter içeriyor ve değişken başına {{limit}} karakter sınırını aşıyor. Ajan yalnızca ilk {{sent}} karakteri aldı.",
   "nodes.agent.installPlugin.cancel": "İptal",
   "nodes.agent.installPlugin.changelog": "Değişiklik günlüğü",
   "nodes.agent.installPlugin.desc": "Aşağıdaki entegrasyon yüklenmek üzere",
@@ -50,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Inline kurulum",
   "nodes.agent.roster.inlineSetup.type": "Yalnızca bu düğümde",
   "nodes.agent.roster.makeCopy": "Kopya oluştur",
-  "nodes.agent.roster.more": "Daha fazla ajan eylemi",
   "nodes.agent.roster.openPanel": "{{name}} detaylarını aç",
   "nodes.agent.roster.panelLabel": "{{name}} detayları",
   "nodes.agent.sessionContinuity.description": "Açık olduğunda ajan, bu sohbetteki geçmişini korur. Kapalı olduğunda her kullanıcı mesajı için yeni bir oturum başlatır.",
@@ -72,6 +72,7 @@
   "nodes.agent.task.learnMore": "Daha fazla bilgi edinin",
   "nodes.agent.task.mention": "Bahset",
   "nodes.agent.task.placeholder": "Bu ajanın ne yapması gerektiğini açıklayın...",
+  "nodes.agent.task.textVariableCharacterLimit": "Ajan, başvurulan her metin değişkeninin ilk {{limit}} karakterine kadarını alır. Buraya yazdığınız veya yapıştırdığınız metin, görev talimatı olarak ayrı gönderilir.",
   "nodes.agent.task.tooltip": "Ajanın bu adımda yapması gerekenler.",
   "nodes.agent.toolbox": "Araç",
   "nodes.agent.unsupportedStrategy": "Desteklenmeyen strateji"

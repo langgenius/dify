@@ -48,7 +48,7 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
 
     sendMessage({ ...previewMessage, open: false })
     await user.click(screen.getByRole('button', { name: closeName }))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
   it('accepts preview updates only from this iframe and its expected origin', () => {

@@ -36,6 +36,7 @@ from werkzeug.exceptions import HTTPException
 
 from controllers.openapi._models import Hint
 from libs.external_api import http_status_message
+from services.workflow_test_credentials import TestCredentialNotReadyError, TestCredentialStatus
 
 REQUEST_VALIDATION_FAILED: Final = "Request validation failed"
 
@@ -69,6 +70,7 @@ class OpenApiErrorCode(StrEnum):
     # classes raised on the openapi surface)
     APP_UNAVAILABLE = "app_unavailable"
     AGENT_NOT_PUBLISHED = "agent_not_published"
+    APP_NOT_PUBLISHED = "app_not_published"
     CONVERSATION_COMPLETED = "conversation_completed"
     PROVIDER_NOT_INITIALIZE = "provider_not_initialize"
     PROVIDER_QUOTA_EXCEEDED = "provider_quota_exceeded"
@@ -149,6 +151,10 @@ class OpenApiErrorCode(StrEnum):
     UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
     TRANSFERS_BUSY = "transfers_busy"
     FILE_TRANSFERS_DISABLED = "file_transfers_disabled"
+    TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
+    TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
+    TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED = "trigger_subscription_limit_exceeded"
+    TRIGGER_SUBSCRIPTION_PROVIDER_ERROR = "trigger_subscription_provider_error"
 
 
 class ErrorDetail(BaseModel):
@@ -410,6 +416,13 @@ class RequestOverRouteLimits(OpenApiError):  # noqa: N818
     description = "Request is over this route's limits"
 
 
+class AppNotPublished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_NOT_PUBLISHED
+    description = "This app has never been published, so it has no version to run."
+    hint = "Publish the draft with publish.console_app, or test the draft with the test.console_app op for its mode."
+
+
 class RunNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.RUN_NOT_FOUND
@@ -548,6 +561,11 @@ class ProviderNotFound(OpenApiError):  # noqa: N818
     hint = "Provider ids look like langgenius/openai/openai; get.plugin shows them under provides."
 
 
+class TriggerProviderNotFound(ProviderNotFound):
+    description = "No trigger provider with this id in the workspace."
+    hint = "Trigger provider ids look like langgenius/lark_trigger/lark_trigger; get.trigger_provider lists them."
+
+
 class CredentialInvalid(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.CREDENTIAL_INVALID
@@ -612,6 +630,21 @@ class TestCredentialsNotReady(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.TEST_CREDENTIALS_NOT_READY
     description = "Every EndUser tool node needs a ready test credential before a draft test can run."
     hint = "Choose a test credential for each listed node in the Dify console draft, then retest."
+
+    @classmethod
+    def listing(cls, error: TestCredentialNotReadyError) -> "TestCredentialsNotReady":
+        """One detail per node whose test credential is not connected."""
+        return cls(
+            details=[
+                ErrorDetail(
+                    type=state.status,
+                    loc=["credentials", state.node_id],
+                    msg=f"Test credential is {state.status}.",
+                )
+                for state in error.result.credentials
+                if state.status is not TestCredentialStatus.CONNECTED
+            ]
+        )
 
 
 class EndUserAuthInTriggerWorkflow(OpenApiError):  # noqa: N818
@@ -807,6 +840,31 @@ class FileTransfersDisabled(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.FILE_TRANSFERS_DISABLED
     description = "File transfers are turned off on this server."
     hint = "Ask an admin to turn on OPENAPI_MCP_ENABLED."
+
+
+class TriggerSubscriptionNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_NOT_FOUND
+    description = "No trigger subscription with this id for this provider in this workspace."
+    hint = "Trigger subscriptions are listed under get.trigger_provider.subscription."
+
+
+class TriggerSubscriptionConflict(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_CONFLICT
+    description = "Trigger subscription name already exists or the subscription changed concurrently."
+
+
+class TriggerSubscriptionLimitExceeded(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED
+    description = "This trigger provider has reached the maximum number of subscriptions."
+
+
+class TriggerSubscriptionProviderFailed(OpenApiError):  # noqa: N818
+    code = 502
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_PROVIDER_ERROR
+    description = "The trigger provider plugin could not complete the requested subscription operation."
 
 
 def require_uuid(value: str, *, not_found: type[OpenApiError]) -> str:

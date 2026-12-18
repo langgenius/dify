@@ -2,6 +2,7 @@ from flask_restx import Resource
 from pydantic import Field
 
 from configs import dify_config
+from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
 from controllers.common.schema import register_response_schema_models
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
@@ -29,6 +30,9 @@ class ConsoleFeatureResponse(FeatureModel, ResponseModel):
     )
     webapp_account_login_enabled: bool = Field(
         description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
+    workflow_agent_text_variable_character_limit: int = Field(
+        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
     )
 
 
@@ -75,13 +79,14 @@ class FeatureApi(Resource):
     @console_account_admission()
     @cloud_utm_record
     def get(self, request_context: RequestContext):
-        """Get workspace features and availability of Console EndUser entry points.
+        """Get workspace features and Console-only limits and settings.
 
         Preconditions: an admitted Console account has an active workspace, and
         trusted deployment configuration supplies the EndUser feature flags.
         Postconditions: preserve workspace features and report the independent
-        workflow tool configuration and Web App Account login gates. Issue no
-        credentials and change no state. Feature-query failures propagate unchanged.
+        workflow tool configuration and Web App Account login gates and the text
+        limit enforced by Workflow Agent. Issue no credentials and change no state.
+        Feature-query failures propagate unchanged.
         """
         return dump_response(
             ConsoleFeatureResponse,
@@ -89,6 +94,7 @@ class FeatureApi(Resource):
                 **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
                 "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
                 "webapp_account_login_enabled": dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
+                "workflow_agent_text_variable_character_limit": WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT,
             },
         )
 

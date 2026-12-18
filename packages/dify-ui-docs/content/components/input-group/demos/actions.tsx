@@ -35,7 +35,7 @@ export function InputGroupActionsDemo() {
             readOnly
           />
           <InputGroupAddon align="inline-end">
-            <Button size="small" variant="secondary" onClick={() => void handleCopy()}>
+            <Button size="sm" variant="secondary" onClick={() => void handleCopy()}>
               <span className="inline-grid place-items-center">
                 <span
                   aria-hidden={copied || undefined}

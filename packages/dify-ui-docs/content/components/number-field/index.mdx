@@ -20,7 +20,7 @@ import { NumberFieldValidationDemo } from './demos/validation'
 - Set `min` and `max` whenever the value has bounds. Stepping stops at them, and an out-of-range typed value is clamped when the input loses focus.
 - For whole numbers such as counts and limits, set `smallStep` to the `step` value. The default `smallStep` of 0.1 lets `Alt` + arrow keys produce decimals.
 - Show the unit with `NumberFieldUnit` instead of putting it in the label or the value. The unit is visual only and is not part of the input's name or description, so state the unit and the bounds in a `FieldDescription` as well. Use `format` for locale formatting such as decimals, percentages or currency.
-- Pass the same `size` to `NumberFieldGroup`, `NumberFieldInput`, `NumberFieldUnit` and the stepper buttons. `medium` is the default; `large` matches large inputs.
+- Pass the same `size` to `NumberFieldGroup`, `NumberFieldInput`, `NumberFieldUnit` and the stepper buttons. `md` is the default; `lg` matches large inputs.
 - The stepper buttons are named "Increment value" and "Decrement value" by default. Pass a localized `aria-label` or `aria-labelledby` in translated products.
 - Number fields that save together belong in a real form boundary: [`Form`](/components/form) or a native `<form>`, with a `Button` of `type="submit"`.
 
@@ -63,7 +63,7 @@ import {
 
 ### Sizes and units
 
-`NumberFieldUnit` sits between the value and the steppers. Each `FieldDescription` repeats the unit and range for assistive technology. The large size uses more padding and a larger value text.
+`NumberFieldUnit` sits between the value and the steppers. Each `FieldDescription` repeats the unit and range for assistive technology. The `lg` size uses more padding and a larger value text.
 
 <Demo preview={<NumberFieldSizesDemo />}>
   <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>

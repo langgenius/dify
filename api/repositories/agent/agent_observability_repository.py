@@ -42,15 +42,18 @@ from repositories.agent.agent_runtime_app import (
     find_existing_agent_runtime_app,
     resolve_agent_runtime_app,
 )
+from repositories.conversation.lifecycle import mark_conversation_read
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
 from services.agent.observability_contracts import (
+    AGENT_LOG_DEBUGGER_SOURCE,
     AgentLogExportCounts,
     AgentLogExportFilters,
     AgentLogExportQuery,
     AgentLogExportRow,
     AgentLogExportSource,
+    AgentLogMessagePage,
     AgentLogQuery,
     AgentObservabilityNotFoundError,
     AgentStatisticsQuery,
@@ -77,6 +80,14 @@ class AgentLogQueryParams:
     end: datetime | None = None
     end_user_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _LogMessageRow:
+    """Keep the invocation source with its row through deduplication. Workflow rows have none."""
+
+    payload: dict[str, Any]
+    invoke_from: str | None
 
 
 @dataclass(frozen=True)
@@ -111,7 +122,7 @@ class AgentObservabilityQueries:
         "web": InvokeFrom.WEB_APP,
         "web-app": InvokeFrom.WEB_APP,
         "web_app": InvokeFrom.WEB_APP,
-        "debugger": InvokeFrom.DEBUGGER,
+        AGENT_LOG_DEBUGGER_SOURCE: InvokeFrom.DEBUGGER,
         "dev": InvokeFrom.DEBUGGER,
         "openapi": InvokeFrom.OPENAPI,
         "trigger": InvokeFrom.TRIGGER,
@@ -220,6 +231,7 @@ class AgentObservabilityQueries:
         }
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
+        """Page the admitted Agent's logs and resolve display labels without changing the IDs used for filtering."""
         source_filters = self.resolve_source_filters(params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
@@ -242,13 +254,33 @@ class AgentObservabilityQueries:
         total = len(rows)
         start = (params.page - 1) * params.limit
         end = start + params.limit
+        page = rows[start:end]
+        self._attach_end_user_session_ids(tenant_id=app.tenant_id, rows=page)
         return {
-            "data": rows[start:end],
+            "data": page,
             "page": params.page,
             "limit": params.limit,
             "total": total,
             "has_more": end < total,
         }
+
+    def _attach_end_user_session_ids(self, *, tenant_id: str, rows: list[dict[str, Any]]) -> None:
+        """Fill session IDs on this page only for end users of each log's source app in the admitted tenant.
+
+        Workflow executions belong to the host app. Missing users retain their internal ID as a display fallback.
+        """
+        user_rows = [(row, (row["source"]["app_id"], row["end_user_id"])) for row in rows if row.get("end_user_id")]
+        if not user_rows:
+            return
+        statement = select(EndUser.app_id, EndUser.id, EndUser.session_id).where(
+            EndUser.tenant_id == tenant_id,
+            sa.tuple_(EndUser.app_id, EndUser.id).in_({key for _, key in user_rows}),
+        )
+        session_ids = {
+            (app_id, user_id): session_id for app_id, user_id, session_id in self._session.execute(statement)
+        }
+        for row, key in user_rows:
+            row["end_user_session_id"] = session_ids.get(key)
 
     def count_export_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> AgentLogExportCounts | None:
         """Count scoped logs and matching rows in SQL, or return None on timeout.
@@ -464,8 +496,8 @@ class AgentObservabilityQueries:
 
     def list_log_messages(
         self, *, app: App, agent_id: str, conversation_id: str, params: AgentLogQueryParams
-    ) -> dict[str, Any]:
-        """Return existing source-filtered messages with one page-scoped thought read.
+    ) -> AgentLogMessagePage:
+        """Return the filtered message page and its invocation sources with one page-scoped thought read.
 
         The caller must supply the admitted Agent's runtime App. Native tool
         activity is read from persisted thoughts independently of Tracing; its
@@ -473,10 +505,9 @@ class AgentObservabilityQueries:
         No thought queries are issued per message, and an empty page adds none.
         """
         source_filters = self.resolve_source_filters(params.sources)
-        rows: list[dict[str, Any]] = []
-        webapp_message_ids: set[str] = set()
+        rows: dict[str, _LogMessageRow] = {}
         for source_filter in source_filters:
-            if source_filter.kind in {"all", "webapp"}:
+            if source_filter.kind in {"all", "webapp"} and source_filter.app_id in {None, app.id}:
                 messages = self._list_webapp_messages(
                     app=app,
                     conversation_id=conversation_id,
@@ -484,30 +515,25 @@ class AgentObservabilityQueries:
                     source_filter=source_filter,
                 )
                 feedbacks_by_message = self._list_message_feedbacks(app=app, messages=messages)
-                webapp_message_ids.update(message.id for message in messages)
-                rows.extend(
-                    self.serialize_log_message(
-                        message,
-                        feedbacks=feedbacks_by_message.get(message.id, ()),
+                for message in messages:
+                    rows[message.id] = _LogMessageRow(
+                        payload=self.serialize_log_message(message, feedbacks=feedbacks_by_message.get(message.id, ())),
+                        invoke_from=message.invoke_from.value if message.invoke_from is not None else None,
                     )
-                    for message in messages
-                )
             if source_filter.kind in {"all", "workflow"}:
-                rows.extend(
-                    self._list_workflow_messages(
-                        app=app,
-                        agent_id=agent_id,
-                        conversation_id=conversation_id,
-                        params=params,
-                        source_filter=source_filter,
-                    )
-                )
+                for row in self._list_workflow_messages(
+                    app=app,
+                    agent_id=agent_id,
+                    conversation_id=conversation_id,
+                    params=params,
+                    source_filter=source_filter,
+                ):
+                    rows[row["id"]] = _LogMessageRow(payload=row, invoke_from=None)
 
-        deduped = {row["id"]: row for row in rows}
         sort_key = "created_at" if params.sort_by == "created_at" else "updated_at"
         sorted_rows = sorted(
-            deduped.values(),
-            key=lambda row: (row[sort_key] or 0, row["id"]),
+            rows.values(),
+            key=lambda row: (row.payload[sort_key] or 0, row.payload["id"]),
             reverse=params.sort_order != "asc",
         )
         total = len(sorted_rows)
@@ -517,15 +543,22 @@ class AgentObservabilityQueries:
         thoughts_by_message = self._list_agent_thoughts(
             app=app,
             conversation_id=conversation_id,
-            message_ids=[row["message_id"] for row in page_rows if row["message_id"] in webapp_message_ids],
+            message_ids=[row.payload["message_id"] for row in page_rows if row.invoke_from is not None],
         )
-        return {
-            "data": [row | {"agent_thoughts": thoughts_by_message.get(row["message_id"], [])} for row in page_rows],
-            "page": params.page,
-            "limit": params.limit,
-            "total": total,
-            "has_more": end < total,
-        }
+        return AgentLogMessagePage(
+            agent_id=agent_id,
+            app_id=app.id,
+            conversation_id=conversation_id,
+            webapp_sources=frozenset(row.invoke_from for row in page_rows if row.invoke_from is not None),
+            data=tuple(
+                row.payload | {"agent_thoughts": thoughts_by_message.get(row.payload["message_id"], [])}
+                for row in page_rows
+            ),
+            page=params.page,
+            limit=params.limit,
+            total=total,
+            has_more=end < total,
+        )
 
     def _list_agent_thoughts(
         self, *, app: App, conversation_id: str, message_ids: Sequence[str]
@@ -1659,7 +1692,7 @@ WHERE
 
 
 class SQLAlchemyAgentObservabilityRepository:
-    """Return detached observability payloads for Agents in the admitted workspace."""
+    """Query detached Agent observability data and persist read receipts in the admitted workspace."""
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -1668,17 +1701,19 @@ class SQLAlchemyAgentObservabilityRepository:
     def _runtime(self, context: RequestContext, agent_id: str) -> Generator[tuple[Session, App]]:
         """Resolve the tenant's runtime App and close the session after its query."""
         with self._session_factory() as session:
-            app = resolve_agent_runtime_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
-            if app is None:
+            target = resolve_agent_runtime_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            if target is None:
                 raise AgentObservabilityNotFoundError
+            _, app = target
             yield session, app
 
     @staticmethod
     def _require_existing_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> App:
         """Find the Agent's runtime App in the workspace or raise if either is unavailable."""
-        app = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-        if app is None:
+        target = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+        if target is None:
             raise AgentObservabilityNotFoundError
+        _, app = target
         return app
 
     @contextmanager
@@ -1869,14 +1904,24 @@ class SQLAlchemyAgentObservabilityRepository:
 
     def list_log_messages(
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
-    ) -> dict[str, object]:
-        """Return matching messages after closing their database session."""
+    ) -> AgentLogMessagePage:
+        """Return the admitted Agent's detached page after closing the query session without marking it read."""
         with self._runtime(context, agent_id) as (session, app):
             return AgentObservabilityQueries(session).list_log_messages(
                 app=app,
                 agent_id=agent_id,
                 conversation_id=conversation_id,
                 params=self._log_params(session, context, query),
+            )
+
+    def mark_log_read(self, context: RequestContext, *, agent_id: str, app_id: str, conversation_id: str) -> None:
+        """Reject a missing or rebound runtime App before conditionally recording the first read in one transaction."""
+        with self._session_factory.begin() as session:
+            app = self._require_existing_runtime_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            if app.id != app_id:
+                raise AgentObservabilityNotFoundError
+            mark_conversation_read(
+                session=session, app_id=app.id, conversation_id=conversation_id, account_id=context.account_id
             )
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:

@@ -371,17 +371,21 @@ it('clears a join error after a successful reconnect even when status precedes t
   expect(screen.queryByText('workflow.collaboration.joinUnavailable')).not.toBeInTheDocument()
 })
 
-it('shows synchronization status until the collaborative graph is ready', async () => {
+it('blocks editor interaction but keeps the status accessible until the graph is ready', async () => {
   await renderMain()
   expect(screen.queryByText('workflow.common.syncingData')).not.toBeInTheDocument()
   await act(async () => {
     events.ready.forEach((handler) => handler(false))
   })
-  expect(screen.getByText('workflow.common.syncingData')).toBeVisible()
+  const status = screen.getByText('workflow.common.syncingData')
+  expect(status).toBeVisible()
+  expect(status.closest('[inert]')).toBeNull()
+  expect(screen.getByText('Workflow entry').closest('[inert]')).not.toBeNull()
   await act(async () => {
     events.ready.forEach((handler) => handler(true))
   })
   expect(screen.queryByText('workflow.common.syncingData')).not.toBeInTheDocument()
+  expect(screen.getByText('Workflow entry').closest('[inert]')).toBeNull()
 })
 
 // These are incoming collaboration-service events, not callbacks captured from UI components.

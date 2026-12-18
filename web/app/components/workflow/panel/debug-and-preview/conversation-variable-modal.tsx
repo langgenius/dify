@@ -9,7 +9,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { capitalize } from 'es-toolkit/string'
 import { useAtomValue } from 'jotai'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -61,13 +61,13 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
   const updatedAt = latestVariable?.updated_at
   const copyResetTimeout = useTimeout()
   const [isCopied, setIsCopied] = useState(false)
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     copy(currentValue)
     setIsCopied(true)
     copyResetTimeout.start(2000, () => {
       setIsCopied(false)
     })
-  }, [copyResetTimeout, currentValue])
+  }
 
   if (!currentVar) return null
 

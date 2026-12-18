@@ -147,10 +147,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
     shareImage()
   }, [t, url])
 
-  const handleWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (e.deltaY < 0) zoomIn()
     else zoomOut()
-  }, [])
+  }
 
   const handleMouseDown = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
@@ -283,11 +283,11 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
 
   return (
     <>
-      <DialogBackdrop className="bg-transparent!" />
+      <DialogBackdrop forceRender className="bg-black/80" />
       <DialogPopup
         ref={previewRef}
         aria-label={title.trim() || t(($) => $['common.preview'], { ns: 'workflow' })}
-        className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8"
+        className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8"
       >
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Pointer drag-pan canvas intentionally stays out of Tab order while toolbar IconButtons expose keyboard zoom and view controls. */}
         <div

@@ -253,15 +253,16 @@ describe('AgentFileUploadDialog', () => {
   it('blocks uploading while a file exceeds its size limit until that file is removed', async () => {
     const user = userEvent.setup()
     const { onUploaded } = renderUploadDialog({ documentSizeLimit: 1 })
+    expect(screen.getByRole('button', { name: `${uploadKey}browse` })).toHaveAccessibleDescription(
+      /appDebug\.variableConfig\.maxNumberTip/,
+    )
     const oversized = new File([new Uint8Array(1024 * 1024 + 1)], 'large.md', {
       type: 'text/markdown',
     })
 
     dropFiles([markdownFile('small.md'), oversized])
 
-    expect(
-      within(fileRow('large.md')).getByText(/common\.fileUploader\.uploadFromComputerLimit/),
-    ).toHaveTextContent('1.00 MB')
+    expect(within(fileRow('large.md')).getByRole('alert')).toHaveTextContent('1.00 MB')
     expect(uploadButton()).toBeDisabled()
 
     await user.click(

@@ -6,6 +6,7 @@ import type {
   WorkflowGeneratePlanEventResponse,
   WorkflowGraph,
 } from '@dify/contracts/api/console/workflow-generate/types.gen'
+import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { SelectorParam, TFunction } from 'i18next'
 import type { GeneratedGraph } from './types'
@@ -118,9 +119,7 @@ const renderPlaceholder = (label: string) => (
 const isAbortError = (e: unknown): boolean =>
   (e instanceof DOMException || e instanceof Error) && e.name === 'AbortError'
 
-type RecoveryDialogProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type RecoveryDialogProps = Required<Pick<AlertDialogProps, 'open' | 'onOpenChange'>> & {
   title: string
   description: string
   cancelLabel: string
@@ -141,7 +140,7 @@ const RecoveryDialog = ({
   confirmLabel,
   onConfirm,
 }: RecoveryDialogProps) => (
-  <AlertDialog open={open} onOpenChange={(o) => !o && onOpenChange(false)}>
+  <AlertDialog open={open} onOpenChange={onOpenChange}>
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -685,13 +684,13 @@ function WorkflowGeneratorModal() {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <Button size="small" variant="primary" onClick={onGenerate} disabled={!model.name}>
+                <Button size="sm" variant="primary" onClick={onGenerate} disabled={!model.name}>
                   {t(($) => $['workflowGenerator.regenerate'], { ns: 'workflowGenerator' })}
                 </Button>
                 {genErrorHasUnknownTool && (
                   <Link
                     href="/tools"
-                    className={buttonVariants({ size: 'small', variant: 'secondary' })}
+                    className={buttonVariants({ size: 'sm', variant: 'secondary' })}
                     onClick={closeGenerator}
                   >
                     {t(($) => $['workflowGenerator.errors.installTools'], {
@@ -731,7 +730,7 @@ function WorkflowGeneratorModal() {
                     // is the only meaningful Apply action, so collapse
                     // the two buttons into one primary "Apply".
                     <Button
-                      size="small"
+                      size="sm"
                       variant="primary"
                       onClick={() => setIsShowConfirmOverwrite(true)}
                       disabled={isApplying}
@@ -742,7 +741,7 @@ function WorkflowGeneratorModal() {
                     // cmd+k /create entry — no current-app context, so
                     // the only path is "Create new app".
                     <Button
-                      size="small"
+                      size="sm"
                       variant="primary"
                       onClick={handleApplyToNew}
                       disabled={isApplying}

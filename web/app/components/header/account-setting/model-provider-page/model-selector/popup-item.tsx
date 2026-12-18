@@ -140,7 +140,7 @@ function PopupItem({
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className="max-w-[50%] min-w-0 shrink-0 gap-0 px-1.5 py-1 system-xs-medium text-text-tertiary"
               >
                 {isUsingCredits ? (
@@ -169,12 +169,12 @@ function PopupItem({
                   )
                 ) : credentialName ? (
                   <>
-                    <StatusDot size="small" status={isApiKeyActive ? 'success' : 'error'} />
+                    <StatusDot size="sm" status={isApiKeyActive ? 'success' : 'error'} />
                     <span className="ms-1 truncate text-text-tertiary">{credentialName}</span>
                   </>
                 ) : (
                   <>
-                    <StatusDot size="small" status="disabled" />
+                    <StatusDot size="sm" status="disabled" />
                     <span className="ms-1 truncate text-text-tertiary">
                       {t(($) => $['modelProvider.selector.configureRequired'], {
                         ns: 'modelProvider',
@@ -266,7 +266,7 @@ function PopupItem({
                 {canCreateCredential && (
                   <Button
                     variant="ghost-accent"
-                    size="small"
+                    size="sm"
                     className="h-auto shrink-0 p-0 text-xs opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-transparent focus-visible:opacity-100"
                     onClick={() => void handleOpenModelModal()}
                   >
@@ -277,7 +277,7 @@ function PopupItem({
             ) : (
               <Button
                 variant="ghost"
-                size="medium"
+                size="md"
                 aria-current={isSelected ? 'true' : undefined}
                 disabled={!isSelectable}
                 className={cn(rowClassName, 'w-[calc(100%-0.5rem)] justify-start')}

@@ -3,8 +3,9 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
-from uuid import UUID, uuid4
+from uuid import uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -17,7 +18,6 @@ from events.app_event import app_model_config_was_updated
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
     Agent,
     AgentConfigDraft,
     AgentConfigDraftType,
@@ -36,7 +36,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model, build_initial_agent_soul
-from models.enums import ApiTokenType, AppStatus, MessageStatus
+from models.enums import ApiTokenType, AppStatus
 from models.model import (
     ApiToken,
     App,
@@ -45,7 +45,6 @@ from models.model import (
     AppModelConfigDict,
     Conversation,
     IconType,
-    Message,
     UploadFile,
 )
 from models.workflow import Workflow
@@ -56,7 +55,11 @@ from repositories.agent.agent_app_composer_queries import (
     read_composer_state,
     require_composer_agent,
 )
-from repositories.agent.agent_app_queries import get_app_backing_agent, get_roster_agent_app
+from repositories.agent.agent_app_queries import (
+    active_app_backed_agent_filter,
+    find_roster_agent_app_id,
+    roster_agent_app_statement,
+)
 from repositories.agent.agent_debug_conversations import (
     count_agent_debug_conversation_messages,
     create_agent_debug_conversation,
@@ -90,6 +93,7 @@ from repositories.agent.agent_workspace_repository import (
     has_owned_home_snapshot,
     validate_binding_generation,
 )
+from repositories.app.audio import speech_enabled, speech_source
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -97,6 +101,7 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
+from repositories.app_definition_query_repository import load_app_model_config
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -154,21 +159,20 @@ from services.agent.build_session_store import (
     AgentBuildSandbox,
 )
 from services.agent.dsl_entities import AgentPackageMetadata
-from services.agent.errors import AgentNameConflictError
 from services.agent.package_store import PackageSoulFacts
-from services.app_audio_service import AgentTextToSpeechSource
+from services.app.audio.contracts import AudioAppRef, SpeechSource
 from services.app_creation_records import create_installed_app_record, create_site_record
-from services.audio_types import AudioAppRef
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
     AppListParams,
     AppRecord,
-    AppUpdateArguments,
     CreateAppParams,
     UpdateAppParams,
 )
+from services.entities.message_entities import MessageAccount
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
+from services.errors.app_model_config import AppModelConfigBrokenError
 from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
 
 
@@ -207,7 +211,7 @@ class AgentAppRepository:
             account = console_app_actor(session, context)
             app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
             try:
-                create_backing_agent_for_app(
+                agent = create_backing_agent_for_app(
                     session,
                     tenant_id=tenant_id,
                     account_id=context.account_id,
@@ -222,7 +226,7 @@ class AgentAppRepository:
                 )
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc
-            return app_record(app, session=session, projection="detail-with-site")
+            return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent.id)
 
     def is_valid_image_icon(self, *, tenant_id: str, icon_type: str | None, icon: str | None) -> bool:
         """Validate an optional imported image against tenant-owned upload records without mutation."""
@@ -366,12 +370,7 @@ class AgentAppRepository:
         account_id = context.account_id
         with self._session_factory.begin() as session:
             account = console_app_actor(session, context)
-            source_app = get_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if source_app is None:
-                raise AgentAppNotFoundError
-            source_agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=source_app.id)
-            if source_agent is None:
-                raise AgentAppNotFoundError
+            source_agent, source_app = self._require_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
             source = find_agent_snapshot(
                 session=session,
                 tenant_id=tenant_id,
@@ -436,7 +435,10 @@ class AgentAppRepository:
                 user_id=account_id,
                 source_include_draft=not source_agent.active_config_is_published,
             )
-            return AgentAppCopied(app_record(target_app, session=session, projection="detail-with-site"), source_app.id)
+            return AgentAppCopied(
+                app_record(target_app, session=session, projection="detail-with-site", bound_agent_id=target_agent.id),
+                source_app.id,
+            )
 
     @staticmethod
     def _copy_name(session: Session, *, tenant_id: str, base_name: str) -> str:
@@ -542,9 +544,13 @@ class AgentAppRepository:
                 items.append(
                     AgentAppListItem(
                         app=replace(
-                            app_record(app, session=session),
+                            app_record(
+                                app,
+                                session=session,
+                                bound_agent_id=agent.id if agent else None,
+                                tags=tags.get(agent.id, []) if agent else [],
+                            ),
                             has_draft_trigger=app.has_draft_trigger,
-                            tags=tags.get(agent.id, []) if agent else [],
                         ),
                         agent_id=agent.id if agent else None,
                         backing_app_id=backing_app_id,
@@ -577,11 +583,8 @@ class AgentAppRepository:
             return {}
         agents = session.scalars(
             select(Agent).where(
-                Agent.tenant_id == tenant_id,
+                active_app_backed_agent_filter(tenant_id),
                 Agent.app_id.in_(app_ids),
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
             )
         ).all()
         return {agent.app_id: agent for agent in agents if agent.app_id and agent.id}
@@ -593,12 +596,9 @@ class AgentAppRepository:
             return []
         app_ids = session.scalars(
             select(Agent.app_id).where(
-                Agent.tenant_id == tenant_id,
+                active_app_backed_agent_filter(tenant_id),
                 Agent.id.in_(agent_ids),
                 Agent.app_id.is_not(None),
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
             )
         ).all()
         return sorted({str(app_id) for app_id in app_ids if app_id})
@@ -606,7 +606,7 @@ class AgentAppRepository:
     def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
         """Resolve and delete an active roster Agent App in one transaction."""
         with self._session_factory.begin() as session:
-            app = self._resolve_roster_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            _, app = self._require_roster_agent_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
             ResourceAccessTokenCleanupRepository(session=session).delete_resource_relations(
                 tenant_id=context.active_workspace_id,
                 resource_type=ResourceAccessTokenResourceType.APP,
@@ -617,6 +617,7 @@ class AgentAppRepository:
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,
+                expected_agent_id=agent_id,
             )
 
     def get_agent_detail(self, context: RequestContext, agent_id: str) -> AgentAppDetail:
@@ -629,23 +630,21 @@ class AgentAppRepository:
         AgentAppNotFoundError without returning another workspace's metadata.
         """
         with self._session_factory() as session:
-            app = resolve_agent_runtime_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
-            if app is None:
+            target = resolve_agent_runtime_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            if target is None:
                 raise AgentAppNotFoundError
-            agent = session.scalar(
-                select(Agent).where(
-                    Agent.tenant_id == context.active_workspace_id,
-                    Agent.id == agent_id,
-                    Agent.status == AgentStatus.ACTIVE,
-                )
-            )
-            if agent is None:
-                raise AgentAppNotFoundError
+            agent, app = target
             tags = TagRepository.load_tags_for_targets(
                 session, tenant_id=context.active_workspace_id, tag_type="agent", target_ids=[agent.id]
             )
-            record = replace(
-                app_record(app, session=session, projection="detail-with-site"), tags=tags.get(agent.id, [])
+            # A roster Agent may run against a different App with its own public binding.
+            owns_runtime_app = agent.scope == AgentScope.WORKFLOW_ONLY or agent.app_id == app.id
+            record = app_record(
+                app,
+                session=session,
+                projection="detail-with-site",
+                bound_agent_id=agent.id if owns_runtime_app else None,
+                tags=tags.get(agent.id, []),
             )
             # The legacy response view detects old Agent configurations here,
             # including its existing mode update and commit.
@@ -752,10 +751,18 @@ class AgentAppRepository:
         """
         tenant_id = context.active_workspace_id
         with self._session_factory() as session:
-            if resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id) is None:
+            target = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if target is None:
                 raise AgentConfigRuntimeMissingError
+            agent, _ = target
             return self._config_selection(
-                session, context, agent_id, version_id=version_id, build=build, for_write=for_write
+                session,
+                context,
+                agent.id,
+                resolved_agent=agent,
+                version_id=version_id,
+                build=build,
+                for_write=for_write,
             )
 
     def resolve_workflow_config_selection(
@@ -797,7 +804,7 @@ class AgentAppRepository:
             if not agent_id:
                 raise AgentConfigNodeUnboundError
             return self._config_selection(
-                session, context, agent_id, version_id=version_id, build=build, for_write=for_write
+                session, context, agent_id, resolved_agent=None, version_id=version_id, build=build, for_write=for_write
             )
 
     @staticmethod
@@ -806,6 +813,7 @@ class AgentAppRepository:
         context: RequestContext,
         agent_id: str,
         *,
+        resolved_agent: Agent | None,
         version_id: str | None,
         build: bool,
         for_write: bool,
@@ -827,7 +835,7 @@ class AgentAppRepository:
                 if draft is None:
                     raise AgentConfigVersionMissingError
                 return AgentConfigSelection(tenant_id, agent_id, account_id, draft.id, ConfigSelectionKind.BUILD_DRAFT)
-            agent = require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+            agent = resolved_agent or require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
             if for_write:
                 draft = get_or_create_agent_draft(
                     session=session,
@@ -1383,35 +1391,30 @@ class AgentAppRepository:
     def update_agent(self, context: RequestContext, agent_id: str, params: UpdateAppParams) -> str:
         """Commit updates for the tenant's active roster Agent App and return its id."""
         with self._session_factory() as session:
-            app = self._resolve_roster_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
-            args: AppUpdateArguments = {
-                "name": params.name,
-                "description": params.description,
-                "icon_type": params.icon_type,
-                "icon": params.icon,
-                "icon_background": params.icon_background,
-                "use_icon_as_answer_icon": params.use_icon_as_answer_icon,
-                "max_active_requests": params.max_active_requests,
-                "role": params.role,
-            }
-            try:
-                return ConsoleAppRepository.update_app(app, args, account_id=context.account_id, session=session).id
-            except AgentNameConflictError as exc:
-                raise AgentAppNameConflictError from exc
+            stmt = roster_agent_app_statement(tenant_id=context.active_workspace_id, agent_id=agent_id)
+            # Lock both rows so a concurrent rename cannot leave us with a stale Agent identity.
+            row = session.execute(stmt.with_for_update()).one_or_none()
+            if row is None:
+                raise AgentAppNotFoundError
+            agent, app = row
+            app_id = app.id
+            ConsoleAppRepository.update_locked_app(
+                app, params, agent=agent, account_id=context.account_id, session=session
+            )
+            return app_id
 
     @staticmethod
-    def _resolve_roster_app(session: Session, *, tenant_id: str, agent_id: str) -> App:
-        """Resolve only an active, app-backed roster Agent in the given tenant."""
-        app = get_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
-        if app is None:
+    def _require_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
+        """Require the requested active roster Agent and its public App in the same workspace."""
+        row = session.execute(roster_agent_app_statement(tenant_id=tenant_id, agent_id=agent_id)).one_or_none()
+        if row is None:
             raise AgentAppNotFoundError
-        return app
+        return row[0], row[1]
 
     @staticmethod
-    def _api_access(session: Session, app: App) -> AgentApiAccess:
-        """Materialize access state while the app and publication data are available."""
-        agent = get_app_backing_agent(session, tenant_id=app.tenant_id, app_id=app.id)
-        ready = bool(agent and agent_has_workflow_callable_active_snapshot(session=session, agent=agent))
+    def _api_access(session: Session, agent: Agent, app: App) -> AgentApiAccess:
+        """Project access for the resolved Agent without inferring its identity from the App."""
+        ready = agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
         count = session.scalar(
             select(func.count(ApiToken.id)).where(
                 or_(ApiToken.tenant_id == app.tenant_id, ApiToken.tenant_id.is_(None)),
@@ -1431,14 +1434,14 @@ class AgentAppRepository:
     def get_api_access(self, *, tenant_id: str, agent_id: str) -> AgentApiAccess:
         """Return detached access state for an active Agent App in the tenant."""
         with self._session_factory() as session:
-            app = self._resolve_roster_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            return self._api_access(session, app)
+            agent, app = self._require_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            return self._api_access(session, agent, app)
 
     def set_api_access(self, *, tenant_id: str, agent_id: str, account_id: str, enabled: bool) -> AgentApiAccessChange:
         """Commit access state in one transaction; an unpublished Agent cannot be enabled."""
         with self._session_factory.begin() as session:
-            app = self._resolve_roster_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            access = self._api_access(session, app)
+            agent, app = self._require_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            access = self._api_access(session, agent, app)
             if enabled and not access.access_ready:
                 raise AgentAppAccessNotReadyError
             changed = app.enable_api != enabled
@@ -1453,99 +1456,75 @@ class AgentAppRepository:
     def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Resolve a roster Agent's configuration owner without materializing inline Apps."""
         with self._session_factory() as session:
-            return self._resolve_roster_app(session, tenant_id=tenant_id, agent_id=agent_id).id
+            app_id = find_roster_agent_app_id(session, tenant_id=tenant_id, agent_id=agent_id)
+            if app_id is None:
+                raise AgentAppNotFoundError
+            return app_id
 
     def resolve_runtime_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Resolve the Agent runtime App and materialize a missing hidden App when permitted."""
         with self._session_factory() as session:
-            app = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if app is None:
+            target = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if target is None:
                 raise AgentAppNotFoundError
+            _, app = target
             return app.id
 
     def resolve_existing_runtime_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Read persisted runtime state without creating a hidden app during a GET."""
         with self._session_factory() as session:
-            return self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id).id
+            _, app = self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            return app.id
 
-    def get_agent_asr_enabled(self, *, app: AudioAppRef, agent_id: str, account_id: str, build: bool) -> bool:
+    def get_agent_asr(self, *, tenant_id: str, agent_id: str, account_id: str, build: bool) -> tuple[AudioAppRef, bool]:
         """Read the admitted App and effective debug ASR setting without changing any rows."""
         with self._session_factory() as session:
-            runtime_app = self._require_existing_runtime_app(session, tenant_id=app.tenant_id, agent_id=agent_id)
-            if runtime_app.id != app.app_id or runtime_app.mode != app.app_mode:
-                raise AgentAppNotFoundError
-
-            if build:
-                draft = find_agent_draft(
-                    session,
-                    tenant_id=app.tenant_id,
-                    agent_id=agent_id,
-                    draft_type=AgentConfigDraftType.DEBUG_BUILD,
-                    account_id=account_id,
-                )
-                if draft is None:
-                    raise AgentConfigVersionMissingError
-                soul_data = draft.config_snapshot_dict
-            else:
-                try:
-                    agent = require_composer_agent(session, tenant_id=app.tenant_id, agent_id=agent_id)
+            agent, runtime_app = self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            ref = AudioAppRef(runtime_app.id, tenant_id, runtime_app.mode.value)
+            try:
+                if build:
+                    draft = find_agent_draft(
+                        session,
+                        tenant_id=tenant_id,
+                        agent_id=agent_id,
+                        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                        account_id=account_id,
+                    )
+                    if draft is None:
+                        raise AgentConfigVersionMissingError
+                    soul_data = draft.config_snapshot_dict
+                else:
                     soul_data = read_composer_state(session, agent=agent).agent_soul
-                except AgentComposerAgentMissingError as exc:
-                    raise AgentAppNotFoundError from exc
-                except AgentComposerSnapshotMissingError as exc:
-                    raise AgentConfigVersionMissingError from exc
-
-            speech_to_text = AgentSoulConfig.model_validate(soul_data).app_features.speech_to_text
+                speech_to_text = AgentSoulConfig.model_validate(soul_data).app_features.speech_to_text
+            except AgentComposerSnapshotMissingError as exc:
+                raise AgentConfigVersionMissingError from exc
+            except ValidationError:
+                raise AppModelConfigBrokenError() from None
             if speech_to_text is not None:
-                return speech_to_text.enabled
-            app_config = runtime_app.app_model_config_with_session(session=session)
-            return app_config is not None and bool(app_config.speech_to_text_dict.get("enabled"))
+                return ref, speech_to_text.enabled
+            app_config = load_app_model_config(runtime_app, session=session)
+            return ref, app_config is not None and speech_enabled(app_config.speech_to_text_dict)
 
     def get_agent_tts_source(
         self, *, tenant_id: str, agent_id: str, account_id: str, message_id: str | None
-    ) -> AgentTextToSpeechSource:
+    ) -> SpeechSource:
         """Return the existing App and an eligible answer scoped to the admitted account."""
         with self._session_factory() as session:
-            app = self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            app_ref = AudioAppRef(app.id, app.tenant_id, app.mode.value)
-            if not message_id:
-                return AgentTextToSpeechSource(app_ref, None)
-            try:
-                UUID(message_id)
-            except ValueError:
-                return AgentTextToSpeechSource(app_ref, None)
-            message = session.execute(
-                select(Message.answer, Message.status)
-                .where(
-                    Message.id == message_id,
-                    Message.app_id == app.id,
-                    Message.from_account_id == account_id,
-                )
-                .limit(1)
-            ).one_or_none()
-            if message is None or (
-                message.answer == "" and message.status in {MessageStatus.NORMAL, MessageStatus.PAUSED}
-            ):
-                return AgentTextToSpeechSource(app_ref, None)
-            return AgentTextToSpeechSource(app_ref, message.answer)
+            _, app = self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            return speech_source(session, app=app, actor=MessageAccount(account_id), message_id=message_id)
 
     @staticmethod
-    def _require_existing_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> App:
-        """Load a normal Agent App within its tenant without provisioning a missing App."""
-        app = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-        if app is None:
+    def _require_existing_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
+        """Require the Agent and its normal runtime App without provisioning a missing App."""
+        target = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+        if target is None:
             raise AgentAppNotFoundError
-        return app
+        return target
 
     def list_referencing_workflows(self, *, tenant_id: str, agent_id: str) -> list[AgentReferencingWorkflow]:
         """Require a public Agent App and return its current published Workflow references without writing."""
         with self._session_factory() as session:
-            app = get_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if app is None:
-                raise AgentAppNotFoundError
-            agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app.id)
-            if agent is None:
-                return []
+            agent, _ = self._require_roster_agent_app(session, tenant_id=tenant_id, agent_id=agent_id)
             references = load_published_workflows_by_agent_id(session, tenant_id=tenant_id, agent_ids=[agent.id])
             return [project_referencing_workflow(reference) for reference in references.get(agent.id, ())]
 

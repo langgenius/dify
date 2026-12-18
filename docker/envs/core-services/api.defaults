@@ -61,6 +61,15 @@ PLUGIN_DAEMON_TIMEOUT=${PLUGIN_DAEMON_TIMEOUT:-600.0}
 
 # Lifetime in days of difyctl (OAuth device flow) tokens, 1-365; out-of-range values are clamped
 # OAUTH_TTL_DAYS=14
+# Days an MCP client's sign-in lasts without use, 1-365; out-of-range values are clamped
+# OAUTH_REFRESH_TOKEN_IDLE_DAYS=30
+# Let MCP clients register themselves; existing connections keep working when this is false
+# OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED=true
+# Comma-separated host names MCP client metadata documents may come from; empty allows any HTTPS host
+# OAUTH_CLIENT_METADATA_ALLOWED_HOSTS=
+# MCP client registrations per hour: per client address, and for the whole deployment
+# OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR=20
+# OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR=400
 
 # Cloudflare Turnstile server-side verification for Dify Cloud sign-in
 # TURNSTILE_SECRET_KEY=
@@ -94,8 +103,10 @@ CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD:-difyai123456}@
 # OPENAPI_KNOWN_CLIENT_IDS=difyctl
 # OPENAPI_RATE_LIMIT_PER_TOKEN=500
 # DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR=10
+# DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR=60
 # ENABLE_OAUTH_BEARER=true
-# Personal agents (Claude Code, Codex) reading Agent Knowledge Bases over MCP at /mcp/knowledge.
+# Personal agents (Claude Code, Codex) reading Agent Knowledge Bases over MCP at /openapi/v1/mcp/knowledge (and /mcp/knowledge).
+# Needs Agent Knowledge Base (KNOWLEDGE_FS_ENABLED) on as well.
 # KNOWLEDGE_AGENT_ACCESS_ENABLED=true
 
 # Container variable mappings; keep these expressions unchanged in the copy.

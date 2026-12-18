@@ -242,7 +242,7 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
               {showInstallButton && value?.plugin_unique_identifier && (
                 <InstallPluginButton
                   onClick={(e) => e.stopPropagation()}
-                  size="small"
+                  size="sm"
                   uniqueIdentifier={value.plugin_unique_identifier}
                 />
               )}

@@ -35,9 +35,9 @@ from controllers.openapi._stream_result import StreamResult
 from controllers.openapi._transfer import FileResult
 from controllers.openapi.jobs import WAIT_JOB_OP
 from extensions.ext_application_services import ApplicationServices
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
 
-_BEARER = "Bearer dfoa_admitted"
+_BEARER = f"Bearer {ADMITTED_TOKEN}"
 _TRACE_ID = "trace-mcp-call"
 _OUTER = "outer"
 _CALLER_ADDR = "203.0.113.7"
@@ -52,6 +52,7 @@ _marker: ContextVar[str] = ContextVar("mcp_call_test_marker")
 @dataclass(frozen=True, slots=True)
 class _SeenRequest:
     path: str
+    view_args: dict[str, object]
     query: dict[str, list[str]]
     headers: dict[str, str]
     remote_addr: str | None
@@ -70,6 +71,7 @@ def inner_requests(openapi_app: Flask) -> list[_SeenRequest]:
         seen.append(
             _SeenRequest(
                 path=request.path,
+                view_args=dict(request.view_args or {}),
                 query={key: request.args.getlist(key) for key in request.args},
                 headers=dict(request.headers),
                 remote_addr=request.remote_addr,
@@ -164,9 +166,9 @@ def test_a_job_field_a_header_cannot_carry_is_refused_before_anything_runs(
     assert inner_requests == []
 
 
-@pytest.mark.parametrize("bad", ["a/b", "a?b", "a#b", 5, None])
+@pytest.mark.parametrize("bad", ["a?b", "a#b", 5, None])
 @pytest.mark.usefixtures("admitted_bearer")
-def test_a_path_value_with_a_slash_is_refused_before_anything_runs(
+def test_a_path_value_with_a_query_or_fragment_mark_is_refused_before_anything_runs(
     openapi_app: Flask, inner_requests: list[_SeenRequest], bad: object
 ) -> None:
     with openapi_app.test_request_context():
@@ -194,6 +196,28 @@ def test_a_url_value_that_is_not_utf8_text_is_refused_before_anything_runs(
     with openapi_app.test_request_context():
         with pytest.raises(UnsafePathValue):
             _call(op, input)
+
+    assert inner_requests == []
+
+
+def test_a_slash_reaches_a_placeholder_that_takes_it_as_one_value(
+    admitted_bearer: AdmittedWorld, openapi_app: Flask, inner_requests: list[_SeenRequest]
+) -> None:
+    """Provider ids hold slashes (langgenius/openai/openai); a <path:...> placeholder takes them whole."""
+    with openapi_app.test_request_context():
+        _call("describe.model_provider", {"workspace_id": admitted_bearer.workspace_id, "provider": "acme/foo/foo"})
+
+    assert inner_requests[0].view_args == {"workspace_id": admitted_bearer.workspace_id, "provider": "acme/foo/foo"}
+
+
+@pytest.mark.usefixtures("admitted_bearer")
+def test_a_slash_that_moves_text_into_another_value_is_refused_before_anything_runs(
+    openapi_app: Flask, inner_requests: list[_SeenRequest]
+) -> None:
+    """The built path matches the op's own rule, but reads back workspace_id "w" and provider "a/model-providers/b"."""
+    with openapi_app.test_request_context():
+        with pytest.raises(RouteMismatch):
+            _call("describe.model_provider", {"workspace_id": "w/model-providers/a", "provider": "b"})
 
     assert inner_requests == []
 

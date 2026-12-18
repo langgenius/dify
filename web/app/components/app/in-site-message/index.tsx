@@ -118,7 +118,7 @@ function InSiteMessage({
         {actions.map((item) => {
           const variant = resolveButtonVariant(item.type)
           const className = cn(
-            buttonVariants({ variant, size: 'medium' }),
+            buttonVariants({ variant, size: 'md' }),
             item.type === 'default' && 'text-text-secondary',
           )
           const linkData = item.action === 'link' ? normalizeLinkData(item.data) : null
@@ -143,7 +143,7 @@ function InSiteMessage({
             <Button
               key={`${item.type}-${item.action}-${item.text}`}
               variant={variant}
-              size="medium"
+              size="md"
               className={cn(item.type === 'default' && 'text-text-secondary')}
               onClick={() => handleAction(item)}
             >

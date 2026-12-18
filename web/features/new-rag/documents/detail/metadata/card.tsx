@@ -312,7 +312,7 @@ function DocumentMetadataCardContent() {
           {t(($) => $['metadata.metadata'], { ns: 'dataset' })}
         </h2>
         {!editing && canEdit && (
-          <Button onClick={startEditing} size="small" variant="ghost">
+          <Button onClick={startEditing} size="sm" variant="ghost">
             <span aria-hidden className="me-1 i-ri-edit-line size-3.5" />
             {tCommon(($) => $['operation.edit'])}
           </Button>
@@ -340,16 +340,10 @@ function DocumentMetadataCardContent() {
           </div>
           {metadataList}
           <div className="mt-3 flex justify-end gap-2">
-            <Button disabled={saving || creating} onClick={cancelEditing} size="small">
+            <Button disabled={saving || creating} onClick={cancelEditing} size="sm">
               {tCommon(($) => $['operation.cancel'])}
             </Button>
-            <Button
-              disabled={creating}
-              loading={saving}
-              size="small"
-              type="submit"
-              variant="primary"
-            >
+            <Button disabled={creating} loading={saving} size="sm" type="submit" variant="primary">
               {tCommon(($) => $['operation.save'])}
             </Button>
           </div>

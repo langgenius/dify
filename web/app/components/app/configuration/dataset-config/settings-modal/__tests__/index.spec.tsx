@@ -1,6 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MockedFunction } from 'vite-plus/test'
 import type { RetrievalConfig } from '@/types/app'
+import { Drawer } from '@langgenius/dify-ui/drawer'
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -175,7 +176,9 @@ const renderWithProviders = (dataset: DatasetDetailWithPartialMembersResponse) =
     ),
   )
   return render(
-    <SettingsModal currentDataset={dataset} onCancel={mockOnCancel} onSave={mockOnSave} />,
+    <Drawer>
+      <SettingsModal currentDataset={dataset} onCancel={mockOnCancel} onSave={mockOnSave} />
+    </Drawer>,
     { queryClient },
   )
 }

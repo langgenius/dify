@@ -45,15 +45,18 @@ it('shows only the last card selected when GitHub update checks finish out of or
   vi.mocked(fetchReleases)
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce([{ tag_name: '3.0.0', assets: [] }])
-  const { wrapper } = createConsoleQueryWrapper()
+  const { wrapper } = createConsoleQueryWrapper({
+    features: { plugin_github_install_enabled: true },
+  })
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   await render(
-    <>
+    <UrlProvider>
       {['first', 'second'].map((name) => (
         <section key={name} aria-label={name}>
           <PluginUpdateAction name={name} />
         </section>
       ))}
-    </>,
+    </UrlProvider>,
     { wrapper },
   )
   for (const name of ['first', 'second']) {

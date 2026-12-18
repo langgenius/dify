@@ -3,6 +3,7 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -237,7 +238,9 @@ const SettingsModal = ({
     >
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
         <div className="flex flex-col text-base font-semibold text-text-primary">
-          <div className="leading-6">{t(($) => $.title, { ns: 'datasetSettings' })}</div>
+          <DrawerTitle className="leading-6">
+            {t(($) => $.title, { ns: 'datasetSettings' })}
+          </DrawerTitle>
         </div>
         <div className="flex items-center">
           <button

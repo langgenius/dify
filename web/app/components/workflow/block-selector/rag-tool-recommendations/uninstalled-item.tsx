@@ -43,7 +43,7 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
         {canInstallPlugin && (
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
             onClick={() => setIsShowInstallModal(true)}
           >

@@ -183,14 +183,23 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
       return
     }
 
-    if (retrievalConfig.weights) {
-      retrievalConfig.weights.vector_setting.embedding_provider_name = embeddingModel.provider || ''
-      retrievalConfig.weights.vector_setting.embedding_model_name = embeddingModel.model || ''
-    }
+    const configWithEmbeddingModel = retrievalConfig.weights
+      ? {
+          ...retrievalConfig,
+          weights: {
+            ...retrievalConfig.weights,
+            vector_setting: {
+              ...retrievalConfig.weights.vector_setting,
+              embedding_provider_name: embeddingModel.provider || '',
+              embedding_model_name: embeddingModel.model || '',
+            },
+          },
+        }
+      : retrievalConfig
 
     // Hybrid Search renders no rerank on/off switch, so `reranking_enable` is only ever written
     // when the retrieval method is switched. Derive it from the selected rerank model on save.
-    const retrievalConfigForSave = normalizeRetrievalConfigForSave(retrievalConfig)
+    const retrievalConfigForSave = normalizeRetrievalConfigForSave(configWithEmbeddingModel)
 
     try {
       setLoading(true)

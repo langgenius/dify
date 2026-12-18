@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "ค่าไม่สามารถเป็นค่าว่างได้",
   "errorMsg.authRequired": "ต้องได้รับอนุญาต",
   "errorMsg.configureModel": "กำหนดค่าโมเดล",
+  "errorMsg.configureTestRunConnection": "กำหนดค่าการเชื่อมต่อสำหรับการทดสอบ",
   "errorMsg.duplicateOutputVariable": "ตัวแปรของโหนดเอาต์พุต \"{{variable}}\" ซ้ำกัน ชื่อตัวแปรของโหนดเอาต์พุตต้องไม่ซ้ำกัน",
   "errorMsg.endUserAuthWithTrigger": "เวิร์กโฟลว์ที่มีทริกเกอร์ไม่รองรับการให้สิทธิ์ผู้ใช้แอป",
   "errorMsg.fieldRequired": "{{field}} เป็นสิ่งจําเป็น",

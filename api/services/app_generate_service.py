@@ -36,6 +36,7 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
+    WorkflowNotPublishedError,
 )
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -711,7 +712,7 @@ class AppGenerateService:
             workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
 
             if not workflow:
-                raise ValueError("Workflow not published")
+                raise WorkflowNotPublishedError()
 
         if invoke_from == InvokeFrom.SERVICE_API:
             require_service_api_end_user_workflow_access(workflow.graph_dict)

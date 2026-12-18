@@ -74,7 +74,7 @@ export function HumanInputMigrationItem({
             </PopoverDescription>
           </div>
           {onMigrate && (
-            <PopoverClose render={<Button size="small" variant="primary" />} onClick={onMigrate}>
+            <PopoverClose render={<Button size="sm" variant="primary" />} onClick={onMigrate}>
               {t(($) => $['nodes.humanInputMigration.action.migrateNow'])}
               <span aria-hidden className="i-ri-arrow-right-line size-3.5" />
             </PopoverClose>
