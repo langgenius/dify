@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import re
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import quote
 
 import pytest
+from sqlalchemy import String
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+import core.tools.tool_file_manager as tool_file_manager_module
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.mcp_provider import IdentityMode
 from core.mcp.types import (
@@ -27,9 +31,12 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolInvokeError
-from core.tools.mcp_tool.tool import MCPTool, filename_from_resource_uri
+from core.tools.mcp_tool.tool import MAX_RESOURCE_FILENAME_LENGTH, MCPTool, filename_from_resource_uri
+from core.tools.tool_file_manager import ToolFileManager
+from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.llm_entities import LLMUsage
+from models.tools import ToolFile
 from services.tools.tools_transform_service import ToolTransformService
 
 """MCP tool tests using real SQLite sessions for the ORM invocation contract."""
@@ -384,6 +391,16 @@ def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:
     )
 
 
+@pytest.fixture
+def sqlite_tool_file_session(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> Iterator[Session]:
+    """Bind ToolFileManager's own sessions to the shared SQLite database, so its ToolFile rows can be read back."""
+    monkeypatch.setattr(tool_file_manager_module.session_factory, "create_session", sqlite_session_factory)
+    with sqlite_session_factory() as session:
+        yield session
+
+
 class TestMcpToolCasesTools:
     @staticmethod
     @pytest.fixture
@@ -485,18 +502,200 @@ class TestMcpToolCasesTools:
         @pytest.mark.parametrize(
             ("uri", "expected"),
             [
+                # Plain and percent-encoded names.
                 ("file:///tmp/report.pdf", "report.pdf"),
                 ("app://files/7/q3%20summary.csv", "q3 summary.csv"),
+                ("file:///tmp/%E5%A0%B1%E5%91%8A.pdf", "報告.pdf"),
+                ("file:///tmp/報告.pdf", "報告.pdf"),
+                ("file:///C:/Users/me/report.pdf", "report.pdf"),
+                ("report.pdf", "report.pdf"),
+                # Query strings and fragments are not part of the name.
+                ("https://cdn.example.com/a/report.pdf?sig=abc&exp=1#page=2", "report.pdf"),
+                # Surrounding whitespace is trimmed; inner whitespace is kept.
+                ("app://files/%20%20my%20file.txt%20", "my file.txt"),
+                # Only one level of percent-decoding, so a double-encoded slash stays literal.
+                ("app://files/a%252Fb.txt", "a%2Fb.txt"),
+                # Names without an extension and dot files are kept.
+                ("app://files/README", "README"),
+                ("app://files/.env", ".env"),
+                # No path segment to use.
+                ("", None),
                 ("file://doc.bin", None),
+                ("https://example.com", None),
                 ("app://files/", None),
+                ("app://files/%20%20", None),
+                # Relative segments, raw or encoded.
+                ("app://files/.", None),
                 ("app://files/..", None),
+                ("app://files/%2E%2E", None),
+                # Separators that only appear after decoding.
                 ("app://files/a%2Fb.txt", None),
                 ("app://files/a%5Cb.txt", None),
+                ("app://files/..%2F..%2Fetc%2Fpasswd", None),
+                # Control characters: C0, DEL and C1.
                 ("app://files/a%0Ab.txt", None),
+                ("app://files/a%00b.txt", None),
+                ("app://files/a%09b.txt", None),
+                ("app://files/a%7Fb.txt", None),
+                ("app://files/a%C2%85b.txt", None),
+                # A URI urlsplit cannot parse.
+                ("http://[::1/report.pdf", None),
             ],
         )
         def test_filename_from_resource_uri(self, uri: str, expected: str | None) -> None:
             assert filename_from_resource_uri(uri) == expected
+
+        def test_filename_from_resource_uri_replaces_invalid_utf8(self) -> None:
+            # unquote() decodes with errors="replace", so a broken sequence still gives a usable name.
+            assert filename_from_resource_uri("app://files/%E5%A3.txt") == "\ufffd.txt"
+
+        @pytest.mark.parametrize(
+            ("name", "expected"),
+            [
+                ("a" * 251 + ".pdf", "a" * 251 + ".pdf"),
+                ("a" * 300 + ".pdf", "a" * 251 + ".pdf"),
+                ("売" * 300 + ".xlsx", "売" * 250 + ".xlsx"),
+                ("a" * 300, "a" * (MAX_RESOURCE_FILENAME_LENGTH - 32)),
+                ("a.b" + "c" * 300, "a.b" + "c" * (MAX_RESOURCE_FILENAME_LENGTH - 32 - 3)),
+            ],
+            ids=["fits", "keeps-extension", "counts-characters-not-bytes", "no-extension", "extension-too-long"],
+        )
+        def test_filename_from_resource_uri_limits_length(self, name: str, expected: str) -> None:
+            assert filename_from_resource_uri(f"app://files/{quote(name)}") == expected
+
+        @pytest.mark.parametrize(
+            ("name", "mime_type"),
+            [
+                ("a" * 400, "application/sarif-external-properties+json"),
+                ("a" * 400 + ".pdf", "application/pdf"),
+                ("a" * 400 + "." + "b" * 40, "application/pdf"),
+                ("x" * 300, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            ],
+        )
+        def test_long_resource_name_fits_tool_file_name_column(
+            self, name: str, mime_type: str, sqlite_tool_file_session: Session
+        ) -> None:
+            """The name ToolFileManager stores, extension included, must fit ToolFile.name (String(255))."""
+            name_type = ToolFile.__table__.c.name.type
+            assert isinstance(name_type, String)
+            limit = name_type.length
+            assert limit == MAX_RESOURCE_FILENAME_LENGTH
+
+            filename = filename_from_resource_uri(f"app://files/{quote(name)}")
+            assert filename is not None
+            with patch("core.tools.tool_file_manager.storage"):
+                tool_file = ToolFileManager().create_file_by_raw(
+                    user_id="u1",
+                    tenant_id="t1",
+                    conversation_id=None,
+                    file_binary=b"data",
+                    mimetype=mime_type,
+                    filename=filename,
+                )
+
+            persisted = sqlite_tool_file_session.get(ToolFile, tool_file.id)
+            assert persisted is not None
+            assert len(persisted.name) <= limit
+
+        def test_embedded_blob_resource_is_saved_under_its_uri_file_name(
+            self, orm_session: Session, sqlite_tool_file_session: Session
+        ) -> None:
+            """An MCP blob resource goes through ToolFileMessageTransformer into a ToolFile named after its URI.
+
+            Only storage is mocked: the MCP result, MCPTool, the message transformer, ToolFileManager and
+            the ToolFile row are real.
+            """
+            tool = _make_mcp_tool()
+            raw = b"PK\x03\x04xlsx-bytes"
+            blob_resource = BlobResourceContents(
+                uri="app://files/1/%E5%A3%B2%E4%B8%8A_3%E6%9C%9F.xlsx",
+                mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                blob=base64.b64encode(raw).decode(),
+            )
+            result = CallToolResult(content=[EmbeddedResource(type="resource", resource=blob_resource)])
+
+            with (
+                patch.object(tool, "invoke_remote_mcp_tool", return_value=result),
+                patch("core.tools.tool_file_manager.storage") as storage,
+            ):
+                messages = list(
+                    ToolFileMessageTransformer.transform_tool_invoke_messages(
+                        messages=tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}),
+                        user_id="test_user",
+                        tenant_id="test_tenant",
+                        conversation_id=None,
+                    )
+                )
+
+            assert len(messages) == 1
+            link = messages[0]
+            assert link.type == ToolInvokeMessage.MessageType.BINARY_LINK
+            assert link.meta is not None
+            tool_file = sqlite_tool_file_session.get(ToolFile, link.meta["tool_file_id"])
+            assert tool_file is not None
+            assert tool_file.name == "売上_3期.xlsx"
+            assert tool_file.mimetype == blob_resource.mimeType
+            assert tool_file.size == len(raw)
+            # The storage key is still generated: tenant folder, random hex, and no part of the URI name.
+            key_dir, key_name = tool_file.file_key.rsplit("/", 1)
+            assert key_dir == "tools/test_tenant"
+            assert re.fullmatch(r"[0-9a-f]{32}\.xlsx", key_name)
+            storage.save.assert_called_once_with(tool_file.file_key, raw)
+            assert isinstance(link.message, ToolInvokeMessage.TextMessage)
+            assert link.message.text.endswith(f"/files/tools/{tool_file.id}.xlsx")
+
+        def test_embedded_blob_resource_without_uri_file_name_gets_generated_name(
+            self, orm_session: Session, sqlite_tool_file_session: Session
+        ) -> None:
+            tool = _make_mcp_tool()
+            blob_resource = BlobResourceContents(uri="file://doc.bin", mimeType="application/pdf", blob="AAEC")
+            result = CallToolResult(content=[EmbeddedResource(type="resource", resource=blob_resource)])
+
+            with (
+                patch.object(tool, "invoke_remote_mcp_tool", return_value=result),
+                patch("core.tools.tool_file_manager.storage"),
+            ):
+                messages = list(
+                    ToolFileMessageTransformer.transform_tool_invoke_messages(
+                        messages=tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}),
+                        user_id="test_user",
+                        tenant_id="test_tenant",
+                        conversation_id=None,
+                    )
+                )
+
+            assert messages[0].meta is not None
+            tool_file = sqlite_tool_file_session.get(ToolFile, messages[0].meta["tool_file_id"])
+            assert tool_file is not None
+            assert re.fullmatch(r"[0-9a-f]{32}\.pdf", tool_file.name)
+            assert tool_file.file_key == f"tools/test_tenant/{tool_file.name}"
+
+        def test_invoke_embedded_blob_resources_each_keep_their_own_file_name(self, orm_session: Session) -> None:
+            tool = _make_mcp_tool()
+            contents: list[ContentBlock] = [
+                EmbeddedResource(
+                    type="resource",
+                    resource=BlobResourceContents(uri="file:///out/a.csv", mimeType="text/csv", blob="YQ=="),
+                ),
+                EmbeddedResource(
+                    type="resource",
+                    resource=BlobResourceContents(uri="file:///out/", mimeType="text/csv", blob="Yg=="),
+                ),
+                EmbeddedResource(
+                    type="resource",
+                    resource=BlobResourceContents(uri="file:///out/c.csv", mimeType="text/csv", blob="Yw=="),
+                ),
+            ]
+            result = CallToolResult(content=contents)
+
+            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
+
+            assert [m.meta for m in messages] == [
+                {"mime_type": "text/csv", "filename": "a.csv"},
+                {"mime_type": "text/csv"},
+                {"mime_type": "text/csv", "filename": "c.csv"},
+            ]
 
         def test_invoke_yields_variables_when_structured_content_and_schema(self, orm_session: Session) -> None:
             tool = _make_mcp_tool(output_schema={"type": "object"})
