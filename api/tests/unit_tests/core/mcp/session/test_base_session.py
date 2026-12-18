@@ -215,7 +215,9 @@ def test_send_request_retry_loop_coverage(streams: Streams) -> None:
     t.start()
 
     with session:
-        result = session.send_request(request, MockResult, request_read_timeout_seconds=timedelta(seconds=0.1))
+        # The configured timeout bounds the whole wait, so the slow reply
+        # (0.2 s) must arrive before the 0.5 s deadline.
+        result = session.send_request(request, MockResult, request_read_timeout_seconds=timedelta(seconds=0.5))
         assert result.result == "slow"
     t.join(timeout=1)
 
@@ -642,3 +644,87 @@ def test_send_request_session_timeout_retry_6(streams: Streams) -> None:
     with patch.object(session, "check_receiver_status", side_effect=[None, RuntimeError("timeout_broken")]):
         with pytest.raises(RuntimeError, match="timeout_broken"):
             session.send_request(request, MockResult)
+
+
+@pytest.mark.timeout(5)
+def test_send_request_enforces_overall_deadline(streams: Streams) -> None:
+    """A configured read timeout must bound the whole wait, not each poll."""
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification,
+        read_timeout_seconds=timedelta(seconds=0.15),
+    )
+    request = MockRequest(method="test/request", params=MockRequestParams(name="world"))
+
+    start = time.monotonic()
+    with session, pytest.raises(TimeoutError, match="Timed out waiting for response"):
+        session.send_request(request, MockResult)
+    assert time.monotonic() - start < 0.6
+
+
+@pytest.mark.timeout(5)
+def test_send_request_emits_single_cancelled_notification_on_timeout(streams: Streams) -> None:
+    """On timeout exactly one notifications/cancelled frame must be emitted."""
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification,
+        read_timeout_seconds=timedelta(seconds=0.15),
+    )
+    request = MockRequest(method="test/request", params=MockRequestParams(name="world"))
+
+    with session, pytest.raises(TimeoutError):
+        session.send_request(request, MockResult)
+
+    frames = list(write_stream.queue)
+    cancelled = [m for m in frames if getattr(m.message.root, "method", None) == "notifications/cancelled"]
+    assert len(cancelled) == 1
+    params = cancelled[0].message.root.params
+    assert params["requestId"] == 0
+    assert params["reason"] == "Request timed out"
+
+
+@pytest.mark.timeout(5)
+def test_send_request_without_deadline_retries_until_reply(streams: Streams) -> None:
+    """With no timeout configured, empty polls keep retrying until a reply arrives."""
+    read_stream, write_stream = streams
+    session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
+    request = MockRequest(method="test/request", params=MockRequestParams(name="world"))
+    import threading
+
+    def reply() -> None:
+        try:
+            msg = write_stream.get(timeout=2)
+            req_id = msg.message.root.id
+            time.sleep(0.1)
+            response = JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"result": "ok"})
+            read_stream.put(SessionMessage(message=JSONRPCMessage(response)))
+        except BaseException:
+            pass
+
+    t = threading.Thread(target=reply, daemon=True)
+    t.start()
+    with session:
+        result = session.send_request(request, MockResult)
+    t.join(timeout=1)
+    assert result.result == "ok"
+
+    frames = list(write_stream.queue)
+    assert not [m for m in frames if getattr(m.message.root, "method", None) == "notifications/cancelled"]
+
+
+@pytest.mark.timeout(5)
+def test_send_request_initialize_timeout_does_not_cancel(streams: Streams) -> None:
+    """MCP spec forbids cancelling `initialize`: no cancelled frame on its timeout."""
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification,
+        read_timeout_seconds=timedelta(seconds=0.15),
+    )
+    # MockRequest exposes `method`, so this exercises the initialize exclusion.
+    request = MockRequest(method="initialize", params=MockRequestParams(name="world"))
+
+    with session, pytest.raises(TimeoutError):
+        session.send_request(request, MockResult)
+
+    frames = list(write_stream.queue)
+    assert not [m for m in frames if getattr(m.message.root, "method", None) == "notifications/cancelled"]
