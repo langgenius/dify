@@ -511,7 +511,7 @@ def test_collection_request_migration_upgrade_and_downgrade(tmp_path: Path) -> N
     table = "agent_build_collection_requests"
     with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)) as op:
         module = runpy.run_path(str(migration), {"op": op})
-        assert module["down_revision"] == "b7e4c9a21f58"
+        assert module["down_revision"] == "0e655babba65"
         module["upgrade"]()
         assert inspect(connection).has_table(table)
         indexes = inspect(connection).get_indexes(table)
