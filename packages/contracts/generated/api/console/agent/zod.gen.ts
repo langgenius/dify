@@ -182,18 +182,6 @@ export const zProviderNotInitializeError = zErrorResponse.and(
 )
 
 /**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * ProviderQuotaExceededError
  *
  * Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
@@ -709,18 +697,6 @@ export const zTextToSpeechPayload = z.object({
   text: z.string(),
   voice: z.string().nullish(),
 })
-
-/**
- * ProviderNotSupportTextToSpeechError
- *
- * Provider does not support text to speech.
- */
-export const zProviderNotSupportTextToSpeechError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_text_to_speech'),
-    status: z.literal(400),
-  }),
-)
 
 /**
  * AppTraceResponse
@@ -1445,6 +1421,7 @@ export const zAgentLogConversationItemResponse = z.object({
   conversation_id: z.string(),
   created_at: z.int().nullish(),
   end_user_id: z.string().nullish(),
+  end_user_session_id: z.string().nullish(),
   id: z.string(),
   message_count: z.int(),
   operation_rate: z.number().nullish(),
@@ -5144,9 +5121,9 @@ export const zPostAgentByAgentIdTextToAudioPath = z.object({
 /**
  * Generated audio bytes in the provider audio format
  */
-export const zPostAgentByAgentIdTextToAudioResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zPostAgentByAgentIdTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetAgentByAgentIdTextToAudioVoicesPath = z.object({
   agent_id: z.uuid(),

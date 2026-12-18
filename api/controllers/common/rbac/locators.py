@@ -117,7 +117,15 @@ class AgentBehindApp(_ParamLocator):
         return ResourceIdentity(self.scope, binding.id)
 
     def owner_id(self, tenant_id: str, identity: ResourceIdentity) -> str | None:
-        return None
+        """Return the active standalone Agent's creator in ``tenant_id``, or ``None``.
+
+        Preconditions: ``identity`` carries ``RBACResourceScope.AGENT`` and the backing Agent's ID
+        returned by ``locate``.
+        Postconditions: resolves ownership strictly from the active Agent record (never the
+        backing App's maintainer), returning ``None`` when the Agent is missing, archived, or
+        belongs to another workspace.
+        """
+        return application_services().rbac.queries.get_agent_creator(tenant_id, identity.id)
 
 
 class DatasetId(_ParamLocator):

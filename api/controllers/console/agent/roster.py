@@ -830,15 +830,20 @@ class AgentLogMessagesApi(Resource):
     def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query(AgentLogMessagesQuery)
+        services = application_services()
         try:
-            payload = application_services().agent_observability.list_log_messages(
-                context, str(agent_id), str(conversation_id), query
-            )
+            try:
+                page = services.agent_observability.list_log_messages(
+                    context, str(agent_id), str(conversation_id), query
+                )
+            except ValueError as exc:
+                abort(HTTPStatus.BAD_REQUEST, description=str(exc))
+            # Record a read only after the response has been serialized successfully.
+            response = dump_response(AgentLogMessageListResponse, page)
+            services.agent_log_commands.mark_console_read(context, page)
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
-        except ValueError as exc:
-            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentLogMessageListResponse, payload)
+        return response
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")

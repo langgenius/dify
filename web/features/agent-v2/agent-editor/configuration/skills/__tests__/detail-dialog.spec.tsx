@@ -1,13 +1,13 @@
 import type { ReactElement, ReactNode } from 'react'
 import type { AgentSkillDetail } from '../detail-dialog'
-import { Dialog } from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { codeToTokens, isSupportedLanguage } from '@pierre/highlights'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createTestQueryClient } from '@/test/query-client'
-import { AgentSkillDetailDialog } from '../detail-dialog'
+import { AgentSkillDetailBody } from '../detail-dialog'
 
 // Spy on the real highlighter so tests can assert which files reach the lexers.
 vi.mock('@pierre/highlights', { spy: true })
@@ -48,10 +48,18 @@ const previewTree = (
 ) => (
   <QueryClientTestProvider queryClient={queryClient}>
     <Dialog open>
-      <AgentSkillDetailDialog
-        skillName="demo"
-        detail={{ description: 'Demo files', files: [], filePreview, onDownloadFile, sections: [] }}
-      />
+      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+        <AgentSkillDetailBody
+          skillName="demo"
+          detail={{
+            description: 'Demo files',
+            files: [],
+            filePreview,
+            onDownloadFile,
+            sections: [],
+          }}
+        />
+      </DialogContent>
     </Dialog>
   </QueryClientTestProvider>
 )

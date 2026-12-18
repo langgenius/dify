@@ -211,6 +211,9 @@ const ComponentPicker = ({
     editor.dispatchCommand(KEY_ESCAPE_COMMAND, escapeEvent)
   }, [editor])
 
+  const showWorkflowVariables = workflowVariableBlock?.show
+  const showManageInputField = workflowVariableBlock?.showManageInputField
+  const onManageInputField = workflowVariableBlock?.onManageInputField
   const renderMenu = useCallback<MenuRenderFn<PickerBlockMenuOption>>(
     (anchorElementRef, { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) => {
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
@@ -218,7 +221,7 @@ const ComponentPicker = ({
       if (blurHidden) return null
       if (!(
         anchorElementRef.current &&
-        (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
+        (allFlattenOptions.length || showWorkflowVariables || showAgentOutputAction)
       ))
         return null
 
@@ -241,7 +244,7 @@ const ComponentPicker = ({
                 }}
                 ref={refs.setFloating}
               >
-                {workflowVariableBlock?.show && (
+                {showWorkflowVariables && (
                   <div className="p-1">
                     <VarReferenceVars
                       hideSearch={triggerString === '/'}
@@ -257,15 +260,15 @@ const ComponentPicker = ({
                       isSupportFileVar={isSupportFileVar}
                       onClose={handleClose}
                       onBlur={handleClose}
-                      showManageInputField={workflowVariableBlock.showManageInputField}
-                      onManageInputField={workflowVariableBlock.onManageInputField}
+                      showManageInputField={showManageInputField}
+                      onManageInputField={onManageInputField}
                       isInCodeGeneratorInstructionEditor={
                         currentBlock?.generatorType === GeneratorType.code
                       }
                     />
                   </div>
                 )}
-                {workflowVariableBlock?.show && !!options.length && (
+                {showWorkflowVariables && !!options.length && (
                   <div className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"></div>
                 )}
                 <div>
@@ -279,7 +282,7 @@ const ComponentPicker = ({
                       }
                       {option.renderMenuOption({
                         queryString: effectiveQueryString,
-                        isSelected: workflowVariableBlock?.show ? false : selectedIndex === index,
+                        isSelected: showWorkflowVariables ? false : selectedIndex === index,
                         onSelect: () => {
                           selectOptionAndCleanUp(option)
                         },
@@ -330,7 +333,7 @@ const ComponentPicker = ({
     [
       blurHidden,
       allFlattenOptions.length,
-      workflowVariableBlock?.show,
+      showWorkflowVariables,
       showAgentOutputAction,
       floatingStyles,
       isPositioned,
@@ -343,8 +346,8 @@ const ComponentPicker = ({
       keyboardTarget,
       queryString,
       triggerString,
-      workflowVariableBlock?.showManageInputField,
-      workflowVariableBlock?.onManageInputField,
+      showManageInputField,
+      onManageInputField,
       filterWorkflowVar,
       editor,
       checkForTriggerMatch,

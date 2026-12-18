@@ -3,6 +3,7 @@
 import type { SyncPolicyValue } from '../setup/sync-policy-field'
 import type { CrawlPreviewPage as PreviewPage, Source, SourceWorkflowRun } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -11,7 +12,7 @@ import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { KnowledgeModelSetupDialog } from '../../components/knowledge-model-setup-dialog'
+import { KnowledgeModelSetupDialogContent } from '../../components/knowledge-model-setup-dialog'
 import { createRequestId } from '../../request-id'
 import { newKnowledgeDetailPath } from '../../routes'
 import { useKnowledgeModelSetupGuard } from '../../use-knowledge-model-setup-guard'
@@ -83,13 +84,8 @@ function ReadyCrawlSelectionForm({
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
-  const {
-    configureModelSetup,
-    ensureModelReady,
-    modelReadiness,
-    modelSetupDialogOpen,
-    setModelSetupDialogOpen,
-  } = useKnowledgeModelSetupGuard(knowledgeSpaceId)
+  const { configureModelSetup, dialogHandle, ensureModelReady } =
+    useKnowledgeModelSetupGuard(knowledgeSpaceId)
   const pageSkipReasons = useMemo(
     () => new Map(pages.map((page) => [page.pageId, crawlPreviewPageSkipReason(page, rootUrl)])),
     [pages, rootUrl],
@@ -288,12 +284,11 @@ function ReadyCrawlSelectionForm({
           </span>
         )}
       </div>
-      <KnowledgeModelSetupDialog
-        open={modelSetupDialogOpen}
-        readiness={modelReadiness}
-        onOpenChange={setModelSetupDialogOpen}
-        onConfigure={configureModelSetup}
-      />
+      <Dialog handle={dialogHandle}>
+        {({ payload }) => (
+          <KnowledgeModelSetupDialogContent readiness={payload} onConfigure={configureModelSetup} />
+        )}
+      </Dialog>
     </Form>
   )
 }

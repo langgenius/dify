@@ -83,7 +83,7 @@ describe('MarketplaceOperationMenu', () => {
 
     await user.click(screen.getByText('common.operation.download'))
 
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     await waitFor(() => {
       expect(mockDownloadPlugin).toHaveBeenCalledWith({
         params: {
