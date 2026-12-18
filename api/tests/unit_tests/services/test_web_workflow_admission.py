@@ -695,3 +695,60 @@ def test_cancelled_unstarted_admission_becomes_terminal_after_worker_exit(admiss
     with admission.sessions() as session:
         assert session.scalar(sa.select(WorkflowRun.status)) == WorkflowExecutionStatus.STOPPED
     admission.claim()
+
+
+def test_legacy_non_browser_end_user_admitted_without_connection_context_or_account(admission: Admission) -> None:
+    with admission.sessions.begin() as session:
+        session.execute(sa.update(EndUser).where(EndUser.id == admission.guest.id).values(type=EndUserType.SERVICE_API))
+    admission.guest.type = EndUserType.SERVICE_API
+    with web_workflow_launch(
+        admission.entity,
+        workflow=admission.workflow,
+        user=admission.guest,
+        conversation_id=None,
+        resume=False,
+    ):
+        with admission.sessions() as session:
+            run = session.get(WorkflowRun, admission.entity.workflow_execution_id)
+            assert run is not None
+            assert run.status == WorkflowExecutionStatus.RUNNING
+
+
+@pytest.mark.parametrize("strict_mode", ["connection_context", "account"])
+def test_non_browser_end_user_rejected_when_connection_context_or_account_present(
+    admission: Admission, strict_mode: str
+) -> None:
+    if strict_mode == "connection_context":
+        actor = admission.guest
+        admission.entity.connection_context = ConnectionExecutionContext(
+            tenant_id=actor.tenant_id,
+            app_id=admission.workflow.app_id,
+            end_user_id=actor.id,
+            account_id=None,
+            workflow_id=admission.workflow.id,
+            connection_revision="revision",
+            selections=(
+                ExecutionConnectionSelection(
+                    node_id="tool", provider="provider", connection_id=admission.connection_id
+                ),
+            ),
+        )
+    else:
+        actor = admission.target
+        admission.entity.user_id = actor.id
+    with admission.sessions.begin() as session:
+        session.execute(sa.update(EndUser).where(EndUser.id == actor.id).values(type=EndUserType.SERVICE_API))
+    actor.type = EndUserType.SERVICE_API
+    with (
+        pytest.raises(WebExecutionResourcesChangedError),
+        web_workflow_launch(
+            admission.entity,
+            workflow=admission.workflow,
+            user=actor,
+            conversation_id=None,
+            resume=False,
+        ),
+    ):
+        pytest.fail("Non-browser EndUsers must not be admitted for account or connection runs")
+    with admission.sessions() as session:
+        assert session.get(WorkflowRun, admission.entity.workflow_execution_id) is None
