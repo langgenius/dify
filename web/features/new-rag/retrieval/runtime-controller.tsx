@@ -26,7 +26,6 @@ import {
 import { streamKnowledgeQuery } from './services/knowledge-query-events'
 import { streamResearchTaskEvents } from './services/research-task-events'
 import {
-  retrievalComposerMetadataAtom,
   retrievalComposerModeAtom,
   retrievalComposerQueryAtom,
   retrievalComposerQueryImagesAtom,
@@ -109,7 +108,6 @@ export function RetrievalRuntimeController() {
   const selectedQueryImages = useAtomValueRawSync(retrievalSelectedQueryImagesAtom)
   const retainedImages = useAtomValueRawSync(retrievalRetainedImagesAtom)
   const mode = useAtomValueRawSync(retrievalComposerModeAtom)
-  const composerMetadata = useAtomValueRawSync(retrievalComposerMetadataAtom)
   const localRun = useAtomValueRawSync(retrievalLocalRunAtom)
   const composerUploadPending = useAtomValueRawSync(retrievalComposerUploadPendingAtom)
   const selected = useAtomValueRawSync(retrievalSelectedAtom)
@@ -289,8 +287,6 @@ export function RetrievalRuntimeController() {
       const cleanQuery = (input?.query ?? query).trim()
       const activeImages = input ? (input.images ?? []) : queryImages
       if (!canQuery || (!cleanQuery && activeImages.length === 0) || runInFlightRef.current) return
-      // Explicit history replays never borrow the composer's unsent conditions.
-      const customMetadata = input ? undefined : composerMetadata
       const imageReferences = activeImages.map((image) => ({ uploadFileId: image.uploadFileId }))
       runInFlightRef.current = true
       const requestedMode = input?.mode ?? mode
@@ -315,7 +311,7 @@ export function RetrievalRuntimeController() {
       queryAbortControllerRef.current = controller
       const id = uuid4()
       const startedAt = Date.now()
-      setComposerDraft({ customMetadata, mode: runMode, query: cleanQuery })
+      setComposerDraft({ mode: runMode, query: cleanQuery })
       setLocalRun({
         evidence: [],
         id,
@@ -334,7 +330,6 @@ export function RetrievalRuntimeController() {
             body: {
               mode: runMode,
               query: cleanQuery,
-              ...(customMetadata ? { filters: { customMetadata } } : {}),
               ...(imageReferences.length ? { queryImages: imageReferences } : {}),
             },
             params: { control_space_id: knowledgeSpaceId },
@@ -379,13 +374,6 @@ export function RetrievalRuntimeController() {
             : current,
         )
         if (traceId) {
-          if (customMetadata)
-            setComposerDraft({
-              customMetadata,
-              mode: runMode,
-              query: cleanQuery,
-              selectionKey: `trace:${traceId}`,
-            })
           if (activeImages.length > 0)
             setRecordImages((current) => ({ ...current, [`trace:${traceId}`]: activeImages }))
           setLocalSelected({ id: traceId, kind: 'trace' })
@@ -412,7 +400,6 @@ export function RetrievalRuntimeController() {
     },
     [
       canQuery,
-      composerMetadata,
       ensureModelReady,
       knowledgeSpaceId,
       mode,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from typing import Never
 
@@ -155,7 +154,6 @@ def test_remote_client_allows_quality_replay_evidence_detail_query(
     assert captured["params"] == (("evidenceItemId", evidence_item_id),)
 
 
-# spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
 def test_remote_client_streams_sse_through_internal_capability_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -186,7 +184,6 @@ def test_remote_client_streams_sse_through_internal_capability_transport(
             payload={
                 "activeDocumentIds": [],
                 "activeEntityIds": [],
-                "filters": {"tags": ["制度"], "sourceIds": ["policy"]},
                 "knowledgeSpaceId": "space-1",
                 "mode": "fast",
                 "query": "hello",
@@ -205,9 +202,6 @@ def test_remote_client_streams_sse_through_internal_capability_transport(
     assert captured["url"] == "http://knowledge-fs:8787/queries"
     assert captured["follow_redirects"] is False
     assert captured["stream_response"] is True
-    body = captured["content"]
-    assert isinstance(body, bytes)
-    assert json.loads(body)["filters"] == {"tags": ["制度"], "sourceIds": ["policy"]}
     timeout = captured["timeout"]
     assert isinstance(timeout, httpx.Timeout)
     assert timeout.as_dict()["read"] is None

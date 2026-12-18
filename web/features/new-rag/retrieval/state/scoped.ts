@@ -1,7 +1,6 @@
 import type {
   KnowledgeFsResearchTaskPlanResponse,
   KnowledgeFsResearchTaskResponse,
-  KnowledgeFsRetrievalCustomMetadataFilter,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type {
   RetrievalEvidence,
@@ -40,7 +39,6 @@ export type SelectedRun = {
 }
 
 export type ComposerDraft = {
-  customMetadata?: KnowledgeFsRetrievalCustomMetadataFilter
   mode: RetrievalTestMode
   query: string
   selectionKey?: string
