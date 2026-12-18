@@ -111,10 +111,14 @@ function page(installedApps = apps, nextCursor: string | null = null): Installed
   return { installed_apps: installedApps, has_more: nextCursor !== null, next_cursor: nextCursor }
 }
 
-async function renderPublished(searchParams = '') {
+async function renderPublished(searchParams = '', cloudRole?: 'owner' | 'admin' | 'normal') {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     workspacePermissionKeys: ['app_library.access'],
-    systemFeatures: { webapp_auth: { enabled: false } },
+    currentWorkspace: cloudRole ? { role: cloudRole } : undefined,
+    systemFeatures: {
+      deployment_edition: cloudRole ? 'CLOUD' : 'COMMUNITY',
+      webapp_auth: { enabled: false },
+    },
   })
   const { NavigationProvider } = createTestNavigation({ url: `/published-apps?${searchParams}` })
   return render(
@@ -200,6 +204,44 @@ it.each([
   await expect.element(dialog).not.toBeInTheDocument()
   await expect.element(card).toHaveFocus()
 })
+
+// spec: explore-installed-apps/a-quota-locked-published-app-opens-the-plan-limit-dialog
+it.each([
+  { role: 'owner', canUpgrade: true },
+  { role: 'admin', canUpgrade: true },
+  { role: 'normal', canUpgrade: false },
+] as const)(
+  'opens the plan-limit dialog for a starred locked app as $role',
+  async ({ role, canUpgrade }) => {
+    const lockedApp = createApp('second', true)
+    lockedApp.app.status = 'disabled'
+    apps = [createApp('first'), lockedApp]
+
+    const screen = await renderPublished('view=starred', role)
+    const card = screen.getByRole('button', { name: 'Assistant second', exact: true })
+    await expect.element(card).toHaveAccessibleDescription('app.studio.planLocked.status')
+    await expect
+      .element(screen.getByRole('button', { name: /app\.endUser\.(un)?starApp/ }))
+      .not.toBeInTheDocument()
+
+    await card.click()
+    const dialog = screen.getByRole('dialog', { name: 'app.studio.planLocked.title' })
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? 'app.studio.planLocked.upgradeDescription'
+          : 'app.studio.planLocked.contactDescription',
+      )
+    const upgrade = dialog.getByRole('button', { name: 'billing.upgradeBtn.encourageShort' })
+    await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
+
+    expect(service.detail).not.toHaveBeenCalled()
+    expect(service.pin).not.toHaveBeenCalled()
+    await dialog.getByRole('button', { name: 'common.operation.close' }).click()
+    await expect.element(card).toHaveFocus()
+  },
+)
 
 it('maps starring to the installed-app pin API and removes unstarred apps from the Starred view', async () => {
   const screen = await renderPublished()

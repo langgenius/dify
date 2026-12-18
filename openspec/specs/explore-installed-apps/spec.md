@@ -39,6 +39,18 @@ Installed-app listing SHALL report each app's `status` (`normal` or `disabled`),
 - **WHEN** a caller supplies the default cursor with `sort_by=last_modified`
 - **THEN** the mismatched cursor is rejected as invalid
 
+### Requirement: Present quota-locked published apps as unavailable
+
+The published-app catalog SHALL dim quota-locked app cards and show a lock indicator in place of the star control. A quota-locked app that was already starred SHALL remain visible in the starred view. Activating a locked card SHALL open the same plan-limit dialog as Studio without opening the app. The dialog SHALL offer Cloud workspace owners and admins the plan upgrade and direct other users to their workspace owner or an admin.
+
+#### Scenario: A quota-locked published app opens the plan-limit dialog
+
+- **GIVEN** a published app was starred before it became quota-locked
+- **WHEN** a workspace member activates the app card from the starred view
+- **THEN** the card shows its locked state and provides no star control
+- **AND** the member sees the plan-limit dialog with the action for their role and deployment
+- **AND** the app runtime stays closed and closing the dialog restores focus to the card
+
 ### Requirement: Inspect, pin, and read parameters and tool metadata for installed apps
 
 Single-installation admission SHALL verify workspace membership and user permission, removing orphaned installations whose app was deleted and reporting not found. Detail reads SHALL require published status and report `editable` for `owner`/`admin` only; updates SHALL set `is_pinned` when provided. Parameters and metadata SHALL return published parameters and tool icons (falling back to `{"background": "#252525", "content": "😁"}` on invalid API icons).

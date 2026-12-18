@@ -11,6 +11,9 @@ import { APP_LIST_GRID_CLASS_NAME } from '@/app/components/apps/constants'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import InstalledAppDialogContent from '@/app/components/explore/installed-app/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import { hasPermission } from '@/utils/permission'
 import PublishedAppCard from './app-card'
 import { publishedAppsInfiniteOptions, publishedAppsQueryParsers } from './queries'
@@ -25,6 +28,9 @@ function PublishedAppsList() {
   })
   const { category, sort_by: sortBy } = filters
   const [dialog] = useState(() => createDialogHandle<string>())
+  const [planLockDialog] = useState(() => createDialogHandle())
+  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const edition = useAtomValue(deploymentEditionAtom)
   const list = useInfiniteQuery(publishedAppsInfiniteOptions({ category, sortBy }))
   const { hasNextPage, isFetching, isError, fetchNextPage } = list
   useEffect(() => {
@@ -69,7 +75,12 @@ function PublishedAppsList() {
       ) : visibleApps.length ? (
         <ul className={APP_LIST_GRID_CLASS_NAME}>
           {visibleApps.map((app) => (
-            <PublishedAppCard key={app.id} app={app} dialog={dialog} />
+            <PublishedAppCard
+              key={app.id}
+              app={app}
+              dialog={dialog}
+              planLockDialog={planLockDialog}
+            />
           ))}
         </ul>
       ) : !list.isError ? (
@@ -80,6 +91,10 @@ function PublishedAppsList() {
       <Dialog handle={dialog}>
         {({ payload }) => (payload ? <InstalledAppDialogContent appId={payload} /> : null)}
       </Dialog>
+      <AppPlanLockDialog
+        handle={planLockDialog}
+        canUpgrade={edition === 'CLOUD' && isWorkspaceManager}
+      />
     </div>
   )
 }
