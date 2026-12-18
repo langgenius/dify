@@ -201,9 +201,6 @@ class WorkflowRunCleanupMetrics:
         self._record(self._job_duration_seconds, metrics.job_duration_seconds, attributes)
 
 
-
-
-
 class WorkflowRunCleanupMetricsRecorder(Protocol):
     """
     Metrics operations required by WorkflowRunCleanup.
