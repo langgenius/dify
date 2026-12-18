@@ -40,6 +40,8 @@ from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeBuildContext,
     AgentAppRuntimeRequestBuilder,
     AgentAppRuntimeRequestBuildError,
+    FilePromptMessageContentBuilder,
+    ModelRuntimeProfileResolver,
 )
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
@@ -91,31 +93,30 @@ def _empty_skill_configs(
     return []
 
 
+def _default_model_profile(
+    *,
+    run_context: DifyRunContext,
+    provider_name: str,
+    model_name: str,
+) -> ModelRuntimeProfile:
+    del run_context, provider_name, model_name
+    return ModelRuntimeProfile(32_768, ["vision", "audio", "video", "document"])
+
+
 def _builder(
     *,
     request_builder: AgentBackendRunRequestBuilder | None = None,
     dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+    model_profile_resolver: ModelRuntimeProfileResolver | None = None,
+    prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
 ) -> AgentAppRuntimeRequestBuilder:
     return AgentAppRuntimeRequestBuilder(
         request_builder=request_builder,
         dify_tools_builder=dify_tools_builder,
         skill_configs_loader=_empty_skill_configs,
+        model_profile_resolver=model_profile_resolver or _default_model_profile,
+        prompt_message_content_builder=prompt_message_content_builder,
     )
-
-
-@pytest.fixture(autouse=True)
-def model_context_window_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[DifyRunContext, str, str]]:
-    calls: list[tuple[DifyRunContext, str, str]] = []
-
-    def resolve(*, run_context: DifyRunContext, provider_name: str, model_name: str) -> ModelRuntimeProfile:
-        calls.append((run_context, provider_name, model_name))
-        return ModelRuntimeProfile(32_768, ["vision", "audio", "video", "document"])
-
-    monkeypatch.setattr(
-        "core.app.llm.model_access.resolve_model_runtime_profile",
-        resolve,
-    )
-    return calls
 
 
 def _exec_ctx() -> DifyExecutionContextLayerConfig:
@@ -364,11 +365,21 @@ class TestAgentAppRuntimeRequestBuilder:
         serialize.assert_called_once()
         assert result.request.metadata["access_token"] == "private"
 
-    def test_build_maps_soul_to_run_request(
-        self, model_context_window_calls: list[tuple[DifyRunContext, str, str]]
-    ) -> None:
+    def test_build_maps_soul_to_run_request(self) -> None:
+        model_context_window_calls: list[tuple[DifyRunContext, str, str]] = []
+
+        def resolve_profile(
+            *,
+            run_context: DifyRunContext,
+            provider_name: str,
+            model_name: str,
+        ) -> ModelRuntimeProfile:
+            model_context_window_calls.append((run_context, provider_name, model_name))
+            return ModelRuntimeProfile(32_768, ["vision", "audio", "video", "document"])
+
         builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
+            model_profile_resolver=resolve_profile,
         )
         context = _ctx(_soul_with_model())
         result = builder.build(context)
@@ -415,15 +426,23 @@ class TestAgentAppRuntimeRequestBuilder:
         assert "credentials" not in redacted_llm["config"]
         assert result.metadata["conversation_id"] == "conv-1"
 
-    def test_build_sends_images_directly_to_vision_model(
-        self, monkeypatch: pytest.MonkeyPatch, model_context_window_calls: list[tuple[DifyRunContext, str, str]]
-    ) -> None:
+    def test_build_sends_images_directly_to_vision_model(self) -> None:
+        model_context_window_calls: list[tuple[DifyRunContext, str, str]] = []
         prompt_content_calls: list[tuple[File, ImagePromptMessageContent.DETAIL | None]] = []
+
+        def resolve_profile(
+            *,
+            run_context: DifyRunContext,
+            provider_name: str,
+            model_name: str,
+        ) -> ModelRuntimeProfile:
+            model_context_window_calls.append((run_context, provider_name, model_name))
+            return ModelRuntimeProfile(32_768, ["vision", "audio", "video", "document"])
 
         def to_prompt_message_content(
             file: File,
             *,
-            image_detail_config: ImagePromptMessageContent.DETAIL | None,
+            image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         ) -> ImagePromptMessageContent:
             prompt_content_calls.append((file, image_detail_config))
             return ImagePromptMessageContent(
@@ -434,11 +453,11 @@ class TestAgentAppRuntimeRequestBuilder:
                 detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
             )
 
-        monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
-            to_prompt_message_content,
+        builder = _builder(
+            dify_tools_builder=_NoToolsBuilder(),
+            model_profile_resolver=resolve_profile,
+            prompt_message_content_builder=to_prompt_message_content,
         )
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         context = _ctx(
             _soul_with_model(),
@@ -460,15 +479,20 @@ class TestAgentAppRuntimeRequestBuilder:
         assert image.detail == "high"
         assert prompt_content_calls == [(_image_file(), ImagePromptMessageContent.DETAIL.HIGH)]
 
-    def test_build_keeps_image_locator_for_non_vision_model(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def resolve_non_vision(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
+    def test_build_keeps_image_locator_for_non_vision_model(self) -> None:
+        def resolve_non_vision(
+            *,
+            run_context: DifyRunContext,
+            provider_name: str,
+            model_name: str,
+        ) -> ModelRuntimeProfile:
+            del run_context, provider_name, model_name
             return ModelRuntimeProfile(32_768, [])
 
-        monkeypatch.setattr(
-            "core.app.llm.model_access.resolve_model_runtime_profile",
-            resolve_non_vision,
+        builder = _builder(
+            dify_tools_builder=_NoToolsBuilder(),
+            model_profile_resolver=resolve_non_vision,
         )
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(_ctx(_soul_with_model(), query="Inspect the attachment.", files=(_image_file(),)))
         layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
@@ -492,17 +516,24 @@ class TestAgentAppRuntimeRequestBuilder:
     ) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
 
-        def resolve_profile(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
+        def resolve_profile(
+            *,
+            run_context: DifyRunContext,
+            provider_name: str,
+            model_name: str,
+        ) -> ModelRuntimeProfile:
+            del run_context, provider_name, model_name
             return ModelRuntimeProfile(32_768, ["vision"] if vision else [])
 
-        monkeypatch.setattr(
-            "core.app.llm.model_access.resolve_model_runtime_profile",
-            resolve_profile,
-        )
         model_factory = RecordingModelFactory(schema=llm_schema(features=[ModelFeature.VISION] if vision else []))
         monkeypatch.setattr("services.agent.knowledge_runtime_config.DifyModelFactory", model_factory)
 
-        def image_content(file: File, **_kwargs: object) -> ImagePromptMessageContent:
+        def image_content(
+            file: File,
+            *,
+            image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
+        ) -> ImagePromptMessageContent:
+            del image_detail_config
             return ImagePromptMessageContent(
                 format="png",
                 url=f"https://files.example.com/{file.filename}" if transport == "url" else "",
@@ -512,9 +543,6 @@ class TestAgentAppRuntimeRequestBuilder:
                 detail="low",
             )
 
-        monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content", image_content
-        )
         soul = _soul_with_model()
         soul.knowledge = AgentSoulConfig.model_validate(
             {
@@ -547,9 +575,11 @@ class TestAgentAppRuntimeRequestBuilder:
                 upload_ids, [upload_ids[0], references[1]], ["earth.png", "moon.png"], strict=True
             )
         )
-        result = _builder(dify_tools_builder=_NoToolsBuilder()).build(
-            _ctx(soul, query="Search knowledge using these images.", files=files)
-        )
+        result = _builder(
+            dify_tools_builder=_NoToolsBuilder(),
+            model_profile_resolver=resolve_profile,
+            prompt_message_content_builder=image_content,
+        ).build(_ctx(soul, query="Search knowledge using these images.", files=files))
         layers = {layer.name: layer for layer in result.request.composition.layers}
         assert "knowledge_fs" in layers
         config = DifyUserPromptLayerConfig.model_validate(layers["agent_app_user_prompt"].config)
@@ -576,8 +606,14 @@ class TestAgentAppRuntimeRequestBuilder:
                 assert content.data == b"image-bytes"
             assert content.vendor_metadata == {"filename": file.filename, "detail": "low"}
 
-    def test_build_preserves_inline_base64_transport_for_vision_model(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def resolve_vision(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
+    def test_build_preserves_inline_base64_transport_for_vision_model(self) -> None:
+        def resolve_vision(
+            *,
+            run_context: DifyRunContext,
+            provider_name: str,
+            model_name: str,
+        ) -> ModelRuntimeProfile:
+            del run_context, provider_name, model_name
             return ModelRuntimeProfile(32_768, ["vision"])
 
         def base64_image(
@@ -593,15 +629,11 @@ class TestAgentAppRuntimeRequestBuilder:
                 detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
             )
 
-        monkeypatch.setattr(
-            "core.app.llm.model_access.resolve_model_runtime_profile",
-            resolve_vision,
+        builder = _builder(
+            dify_tools_builder=_NoToolsBuilder(),
+            model_profile_resolver=resolve_vision,
+            prompt_message_content_builder=base64_image,
         )
-        monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
-            base64_image,
-        )
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(_ctx(_soul_with_model(), query="Describe this image.", files=(_image_file(),)))
         layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
@@ -612,8 +644,14 @@ class TestAgentAppRuntimeRequestBuilder:
         assert image.url is None
         assert image.base64_data == "aW1hZ2UtYnl0ZXM="
 
-    def test_build_keeps_non_image_locator_when_vision_image_is_direct(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def resolve_vision(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
+    def test_build_keeps_non_image_locator_when_vision_image_is_direct(self) -> None:
+        def resolve_vision(
+            *,
+            run_context: DifyRunContext,
+            provider_name: str,
+            model_name: str,
+        ) -> ModelRuntimeProfile:
+            del run_context, provider_name, model_name
             return ModelRuntimeProfile(32_768, ["vision"])
 
         def url_image(
@@ -629,15 +667,11 @@ class TestAgentAppRuntimeRequestBuilder:
                 detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
             )
 
-        monkeypatch.setattr(
-            "core.app.llm.model_access.resolve_model_runtime_profile",
-            resolve_vision,
+        builder = _builder(
+            dify_tools_builder=_NoToolsBuilder(),
+            model_profile_resolver=resolve_vision,
+            prompt_message_content_builder=url_image,
         )
-        monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
-            url_image,
-        )
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(
             _ctx(_soul_with_model(), files=(_image_file(), _document_file()), query="Compare the attachments.")
@@ -1183,7 +1217,9 @@ class TestAgentAppConfigLayer:
         soul = _soul_with_model()
         soul.prompt.system_prompt = "Use [§skill:workspace-skill:Workspace Skill§]."
 
-        result = AgentAppRuntimeRequestBuilder().build(_ctx(soul, agent_config_version_kind=kind))
+        result = AgentAppRuntimeRequestBuilder(model_profile_resolver=_default_model_profile).build(
+            _ctx(soul, agent_config_version_kind=kind)
+        )
 
         config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
         layer = DifyConfigLayerConfig.model_validate(config.config)
