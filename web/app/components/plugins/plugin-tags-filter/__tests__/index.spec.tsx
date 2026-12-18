@@ -63,6 +63,17 @@ describe('PluginTagsFilter', () => {
     expect(screen.queryByRole('checkbox', { name: 'Agent' })).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'RAG' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Search' })).not.toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(
+      screen.queryByRole('searchbox', { name: 'pluginTags.searchTags' }),
+    ).not.toBeInTheDocument()
+
+    const reopenedSearch = await ensurePopoverOpen(user)
+    expect(reopenedSearch).toHaveValue('')
+    expect(screen.getByRole('checkbox', { name: 'Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'RAG' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Search' })).toBeInTheDocument()
   })
 
   it('adds and removes selected tags when options are clicked', async () => {

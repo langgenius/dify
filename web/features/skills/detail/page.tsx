@@ -9,6 +9,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
@@ -30,6 +31,57 @@ import { createSkillDraftMutationCoordinator } from './mutations'
 import { SkillDetailSkeleton } from './skeleton'
 import { SkillVersionPanel } from './versions/panel'
 
+type SaveConflictPayload = {
+  onConfirm: () => void | Promise<void>
+}
+
+function SaveConflictDialogContent({
+  onConfirm,
+  onConfirmed,
+}: {
+  onConfirm: () => void | Promise<void>
+  onConfirmed: () => void
+}) {
+  const { t } = useTranslation(['skill'])
+  const [reloading, setReloading] = useState(false)
+
+  const handleReload = async () => {
+    if (reloading) return
+
+    setReloading(true)
+    try {
+      await onConfirm()
+      onConfirmed()
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {t(($) => $['skillManagement.detail.saveConflictConfirmTitle'])}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {t(($) => $['skillManagement.detail.saveConflictConfirmDescription'])}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogConfirmButton
+          loading={reloading}
+          tone="default"
+          onClick={() => {
+            void handleReload()
+          }}
+        >
+          {t(($) => $['skillManagement.detail.saveConflictReload'])}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
+  )
+}
+
 export function SkillDetailPage({ skillId }: { skillId: string }) {
   const { t } = useTranslation(['skill'])
   const { canEdit, canPublish, canDelete } = useSkillPermissions()
@@ -41,10 +93,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>()
   const [draftDetailOverride, setDraftDetailOverride] = useState<SkillDetailResponse>()
   const [hasLocalUnpublishedChanges, setHasLocalUnpublishedChanges] = useState(false)
-  const [saveConflictConfirm, setSaveConflictConfirm] = useState<
-    (() => void | Promise<void>) | null
-  >(null)
-  const [saveConflictReloading, setSaveConflictReloading] = useState(false)
+  const [saveConflictHandle] = useState(() => createAlertDialogHandle<SaveConflictPayload>())
   const [publishedOverride, setPublishedOverride] = useState<{
     id: string
     publishedAt: number
@@ -304,7 +353,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           onCloseFile={handleCloseFile}
           onDraftDetailChange={handleDraftDetailChange}
           onSaveConflictConfirm={(onConfirm) => {
-            setSaveConflictConfirm(() => onConfirm)
+            saveConflictHandle.openWithPayload({ onConfirm })
           }}
           onLocalUnpublishedChangesChange={setHasLocalUnpublishedChanges}
           onPromoteFile={handlePromoteFile}
@@ -325,36 +374,22 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           selectedVersionId={activeVersionId}
           skillId={skillId}
         />
-        <AlertDialog open={!!saveConflictConfirm}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t(($) => $['skillManagement.detail.saveConflictConfirmTitle'])}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t(($) => $['skillManagement.detail.saveConflictConfirmDescription'])}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogConfirmButton
-                loading={saveConflictReloading}
-                tone="default"
-                onClick={async () => {
-                  if (!saveConflictConfirm) return
-
-                  setSaveConflictReloading(true)
-                  try {
-                    await saveConflictConfirm()
-                    setSaveConflictConfirm(null)
-                  } finally {
-                    setSaveConflictReloading(false)
-                  }
-                }}
-              >
-                {t(($) => $['skillManagement.detail.saveConflictReload'])}
-              </AlertDialogConfirmButton>
-            </AlertDialogFooter>
-          </AlertDialogContent>
+        <AlertDialog
+          handle={saveConflictHandle}
+          onOpenChange={(open, details) => {
+            if (!open && details.reason !== 'imperative-action') details.cancel()
+          }}
+        >
+          {({ payload }) => (
+            <AlertDialogContent>
+              {payload && (
+                <SaveConflictDialogContent
+                  onConfirm={payload.onConfirm}
+                  onConfirmed={() => saveConflictHandle.close()}
+                />
+              )}
+            </AlertDialogContent>
+          )}
         </AlertDialog>
         {canEdit && rightPanelMode === 'builder' && (
           <SkillBuilderPanel
