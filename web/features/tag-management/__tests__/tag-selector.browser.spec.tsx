@@ -120,7 +120,7 @@ it.each(['app', 'agent'] as const)(
       })
     }
     popup.addEventListener('transitionrun', captureExit)
-    await userEvent.keyboard('{Escape}')
+    await trigger().click()
     const frame = await exitFrame.promise
     expect(frame.opacity).toBeGreaterThan(0)
     expect(frame.options).toEqual(['Frontend', 'Backend'])
