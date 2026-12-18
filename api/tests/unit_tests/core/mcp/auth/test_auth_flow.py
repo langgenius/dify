@@ -270,56 +270,67 @@ class TestOAuthDiscovery:
 
     def test_discover_oauth_metadata_with_resource_discovery(self) -> None:
         """Test OAuth metadata discovery with resource discovery support."""
-        with patch("core.mcp.auth.auth_flow.discover_protected_resource_metadata") as mock_prm:
-            with patch("core.mcp.auth.auth_flow.discover_oauth_authorization_server_metadata") as mock_asm:
-                # Mock protected resource metadata with auth server URL
-                mock_prm.return_value = ProtectedResourceMetadata(
-                    resource="https://api.example.com",
-                    authorization_servers=["https://auth.example.com"],
-                )
+        client, requests = _client_with_outcomes(
+            [
+                httpx.Response(
+                    200,
+                    json={
+                        "resource": "https://api.example.com",
+                        "authorization_servers": ["https://auth.example.com"],
+                    },
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "authorization_endpoint": "https://auth.example.com/authorize",
+                        "token_endpoint": "https://auth.example.com/token",
+                        "response_types_supported": ["code"],
+                    },
+                ),
+            ]
+        )
 
-                # Mock OAuth authorization server metadata
-                mock_asm.return_value = OAuthMetadata(
-                    authorization_endpoint="https://auth.example.com/authorize",
-                    token_endpoint="https://auth.example.com/token",
-                    response_types_supported=["code"],
-                )
+        with client:
+            oauth_metadata, prm, scope = discover_oauth_metadata("https://api.example.com", http_get=client.get)
 
-                oauth_metadata, prm, scope = discover_oauth_metadata("https://api.example.com")
-
-                assert oauth_metadata is not None
-                assert oauth_metadata.authorization_endpoint == "https://auth.example.com/authorize"
-                assert oauth_metadata.token_endpoint == "https://auth.example.com/token"
-                assert prm is not None
-                assert prm.authorization_servers == ["https://auth.example.com"]
-
-                # Verify the discovery functions were called
-                mock_prm.assert_called_once()
-                mock_asm.assert_called_once()
+        assert oauth_metadata is not None
+        assert oauth_metadata.authorization_endpoint == "https://auth.example.com/authorize"
+        assert oauth_metadata.token_endpoint == "https://auth.example.com/token"
+        assert prm is not None
+        assert prm.authorization_servers == ["https://auth.example.com"]
+        assert scope is None
+        assert [str(request.url) for request in requests] == [
+            "https://api.example.com/.well-known/oauth-protected-resource",
+            "https://auth.example.com/.well-known/oauth-authorization-server",
+        ]
 
     def test_discover_oauth_metadata_without_resource_discovery(self) -> None:
         """Test OAuth metadata discovery without resource discovery."""
-        with patch("core.mcp.auth.auth_flow.discover_protected_resource_metadata") as mock_prm:
-            with patch("core.mcp.auth.auth_flow.discover_oauth_authorization_server_metadata") as mock_asm:
-                # Mock no protected resource metadata
-                mock_prm.return_value = None
+        client, requests = _client_with_outcomes(
+            [
+                httpx.Response(404),
+                httpx.Response(
+                    200,
+                    json={
+                        "authorization_endpoint": "https://api.example.com/oauth/authorize",
+                        "token_endpoint": "https://api.example.com/oauth/token",
+                        "response_types_supported": ["code"],
+                    },
+                ),
+            ]
+        )
 
-                # Mock OAuth authorization server metadata
-                mock_asm.return_value = OAuthMetadata(
-                    authorization_endpoint="https://api.example.com/oauth/authorize",
-                    token_endpoint="https://api.example.com/oauth/token",
-                    response_types_supported=["code"],
-                )
+        with client:
+            oauth_metadata, prm, scope = discover_oauth_metadata("https://api.example.com", http_get=client.get)
 
-                oauth_metadata, prm, scope = discover_oauth_metadata("https://api.example.com")
-
-                assert oauth_metadata is not None
-                assert oauth_metadata.authorization_endpoint == "https://api.example.com/oauth/authorize"
-                assert prm is None
-
-                # Verify the discovery functions were called
-                mock_prm.assert_called_once()
-                mock_asm.assert_called_once()
+        assert oauth_metadata is not None
+        assert oauth_metadata.authorization_endpoint == "https://api.example.com/oauth/authorize"
+        assert prm is None
+        assert scope is None
+        assert [str(request.url) for request in requests] == [
+            "https://api.example.com/.well-known/oauth-protected-resource",
+            "https://api.example.com/.well-known/oauth-authorization-server",
+        ]
 
     def test_discover_oauth_metadata_not_found(self) -> None:
         """Test OAuth metadata discovery when not found."""
@@ -1170,21 +1181,35 @@ class TestAuthOrchestration:
         assert supported is False
 
     def test_discover_oauth_metadata(self) -> None:
-        with patch("core.mcp.auth.auth_flow.discover_protected_resource_metadata") as mock_prm:
-            with patch("core.mcp.auth.auth_flow.discover_oauth_authorization_server_metadata") as mock_asm:
-                mock_prm.return_value = ProtectedResourceMetadata(
-                    resource="https://api", authorization_servers=["https://auth"]
-                )
-                mock_asm.return_value = OAuthMetadata(
-                    authorization_endpoint="https://auth/authorize",
-                    token_endpoint="https://auth/token",
-                    response_types_supported=["code"],
-                )
+        client, requests = _client_with_outcomes(
+            [
+                httpx.Response(
+                    200,
+                    json={"resource": "https://api", "authorization_servers": ["https://auth"]},
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "authorization_endpoint": "https://auth/authorize",
+                        "token_endpoint": "https://auth/token",
+                        "response_types_supported": ["code"],
+                    },
+                ),
+            ]
+        )
 
-                asm, prm, hint = discover_oauth_metadata("https://api")
-                assert asm == mock_asm.return_value
-                assert prm == mock_prm.return_value
-                mock_asm.assert_called_with("https://auth", "https://api", None, http_get=None)
+        with client:
+            asm, prm, hint = discover_oauth_metadata("https://api", http_get=client.get)
+
+        assert asm is not None
+        assert asm.authorization_endpoint == "https://auth/authorize"
+        assert prm is not None
+        assert prm.authorization_servers == ["https://auth"]
+        assert hint is None
+        assert [str(request.url) for request in requests] == [
+            "https://api/.well-known/oauth-protected-resource",
+            "https://auth/.well-known/oauth-authorization-server",
+        ]
 
     def test_start_authorization(self) -> None:
         metadata = OAuthMetadata(

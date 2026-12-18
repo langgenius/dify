@@ -4,7 +4,6 @@ import json
 import os
 import secrets
 import urllib.parse
-from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import urljoin, urlparse
 
@@ -29,6 +28,12 @@ from extensions.ext_redis import redis_client
 
 OAUTH_STATE_EXPIRY_SECONDS = 5 * 60  # 5 minutes expiry
 OAUTH_STATE_REDIS_KEY_PREFIX = "oauth_state:"
+
+
+class _HttpGet(Protocol):
+    """The HTTP GET boundary used by OAuth discovery; ssrf_proxy.get and httpx.Client.get satisfy it."""
+
+    def __call__(self, url: str, *, headers: dict[str, str]) -> httpx.Response: ...
 
 
 class _RedisStateClient(Protocol):
@@ -154,7 +159,7 @@ def discover_protected_resource_metadata(
     server_url: str,
     protocol_version: str | None = None,
     *,
-    http_get: Callable[..., httpx.Response] | None = None,
+    http_get: _HttpGet | None = None,
 ) -> ProtectedResourceMetadata | None:
     """Discover OAuth 2.0 Protected Resource Metadata (RFC 9470)."""
     urls = build_protected_resource_metadata_discovery_urls(prm_url, server_url)
@@ -179,7 +184,7 @@ def discover_oauth_authorization_server_metadata(
     server_url: str,
     protocol_version: str | None = None,
     *,
-    http_get: Callable[..., httpx.Response] | None = None,
+    http_get: _HttpGet | None = None,
 ) -> OAuthMetadata | None:
     """Discover OAuth 2.0 Authorization Server Metadata (RFC 8414)."""
     urls = build_oauth_authorization_server_metadata_discovery_urls(auth_server_url, server_url)
@@ -307,7 +312,7 @@ def handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallb
 def check_support_resource_discovery(
     server_url: str,
     *,
-    http_get: Callable[..., httpx.Response] | None = None,
+    http_get: _HttpGet | None = None,
 ) -> tuple[bool, str]:
     """Check if the server supports OAuth 2.0 Resource Discovery.
 
@@ -347,7 +352,7 @@ def discover_oauth_metadata(
     scope_hint: str | None = None,
     protocol_version: str | None = None,
     *,
-    http_get: Callable[..., httpx.Response] | None = None,
+    http_get: _HttpGet | None = None,
 ) -> tuple[OAuthMetadata | None, ProtectedResourceMetadata | None, str | None]:
     """
     Discover OAuth metadata using RFC 8414/9470 standards.
