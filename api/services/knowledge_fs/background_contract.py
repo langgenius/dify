@@ -24,6 +24,7 @@ OPERATION_QUEUES = {
     "page-index.upgrade": MAINTENANCE_QUEUE,
     "legacy.bootstrap": MAINTENANCE_QUEUE,
     "profile.migrate": DOCUMENT_QUEUE,
+    "profile.rebuild": DOCUMENT_QUEUE,
     "profile.backfill": MAINTENANCE_QUEUE,
     "fts.backfill": MAINTENANCE_QUEUE,
     "research.execute": RESEARCH_QUEUE,
@@ -36,6 +37,7 @@ OPERATION_QUEUES = {
     "source.preview": SOURCE_QUEUE,
     "source.legacy-sync": SOURCE_QUEUE,
     "quality.replay": RESEARCH_QUEUE,
+    "tidy.scan": RESEARCH_QUEUE,
 }
 
 

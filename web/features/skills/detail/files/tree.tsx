@@ -2,7 +2,6 @@
 
 import type {
   SkillDetailResponse,
-  SkillFileCheckResponse,
   SkillFileResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
@@ -26,6 +25,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import {
   Breadcrumb,
@@ -40,7 +40,7 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
-import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Menu, MenuContent, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -52,6 +52,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
 import { matchesKeyboardEvent, useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -67,6 +68,7 @@ import ContactSupport from '@/app/components/main-nav/components/contact-support
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
+import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
@@ -101,13 +103,12 @@ import {
   joinSkillPath,
   toFileTree,
 } from './tree-model'
-import { SkillUploadFailuresDialog, SkillUploadReviewDialog } from './upload-dialogs'
+import { SkillUploadFailuresDialogContent, SkillUploadReviewDialogContent } from './upload-dialogs'
 import { createUploadItemId, getUploadFileName, getUploadPath } from './upload-queue'
 import {
   buildUploadReviewItems,
   createAvailableUploadPath,
   isUploadReviewItemSkipped,
-  resolveUploadReviewItem,
 } from './upload-workflow'
 
 const skillSidebarMinWidth = 240
@@ -198,17 +199,15 @@ export function SkillFileTree({
     () => canEdit && !readonly && renameRequested,
   )
   useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Consume the URL navigation flag after the loaded detail initializes its local editor.
     if (renameRequested) void setRenameRequested(null)
   }, [renameRequested, setRenameRequested])
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])
   const [selectionAnchorPath, setSelectionAnchorPath] = useState<string>()
   const [clipboard, setClipboard] = useState<SkillFileClipboard>()
   const [uploadItems, setUploadItems] = useState<SkillUploadQueueItem[]>([])
-  const [uploadReviewItems, setUploadReviewItems] = useState<SkillUploadReviewItem[]>([])
-  const [uploadReviewOpen, setUploadReviewOpen] = useState(false)
-  const [uploadFailuresOpen, setUploadFailuresOpen] = useState(false)
-  const [deleteNode, setDeleteNode] = useState<FileTreeNode>()
+  const [uploadReviewHandle] = useState(() => createDialogHandle<SkillUploadReviewItem[]>())
+  const [uploadFailuresHandle] = useState(() => createDialogHandle())
+  const [deleteFileHandle] = useState(() => createAlertDialogHandle<FileTreeNode>())
   const [sidebarWidth, setSidebarWidth] = useState(skillSidebarMinWidth)
   const [sidebarFloating, setSidebarFloating] = useState(false)
   const [sidebarResizing, setSidebarResizing] = useState(false)
@@ -229,7 +228,7 @@ export function SkillFileTree({
   const activeUploadRef = useRef<AbortController | undefined>(undefined)
   const cancelUploadRef = useRef(false)
   const stopSidebarResizeRef = useRef<() => void>(() => undefined)
-  const closeSidebarFloatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeSidebarFloatingTimeout = useTimeout()
 
   useEffect(() => {
     const fetchedReferenceCount = referencesQuery.data?.data?.length
@@ -249,20 +248,18 @@ export function SkillFileTree({
   useEffect(
     () => () => {
       stopSidebarResizeRef.current()
-      if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
     },
     [],
   )
 
   const openSidebarFloatingPreview = () => {
     if (!collapsed) return
-    if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
+    closeSidebarFloatingTimeout.clear()
     setSidebarFloating(true)
   }
 
   const closeSidebarFloatingPreview = () => {
-    if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
-    closeSidebarFloatingTimerRef.current = setTimeout(() => setSidebarFloating(false), 120)
+    closeSidebarFloatingTimeout.start(120, () => setSidebarFloating(false))
   }
 
   const handleSidebarResizePointerDown = useCallback(
@@ -343,6 +340,8 @@ export function SkillFileTree({
   ) => {
     if (!detail || fileMutation.isPending) return
 
+    // Save the open file's edits before its path changes; the save is queued ahead of the rename.
+    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft()
     void runSkillDraftMutation(draftMutationCoordinator, (expectedUpdatedAt) =>
       fileMutation.mutateAsync({
         params: {
@@ -433,23 +432,6 @@ export function SkillFileTree({
     )
   }
 
-  const handleDelete = () => {
-    if (!deleteNode) return
-
-    mutateFile(
-      {
-        operation: 'delete',
-        path: deleteNode.path,
-      },
-      {
-        successMessage: t(($) => $['skillManagement.detail.deleteFileSuccess']),
-        onSuccess: () => {
-          setDeleteNode(undefined)
-        },
-      },
-    )
-  }
-
   const patchUploadItem = (id: string, patch: Partial<SkillUploadQueueItem>) => {
     setUploadItems((currentItems) =>
       currentItems.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -462,7 +444,7 @@ export function SkillFileTree({
     const itemIds = filesToUpload.map(() => createUploadItemId())
     const paths = filesToUpload.map((file) => getUploadPath(file, targetDirectory))
     try {
-      const response = (await fileCheckMutation.mutateAsync({
+      const response = await fileCheckMutation.mutateAsync({
         params: { skill_id: skillId },
         body: {
           files: filesToUpload.map((file, index) => ({
@@ -472,7 +454,7 @@ export function SkillFileTree({
             size: file.size,
           })),
         },
-      })) as SkillFileCheckResponse
+      })
       const reviewItems = buildUploadReviewItems({
         checks: response.data ?? {},
         existingFiles: files,
@@ -480,8 +462,7 @@ export function SkillFileTree({
         itemIds,
         paths,
       })
-      setUploadReviewItems(reviewItems)
-      setUploadReviewOpen(true)
+      uploadReviewHandle.openWithPayload(reviewItems)
     } catch (error) {
       toast.error(
         describeRequestError(
@@ -515,19 +496,20 @@ export function SkillFileTree({
         return [...mergedItems, ...nextUploadItems.filter((item) => !currentIds.has(item.id))]
       })
     }
-    setUploadFailuresOpen(false)
+    uploadFailuresHandle.close()
     cancelUploadRef.current = false
 
     let latestDetail = detail
     let lastUploadedPath = ''
     let successCount = 0
     let failedCount = 0
+    let cancelledCount = 0
 
     for (const [index, file] of uploadableItems.map((item) => item.file).entries()) {
       const item = nextUploadItems[index]
       if (!item) continue
       if (cancelUploadRef.current) {
-        failedCount += 1
+        cancelledCount += 1
         patchUploadItem(item.id, {
           error: tCommon(($) => $['operation.cancel']),
           progress: 100,
@@ -574,12 +556,14 @@ export function SkillFileTree({
         patchUploadItem(item.id, { progress: 100, status: 'uploaded' })
       } catch (error) {
         activeUploadRef.current = undefined
-        failedCount += 1
+        const isCancelled = isAbortError(error)
+        if (isCancelled) cancelledCount += 1
+        else failedCount += 1
 
         const errorCode = getSkillErrorCode(error)
         let failureKind: SkillUploadQueueItem['failureKind'] = 'network'
         // Transport failures and cancellation carry browser text, not a user-facing message.
-        let errorMessage = cancelUploadRef.current
+        let errorMessage = isCancelled
           ? tCommon(($) => $['operation.cancel'])
           : error instanceof ORPCError
             ? error.message
@@ -590,7 +574,7 @@ export function SkillFileTree({
           errorMessage = t(($) => $['skillManagement.detail.uploadLateConflict'])
           try {
             const refreshedDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
-            draftMutationCoordinator.latestDetail = refreshedDetail
+            draftMutationCoordinator.updateLatestDetail(refreshedDetail)
             latestDetail = refreshedDetail
             suggestedPath = createAvailableUploadPath(
               item.path,
@@ -623,6 +607,8 @@ export function SkillFileTree({
       return
     }
 
+    // The upload panel already marks the files the user cancelled.
+    if (cancelledCount > 0) return
     toast.success(t(($) => $['skillManagement.detail.uploadFileSuccess']))
   }
 
@@ -659,7 +645,7 @@ export function SkillFileTree({
     const item = uploadItems.find((uploadItem) => uploadItem.id === id)
     if (!item) return
     const resolvedPath = path ?? item.path
-    setUploadFailuresOpen(false)
+    uploadFailuresHandle.close()
     void startUpload(
       [
         {
@@ -688,21 +674,10 @@ export function SkillFileTree({
     if (decision === 'skip') {
       setUploadItems((currentItems) => currentItems.filter((uploadItem) => uploadItem.id !== id))
       if (uploadItems.filter((uploadItem) => uploadItem.status === 'failed').length === 1)
-        setUploadFailuresOpen(false)
+        uploadFailuresHandle.close()
       return
     }
     handleRetryUploadItem(id, decision === 'keep-both' ? item.suggestedPath : item.path)
-  }
-
-  const handleUploadDecision = (id: string, decision: SkillUploadDecision) => {
-    setUploadReviewItems((currentItems) =>
-      currentItems.map((item) => (item.id === id ? resolveUploadReviewItem(item, decision) : item)),
-    )
-  }
-
-  const handleConfirmUpload = () => {
-    setUploadReviewOpen(false)
-    void startUpload(uploadReviewItems)
   }
 
   const handleItemSelect = (node: FileTreeNode, event: MouseEvent<HTMLElement>) => {
@@ -793,6 +768,8 @@ export function SkillFileTree({
       let lastTargetPath = ''
       let latestDetail = detail
       const movedTargetPaths: string[] = []
+      // Save the open file's edits before its path changes; the save is queued ahead of the moves.
+      draftMutationCoordinator.flushPendingDraft()
       for (const sourcePath of movablePaths) {
         const targetPath = joinSkillPath(targetDirectory, getPathBaseName(sourcePath))
         if (sourcePath === targetPath) continue
@@ -918,7 +895,7 @@ export function SkillFileTree({
             if (hasRetriedConflict || getSkillErrorCode(error) !== 'skill_conflict') throw error
 
             latestDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
-            draftMutationCoordinator.latestDetail = latestDetail
+            draftMutationCoordinator.updateLatestDetail(latestDetail)
             hasRetriedConflict = true
           }
         }
@@ -1136,7 +1113,7 @@ export function SkillFileTree({
                 <button
                   type="button"
                   aria-label={t(($) => $['skillManagement.detail.expandSidebar'])}
-                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={() => onCollapsedChange(false)}
                 >
                   <span
@@ -1278,7 +1255,7 @@ export function SkillFileTree({
                   <button
                     type="button"
                     aria-label={t(($) => $['skillManagement.detail.collapseSidebar'])}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => {
                       if (collapsed) {
                         setSidebarFloating(false)
@@ -1473,7 +1450,9 @@ export function SkillFileTree({
                               })
                             }
                             onCut={handleCut}
-                            onDelete={setDeleteNode}
+                            onDelete={(nodeToDelete) =>
+                              deleteFileHandle.openWithPayload(nodeToDelete)
+                            }
                             onDropFiles={(filesToUpload, targetDirectory) => {
                               void handleUploadFiles(filesToUpload, targetDirectory)
                             }}
@@ -1548,45 +1527,78 @@ export function SkillFileTree({
                 items={uploadItems}
                 onCancel={handleCancelUpload}
                 onDismiss={() => setUploadItems([])}
-                onViewErrors={() => setUploadFailuresOpen(true)}
+                onViewErrors={() => uploadFailuresHandle.open(null)}
               />
             )}
           </ScrollArea>
-          <SkillUploadReviewDialog
-            items={uploadReviewItems}
-            open={uploadReviewOpen}
-            onDecision={handleUploadDecision}
-            onOpenChange={setUploadReviewOpen}
-            onUpload={handleConfirmUpload}
-          />
-          <SkillUploadFailuresDialog
-            items={uploadItems}
-            open={uploadFailuresOpen}
-            onDecision={handleFailedUploadDecision}
-            onDismiss={() => setUploadFailuresOpen(false)}
-            onRetry={handleRetryUpload}
-            onRetryItem={handleRetryUploadItem}
-          />
+          <Dialog handle={uploadReviewHandle}>
+            {({ payload }) =>
+              payload && (
+                <SkillUploadReviewDialogContent
+                  initialItems={payload}
+                  onUpload={(items) => {
+                    uploadReviewHandle.close()
+                    void startUpload(items)
+                  }}
+                />
+              )
+            }
+          </Dialog>
+          <Dialog handle={uploadFailuresHandle}>
+            <SkillUploadFailuresDialogContent
+              items={uploadItems}
+              onDecision={handleFailedUploadDecision}
+              onRetry={handleRetryUpload}
+              onRetryItem={handleRetryUploadItem}
+            />
+          </Dialog>
           <AlertDialog
-            open={!!deleteNode}
-            onOpenChange={(open) => !open && setDeleteNode(undefined)}
+            handle={deleteFileHandle}
+            onOpenChange={(open, details) => {
+              if (!open && fileMutation.isPending && details.reason !== 'imperative-action')
+                details.cancel()
+            }}
           >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t(($) => $['skillManagement.detail.deleteFileConfirm'])}
-                </AlertDialogTitle>
-                <AlertDialogDescription>{deleteNode?.path}</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancelButton disabled={fileMutation.isPending}>
-                  {tCommon(($) => $['operation.cancel'])}
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton loading={fileMutation.isPending} onClick={handleDelete}>
-                  {tCommon(($) => $['operation.delete'])}
-                </AlertDialogConfirmButton>
-              </AlertDialogFooter>
-            </AlertDialogContent>
+            {({ payload }) => (
+              <AlertDialogContent>
+                {payload && (
+                  <>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t(($) => $['skillManagement.detail.deleteFileConfirm'])}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>{payload.path}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancelButton disabled={fileMutation.isPending}>
+                        {tCommon(($) => $['operation.cancel'])}
+                      </AlertDialogCancelButton>
+                      <AlertDialogConfirmButton
+                        loading={fileMutation.isPending}
+                        onClick={() => {
+                          mutateFile(
+                            {
+                              operation: 'delete',
+                              path: payload.path,
+                            },
+                            {
+                              successMessage: t(
+                                ($) => $['skillManagement.detail.deleteFileSuccess'],
+                              ),
+                              onSuccess: () => {
+                                deleteFileHandle.close()
+                              },
+                            },
+                          )
+                        }}
+                      >
+                        {tCommon(($) => $['operation.delete'])}
+                      </AlertDialogConfirmButton>
+                    </AlertDialogFooter>
+                  </>
+                )}
+              </AlertDialogContent>
+            )}
           </AlertDialog>
           <div className="mx-3 border-t border-divider-subtle pt-2 pb-3">
             {referenceCount > 0 ? (

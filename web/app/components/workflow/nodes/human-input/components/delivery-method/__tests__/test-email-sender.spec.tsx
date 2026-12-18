@@ -53,7 +53,7 @@ const renderWithProviders = (ui: ReactNode) => {
       <EditorResourceScope
         resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
       >
-        <HooksStoreContext.Provider value={hooksStore}>{ui}</HooksStoreContext.Provider>
+        <HooksStoreContext value={hooksStore}>{ui}</HooksStoreContext>
       </EditorResourceScope>
     </QueryClientProvider>,
   )
@@ -251,7 +251,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.ok' }))
 
-    expect(handleOpenChange).toHaveBeenCalledWith(false)
+    expect(handleOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
   it('should start a fresh session after closing and reopening', async () => {
@@ -432,7 +432,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
 
-    expect(handleOpenChange).toHaveBeenCalledWith(false)
+    expect(handleOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(requests.filter((request) => request.method === 'POST')).toEqual([])
   })
 

@@ -1,22 +1,14 @@
 'use client'
 
-import type { ComponentPropsWithRef } from 'react'
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import type { CollapsibleProps } from '@langgenius/dify-ui/collapsible'
+import type { ComponentProps } from 'react'
 import type { ToolSettingTarget } from '../types'
 import type {
   AgentProviderTool,
   AgentToolAction,
 } from '@/features/agent-v2/agent-composer/form-state'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -24,29 +16,42 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AuthCategory, Authorized, usePluginAuth } from '@/app/components/plugins/plugin-auth'
+import Authorized from '@/app/components/plugins/plugin-auth/authorized'
 import AuthorizedInNode from '@/app/components/plugins/plugin-auth/authorized-in-node'
+import { usePluginAuth } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { marketplacePluginManifestQueryOptions } from '@/service/plugin-list-queries'
 import { useAgentOrchestrateReadOnly } from '../../read-only-context'
 import { ToolCallLimit } from './call-limit'
 
 function ProviderIcon({
   icon,
+  iconDark,
+  providerType,
   iconClassName,
 }: {
   icon?: AgentProviderTool['icon']
+  iconDark?: AgentProviderTool['iconDark']
+  providerType: AgentProviderTool['providerType']
   iconClassName: string
 }) {
-  if (icon) {
-    return <BlockIcon className="shrink-0" type={BlockEnum.Tool} toolIcon={icon} />
+  if (icon || iconDark) {
+    return (
+      <BlockIcon
+        className="shrink-0"
+        type={BlockEnum.Tool}
+        toolIcon={icon}
+        toolIconDark={iconDark}
+        toolProviderType={providerType}
+      />
+    )
   }
 
   return (
@@ -96,11 +101,11 @@ function UnauthorizedCredentialStatus({
     [credentials, onCredentialChange, tool.credentialType],
   )
   const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => (
+    (open: boolean, triggerProps: ComponentProps<'button'>) => (
       <Button
         {...triggerProps}
         variant="secondary"
-        size="small"
+        size="sm"
         className={cn('shrink-0', open && 'bg-components-button-secondary-bg-hover')}
       >
         {t(($) => $.notAuthorized, { ns: 'tools' })}
@@ -146,7 +151,7 @@ function UninstalledPluginStatus({
   if (installInfo) {
     return (
       <InstallPluginButton
-        size="small"
+        size="sm"
         uniqueIdentifier={installInfo}
         extraIdentifiers={extraIdentifiers}
         onSuccess={onInstall}
@@ -284,6 +289,11 @@ const ProviderToolActionItem = memo(
   },
 )
 
+export type RemoveProviderToolPayload = {
+  toolId: string
+  displayName: string
+}
+
 export const AgentProviderToolItem = memo(
   ({
     tool,
@@ -292,17 +302,17 @@ export const AgentProviderToolItem = memo(
     onOpenChange,
     onConfigureAction,
     onRemoveAction,
-    onRemoveProvider,
+    removeProviderDialog,
     onCredentialChange,
     onInstall,
   }: {
     tool: AgentProviderTool
     isInstalled?: boolean
     isExpanded: boolean
-    onOpenChange: (open: boolean) => void
+    onOpenChange: NonNullable<CollapsibleProps['onOpenChange']>
     onConfigureAction: (target: ToolSettingTarget) => void
     onRemoveAction: (actionId: string) => void
-    onRemoveProvider: () => void
+    removeProviderDialog?: AlertDialogHandle<RemoveProviderToolPayload>
     onInstall: () => void
     onCredentialChange: (
       credentialId?: string,
@@ -310,20 +320,15 @@ export const AgentProviderToolItem = memo(
     ) => void
   }) => {
     const { t } = useTranslation(['agentV2'])
-    const { t: tCommon } = useTranslation(['common'])
     const readOnly = useAgentOrchestrateReadOnly()
-    const [removeDialogOpen, setRemoveDialogOpen] = useState(false)
-    const removeConfirmedRef = useRef(false)
-    const theme = useResolvedTheme()
     const shouldFetchPluginManifest =
       isInstalled === false && !!tool.pluginId && !tool.pluginUniqueIdentifier
     const { data: pluginManifestData } = useQuery(
       marketplacePluginManifestQueryOptions(shouldFetchPluginManifest ? tool.pluginId! : ''),
     )
     const pluginManifest = pluginManifestData?.data.plugin
-    const configuredIcon = theme === 'dark' && tool.iconDark ? tool.iconDark : tool.icon
     const icon =
-      configuredIcon ??
+      tool.icon ??
       (pluginManifest && tool.pluginId ? getMarketplacePluginIconUrl(tool.pluginId) : undefined)
     const installInfo = tool.pluginUniqueIdentifier ?? pluginManifest?.latest_package_identifier
     const installIdentifiers = [tool.pluginId, tool.id].filter((identifier): identifier is string =>
@@ -339,7 +344,12 @@ export const AgentProviderToolItem = memo(
       >
         <div className="flex min-h-7 items-center gap-1 rounded-lg py-0.5 ps-1 pe-0.5">
           <CollapsibleTrigger className="group/collapsible flex min-h-0 w-full min-w-0 flex-1 touch-manipulation items-center justify-start gap-2 rounded-md pe-1 text-start system-sm-medium text-text-secondary select-none">
-            <ProviderIcon icon={icon} iconClassName={tool.iconClassName} />
+            <ProviderIcon
+              providerType={tool.providerType}
+              icon={icon}
+              iconDark={tool.iconDark}
+              iconClassName={tool.iconClassName}
+            />
             <span className="flex min-w-0 items-center">
               <span
                 title={displayName}
@@ -355,49 +365,19 @@ export const AgentProviderToolItem = memo(
               />
             </span>
           </CollapsibleTrigger>
-          {!readOnly && (
-            <AlertDialog
-              open={removeDialogOpen}
-              onOpenChange={setRemoveDialogOpen}
-              onOpenChangeComplete={(open) => {
-                if (!open && removeConfirmedRef.current) {
-                  removeConfirmedRef.current = false
-                  onRemoveProvider()
-                }
-              }}
-            >
-              <AlertDialogTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => $['agentDetail.configure.tools.removeProvider'])}
-                    tone="destructive"
-                  >
-                    <span aria-hidden className="i-ri-delete-bin-line size-4" />
-                  </IconButton>
-                }
-              />
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    {t(($) => $['agentDetail.configure.tools.removeProvider'])}
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>{displayName}</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancelButton>
-                    {tCommon(($) => $['operation.cancel'])}
-                  </AlertDialogCancelButton>
-                  <AlertDialogConfirmButton
-                    onClick={() => {
-                      removeConfirmedRef.current = true
-                      setRemoveDialogOpen(false)
-                    }}
-                  >
-                    {tCommon(($) => $['operation.remove'])}
-                  </AlertDialogConfirmButton>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+          {!readOnly && removeProviderDialog && (
+            <AlertDialogTrigger
+              handle={removeProviderDialog}
+              payload={{ toolId: tool.id, displayName }}
+              render={
+                <IconButton
+                  aria-label={t(($) => $['agentDetail.configure.tools.removeProvider'])}
+                  tone="destructive"
+                >
+                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                </IconButton>
+              }
+            />
           )}
           {isInstalled === false && (
             <div className="shrink-0">

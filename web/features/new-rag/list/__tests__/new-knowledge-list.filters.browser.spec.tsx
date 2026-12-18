@@ -105,6 +105,7 @@ describe('NewKnowledgeList filters', () => {
       expect(lastSearchParams(onUrlUpdate)?.get('query')).toBe('customer support')
     })
 
+    // spec: knowledge-spaces/filters-are-restored-from-the-address
     it('restores filters from the URL into the collection request', async () => {
       await setup({ searchParams: '?tag_ids=tag-1%3Btag-2&creator_ids=account-2' })
 
@@ -118,6 +119,7 @@ describe('NewKnowledgeList filters', () => {
         .toBeInTheDocument()
     })
 
+    // spec: knowledge-spaces/search-has-no-match
     it('shows the no-results state for a restored search and clears it', async () => {
       fake.console.knowledgeFs.spaces.get.mockImplementation(async (input) =>
         input?.query?.query ? spacesPage() : spacesPage([space('space-1', 'Support knowledge')]),
@@ -166,6 +168,7 @@ describe('NewKnowledgeList filters', () => {
       await vi.waitFor(() => expect(lastSearchParams(onUrlUpdate)?.has('creator_ids')).toBe(false))
     })
 
+    // spec: knowledge-spaces/filter-values-above-the-limits
     it('caps creator filters at the API contract limit', async () => {
       const user = userEvent
       const accounts = Array.from({ length: 101 }, (_, index) => ({

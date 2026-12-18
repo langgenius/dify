@@ -1,7 +1,6 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { LexicalEditor } from 'lexical'
 import type { ComponentProps } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -22,26 +21,43 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { TestLexicalComposer } from '@/test/lexical'
 import { AgentOutputBlockNode } from '../plugins/agent-output-block/node'
-import { ContextBlockNode } from '../plugins/context-block'
-import { CurrentBlockNode } from '../plugins/current-block'
+import { ContextBlockNode } from '../plugins/context-block/node'
+import { CurrentBlockNode } from '../plugins/current-block/node'
 import { CustomTextNode } from '../plugins/custom-text/node'
-import { ErrorMessageBlockNode } from '../plugins/error-message-block'
-import { HistoryBlockNode } from '../plugins/history-block'
-import { HITLInputNode } from '../plugins/hitl-input-block'
-import { LastRunBlockNode } from '../plugins/last-run-block'
-import { QueryBlockNode } from '../plugins/query-block'
-import { RequestURLBlockNode } from '../plugins/request-url-block'
+import { ErrorMessageBlockNode } from '../plugins/error-message-block/node'
+import { HistoryBlockNode } from '../plugins/history-block/node'
+import { HITLInputNode } from '../plugins/hitl-input-block/node'
+import { LastRunBlockNode } from '../plugins/last-run-block/node'
+import { QueryBlockNode } from '../plugins/query-block/node'
+import { RequestURLBlockNode } from '../plugins/request-url-block/node'
 import { RosterReferenceBlockNode } from '../plugins/roster-reference-block/node'
 import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../plugins/update-block'
 import { VariableValueBlockNode } from '../plugins/variable-value-block/node'
-import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block'
+import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block/node'
 import PromptEditorContent from '../prompt-editor-content'
 import { textToEditorState } from '../utils'
 
-type Captures = {
-  editor: LexicalEditor | null
-  eventEmitter: EventEmitter<EventEmitterValue> | null
+function createCaptures() {
+  let editor: LexicalEditor | null = null
+  let eventEmitter: EventEmitter<EventEmitterValue> | null = null
+
+  return {
+    get editor() {
+      return editor
+    },
+    get eventEmitter() {
+      return eventEmitter
+    },
+    setEditor(value: LexicalEditor) {
+      editor = value
+    },
+    setEventEmitter(value: EventEmitter<EventEmitterValue> | null) {
+      eventEmitter = value
+    },
+  }
 }
+
+type Captures = ReturnType<typeof createCaptures>
 
 const mockDOMRect = {
   x: 100,
@@ -79,11 +95,11 @@ const CaptureEditorAndEmitter = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
-    captures.editor = editor
+    captures.setEditor(editor)
   }, [captures, editor])
 
   useEffect(() => {
-    captures.eventEmitter = eventEmitter
+    captures.setEventEmitter(eventEmitter)
   }, [captures, eventEmitter])
 
   return null
@@ -157,7 +173,7 @@ describe('PromptEditorContent', () => {
   // The extracted content shell should run with the real Lexical stack and forward editor commands through its composed plugins.
   describe('Rendering', () => {
     it('should render with real dependencies and forward update/focus/blur events', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const onEditorChange = vi.fn()
       const onFocus = vi.fn()
       const onBlur = vi.fn()
@@ -212,7 +228,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render adjacent agent output tokens as inline output blocks', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const initialText =
         '[§output:ccc:ccc§][§output:output_3ggg:output_3ggg§][§output:ggg:ggg§][§output:output_3fdfdf:output_3fdfdf§]'
 
@@ -252,7 +268,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render file-name output tokens with the declared output type', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
 
       render(
         <PromptEditorContentHarness
@@ -275,7 +291,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should update rendered output block type when declared output config changes', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const outputBlock = {
         show: true,
         outputs: [{ name: 'summary', type: 'string' as const }],
@@ -318,7 +334,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should preserve committed output name selection state when refreshing output block props', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const initialOnChange = vi.fn()
       const nextOnChange = vi.fn()
       const nextOutputs = [{ name: 'summary', type: 'string' as const }]
@@ -356,7 +372,6 @@ describe('PromptEditorContent', () => {
                   true,
                   nextOutputs,
                   initialOnChange,
-                  undefined,
                   false,
                   true,
                 )
@@ -415,7 +430,7 @@ describe('PromptEditorContent', () => {
 
     it('should render optional blocks and open shortcut popups with the real editor runtime', async () => {
       const user = userEvent.setup()
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const onEditorChange = vi.fn()
       const insertCommand = createCommand<string[]>('prompt-editor-shortcut-insert')
       const insertSpy = vi.fn()
@@ -498,7 +513,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render roster references as inline token pills when enabled', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
 
       const { container } = render(
         <PromptEditorContentHarness

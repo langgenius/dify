@@ -158,7 +158,7 @@ export function CommentInput({
                   onSubmit={onSubmit}
                   placeholder={addLabel}
                   // Focused as it mounts, so typing right after placing it is kept.
-                  autoFocus={!disabled}
+                  focusOnMount={!disabled}
                   disabled={disabled}
                   loading={submitting}
                 />

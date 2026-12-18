@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Açıklama gerekli",
   "auth.appUser.enterDescription": "Bir bağlantı açıklaması girin.",
   "auth.appUser.oauth": "OAuth ile yetkilendir",
-  "auth.appUser.oauthClientDescription": "Son kullanıcı yetkilendirmesi için ayrı bir istemci kullanılır.",
   "auth.appUser.oauthDescription": "Uygulama kullanıcıları kendi hesaplarını bağlar.",
   "auth.appUser.selectMethod": "En az bir yöntem seçin.",
   "auth.appUser.setupClient": "Bir OAuth istemcisi kurun.",

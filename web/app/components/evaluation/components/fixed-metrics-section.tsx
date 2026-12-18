@@ -34,6 +34,8 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
     resource.evaluationFramework,
     resourceType === 'agents',
   )
+  const datasetMetrics = datasetMetricsData?.metrics
+  const agentDefaultMetrics = agentMetricsData?.default_metrics
   const builtinMetricMap = useMemo(
     () =>
       new Map(
@@ -44,24 +46,24 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
     [resource.metrics],
   )
   // Agent node titles are the agent's name, which can change after the config is saved.
-  useSyncNodeTitles(resourceType, resourceId, agentMetricsData?.default_metrics)
+  useSyncNodeTitles(resourceType, resourceId, agentDefaultMetrics)
   const agentNodeInfoMap = useMemo(
-    () => getDefaultMetricNodeInfoMap(agentMetricsData?.default_metrics ?? []),
-    [agentMetricsData?.default_metrics],
+    () => getDefaultMetricNodeInfoMap(agentDefaultMetrics ?? []),
+    [agentDefaultMetrics],
   )
   const availableBuiltinMetrics = useMemo(() => {
     const options = new Map<string, MetricOption>()
 
     if (resourceType === 'datasets') {
-      const responseMetrics = Array.isArray(datasetMetricsData?.metrics)
-        ? datasetMetricsData.metrics
-        : Object.values(datasetMetricsData?.metrics ?? {}).flat()
+      const responseMetrics = Array.isArray(datasetMetrics)
+        ? datasetMetrics
+        : Object.values(datasetMetrics ?? {}).flat()
       responseMetrics.forEach((metricId) => {
         if (isBuiltinMetricSupportedByFramework(metricId, resource.evaluationFramework))
           options.set(metricId, buildMetricOption(metricId))
       })
     } else {
-      agentMetricsData?.default_metrics.forEach((metric) => {
+      agentDefaultMetrics?.forEach((metric) => {
         if (
           isBuiltinMetricSupportedByFramework(metric.metric, resource.evaluationFramework) &&
           agentNodeInfoMap[metric.metric]?.some(
@@ -87,8 +89,8 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
   }, [
     resourceType,
     resource.evaluationFramework,
-    datasetMetricsData?.metrics,
-    agentMetricsData?.default_metrics,
+    datasetMetrics,
+    agentDefaultMetrics,
     agentNodeInfoMap,
     builtinMetricMap,
     resourceId,
@@ -122,7 +124,6 @@ const FixedMetricsSection = ({ resourceType, resourceId }: FixedMetricsSectionPr
       <InlineSectionHeader
         title={t(($) => $['metrics.title'])}
         tooltip={t(($) => $['metrics.description'])}
-        docPath="/use-dify/evaluate/metrics"
       />
       <div className="mt-1 space-y-1">
         <UnsupportedMetricsWarning resourceType={resourceType} resourceId={resourceId} />

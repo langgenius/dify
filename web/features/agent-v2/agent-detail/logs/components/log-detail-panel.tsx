@@ -4,10 +4,10 @@ import type {
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnFeedback } from '@/app/components/base/chat/types'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
+import { DrawerClose, DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import Chat from '@/app/components/base/chat/chat'
@@ -23,11 +23,9 @@ import { getErrorMessage } from '@/utils/error-message'
 export function AgentLogDetailPanel({
   agentId,
   log,
-  onClose,
 }: {
   agentId: string
-  log?: AgentLogConversationItemResponse
-  onClose: () => void
+  log: AgentLogConversationItemResponse
 }) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const { t: tAgentV2 } = useTranslation(['agentV2', 'agentRoster'])
@@ -39,34 +37,30 @@ export function AgentLogDetailPanel({
   )
   const messagesQuery = useQuery(
     consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.queryOptions({
-      input: log
-        ? {
-            params: {
-              agent_id: agentId,
-              conversation_id: log.conversation_id,
-            },
-            query: {
-              limit: 100,
-              page: 1,
-              sort_by: 'created_at',
-              sort_order: 'asc',
-              ...(log.source ? { sources: [log.source.id] } : {}),
-            },
-          }
-        : skipToken,
+      input: {
+        params: {
+          agent_id: agentId,
+          conversation_id: log.conversation_id,
+        },
+        query: {
+          limit: 100,
+          page: 1,
+          sort_by: 'created_at',
+          sort_order: 'asc',
+          ...(log.source ? { sources: [log.source.id] } : {}),
+        },
+      },
     }),
   )
-  const chatList = log
-    ? formatAgentLogMessages({
-        conversationId: log.conversation_id,
-        formatLogTime: (value) =>
-          formatTime(
-            value,
-            tAgentV2(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
-          ),
-        messages: messagesQuery.data?.data ?? [],
-      })
-    : []
+  const chatList = formatAgentLogMessages({
+    conversationId: log.conversation_id,
+    formatLogTime: (value) =>
+      formatTime(
+        value,
+        tAgentV2(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
+      ),
+    messages: messagesQuery.data?.data ?? [],
+  })
   const handleFeedback: OnFeedback = async (messageId, feedback) => {
     try {
       await feedbackMutation.mutateAsync({
@@ -90,34 +84,30 @@ export function AgentLogDetailPanel({
       <div className="flex shrink-0 items-center gap-2 rounded-t-xl bg-components-panel-bg ps-4 pe-3 pt-3 pb-2">
         <div className="min-w-0 shrink-0">
           <div className="mb-0.5 system-xs-semibold-uppercase text-text-primary">
-            {log?.source?.type === 'workflow'
+            {log.source?.type === 'workflow'
               ? tAgentV2(($) => $['agentDetail.logs.executionId'])
               : t(($) => $['detail.conversationId'], { ns: 'appLog' })}
           </div>
           <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
-            {log && (
-              <>
-                <Tooltip>
-                  <TooltipTrigger render={<div className="truncate">{log.conversation_id}</div>} />
-                  <TooltipContent>{log.conversation_id}</TooltipContent>
-                </Tooltip>
-                <CopyIcon content={log.conversation_id} />
-              </>
-            )}
+            <Tooltip>
+              <TooltipTrigger render={<div className="truncate">{log.conversation_id}</div>} />
+              <TooltipContent>{log.conversation_id}</TooltipContent>
+            </Tooltip>
+            <CopyIcon content={log.conversation_id} />
           </div>
         </div>
         <div className="flex min-w-0 grow flex-wrap items-center justify-end gap-y-1">
           <DrawerTitle className="min-w-0 truncate system-sm-medium text-text-secondary">
-            {log?.title || log?.conversation_id || tAgentV2(($) => $['agentDetail.logs.title'])}
+            {log.title || log.conversation_id || tAgentV2(($) => $['agentDetail.logs.title'])}
           </DrawerTitle>
         </div>
-        <IconButton
-          size="lg"
-          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          onClick={onClose}
-        >
-          <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
-        </IconButton>
+        <DrawerClose
+          render={
+            <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+              <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
+            </IconButton>
+          }
+        />
       </div>
       <div className="shrink-0 px-1 pt-1">
         <div className="rounded-t-xl bg-background-section-burn p-3 pb-2" />
@@ -139,8 +129,9 @@ export function AgentLogDetailPanel({
             <Chat
               config={
                 {
+                  show_thoughts: { enabled: true },
                   supportAnnotation: true,
-                  supportFeedback: log?.source?.type === 'webapp',
+                  supportFeedback: log.source?.type === 'webapp',
                 } as ChatConfig
               }
               chatList={chatList}
@@ -148,7 +139,7 @@ export function AgentLogDetailPanel({
                 <dl>
                   <ExternalTraceRow
                     source={
-                      log?.source?.type === 'workflow'
+                      log.source?.type === 'workflow'
                         ? { kind: 'node', appId: log.source.app_id, nodeExecutionId: item.id }
                         : { kind: 'agent', agentId, messageId: item.id }
                     }

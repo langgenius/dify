@@ -1,12 +1,14 @@
 'use client'
 
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { AgentBuildDraftChangeSummary } from './build-draft-changes-context'
+import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentBuildGridTexture } from '../build-grid-texture'
-import { AgentConfigureClearSessionConfirmDialog } from '../confirm-clear-session-dialog'
+import { ClearSessionConfirmDialogContent } from '../confirm-clear-session-dialog'
 import { AgentBuildDraftChangesPanel } from './build-draft-changes-panel'
 
 type AgentBuildDraftBarProps = {
@@ -33,6 +35,7 @@ export function AgentBuildDraftBar({
   const [open, setOpen] = useState(false)
   const [panelWidth, setPanelWidth] = useState<number>()
   const collapsedBarRef = useRef<HTMLDivElement>(null)
+  const discardDialogActionsRef = useRef<AlertDialogActions>(null)
   const changesPanelId = useId()
   const isActionPending = isApplying || isDiscarding
   const applyDisabled = disabled || isDiscarding
@@ -89,26 +92,34 @@ export function AgentBuildDraftBar({
             type="button"
             aria-controls={changesPanelId}
             aria-expanded={open}
-            className="flex min-w-0 items-center gap-0.5 rounded-sm text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex min-w-0 items-center gap-0.5 rounded-sm text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => handleOpenChange(true)}
           >
             <span className="min-w-0 truncate system-xs-regular">{changesLabel}</span>
             <span aria-hidden className="i-ri-arrow-right-s-line size-4 shrink-0" />
           </button>
         </div>
-        <AgentConfigureClearSessionConfirmDialog
-          confirmDisabled={isDiscarding}
-          onConfirm={onDiscard}
-        >
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={discardDisabled}
-            className="relative z-1 h-8 shrink-0 rounded-lg px-3"
-          >
-            {t(($) => $['agentDetail.configure.buildDraft.discard'])}
-          </Button>
-        </AgentConfigureClearSessionConfirmDialog>
+        <AlertDialog actionsRef={discardDialogActionsRef}>
+          <AlertDialogTrigger
+            render={
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={discardDisabled}
+                className="relative z-1 h-8 shrink-0 rounded-lg px-3"
+              >
+                {t(($) => $['agentDetail.configure.buildDraft.discard'])}
+              </Button>
+            }
+          />
+          <ClearSessionConfirmDialogContent
+            confirmDisabled={isDiscarding}
+            onConfirm={() => {
+              onDiscard()
+              discardDialogActionsRef.current?.close()
+            }}
+          />
+        </AlertDialog>
         <Button
           type="button"
           variant="primary"

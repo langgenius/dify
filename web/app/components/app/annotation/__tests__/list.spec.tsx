@@ -1,7 +1,7 @@
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { List } from '../list'
 
@@ -70,7 +70,7 @@ describe('List', () => {
     const onEdited = vi.fn()
     const onSelectedIdsChange = vi.fn()
     function ControlledList() {
-      const [selectedIds, setSelectedIds] = React.useState<string[]>([])
+      const [selectedIds, setSelectedIds] = useState<string[]>([])
       return (
         <List
           appId="app-1"

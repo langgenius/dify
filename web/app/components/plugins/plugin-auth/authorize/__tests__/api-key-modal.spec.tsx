@@ -102,7 +102,7 @@ it('prevents duplicate submission and dismissal while creation is pending, then 
 
   request.resolve({ credentialId: 'new-api-key' })
   await waitFor(() => expect(onCreated).toHaveBeenCalledExactlyOnceWith('new-api-key'))
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
   expect(onClose).toHaveBeenCalledOnce()
 })
 
@@ -120,7 +120,7 @@ it('keeps the credentials popover open while editing inside its nested modal', a
           if (!next) onPopoverClose()
         }}
       >
-        <PopoverTrigger render={<button>Credentials</button>} />
+        <PopoverTrigger render={<button type="button">Credentials</button>} />
         <PopoverContent>
           <ApiKeyModal
             pluginPayload={payload}

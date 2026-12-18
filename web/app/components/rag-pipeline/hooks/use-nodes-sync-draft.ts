@@ -1,4 +1,4 @@
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
+import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store/store'
 import { safe } from '@orpc/client'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -9,7 +9,7 @@ import {
   useNodesReadOnly,
   useNodesReadOnlyByCanEdit,
 } from '@/app/components/workflow/hooks/use-workflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient } from '@/service/console'

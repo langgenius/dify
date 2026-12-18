@@ -11,6 +11,10 @@ const isSuccessResult = (data: unknown) =>
 // Model selectors list models by type, with their providers' status.
 const modelTypeLists = 'workspaces.current.models.modelTypes'
 
+// Tool pickers and the tools page list custom and workflow tools from the `tools` catalogs.
+const customToolCatalog = 'workspaces.current.tools.api'
+const workflowToolCatalog = 'workspaces.current.tools.workflow'
+
 // Plugin lists show each plugin's endpoint counts.
 const endpointCountReaders = [
   'workspaces.current.plugin.list.get',
@@ -84,6 +88,13 @@ export function workspacePluginPolicies(
       },
     },
     toolProvider: {
+      api: {
+        add: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+      },
+      workflow: {
+        create: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+        update: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+      },
       // The MCP list opens the created or edited provider by its id, so writes wait for the
       // catalogs that list it. Edits and deletes report a refused write as `result: 'error'`.
       mcp: {

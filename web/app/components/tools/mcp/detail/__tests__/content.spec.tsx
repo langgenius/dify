@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react'
 import type { openOAuthPopup } from '@/hooks/use-oauth'
 import type { consoleClient } from '@/service/console'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { Drawer } from '@langgenius/dify-ui/drawer'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -70,16 +71,18 @@ const setup = ({
   const onDelete = vi.fn()
   const onHide = vi.fn()
   const view = render(
-    <MCPDetailContent
-      detail={createMcpProviderFixture()}
-      isTriggerAuthorize={false}
-      onUpdate={onUpdate}
-      onFirstCreate={onFirstCreate}
-      onEdit={onEdit}
-      onDelete={onDelete}
-      onHide={onHide}
-      {...props}
-    />,
+    <Drawer>
+      <MCPDetailContent
+        detail={createMcpProviderFixture()}
+        isTriggerAuthorize={false}
+        onUpdate={onUpdate}
+        onFirstCreate={onFirstCreate}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onHide={onHide}
+        {...props}
+      />
+    </Drawer>,
     { wrapper },
   )
   return {
@@ -105,6 +108,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP detail tools', () => {
+  it('uses the tool artwork for a broken logo while preserving a chosen emoji', () => {
+    const { container, unmount } = setup({
+      props: { detail: createMcpProviderFixture({ icon: '/missing.svg' }) },
+    })
+    fireEvent.error(container.querySelector('img')!)
+    expect(container.querySelector('[data-category="tool"]')).toBeVisible()
+    unmount()
+    setup({
+      props: {
+        detail: createMcpProviderFixture({ icon: { content: '🚀', background: '#123456' } }),
+      },
+    })
+    expect(screen.getByText('🚀')).toHaveStyle({ background: '#123456' })
+  })
+
   it('loads the server tools through the real query and renders their names and descriptions', async () => {
     const pending = createDeferred<ReturnType<typeof toolsResponse>>()
     getTools.mockReturnValueOnce(pending.promise)

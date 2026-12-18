@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnSend } from '@/app/components/base/chat/types'
@@ -15,25 +14,24 @@ import {
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { appChatMessagesSender } from '@/service/console-chat-messages'
-import {
-  fetchConversationMessages,
-  fetchSuggestedQuestions,
-  stopChatMessageResponding,
-} from '@/service/debug'
+import { fetchConversationMessages, fetchSuggestedQuestions } from '@/service/debug'
 import { getAvatarInitial } from '@/utils/avatar'
 import { matchesProviderReference } from '@/utils/provider-reference'
-import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../hooks'
+import {
+  useConfigFromDebugContext,
+  useDebugEventSubscription,
+  useFormattingChangedSubscription,
+} from '../hooks'
 import { APP_CHAT_WITH_MULTIPLE_MODEL, APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 
 type ChatItemProps = {
   modelAndParameter: ModelAndParameter
 }
-const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
+const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
   const { onOpenLog } = useDebugWithMultipleModelContext()
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -83,7 +81,10 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
       inputsForm,
     },
     [],
-    (taskId) => stopChatMessageResponding(appId, taskId),
+    (taskId) =>
+      consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post({
+        params: { app_id: appId, task_id: taskId },
+      }),
   )
   useFormattingChangedSubscription(chatList)
 
@@ -139,9 +140,12 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
     ],
   )
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) doSend(v.payload.message, v.payload.files)
+  useDebugEventSubscription((v) => {
+    if (typeof v === 'string') return
+    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) {
+      const { message, files } = v.payload as { message: string; files?: Parameters<OnSend>[1] }
+      void doSend(message, files)
+    }
     if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL_RESTART) handleRestart()
   })
 

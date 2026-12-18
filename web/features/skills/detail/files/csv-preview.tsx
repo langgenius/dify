@@ -20,7 +20,7 @@ export function SkillCsvPreview({ rows }: { rows: string[][] }) {
       <div className="flex h-6 shrink-0 items-center">
         <button
           type="button"
-          className="flex h-6 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex h-6 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span aria-hidden className="i-ri-table-line size-3.5" />
           workspace

@@ -1,11 +1,12 @@
 import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/types.gen'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
-import { ContactImSyncDetailsDialog } from '../sync-details-dialog'
+import { ContactImSyncDetailsDialogContent } from '../sync-details-dialog'
 import { loadContactImSyncReport } from '../sync-report'
 import { useContactImSyncResultUrlState, useContactImSyncRunUrlState } from '../sync-run-url-state'
 import { defaultResponse, json, syncRun } from './fixtures/http'
@@ -44,7 +45,9 @@ const renderDetails = (runId = 'run-1', searchParams = '') =>
   render(
     <QueryClientProvider client={newClient()}>
       <NuqsTestingAdapter hasMemory searchParams={searchParams}>
-        <ContactImSyncDetailsDialog open runId={runId} onOpenChange={() => {}} />
+        <Dialog open>
+          <ContactImSyncDetailsDialogContent runId={runId} />
+        </Dialog>
       </NuqsTestingAdapter>
     </QueryClientProvider>,
   )
@@ -81,7 +84,9 @@ it('renders localized removal reasons with decorative avatars and the generated 
   render(
     <QueryClientProvider client={newClient()}>
       <NuqsTestingAdapter searchParams="?sync_result=removed">
-        <ContactImSyncDetailsDialog open runId="run-1" onOpenChange={() => {}} />
+        <Dialog open>
+          <ContactImSyncDetailsDialogContent runId="run-1" />
+        </Dialog>
       </NuqsTestingAdapter>
     </QueryClientProvider>,
   )
@@ -108,7 +113,9 @@ it('retains a focused load-more action after the final page', async () => {
   render(
     <QueryClientProvider client={newClient()}>
       <NuqsTestingAdapter>
-        <ContactImSyncDetailsDialog open runId="run-1" onOpenChange={() => {}} />
+        <Dialog open>
+          <ContactImSyncDetailsDialogContent runId="run-1" />
+        </Dialog>
       </NuqsTestingAdapter>
     </QueryClientProvider>,
   )
@@ -314,7 +321,6 @@ it('exports pages of 100 without reloading latest before and after every page', 
       const params = new URL(request.url).searchParams
       const page = Number(params.get('page'))
       const result = params.get('result')
-      expect(params.get('limit')).toBe('100')
       return json({
         data:
           result === 'added'
@@ -333,7 +339,11 @@ it('exports pages of 100 without reloading latest before and after every page', 
   expect(result.items).toHaveLength(101)
   const requests = network.handle.mock.calls.map(([request]) => request)
   expect(requests.filter((request) => request.url.endsWith('/latest'))).toHaveLength(2)
-  expect(requests.filter((request) => request.url.includes('/latest/results'))).toHaveLength(6)
+  const resultRequests = requests.filter((request) => request.url.includes('/latest/results'))
+  expect(resultRequests).toHaveLength(6)
+  expect(resultRequests.map((request) => new URL(request.url).searchParams.get('limit'))).toEqual(
+    Array.from({ length: 6 }, () => '100'),
+  )
 })
 
 it('downloads the selected latest report with contact and platform columns kept distinct and formulae escaped', async () => {
@@ -547,7 +557,9 @@ it.each(['queued', 'running'] as const)(
     render(
       <QueryClientProvider client={client}>
         <NuqsTestingAdapter>
-          <ContactImSyncDetailsDialog open runId="run-1" onOpenChange={() => {}} />
+          <Dialog open>
+            <ContactImSyncDetailsDialogContent runId="run-1" />
+          </Dialog>
         </NuqsTestingAdapter>
       </QueryClientProvider>,
     )

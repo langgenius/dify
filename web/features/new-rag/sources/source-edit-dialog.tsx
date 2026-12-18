@@ -13,8 +13,8 @@ import type { SourceEditValues } from './source-list-model'
 import type { CrawlPreviewPage, Source, SourceSyncPolicy } from './source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -67,7 +67,7 @@ type ConnectedSourceDraft =
   | NewKnowledgeOnlineDriveSourceDraft
 
 function sourceWebsiteParameters(source: Source): DatasourceParameters {
-  const parameters = { ...(datasourceParameterRecord(source.metadata.parameters) ?? {}) }
+  const parameters = { ...datasourceParameterRecord(source.metadata.parameters) }
   if (parameters.url === undefined) {
     const normalizedUrl = normalizeWebsiteSourceUrl(source.uri)
     if (normalizedUrl) parameters.url = normalizedUrl.toString()
@@ -131,43 +131,39 @@ function connectedDraftFromSource(source: Source): ConnectedSourceDraft | undefi
   }
 }
 
-export function SourceEditDialog({
+export function SourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
-  open,
   pending,
   source,
 }: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
-  open: boolean
   pending: boolean
   source: Source
 }) {
   const connectedDraft = connectedDraftFromSource(source)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
-        <SourceEditDialogContent
-          connectedDraft={connectedDraft}
-          controlSpaceId={controlSpaceId}
-          onEdit={onEdit}
-          onOpenChange={onOpenChange}
-          pending={pending}
-          source={source}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
+      <SourceEditSession
+        connectedDraft={connectedDraft}
+        controlSpaceId={controlSpaceId}
+        onClose={onClose}
+        onEdit={onEdit}
+        pending={pending}
+        source={source}
+      />
+    </DialogContent>
   )
 }
 
-function SourceEditDialogContent(props: {
+function SourceEditSession(props: {
   connectedDraft?: ConnectedSourceDraft
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -180,15 +176,15 @@ function SourceEditDialogContent(props: {
 function ConnectedSourceEditDialogContent({
   controlSpaceId,
   initialDraft,
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
   controlSpaceId: string
   initialDraft: ConnectedSourceDraft
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -301,7 +297,7 @@ function ConnectedSourceEditDialogContent({
           : { items: submission.selection, kind: 'online_drive' },
       syncPolicy,
     })
-    if (accepted) onOpenChange(false)
+    if (accepted) onClose()
     return accepted
   }
 
@@ -355,16 +351,16 @@ function ConnectedSourceEditDialogContent({
             initialDraft={initialDraft}
             previewBinding={previewBinding}
             providerOption={installedProviderOption}
-            onCancel={() => onOpenChange(false)}
+            onCancel={onClose}
             onSubmit={submitEdit}
           />
         )}
       </DialogBody>
       {(loading || unavailable) && (
         <DialogFooter>
-          <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+          <DialogClose render={<Button disabled={pending} type="button" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       )}
     </>
@@ -372,13 +368,13 @@ function ConnectedSourceEditDialogContent({
 }
 
 function BasicSourceEditDialogContent({
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -405,10 +401,10 @@ function BasicSourceEditDialogContent({
       await onEdit({
         expectedVersion: initialSource.version,
         name,
-        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours as number),
+        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
-      onOpenChange(false)
+      onClose()
   }
 
   return (
@@ -457,9 +453,9 @@ function BasicSourceEditDialogContent({
         />
       </DialogBody>
       <DialogFooter>
-        <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+        <DialogClose render={<Button disabled={pending} type="button" />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!nextName.trim() || !customIntervalValid}
           loading={pending}
@@ -482,14 +478,14 @@ function cancelPreviewJob(jobId: string | undefined) {
 
 function WebsiteSourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -731,10 +727,10 @@ function WebsiteSourceEditDialogContent({
               ...(normalizedUrl ? { uri: normalizedUrl.toString() } : {}),
             }
           : {}),
-        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours as number),
+        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
-      onOpenChange(false)
+      onClose()
   }
 
   const sourceNameField = (
@@ -884,9 +880,9 @@ function WebsiteSourceEditDialogContent({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+          <DialogClose render={<Button disabled={pending} type="button" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
           <Button
             disabled={
               !nextName.trim() ||

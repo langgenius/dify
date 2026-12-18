@@ -25,6 +25,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -38,10 +39,11 @@ import { useAtomValue } from 'jotai'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getInputVars } from '@/app/components/base/prompt-editor/constants'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { isENV } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { isENV } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import { VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -365,12 +367,13 @@ const MessageTemplateSession = ({
                 <SelectLabel className="mb-1 block system-xs-medium text-text-secondary">
                   {t(($) => $['nodes.humanInputV2.template.testChannel'], { ns: 'workflow' })}
                 </SelectLabel>
-                <SelectTrigger className="w-full">
+                <SelectTrigger>
                   <SelectValue
                     placeholder={t(($) => $['nodes.humanInputV2.template.notConfigured'], {
                       ns: 'workflow',
                     })}
                   />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {configured.channels.map((value) => (
@@ -393,7 +396,7 @@ const MessageTemplateSession = ({
               {configured.isError && (
                 <div role="alert" className="mt-1 system-xs-regular text-text-destructive">
                   {t(($) => $['imPlatform.loadError.title'], { ns: 'contacts' })}
-                  <Button size="small" onClick={() => void configured.refetch()}>
+                  <Button size="sm" onClick={() => void configured.refetch()}>
                     {t(($) => $['operation.retry'], { ns: 'common' })}
                   </Button>
                 </div>
@@ -428,20 +431,30 @@ const MessageTemplateSession = ({
                       resetTestResult()
                     }}
                   />
+                ) : variable.type === VarType.secret ? (
+                  <SecretInput
+                    id={`${nodeId}-test-${variable.key}`}
+                    value={testInputs[variable.key] ?? ''}
+                    disabled={pending}
+                    aria-invalid={testInputError?.key === variable.key}
+                    aria-describedby={
+                      testInputError?.key === variable.key
+                        ? `${nodeId}-test-${variable.key}-error`
+                        : undefined
+                    }
+                    onValueChange={(value) => {
+                      setTestInputs((current) => ({ ...current, [variable.key]: value }))
+                      resetTestResult()
+                    }}
+                  />
                 ) : (
                   <Input
                     id={`${nodeId}-test-${variable.key}`}
-                    type={
-                      variable.type === VarType.number
-                        ? 'number'
-                        : variable.type === VarType.secret
-                          ? 'password'
-                          : 'text'
-                    }
+                    type={variable.type === VarType.number ? 'number' : 'text'}
                     step="any"
                     value={testInputs[variable.key] ?? ''}
                     disabled={pending}
-                    autoComplete={variable.type === VarType.secret ? 'new-password' : 'off'}
+                    autoComplete="off"
                     aria-invalid={testInputError?.key === variable.key}
                     aria-describedby={
                       testInputError?.key === variable.key

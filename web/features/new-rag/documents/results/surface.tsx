@@ -1,5 +1,6 @@
 'use client'
 
+import type { LogicalDocument } from '../models'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,6 +13,7 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +21,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { KnowledgeModelReadinessBanner } from '../../components/knowledge-model-readiness-banner'
+import { ReindexDocumentDialogContent, RenameDocumentDialogContent } from '../actions-menu'
 import { DocumentsEmpty, DocumentsList, DocumentsToolbar } from '../list'
 import {
   DocumentPermissionRecoveryBoundary,
@@ -118,7 +121,7 @@ function DocumentQueryRecoveryNotice() {
           ref={documentsRetryButtonRef}
           aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
           loading={documentRecovery.isRefetching}
-          size="small"
+          size="sm"
           onBlur={(event) => {
             if (event.relatedTarget) retryFocusRequestedRef.current = false
           }}
@@ -180,7 +183,7 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
             ref={retryButtonRef}
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${description}`}
             loading={retryFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -227,9 +230,13 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
 }
 
 function DocumentCollectionState({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
@@ -290,7 +297,7 @@ function DocumentCollectionState({
       </div>
     )
   return documents.length || filterActive ? (
-    <DocumentsList onRemove={onRemove} />
+    <DocumentsList onReindex={onReindex} onRemove={onRemove} onRename={onRename} />
   ) : (
     <DocumentsEmpty />
   )
@@ -305,6 +312,9 @@ export function DocumentResultsSurface() {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const listRef = useRef<HTMLDivElement>(null)
+  const [renameDialog] = useState(() => createDialogHandle<LogicalDocument>())
+  const [reindexDialog] = useState(() => createDialogHandle<LogicalDocument>())
+  const renamePendingRef = useRef(false)
   const [deleteDialog] = useState(() =>
     createAlertDialogHandle<{
       documentId: string
@@ -331,6 +341,7 @@ export function DocumentResultsSurface() {
           <DocumentSearchToolbar />
           <DependencyRecoveryBoundary>
             <DocumentCollectionState
+              onReindex={(document) => reindexDialog.openWithPayload(document)}
               onRemove={(documentId, row) => {
                 const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
                   sibling.querySelector<HTMLAnchorElement>('a[href]'),
@@ -341,10 +352,44 @@ export function DocumentResultsSurface() {
                   fallbackFocus: { current: null },
                 })
               }}
+              onRename={(document) => renameDialog.openWithPayload(document)}
             />
           </DependencyRecoveryBoundary>
         </DocumentUploadSurface>
       </DocumentPermissionRecoveryBoundary>
+      <Dialog
+        handle={renameDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && renamePendingRef.current)
+            details.cancel()
+        }}
+      >
+        {({ payload }) => (
+          <DialogContent>
+            {payload && (
+              <RenameDocumentDialogContent
+                document={payload}
+                onPendingChange={(pending) => {
+                  renamePendingRef.current = pending
+                }}
+                onSaved={() => renameDialog.close()}
+              />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog handle={reindexDialog}>
+        {({ payload }) => (
+          <DialogContent>
+            {payload && (
+              <ReindexDocumentDialogContent
+                document={payload}
+                onClose={() => reindexDialog.close()}
+              />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {

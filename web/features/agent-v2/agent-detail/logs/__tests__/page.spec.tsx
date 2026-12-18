@@ -6,9 +6,14 @@ import type {
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import { consoleQuery } from '@/service/console'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createDeferred } from '@/test/deferred'
+import { createAgentFixture } from '@/test/fixtures/agent'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
 const mocks = vi.hoisted(() => ({
@@ -30,8 +35,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.summary.get': () => initialWorkspaceSummary,
       'systemFeatures.get': async () =>
         createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
+      'agent.byAgentId.get': () => createAgentFixture(),
       'agent.byAgentId.logs.get': mocks.logsQueryFn,
       'agent.byAgentId.logSources.get': mocks.logSourcesQueryFn,
       'agent.byAgentId.logs.byConversationId.messages.get': mocks.messagesQueryFn,
@@ -53,7 +60,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const emptyLogsResponse: AgentLogListResponse = {
   data: [],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 0,
 }
@@ -84,7 +91,7 @@ const populatedLogsResponse: AgentLogListResponse = {
     },
   ],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 1,
 }
@@ -118,7 +125,7 @@ const workflowLogsResponse: AgentLogListResponse = {
     },
   ],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 1,
 }
@@ -192,7 +199,7 @@ const messagesResponse: AgentLogMessageListResponse = {
   total: 1,
 }
 
-const renderPage = () => {
+const renderPage = (agentId = 'agent-1') => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -204,14 +211,23 @@ const renderPage = () => {
     consoleQuery.systemFeatures.get.queryKey(),
     createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
   )
+  seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
+  queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
 
-  render(
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+
+  const page = (agentId: string) => (
     <QueryClientTestProvider queryClient={queryClient}>
-      <AgentLogsPage agentId="agent-1" />
-    </QueryClientTestProvider>,
+      <UrlState>
+        <AgentLogsPage agentId={agentId} />
+      </UrlState>
+    </QueryClientTestProvider>
   )
+  const { rerender } = render(page(agentId))
 
-  return queryClient
+  return Object.assign(queryClient, {
+    switchAgent: (nextAgentId: string) => rerender(page(nextAgentId)),
+  })
 }
 
 const getLatestLogsQueryInput = () => {
@@ -224,12 +240,16 @@ const getLatestLogsQueryInput = () => {
 
 describe('AgentLogsPage', () => {
   beforeEach(() => {
+    // The rolling date range is part of the query key and changes at each minute boundary.
+    vi.useFakeTimers({ toFake: ['Date'] })
     vi.resetAllMocks()
     mocks.logsQueryFn.mockResolvedValue(emptyLogsResponse)
     mocks.logSourcesQueryFn.mockResolvedValue(logSourcesResponse)
     mocks.messagesQueryFn.mockResolvedValue(messagesResponse)
     mocks.feedbackMutationFn.mockResolvedValue({ result: 'success' })
   })
+
+  afterEach(() => vi.useRealTimers())
 
   describe('Query contract', () => {
     it('should request logs with generated contract filters by default', async () => {
@@ -245,7 +265,7 @@ describe('AgentLogsPage', () => {
         },
         query: expect.objectContaining({
           keyword: undefined,
-          limit: 25,
+          limit: 10,
           page: 1,
           sort_by: 'created_at',
           sort_order: 'desc',
@@ -288,10 +308,10 @@ describe('AgentLogsPage', () => {
       renderPage()
 
       const createdHeader = screen.getByRole('columnheader', {
-        name: 'agentV2.agentDetail.logs.table.createdTime',
+        name: 'appLog.table.header.time',
       })
       const updatedHeader = screen.getByRole('columnheader', {
-        name: 'agentV2.agentDetail.logs.table.updatedTime',
+        name: 'appLog.table.header.updatedTime',
       })
       expect(createdHeader).toHaveAttribute('aria-sort', 'descending')
       expect(updatedHeader).not.toHaveAttribute('aria-sort')
@@ -299,7 +319,7 @@ describe('AgentLogsPage', () => {
       await user.click(screen.getByRole('button', { name: /common\.sorting\.sortBy/ }))
       await user.click(
         await screen.findByRole('menuitemradio', {
-          name: 'agentV2.agentDetail.logs.filters.sort.lastUpdatedTime',
+          name: 'appLog.table.header.updatedTime',
         }),
       )
 
@@ -329,6 +349,49 @@ describe('AgentLogsPage', () => {
       expect(updatedHeader).toHaveAttribute('aria-sort', 'ascending')
     })
 
+    async function openUnreadConversation() {
+      const user = userEvent.setup()
+      mocks.logsQueryFn
+        .mockResolvedValueOnce({
+          ...populatedLogsResponse,
+          data: [{ ...populatedLogsResponse.data[0]!, unread: true }],
+        })
+        .mockResolvedValue(populatedLogsResponse)
+      renderPage()
+      const row = within(await screen.findByRole('row', { name: /Previous conversation/ }))
+      await user.click(row.getByRole('button', { name: 'Previous conversation' }))
+      const drawer = within(screen.getByRole('dialog', { name: 'Previous conversation' }))
+      return { row, drawer, user }
+    }
+
+    it('clears the unread marker once messages load while the drawer is open', async () => {
+      const messages = createDeferred<AgentLogMessageListResponse>()
+      mocks.messagesQueryFn.mockReturnValue(messages.promise)
+      const { row, drawer, user } = await openUnreadConversation()
+      const unread = 'appLog.table.unread'
+      expect(row.getByText(unread)).toBeInTheDocument()
+      messages.resolve(messagesResponse)
+      expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
+      await waitFor(() => expect(row.queryByText(unread)).not.toBeInTheDocument())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+    })
+
+    it.each(['empty', 'loadFailed'])(
+      'keeps the unread marker when the drawer shows %s',
+      async (state) => {
+        if (state === 'empty')
+          mocks.messagesQueryFn.mockResolvedValue({ ...messagesResponse, data: [], total: 0 })
+        else mocks.messagesQueryFn.mockRejectedValue(new Error('Failed to load messages'))
+        const { row, drawer } = await openUnreadConversation()
+        expect(await drawer.findByText(`agentV2.agentDetail.logs.${state}`)).toBeVisible()
+        expect(row.getByText('appLog.table.unread')).toBeInTheDocument()
+        expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
+      },
+    )
+
     it('should expose unread status in the matching log row', async () => {
       const readLog = populatedLogsResponse.data[0]!
       mocks.logsQueryFn.mockResolvedValue({
@@ -346,12 +409,10 @@ describe('AgentLogsPage', () => {
       const readRow = screen.getByRole('row', { name: /Previous conversation/ })
       expect(
         within(unreadRow).getByRole('cell', {
-          name: 'agentV2.agentDetail.logs.table.unread',
+          name: 'appLog.table.unread',
         }),
       ).toBeInTheDocument()
-      expect(
-        within(readRow).queryByText('agentV2.agentDetail.logs.table.unread'),
-      ).not.toBeInTheDocument()
+      expect(within(readRow).queryByText('appLog.table.unread')).not.toBeInTheDocument()
     })
 
     it('includes the visible fallback label in an untitled log button name', async () => {
@@ -364,9 +425,29 @@ describe('AgentLogsPage', () => {
 
       expect(
         await screen.findByRole('button', {
-          name: 'agentV2.agentDetail.logs.notAvailable conversation-1',
+          name: 'N/A conversation-1',
         }),
       ).toBeInTheDocument()
+    })
+
+    it('shows a loading row instead of a previous empty result while refetching', async () => {
+      const user = userEvent.setup()
+      const nextLogs = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn
+        .mockResolvedValueOnce(emptyLogsResponse)
+        .mockReturnValueOnce(nextLogs.promise)
+
+      renderPage()
+
+      const empty = await screen.findByText('appLog.table.empty.element.title')
+      await user.click(screen.getByRole('button', { name: 'common.sorting.ascending' }))
+
+      expect(await screen.findByRole('row', { busy: true })).toBeInTheDocument()
+      expect(empty).not.toBeInTheDocument()
+
+      nextLogs.resolve(populatedLogsResponse)
+      expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
+      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
     })
 
     it('should keep existing log rows visible while filter changes refetch', async () => {
@@ -400,6 +481,7 @@ describe('AgentLogsPage', () => {
       })
 
       expect(screen.getByText('Previous conversation')).toBeInTheDocument()
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
 
       resolveNextLogs(emptyLogsResponse)
 
@@ -408,13 +490,39 @@ describe('AgentLogsPage', () => {
       })
     })
 
-    it('should open chatbot-style log detail drawer with generated messages contract when a row is clicked', async () => {
+    it('should drop the previous agent log rows while another agent loads', async () => {
+      const otherAgentLogs = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn.mockImplementation(({ params }) =>
+        params.agent_id === 'agent-1' ? populatedLogsResponse : otherAgentLogs.promise,
+      )
+
+      const { switchAgent } = renderPage()
+
+      expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
+
+      switchAgent('agent-2')
+
+      await waitFor(() => {
+        expect(getLatestLogsQueryInput().params).toEqual({ agent_id: 'agent-2' })
+      })
+      expect(screen.queryByText('Previous conversation')).not.toBeInTheDocument()
+
+      otherAgentLogs.resolve({
+        ...populatedLogsResponse,
+        data: [{ ...populatedLogsResponse.data[0]!, title: 'Other agent conversation' }],
+      })
+
+      expect(await screen.findByText('Other agent conversation')).toBeInTheDocument()
+    })
+
+    it('opens details from a row cell and restores focus to the log title on close', async () => {
       const user = userEvent.setup()
       mocks.logsQueryFn.mockResolvedValue(populatedLogsResponse)
 
       renderPage()
 
-      await user.click(await screen.findByRole('button', { name: 'Previous conversation' }))
+      const title = await screen.findByRole('button', { name: 'Previous conversation' })
+      await user.click(screen.getByRole('cell', { name: 'end-user-1' }))
 
       expect(screen.getByRole('dialog', { name: 'Previous conversation' })).toBeInTheDocument()
 
@@ -435,6 +543,36 @@ describe('AgentLogsPage', () => {
       })
       expect(screen.getByText('appLog.detail.conversationId')).toBeInTheDocument()
       expect(await screen.findByText('Translated chapter summary')).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(title).toHaveFocus())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh an unread WebApp conversation for a Workflow execution with the same ID', async () => {
+      const workflow = workflowLogsResponse.data[0]!
+      const conversation = {
+        ...populatedLogsResponse.data[0]!,
+        conversation_id: workflow.conversation_id,
+        unread: true,
+      }
+      mocks.logsQueryFn.mockResolvedValue({
+        ...workflowLogsResponse,
+        data: [workflow, conversation],
+        total: 2,
+      })
+      const user = userEvent.setup()
+      renderPage()
+
+      await user.click(await screen.findByRole('button', { name: 'Workflow agent execution' }))
+      expect(await screen.findByText('Translated chapter summary')).toBeVisible()
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
+      expect(
+        within(screen.getByRole('row', { name: /Previous conversation/ })).getByText(
+          'appLog.table.unread',
+        ),
+      ).toBeInTheDocument()
     })
 
     it('should identify workflow log details by execution id', async () => {

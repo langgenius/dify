@@ -30,7 +30,7 @@ export default function Connections({ providers }: Props) {
           <li key={provider.provider}>
             <Link
               href={`/connections/${encodeURIComponent(provider.provider)}`}
-              className="flex min-w-0 items-center gap-6 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex min-w-0 items-center gap-6 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               <div className="flex min-w-0 flex-1 items-center gap-4">
                 <ProviderIcon provider={provider} />

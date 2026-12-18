@@ -58,5 +58,5 @@ A successful Save to Roster from an inline Agent SHALL create a separate Roster 
 
 ## Verification References
 
-- [Console Composer tests](../../../api/tests/unit_tests/controllers/console/agent/test_api_access.py) cover edit and Agent creation permissions, validation, and copy routing.
-- [Roster service tests](../../../api/tests/unit_tests/services/agent/test_roster_service.py) cover conversion, stale sources, and name conflicts. [Composer validator tests](../../../api/tests/unit_tests/services/agent/test_composer_validator.py) cover validation rules.
+- [Console Composer tests](../../../api/tests/unit_tests/controllers/console/agent/test_api_access.py) cover edit and Agent creation permissions, validation, copy routing, and conflicting Roster names.
+- [Workflow Composer repository tests](../../../api/tests/unit_tests/repositories/test_workflow_agent_composer_queries.py) cover binding conversion, configuration selection, and concurrent binding changes. [Composer validator tests](../../../api/tests/unit_tests/services/agent/test_composer_validator.py) cover validation rules.

@@ -1,4 +1,5 @@
 import type { DraftWorkflowNodeRunPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { TFunction } from 'i18next'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type {
   CommonNodeType,
@@ -14,20 +15,24 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { unionBy } from 'es-toolkit/compat'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
 import {
   getNodeInfoById,
+  toNodeOutputVars,
+} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import {
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -45,7 +50,7 @@ import QuestionClassifyDefault from '@/app/components/workflow/nodes/question-cl
 import TemplateTransformDefault from '@/app/components/workflow/nodes/template-transform/default'
 import ToolDefault from '@/app/components/workflow/nodes/tool/default'
 import VariableAssigner from '@/app/components/workflow/nodes/variable-assigner/default'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   InputVarType,
@@ -53,7 +58,7 @@ import {
   VarType,
   WorkflowRunningStatus,
 } from '@/app/components/workflow/types'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -143,42 +148,47 @@ function getContainerNodeRunRequest(
   }
 }
 
-const { checkValid: checkLLMValid } = LLMDefault
-const { checkValid: checkKnowledgeRetrievalValid } = KnowledgeRetrievalDefault
-const { checkValid: checkKnowledgeRetrievalV2Valid } = KnowledgeRetrievalV2Default
-const { checkValid: checkIfElseValid } = IfElseDefault
-const { checkValid: checkCodeValid } = CodeDefault
-const { checkValid: checkTemplateTransformValid } = TemplateTransformDefault
-const { checkValid: checkQuestionClassifyValid } = QuestionClassifyDefault
-const { checkValid: checkHttpValid } = HTTPDefault
-const { checkValid: checkToolValid } = ToolDefault
-const { checkValid: checkVariableAssignerValid } = VariableAssigner
-const { checkValid: checkAssignerValid } = Assigner
-const { checkValid: checkParameterExtractorValid } = ParameterExtractorDefault
-const { checkValid: checkIterationValid } = IterationDefault
-const { checkValid: checkDocumentExtractorValid } = DocumentExtractorDefault
-const { checkValid: checkLoopValid } = LoopDefault
-const { checkValid: checkHumanInputValid } = HumanInputDefault
+type NodeValidationResult = {
+  isValid: boolean
+  errorMessage?: string
+}
 
-// oxlint-disable-next-line typescript/no-unsafe-function-type
-const checkValidFns: Partial<Record<BlockEnum, Function>> = {
-  [BlockEnum.LLM]: checkLLMValid,
-  [BlockEnum.KnowledgeRetrieval]: checkKnowledgeRetrievalValid,
-  [BlockEnum.KnowledgeRetrievalV2]: checkKnowledgeRetrievalV2Valid,
-  [BlockEnum.IfElse]: checkIfElseValid,
-  [BlockEnum.Code]: checkCodeValid,
-  [BlockEnum.TemplateTransform]: checkTemplateTransformValid,
-  [BlockEnum.QuestionClassifier]: checkQuestionClassifyValid,
-  [BlockEnum.HttpRequest]: checkHttpValid,
-  [BlockEnum.Tool]: checkToolValid,
-  [BlockEnum.VariableAssigner]: checkAssignerValid,
-  [BlockEnum.VariableAggregator]: checkVariableAssignerValid,
-  [BlockEnum.ParameterExtractor]: checkParameterExtractorValid,
-  [BlockEnum.Iteration]: checkIterationValid,
-  [BlockEnum.DocExtractor]: checkDocumentExtractorValid,
-  [BlockEnum.Loop]: checkLoopValid,
-  [BlockEnum.HumanInput]: checkHumanInputValid,
-  [BlockEnum.HumanInputV2]: HumanInputV2Default.checkValid,
+type SingleRunTranslator = TFunction<['common', 'workflow']>
+
+type SingleRunNodeValidator = (
+  payload: CommonNodeType<unknown>,
+  t: SingleRunTranslator,
+  moreDataForCheckValid?: unknown,
+) => NodeValidationResult
+
+const createNodeValidator =
+  <T, TTranslator = SingleRunTranslator, TMore = unknown>(
+    checkValid: (payload: T, t: TTranslator, moreDataForCheckValid: TMore) => NodeValidationResult,
+  ): SingleRunNodeValidator =>
+  (payload, t, moreDataForCheckValid) =>
+    checkValid(payload as unknown as T, t as unknown as TTranslator, moreDataForCheckValid as TMore)
+
+const checkValidFns: Partial<Record<BlockEnum, SingleRunNodeValidator>> = {
+  // External agents share the catalog entry but have their own input contract.
+  [BlockEnum.AgentV2]: (payload, t) =>
+    isAgentV2NodeData(payload) ? AgentV2Default.checkValid(payload, t) : { isValid: true },
+  [BlockEnum.LLM]: createNodeValidator(LLMDefault.checkValid),
+  [BlockEnum.KnowledgeRetrieval]: createNodeValidator(KnowledgeRetrievalDefault.checkValid),
+  [BlockEnum.KnowledgeRetrievalV2]: createNodeValidator(KnowledgeRetrievalV2Default.checkValid),
+  [BlockEnum.IfElse]: createNodeValidator(IfElseDefault.checkValid),
+  [BlockEnum.Code]: createNodeValidator(CodeDefault.checkValid),
+  [BlockEnum.TemplateTransform]: createNodeValidator(TemplateTransformDefault.checkValid),
+  [BlockEnum.QuestionClassifier]: createNodeValidator(QuestionClassifyDefault.checkValid),
+  [BlockEnum.HttpRequest]: createNodeValidator(HTTPDefault.checkValid),
+  [BlockEnum.Tool]: createNodeValidator(ToolDefault.checkValid),
+  [BlockEnum.VariableAssigner]: createNodeValidator(Assigner.checkValid),
+  [BlockEnum.VariableAggregator]: createNodeValidator(VariableAssigner.checkValid),
+  [BlockEnum.ParameterExtractor]: createNodeValidator(ParameterExtractorDefault.checkValid),
+  [BlockEnum.Iteration]: createNodeValidator(IterationDefault.checkValid),
+  [BlockEnum.DocExtractor]: createNodeValidator(DocumentExtractorDefault.checkValid),
+  [BlockEnum.Loop]: createNodeValidator(LoopDefault.checkValid),
+  [BlockEnum.HumanInput]: createNodeValidator(HumanInputDefault.checkValid),
+  [BlockEnum.HumanInputV2]: createNodeValidator(HumanInputV2Default.checkValid),
 }
 
 export type Params<T> = {
@@ -436,16 +446,15 @@ const useOneStepRun = <T>({
 
   const { handleNodeDataUpdate }: { handleNodeDataUpdate: (data: any) => void } =
     useNodeDataUpdate()
+  const isNativeAgent = isAgentV2NodeData(data)
   const setRunResult = useCallback(
     async (data: NodeTracing | null) => {
       if (isPausedRef.current) return
-      if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded) {
-        doSetRunResult(data)
-        return
-      }
-      await refreshInspectVars(data)
+      const showResult = isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded
+      if (isNativeAgent || showResult) doSetRunResult(data)
+      if (isNativeAgent || !showResult) await refreshInspectVars(data)
     },
-    [isRunAfterSingleRun, runningStatus, refreshInspectVars],
+    [isNativeAgent, isRunAfterSingleRun, runningStatus, refreshInspectVars],
   )
   const externalRun = useExternalAgentSingleRun({
     resource,
@@ -585,7 +594,7 @@ const useOneStepRun = <T>({
     }
   }, [resource, id, handleNodeDataUpdate, data, t])
 
-  const runWebhookSingleRun = useCallback(async (): Promise<any | null> => {
+  const runWebhookSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     webhookSingleRunActiveRef.current = true
@@ -678,7 +687,7 @@ const useOneStepRun = <T>({
     return null
   }, [resource, id, data, handleNodeDataUpdate, cancelWebhookSingleRun, t])
 
-  const runPluginSingleRun = useCallback(async (): Promise<any | null> => {
+  const runPluginSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     pluginSingleRunActiveRef.current = true
@@ -709,7 +718,9 @@ const useOneStepRun = <T>({
         toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
         cancelPluginSingleRun()
         markErrorHandled(requestError)
-        throw requestError
+        throw requestError instanceof Error
+          ? requestError
+          : new Error('Request failed', { cause: requestError })
       }
 
       if (!response) {
@@ -781,22 +792,19 @@ const useOneStepRun = <T>({
     }
     return res
   }
-  const [canShowSingleRun, setCanShowSingleRun] = useState(false)
-  const isShowSingleRun = data._isSingleRun && canShowSingleRun
+  const singleRunValidation =
+    data._isSingleRun && checkValid
+      ? checkValid(data, t, moreDataForCheckValid)
+      : { isValid: true, errorMessage: '' }
+  const isShowSingleRun = Boolean(data._isSingleRun && singleRunValidation.isValid)
   const [iterationRunResult, setIterationRunResult] = useState<NodeTracing[]>([])
   const [loopRunResult, setLoopRunResult] = useState<NodeTracing[]>([])
 
-  useEffect(() => {
-    if (!checkValid) {
-      setCanShowSingleRun(true)
-      return
-    }
+  const notifyInvalidSingleRun = useEffectEvent(() => checkValidWrap())
 
-    if (data._isSingleRun) {
-      const { isValid } = checkValidWrap()
-      setCanShowSingleRun(isValid)
-    }
-  }, [data._isSingleRun])
+  useEffect(() => {
+    if (data._isSingleRun && !singleRunValidation.isValid) notifyInvalidSingleRun()
+  }, [data._isSingleRun, singleRunValidation.isValid])
 
   useEffect(() => {
     setShowSingleRunPanel(!!isShowSingleRun)
@@ -823,6 +831,7 @@ const useOneStepRun = <T>({
 
   const handleRun = async (submitData: Record<string, any>) => {
     if (externalRun) return externalRun.run(submitData)
+    if (isNativeAgent) doSetRunResult(null)
     if (isWebhookTriggerNode) cancelWebhookSingleRun()
     if (isPluginTriggerNode) cancelPluginSingleRun()
 
@@ -1192,10 +1201,9 @@ const useOneStepRun = <T>({
     stopTriggerListening,
     updateNodeInspectRunningState,
     workflowStore,
-    data,
   ])
 
-  const toVarInputs = (variables: Variable[]): InputVar[] => {
+  const toVarInputs = (variables: Variable[], useSourceMetadata = false): InputVar[] => {
     if (!variables) return []
 
     const varInputs = variables
@@ -1218,15 +1226,18 @@ const useOneStepRun = <T>({
             options: item.options,
           }
         }
+        const label = item.label || item.variable
         return {
           label:
-            (typeof item.label === 'object' ? item.label.variable : item.label) || item.variable,
+            !useSourceMetadata && typeof label === 'object'
+              ? label.variable || item.variable
+              : label,
           variable: item.variable,
           type: varTypeToInputVarType(originalVar.type, {
             isSelect: !!originalVar.isSelect,
             isParagraph: !!originalVar.isParagraph,
           }),
-          required: item.required !== false,
+          required: item.required ?? (useSourceMetadata ? originalVar.required : undefined) ?? true,
           options: originalVar.options,
         }
       })
@@ -1234,12 +1245,10 @@ const useOneStepRun = <T>({
     return varInputs
   }
 
-  const getInputVars = (textList: string[]) => {
-    const valueSelectors: ValueSelector[] = []
-    textList.forEach((text) => {
-      valueSelectors.push(...doGetInputVars(text))
-    })
-
+  const getInputVarsFromSelectors = (
+    valueSelectors: ValueSelector[],
+    useSourceMetadata = false,
+  ) => {
     const variables = unionBy(valueSelectors, (item) => item.join('.')).map((item) => {
       const varInfo = getNodeInfoById(availableNodesIncludeParent, item[0]!)?.data
 
@@ -1255,8 +1264,11 @@ const useOneStepRun = <T>({
       }
     })
 
-    const varInputs = toVarInputs(variables)
-    return varInputs
+    return toVarInputs(variables, useSourceMetadata)
+  }
+
+  const getInputVars = (textList: string[]) => {
+    return getInputVarsFromSelectors(textList.flatMap(doGetInputVars))
   }
 
   const varSelectorsToVarInputs = (valueSelectors: ValueSelector[] | string[]): InputVar[] => {
@@ -1278,6 +1290,7 @@ const useOneStepRun = <T>({
     toVarInputs,
     varSelectorsToVarInputs,
     getInputVars,
+    getInputVarsFromSelectors,
     runningStatus,
     isCompleted,
     handleRun,

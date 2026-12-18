@@ -52,7 +52,7 @@ const ImageItem = ({ file, showDeleteAction, onRemove, onReUpload, onPreview }: 
       <button
         type="button"
         aria-label={viewLabel}
-        className="block border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="block border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={handlePreview}
       >
         <FileImageRender className="size-20 shadow-md" imageUrl={base64Url || sourceUrl || ''} />
@@ -84,7 +84,7 @@ const ImageItem = ({ file, showDeleteAction, onRemove, onReUpload, onPreview }: 
         <button
           type="button"
           aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
-          className="absolute inset-0 z-10 flex items-center justify-center border-2 border-state-destructive-border bg-background-overlay-destructive outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-10 flex items-center justify-center border-2 border-state-destructive-border bg-background-overlay-destructive outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleReUpload}
         >
           <span

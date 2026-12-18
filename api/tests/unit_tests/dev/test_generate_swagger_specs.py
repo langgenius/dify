@@ -328,10 +328,15 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
             "in": "header",
             "name": "X-Inner-Api-Key",
             "description": "INNER_API_KEY for enterprise callers; INNER_API_KEY_FOR_PLUGIN for plugin/agent callers.",
-        }
+        },
     }
     assert "Bearer" not in inner_payload["components"]["securitySchemes"]
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
+    binding = inner_payload["paths"]["/knowledge-fs/tidb-binding"]["post"]
+    assert any(
+        param["name"] == "X-Knowledge-FS-Signature" and param["in"] == "header" and param["required"]
+        for param in binding["parameters"]
+    )
 
 
 def test_console_only_export_matches_the_full_export() -> None:
@@ -530,20 +535,27 @@ def test_finalize_openapi_payload_only_marks_explicit_binary_responses() -> None
 def test_console_file_and_audio_responses_declare_binary_success_and_json_errors(generated_specs: list[Path]) -> None:
     payload = json.loads((generated_specs[0].parent / "console-openapi.json").read_text(encoding="utf-8"))
     audio_media = {"audio/aac", "audio/flac", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm"}
+    web = json.loads((generated_specs[0].parent / "web-openapi.json").read_text(encoding="utf-8"))
+    web_content = web["paths"]["/text-to-audio"]["post"]["responses"]["200"]["content"]
+    assert set(web_content) == audio_media | {"application/json"}
+    assert web_content["application/json"] == {"schema": {"type": "null"}}
     avatar_path = "/accounts/{account_id}/avatars/{file_id}"
     operations = [
         (avatar_path, "get", {"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"}),
         ("/workspaces/current/plugin/asset", "get", {"application/octet-stream"}),
         ("/workspaces/current/plugin/icon", "get", {"*/*"}),
         ("/workspaces/current/skills/{skill_id}/files/content", "get", {"*/*"}),
+        ("/apps/{app_id}/text-to-audio", "post", audio_media),
+        ("/agent/{agent_id}/text-to-audio", "post", audio_media),
         ("/installed-apps/{installed_app_id}/text-to-audio", "post", audio_media),
         ("/trial-apps/{app_id}/text-to-audio", "post", audio_media),
     ]
     for path, method, media_types in operations:
         responses = payload["paths"][path][method]["responses"]
-        assert responses["200"]["content"] == {
-            media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types
-        }, path
+        expected = {media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types}
+        if path.endswith("/text-to-audio"):
+            expected["application/json"] = {"schema": {"type": "null"}}
+        assert responses["200"]["content"] == expected, path
         errors = {status: response for status, response in responses.items() if status.startswith(("4", "5"))}
         assert errors, path
         for status, response in errors.items():
@@ -552,6 +564,93 @@ def test_console_file_and_audio_responses_declare_binary_success_and_json_errors
     avatar = payload["paths"][avatar_path]
     assert "head" not in avatar
     assert "content" not in avatar["get"]["responses"]["304"]
+
+
+def test_finalize_openapi_payload_documents_typed_sse_and_json_preflight_errors() -> None:
+    module = _load_generate_swagger_specs_module()
+    payload = {
+        "paths": {
+            "/events": {
+                "post": {
+                    "operationId": "post_events",
+                    "responses": {
+                        "200": {
+                            "content": {
+                                "text/event-stream": {"schema": {"$ref": "#/components/schemas/IncorrectRestxModel"}}
+                            }
+                        },
+                        "400": {
+                            "content": {"text/event-stream": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+                        },
+                    },
+                    "x-dify-typed-event-stream-response": "EventResponse",
+                }
+            }
+        }
+    }
+
+    result = module.finalize_openapi_payload(payload)
+    result = module.finalize_openapi_payload(result)
+    operation = _mapping(_mapping(_mapping(result["paths"])["/events"])["post"])
+    responses = _mapping(operation["responses"])
+
+    assert _mapping(responses["200"])["content"] == {
+        "text/event-stream": {"schema": {"$ref": "#/components/schemas/EventResponse"}}
+    }
+    assert _mapping(responses["400"])["content"] == {
+        "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+    }
+    assert operation["x-dify-typed-event-stream-response"] == "EventResponse"
+
+
+def test_generate_specs_document_dify_builder_json_reads_and_typed_sse_operations(generated_specs: list[Path]) -> None:
+    console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
+    payload = _mapping(json.loads(console_path.read_text(encoding="utf-8")))
+    paths = _mapping(payload["paths"])
+    operation = _mapping(_mapping(paths["/dify-builder/sessions/{session_id}/stream"])["get"])
+    responses = _mapping(operation["responses"])
+    assert _mapping(responses["200"])["content"] == {
+        "text/event-stream": {"schema": {"$ref": "#/components/schemas/DifyBuilderStreamEventResponse"}}
+    }
+    assert operation["x-dify-typed-event-stream-response"] == "DifyBuilderStreamEventResponse"
+
+    json_operations = {
+        ("post", "/dify-builder/sessions"): "DifyBuilderCreatedSessionResponse",
+        ("post", "/dify-builder/sessions/{session_id}/actions"): "DifyBuilderCommandSubmissionResponse",
+        ("post", "/dify-builder/sessions/{session_id}/messages"): "DifyBuilderCommandSubmissionResponse",
+        ("get", "/dify-builder/sessions/{session_id}"): "DifyBuilderSessionViewResponse",
+        ("get", "/dify-builder/sessions/{session_id}/conversation"): "DifyBuilderConversationPageResponse",
+    }
+    for (method, path), response_schema in json_operations.items():
+        operation = _mapping(_mapping(paths[path])[method])
+        assert _response_schema(operation) == {"$ref": f"#/components/schemas/{response_schema}"}
+        assert "x-dify-typed-event-stream-response" not in operation
+
+    schemas = _mapping(_mapping(payload["components"])["schemas"])
+    session_properties = _mapping(_mapping(schemas["DifyBuilderSessionViewResponse"])["properties"])
+    assert "conversation" not in session_properties
+    assert {"active_interaction", "conversation_last_seq"} <= session_properties.keys()
+    stream_schema = _mapping(schemas["DifyBuilderStreamEventResponse"])
+    stream_events = _mapping(_mapping(stream_schema["discriminator"])["mapping"])
+    assert {"session_ready", "session_state", "command_started"} <= stream_events.keys()
+    assert stream_events["progress_snapshot"] == "#/components/schemas/DifyBuilderProgressSnapshotEventResponse"
+    assert "snapshot" not in stream_events
+    progress_snapshot_schema = _mapping(schemas["DifyBuilderProgressSnapshotEventData"])
+    required = progress_snapshot_schema["required"]
+    assert isinstance(required, list)
+    assert {"session_id", "operation_id", "at_version", "revision", "reply_language", "execution"} <= set(required)
+    assert _mapping(progress_snapshot_schema["properties"])["execution"] == {
+        "$ref": "#/components/schemas/DifyBuilderExecutionProgressResponse"
+    }
+
+    serialized_request_schemas = json.dumps(
+        {
+            name: schema
+            for name, schema in schemas.items()
+            if name.startswith(("DifyBuilderCreate", "DifyBuilderSubmit"))
+        }
+    )
+    assert "response_mode" not in serialized_request_schemas
 
 
 def test_system_features_specs_exclude_backend_only_fields(generated_specs: list[Path]) -> None:

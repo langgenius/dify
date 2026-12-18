@@ -31,7 +31,7 @@ import {
   editorAppIdAtom,
   editorCollaborationEnabledAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { ControlMode } from '@/app/components/workflow/types'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -178,14 +178,40 @@ const CommentsPanel = () => {
             <div
               key={c.id}
               data-active={activeCommentId === c.id ? '' : undefined}
-              className="group relative flex cursor-pointer flex-col gap-2 rounded-lg py-3 ps-3.5 pe-3 transition-colors hover:bg-state-base-hover data-active:bg-state-base-hover"
-              onClick={() => revealComment(c)}
+              className="group relative flex flex-col gap-2 rounded-lg py-3 ps-3.5 pe-3 transition-colors hover:bg-state-base-hover data-active:bg-state-base-hover"
               onPointerEnter={() => {
                 if (appId) prefetchCommentThread(queryClient, { app_id: appId, comment_id: c.id })
               }}
             >
-              <CollaboratorAvatarStack collaborators={getCommentParticipants(c)} />
-              <div className="absolute end-3 top-3 flex items-center gap-1">
+              <button
+                type="button"
+                className="flex flex-col gap-2 rounded-lg border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                onClick={() => revealComment(c)}
+              >
+                <CollaboratorAvatarStack collaborators={getCommentParticipants(c)} />
+                <span className="flex flex-col gap-1">
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate system-sm-medium text-text-primary">
+                      {c.created_by_account?.name ?? ''}
+                    </span>
+                    <span className="shrink-0 system-xs-regular text-text-tertiary">
+                      {formatTimeFromNow((c.updated_at ?? c.created_at ?? 0) * 1000)}
+                    </span>
+                  </span>
+                  <span className="line-clamp-3 body-sm-regular leading-4.5 wrap-break-word text-text-secondary">
+                    {c.content}
+                  </span>
+                  {c.reply_count > 0 && (
+                    <span className="system-xs-regular text-text-tertiary">
+                      {t(($) => $['comments.replyCount'], {
+                        ns: 'workflowComments',
+                        count: c.reply_count,
+                      })}
+                    </span>
+                  )}
+                </span>
+              </button>
+              <div className="absolute end-3 top-3 z-1 flex items-center gap-1">
                 {c.resolved ? (
                   <span aria-hidden className="flex size-6 items-center justify-center">
                     <span className="i-ri-checkbox-circle-fill size-4 text-text-tertiary" />
@@ -203,27 +229,6 @@ const CommentsPanel = () => {
                   >
                     <span aria-hidden className="i-ri-checkbox-circle-line size-4" />
                   </IconButton>
-                )}
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="flex min-w-0 items-center gap-1">
-                  <div className="truncate system-sm-medium text-text-primary">
-                    {c.created_by_account?.name ?? ''}
-                  </div>
-                  <div className="shrink-0 system-xs-regular text-text-tertiary">
-                    {formatTimeFromNow((c.updated_at ?? c.created_at ?? 0) * 1000)}
-                  </div>
-                </div>
-                <div className="line-clamp-3 body-sm-regular leading-4.5 wrap-break-word text-text-secondary">
-                  {c.content}
-                </div>
-                {c.reply_count > 0 && (
-                  <div className="system-xs-regular text-text-tertiary">
-                    {t(($) => $['comments.replyCount'], {
-                      ns: 'workflowComments',
-                      count: c.reply_count,
-                    })}
-                  </div>
                 )}
               </div>
             </div>

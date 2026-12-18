@@ -2,6 +2,7 @@ import type {
   SelectActions,
   SelectChangeEventDetails,
   SelectChangeEventReason,
+  SelectIconProps,
   SelectOpenChangeEventDetails,
   SelectProps,
 } from '@langgenius/dify-ui/select'
@@ -10,6 +11,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -52,13 +54,14 @@ export function selectSingleModeTypeContract(
       }}
     >
       <SelectLabel>Region</SelectLabel>
-      <SelectTrigger ref={triggerRef} size="medium">
+      <SelectTrigger ref={triggerRef} size="md">
         <SelectValue<Region>>
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<Region | null>()
             return selected ?? 'Choose region'
           }}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
         <SelectItem<Region> value="us-east">
@@ -78,7 +81,7 @@ export function selectSingleModeTypeContract(
         expectTypeOf(value).toEqualTypeOf<Region | null>()
       }}
     >
-      <SelectTrigger size="small">
+      <SelectTrigger size="sm">
         <SelectValue<Region>
           className={(state) => {
             expectTypeOf(state.value).toEqualTypeOf<Region | null>()
@@ -94,6 +97,14 @@ export function selectSingleModeTypeContract(
             return <span {...props} data-placeholder={state.placeholder} />
           }}
         />
+        <SelectIcon
+          className={(state) => {
+            expectTypeOf(state.open).toEqualTypeOf<boolean>()
+            return state.open ? 'rotate-180' : undefined
+          }}
+        >
+          <span>v</span>
+        </SelectIcon>
       </SelectTrigger>
       <SelectContent>
         <SelectItem<Region> value="eu-west">
@@ -107,7 +118,7 @@ export function selectSingleModeTypeContract(
     <Select<Region>
       defaultValue="us-east"
       // @ts-expect-error Single-select onValueChange must accept null when cleared.
-      onValueChange={(value: Region) => void value}
+      onValueChange={(_value: Region) => {}}
     />
   )
 
@@ -148,7 +159,7 @@ export function selectMultipleModeTypeContract(
         expectTypeOf(details).toEqualTypeOf<SelectChangeEventDetails>()
       }}
     >
-      <SelectTrigger size="large">
+      <SelectTrigger size="lg">
         <SelectValue<Region, true>>
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<readonly Region[] | null>()
@@ -157,6 +168,7 @@ export function selectMultipleModeTypeContract(
             return selected?.join(', ') ?? 'None'
           }}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
     </Select>
   )
@@ -207,7 +219,7 @@ export function selectMultipleModeTypeContract(
       multiple
       value={regions}
       // @ts-expect-error Multiple-select onValueChange receives Region[], never null or scalar.
-      onValueChange={(value: Region | null) => void value}
+      onValueChange={(_value: Region | null) => {}}
     />
   )
 
@@ -216,7 +228,7 @@ export function selectMultipleModeTypeContract(
       multiple
       value={regions}
       // @ts-expect-error Multiple-select onValueChange cannot narrow Region[] to a single literal array.
-      onValueChange={(value: 'us-east'[]) => void value}
+      onValueChange={(_value: 'us-east'[]) => {}}
     />
   )
 
@@ -265,11 +277,9 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
         details.preventUnmountOnClose()
       }}
     >
-      <SelectTrigger
-        size="medium"
-        className={(state) => (state.open ? 'text-text-accent' : undefined)}
-      >
+      <SelectTrigger size="md" className={(state) => (state.open ? 'text-text-accent' : undefined)}>
         <SelectValue<ModelOption> />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent side="bottom" align="start" sideOffset={4}>
         <SelectGroup>
@@ -338,11 +348,16 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
   // @ts-expect-error SelectTrigger size does not accept null.
   const nullTriggerSize = <SelectTrigger size={null} />
 
-  // @ts-expect-error SelectTrigger size only accepts small, medium, or large.
-  const invalidTriggerSize = <SelectTrigger size="sm" />
+  // @ts-expect-error SelectTrigger size only accepts sm, md, or lg.
+  const invalidTriggerSize = <SelectTrigger size="xl" />
 
   // @ts-expect-error SelectItemIndicator owns its check icon and rejects children.
   const indicatorWithChildren = <SelectItemIndicator>*</SelectItemIndicator>
+
+  const iconProps: SelectIconProps = {
+    className: (state) => (state.open ? 'rotate-180' : undefined),
+    children: <span>v</span>,
+  }
 
   // @ts-expect-error SelectContent requires children.
   const emptyContent = <SelectContent />
@@ -360,6 +375,7 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
     nullTriggerSize,
     invalidTriggerSize,
     indicatorWithChildren,
+    iconProps,
     emptyContent,
   }
 }

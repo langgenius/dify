@@ -1,6 +1,6 @@
-import type { BaseFormProps } from '../../components/base'
+import type { BaseFormProps } from '../../components/base/base-form'
 import { memo } from 'react'
-import { BaseForm } from '../../components/base'
+import BaseForm from '../../components/base/base-form'
 
 const AuthForm = ({
   formSchemas = [],

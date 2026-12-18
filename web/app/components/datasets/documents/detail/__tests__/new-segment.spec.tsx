@@ -4,9 +4,9 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { IndexingType } from '../../../create/step-two'
+import { CompletedDrawer } from '../completed/common/drawer'
 import NewSegmentModal from '../new-segment'
 
 vi.mock('@/next/navigation', () => ({
@@ -89,6 +89,17 @@ beforeEach(() => {
 })
 afterEach(() => toast.dismiss())
 
+it('names the drawer after adding a chunk', () => {
+  render(
+    <CompletedDrawer open onClose={vi.fn()}>
+      <NewSegmentModal {...props} />
+    </CompletedDrawer>,
+  )
+  expect(
+    screen.getByRole('dialog', { name: 'datasetDocuments.segment.addChunk' }),
+  ).toBeInTheDocument()
+})
+
 it.each([
   [ChunkingMode.text, '', 'contentEmpty'],
   [ChunkingMode.qa, '', 'questionEmpty'],
@@ -96,7 +107,11 @@ it.each([
 ])('rejects incomplete %s content (%s)', async (docForm, question, error) => {
   const user = userEvent.setup()
   mockDocForm = docForm
-  render(<NewSegmentModal {...props} docForm={docForm} />)
+  render(
+    <CompletedDrawer open onClose={vi.fn()}>
+      <NewSegmentModal {...props} docForm={docForm} />
+    </CompletedDrawer>,
+  )
   if (question) await user.type(screen.getByRole('textbox', { name: 'QUESTION' }), question)
   await user.click(save())
   expect(toastErrorSpy).toHaveBeenCalledWith(`datasetDocuments.segment.${error}`)
@@ -107,7 +122,11 @@ it.each([true, false])(
   'saves new content, refreshes the document and respects add-another=%s',
   async (addAnother) => {
     const user = userEvent.setup()
-    render(<NewSegmentModal {...props} />)
+    render(
+      <CompletedDrawer open onClose={vi.fn()}>
+        <NewSegmentModal {...props} />
+      </CompletedDrawer>,
+    )
     if (!addAnother)
       await user.click(
         screen.getByRole('checkbox', { name: 'datasetDocuments.segment.addAnother' }),
@@ -128,7 +147,11 @@ it('includes QA answers and selected economy keywords in the creation request', 
   const user = userEvent.setup()
   mockIndexingTechnique = IndexingType.ECONOMICAL
   mockDocForm = ChunkingMode.qa
-  render(<NewSegmentModal {...props} docForm={ChunkingMode.qa} />)
+  render(
+    <CompletedDrawer open onClose={vi.fn()}>
+      <NewSegmentModal {...props} docForm={ChunkingMode.qa} />
+    </CompletedDrawer>,
+  )
   await user.type(screen.getByRole('textbox', { name: 'QUESTION' }), 'Question')
   await user.type(screen.getByRole('textbox', { name: 'ANSWER' }), 'Answer')
   await user.type(
@@ -146,7 +169,11 @@ it('includes QA answers and selected economy keywords in the creation request', 
 
 it('includes only uploaded attachment IDs in the creation request', async () => {
   const user = userEvent.setup()
-  render(<NewSegmentModal {...props} />)
+  render(
+    <CompletedDrawer open onClose={vi.fn()}>
+      <NewSegmentModal {...props} />
+    </CompletedDrawer>,
+  )
   await user.type(content(), 'Content with images')
   const file = {
     id: 'local-1',
@@ -178,7 +205,9 @@ it('opens the newly created chunk through the success notification action', asyn
   render(
     <>
       <AppToaster timeout={0} />
-      <NewSegmentModal {...props} />
+      <CompletedDrawer open onClose={vi.fn()}>
+        <NewSegmentModal {...props} />
+      </CompletedDrawer>
     </>,
   )
   await user.type(content(), 'New content')
@@ -190,7 +219,11 @@ it('opens the newly created chunk through the success notification action', asyn
 
 it('cancels an unsaved draft', async () => {
   const user = userEvent.setup()
-  render(<NewSegmentModal {...props} />)
+  render(
+    <CompletedDrawer open onClose={vi.fn()}>
+      <NewSegmentModal {...props} />
+    </CompletedDrawer>,
+  )
   await user.type(content(), 'Draft')
   await user.click(screen.getByRole('button', { name: /common.operation.cancel/ }))
   expect(props.onCancel).toHaveBeenCalledOnce()

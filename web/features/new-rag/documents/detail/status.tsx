@@ -43,7 +43,7 @@ export function DocumentTaskNotices({ onViewTasks }: { onViewTasks: () => void }
           <span className="min-w-0 flex-1">
             {t(($) => $.documentReindexStatus, { ns: 'knowledgeDocuments' })}
           </span>
-          <Button size="small" variant="ghost-accent" onClick={onViewTasks}>
+          <Button size="sm" variant="ghost-accent" onClick={onViewTasks}>
             {t(($) => $.viewTask, { ns: 'knowledgeDocuments' })}
           </Button>
         </div>
@@ -53,7 +53,7 @@ export function DocumentTaskNotices({ onViewTasks }: { onViewTasks: () => void }
           <div className="min-w-0 flex-1">
             <DocumentGraphStatus task={latestTask} />
           </div>
-          <Button size="small" variant="ghost" onClick={onViewTasks}>
+          <Button size="sm" variant="ghost" onClick={onViewTasks}>
             {t(($) => $.viewTask, { ns: 'knowledgeDocuments' })}
           </Button>
         </div>
@@ -62,7 +62,7 @@ export function DocumentTaskNotices({ onViewTasks }: { onViewTasks: () => void }
         <Alert type="error" className="mt-4">
           <AlertTitle>{t(($) => $.documentReindexFailed, { ns: 'knowledgeDocuments' })}</AlertTitle>
           <AlertActions>
-            <Button size="small" onClick={onViewTasks}>
+            <Button size="sm" onClick={onViewTasks}>
               {t(($) => $.viewTask, { ns: 'knowledgeDocuments' })}
             </Button>
           </AlertActions>
@@ -73,7 +73,7 @@ export function DocumentTaskNotices({ onViewTasks }: { onViewTasks: () => void }
         <Alert type="warning" role="alert" className="mt-4">
           <AlertTitle>{t(($) => $.tasksErrorDescription)}</AlertTitle>
           <AlertActions>
-            <Button size="small" onClick={() => void retryTasks()}>
+            <Button size="sm" onClick={() => void retryTasks()}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
           </AlertActions>
@@ -106,7 +106,7 @@ export function DocumentPermissionRecoveryNotice() {
       <AlertTitle>{t(($) => $.documentPermissionRestricted)}</AlertTitle>
       <AlertActions>
         <Button
-          size="small"
+          size="sm"
           ref={permissionRetryRef}
           loading={permissionRecoveryBusy}
           onClick={() =>

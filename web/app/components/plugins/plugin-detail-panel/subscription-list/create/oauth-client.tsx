@@ -1,4 +1,5 @@
 'use client'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type {
   TriggerOAuthConfig,
   TriggerSubscriptionBuilder,
@@ -7,15 +8,16 @@ import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { toast } from '@/app/notifications'
 import { usePluginStore } from '../../store'
@@ -24,12 +26,10 @@ import {
   useOAuthClientState as useOAuthClientSettings,
 } from './hooks/use-oauth-client-state'
 
-type Props = Readonly<{
-  open: boolean
+type Props = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   oauthConfig?: TriggerOAuthConfig
-  onOpenChange: (open: boolean) => void
   showOAuthCreateModal: (builder: TriggerSubscriptionBuilder) => void
-}>
+}
 
 const CLIENT_TYPE_OPTIONS = [ClientTypeEnum.Default, ClientTypeEnum.Custom] as const
 
@@ -42,12 +42,13 @@ export const OAuthClientSettingsModal = ({
   const { t } = useTranslation(['common', 'plugin', 'pluginTrigger'])
   const detail = usePluginStore((state) => state.detail)
   const providerName = detail?.provider || ''
-  const closeModal = useCallback(() => onOpenChange(false), [onOpenChange])
+  const actionsRef = useRef<DialogActions>(null)
+  const closeModal = useCallback(() => actionsRef.current?.close(), [])
 
   const oauthClientSettings = useOAuthClientSettings({
     oauthConfig,
     providerName,
-    onOpenChange,
+    onClose: closeModal,
     showOAuthCreateModal,
   })
   const {
@@ -73,7 +74,7 @@ export const OAuthClientSettingsModal = ({
   const title = t(($) => $['modal.oauth.title'], { ns: 'pluginTrigger' })
 
   return (
-    <Dialog open={open} disablePointerDismissal onOpenChange={onOpenChange}>
+    <Dialog open={open} actionsRef={actionsRef} disablePointerDismissal onOpenChange={onOpenChange}>
       <DialogContent backdropProps={{ forceRender: true }}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -117,7 +118,7 @@ export const OAuthClientSettingsModal = ({
                 <div className="my-1.5 system-sm-medium leading-4 break-all">
                   {oauthConfig?.redirect_uri}
                 </div>
-                <Button variant="secondary" size="small" onClick={handleCopyRedirectUri}>
+                <Button variant="secondary" size="sm" onClick={handleCopyRedirectUri}>
                   <span aria-hidden="true" className="i-ri-clipboard-line h-3.5 w-3.5" />
                   {t(($) => $['operation.copy'], { ns: 'common' })}
                 </Button>
@@ -144,9 +145,9 @@ export const OAuthClientSettingsModal = ({
               {t(($) => $['operation.remove'], { ns: 'common' })}
             </Button>
           )}
-          <Button variant="secondary" onClick={closeModal}>
+          <DialogClose render={<Button variant="secondary" />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
           <div className="mx-1 h-4 w-px bg-divider-regular"></div>
           <Button onClick={() => handleSave(false)}>
             {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}

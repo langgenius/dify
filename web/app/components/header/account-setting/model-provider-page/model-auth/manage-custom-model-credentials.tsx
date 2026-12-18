@@ -1,4 +1,5 @@
-import type { ComponentPropsWithRef } from 'react'
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
+import type { ComponentProps } from 'react'
 import type {
   CustomConfigurationModelFixedFields,
   ModelProvider,
@@ -12,13 +13,12 @@ import {
   ModelModalModeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import Authorized from './authorized'
-import { getCustomModels } from './hooks'
+import { getCustomModels } from './hooks/get-custom-models'
 
-type ManageCustomModelCredentialsProps = {
+type ManageCustomModelCredentialsProps = Pick<PopoverProps, 'onOpenChange'> & {
   provider: ModelProvider
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  isOpen?: boolean
-  onOpenChange?: (open: boolean) => void
+  isOpen?: PopoverProps['open']
 }
 const ManageCustomModelCredentials = ({
   provider,
@@ -31,12 +31,12 @@ const ManageCustomModelCredentials = ({
   const noModels = !customModels.length
 
   const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
+    (open: boolean, triggerProps: ComponentProps<'button'>) => {
       const Item = (
         <Button
           {...triggerProps}
           variant="ghost"
-          size="small"
+          size="sm"
           className={cn('me-0.5 text-text-tertiary', open && 'bg-components-button-ghost-bg-hover')}
         >
           {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}

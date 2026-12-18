@@ -37,7 +37,10 @@ const api = vi.hoisted(() => ({
   >(),
   tags: vi.fn<typeof import('@/service/console').consoleClient.tags.get>(),
   bind: vi.fn<typeof import('@/service/console').consoleClient.tagBindings.post>(),
-  access: vi.fn<typeof import('@/service/share').getUserCanAccess>(),
+  access:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp
+    >(),
   installedRequest:
     vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),
 }))
@@ -57,6 +60,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.export.get': api.export,
       'apps.byAppId.workflows.draft.environmentVariables.get': api.env,
       'tags.get': api.tags,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': api.access,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'tagBindings.post': api.bind,
@@ -66,10 +70,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: api.installedRequest,
-}))
-vi.mock('@/service/share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/share')>()),
-  getUserCanAccess: api.access,
 }))
 const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
 const mockPush = vi.fn()
@@ -584,6 +584,80 @@ describe('AppCard', () => {
     expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
   })
 
+  it('does not show a publish status for a workflow app with a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).toHaveAccessibleDescription(
+      'Test app description',
+    )
+  })
+
+  it('does not show a publish status for a starred workflow app with a published version', () => {
+    render(
+      <StarredAppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('shows the unpublished status for a workflow app without a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow',
+          workflow: undefined,
+          description: '',
+          permission_keys: [AppACLPermission.Preview],
+        })}
+      />,
+    )
+
+    expect(screen.getByTestId('app-publish-status')).toHaveTextContent(
+      'workflow.common.unpublished',
+    )
+    expect(screen.getByRole('button', { name: 'Test App' })).toHaveAccessibleDescription(
+      'workflow.common.unpublished',
+    )
+  })
+
+  it('does not show a publish status for chat apps', () => {
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp()} />)
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
+  it('does not show a publish status for evaluation workflows', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({ mode: 'workflow' as const, workflow_kind: 'evaluation' })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
   it('closes the popup and reports an empty installed list', async () => {
     const user = userEvent.setup()
     api.installedRequest.mockResolvedValueOnce(
@@ -675,12 +749,11 @@ describe('AppCard', () => {
   })
 
   it.each([
-    { permissions: [AppACLPermission.Edit], workspace: [], allowed: true },
-    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'], allowed: true },
-    { permissions: [AppACLPermission.ViewLayout], workspace: [], allowed: false },
+    { permissions: [AppACLPermission.Edit], workspace: [] },
+    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'] },
   ])(
-    'binds tags only with app edit or workspace tag permission: %j',
-    async ({ permissions, workspace, allowed }) => {
+    'binds tags with app edit or workspace tag permission: %j',
+    async ({ permissions, workspace }) => {
       const user = userEvent.setup()
       mockConsoleState.workspacePermissionKeys = workspace
       render(
@@ -690,15 +763,7 @@ describe('AppCard', () => {
           app={createMockApp({ maintainer: 'another-user', permission_keys: permissions })}
         />,
       )
-      const trigger = screen.getByRole('combobox')
-      if (!allowed) {
-        expect(trigger).toBeDisabled()
-        await user.click(trigger)
-        expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-        expect(api.bind).not.toHaveBeenCalled()
-        return
-      }
-      await user.click(trigger)
+      await user.click(screen.getByRole('combobox'))
       await user.click(await screen.findByRole('option', { name: 'Tag 1' }))
       await user.keyboard('{Escape}')
       await waitFor(() => expect(api.bind).toHaveBeenCalledOnce())
@@ -708,6 +773,26 @@ describe('AppCard', () => {
       expect(mockPush).not.toHaveBeenCalled()
     },
   )
+
+  it('disables tag binding without app edit or workspace tag permission', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.workspacePermissionKeys = []
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          maintainer: 'another-user',
+          permission_keys: [AppACLPermission.ViewLayout],
+        })}
+      />,
+    )
+    const trigger = screen.getByRole('combobox')
+    expect(trigger).toBeDisabled()
+    await user.click(trigger)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(api.bind).not.toHaveBeenCalled()
+  })
 
   it('refreshes selected tag names from the shared tag query', async () => {
     const app = createMockApp({ tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' }] })
@@ -843,22 +928,30 @@ describe('AppCard', () => {
     },
   )
 
-  it.each(['chat', 'workflow', 'advanced-chat'] as const)(
-    'downloads the %s DSL and checks environment variables only for workflow modes',
+  async function expectExportAppDsl(mode: 'chat' | 'workflow' | 'advanced-chat') {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
+    await chooseAction(user, 'app.exportApp')
+    await waitFor(() => expect(downloads).toHaveLength(1))
+    expect(downloads[0]!.filename).toBe('Test App.yml')
+    expect(await downloads[0]!.blob.text()).toBe('kind: app')
+    expect(api.export).toHaveBeenCalledWith({
+      params: { app_id: mockApp.id },
+      query: { include_secret: false },
+    })
+  }
+
+  it('downloads the chat DSL without checking environment variables', async () => {
+    await expectExportAppDsl('chat')
+    expect(api.env).not.toHaveBeenCalled()
+  })
+
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'downloads the %s DSL and checks environment variables',
     async (mode) => {
-      const user = userEvent.setup()
-      const downloads = captureDownloads()
-      render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
-      await chooseAction(user, 'app.exportApp')
-      await waitFor(() => expect(downloads).toHaveLength(1))
-      expect(downloads[0]!.filename).toBe('Test App.yml')
-      expect(await downloads[0]!.blob.text()).toBe('kind: app')
-      expect(api.export).toHaveBeenCalledWith({
-        params: { app_id: mockApp.id },
-        query: { include_secret: false },
-      })
-      if (mode === 'chat') expect(api.env).not.toHaveBeenCalled()
-      else expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
+      await expectExportAppDsl(mode)
+      expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
     },
   )
 
@@ -967,7 +1060,7 @@ describe('AppCard', () => {
     expect(api.export).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('waits for webapp access before exposing Explore: %s', async (result) => {
+  async function resolveWebappAccessInOpenMenu(result: boolean) {
     const user = userEvent.setup()
     const pending = createDeferred<{ result: boolean }>()
     mockWebappAuthEnabled = true
@@ -976,12 +1069,18 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await screen.findByRole('menu')
     expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
-    await waitFor(() => expect(api.access).toHaveBeenCalledWith(mockApp.id, true))
+    await waitFor(() => expect(api.access).toHaveBeenCalledWith({ query: { appId: mockApp.id } }))
     await act(async () => pending.resolve({ result }))
-    if (result)
-      expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
-    else
-      expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
+  }
+
+  it('exposes Explore after webapp access resolves to true', async () => {
+    await resolveWebappAccessInOpenMenu(true)
+    expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
+  })
+
+  it('keeps Explore hidden after webapp access resolves to false', async () => {
+    await resolveWebappAccessInOpenMenu(false)
+    expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
   })
 
   it('shows the publish requirement for a workflow even while webapp access is pending', async () => {

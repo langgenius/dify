@@ -1,11 +1,14 @@
-import { act } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
 import { renderEditorHook as renderHook } from '@/app/components/workflow/editor-resource/__tests__/render'
+import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { fetchPipelineWorkflowDraft } from '@/service/workflow'
+import { createDeferred } from '@/test/deferred'
 import { useUpdateDSLModal } from '../use-update-dsl-modal'
 
 class MockFileReader {
@@ -52,6 +55,7 @@ vi.mock('@/app/notifications', () => ({
 const mockEmit = vi.fn()
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
+const mockSaveDraft = vi.fn()
 const mockHandleCheckPluginDependencies = vi.fn()
 
 vi.mock('@/context/event-emitter', () => ({
@@ -68,9 +72,13 @@ vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses, withConsoleClientResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.post': (input) => mockSaveDraft(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipelines.imports.post': (input) => mockImportDSL(input),
       'rag.pipelines.imports.byImportId.confirm.post': (input) => mockImportDSLConfirm(input),
@@ -105,7 +113,7 @@ describe('useUpdateDSLModal', () => {
     )
 
   beforeEach(() => {
-    vi.stubGlobal('FileReader', MockFileReader as typeof FileReader)
+    vi.stubGlobal('FileReader', MockFileReader)
     vi.clearAllMocks()
     mockImportDSL.mockResolvedValue({
       id: 'import-id',
@@ -140,6 +148,7 @@ describe('useUpdateDSLModal', () => {
         },
       })
       expect(mockOnImport).toHaveBeenCalledOnce()
+      expect(mockSaveDraft).not.toHaveBeenCalled()
       expect(mockOnCancel).toHaveBeenCalledOnce()
       expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
         'test-pipeline-id',
@@ -156,6 +165,104 @@ describe('useUpdateDSLModal', () => {
           rag_pipeline_variables: [],
         },
       })
+    })
+
+    it('checks plugin dependencies while the imported draft is still loading', async () => {
+      const draft = createDeferred<void>()
+      vi.mocked(fetchPipelineWorkflowDraft, { partial: true }).mockImplementationOnce(async () => {
+        await draft.promise
+        return { graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } } }
+      })
+      const { result } = renderUpdateDSLModal()
+      act(() => result.current.handleFile(createFile()))
+
+      await act(async () => {
+        const importing = (result.current.handleImport as AsyncFn)()
+        try {
+          await waitFor(() => expect(fetchPipelineWorkflowDraft).toHaveBeenCalledOnce())
+          expect(mockHandleCheckPluginDependencies).toHaveBeenCalledOnce()
+          expect(mockOnCancel).not.toHaveBeenCalled()
+        } finally {
+          draft.resolve()
+          await importing
+        }
+      })
+
+      expect(mockEmit).toHaveBeenCalledOnce()
+      expect(mockOnCancel).toHaveBeenCalledOnce()
+    })
+
+    it('still loads the imported canvas if the plugin check fails', async () => {
+      mockHandleCheckPluginDependencies.mockRejectedValueOnce(
+        createHttpError(
+          { status: 500, statusText: '', headers: new Headers() },
+          { message: 'Plugin check unavailable' },
+        ),
+      )
+      const { result } = renderUpdateDSLModal()
+      act(() => result.current.handleFile(createFile()))
+      await act(async () => {
+        await (result.current.handleImport as AsyncFn)()
+      })
+
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('Plugin check unavailable')
+      expect(mockEmit).toHaveBeenCalledOnce()
+      expect(mockOnCancel).toHaveBeenCalledOnce()
+    })
+
+    // spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
+    it('resets imported App user tools and reloads the canvas with the saved hash', async () => {
+      const tool = createNode({
+        id: 'search',
+        data: {
+          type: BlockEnum.Tool,
+          credential_source: 'end_user',
+          end_user_auth: { purpose: 'Search' },
+          test_credential_id: 'test-key',
+        },
+      })
+      const workspace = createNode({
+        id: 'workspace',
+        data: { type: BlockEnum.Tool, credential_source: 'workspace', credential_id: 'shared' },
+      })
+      const graph = { edges: [], viewport: { x: 0, y: 0, zoom: 1 } }
+      vi.mocked(fetchPipelineWorkflowDraft, { partial: true }).mockResolvedValueOnce({
+        hash: 'test-hash',
+        graph: { ...graph, nodes: [tool, workspace] },
+      })
+      mockSaveDraft.mockResolvedValueOnce({ hash: 'saved-hash', updated_at: 42 })
+      const { result } = renderUpdateDSLModal()
+      act(() => result.current.handleFile(createFile()))
+      await act(async () => {
+        await (result.current.handleImport as AsyncFn)()
+      })
+
+      expect(mockSaveDraft).toHaveBeenCalledExactlyOnceWith({
+        params: { pipeline_id: 'test-pipeline-id' },
+        body: {
+          hash: 'test-hash',
+          graph: {
+            ...graph,
+            nodes: [
+              {
+                ...tool,
+                data: {
+                  ...tool.data,
+                  credential_source: 'workspace',
+                  end_user_auth: undefined,
+                  test_credential_id: undefined,
+                },
+              },
+              workspace,
+            ],
+          },
+        },
+      })
+      expect(mockEmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ hash: 'saved-hash' }),
+        }),
+      )
     })
 
     it('should notify the server message when the canvas reload after import fails', async () => {

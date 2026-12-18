@@ -78,15 +78,20 @@ it.each(['webapp', 'workflow'] as const)(
         <AgentLogDetailPanel
           agentId="agent-1"
           log={{ ...log, source: { ...log.source!, type: sourceType, app_id: 'caller-app' } }}
-          onClose={() => {}}
         />
       </Drawer>,
       { wrapper },
     )
     await waitFor(() =>
-      expect(screen.getAllByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveLength(2),
+      expect(
+        screen.getAllByRole('link', {
+          name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+        }),
+      ).toHaveLength(2),
     )
-    const links = screen.getAllByRole('link', { name: 'app.tracing.run.viewTrace' })
+    const links = screen.getAllByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    })
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       'https://traces.example.com/message-1',
       'https://traces.example.com/message-2',

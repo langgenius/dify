@@ -1,20 +1,18 @@
-import type { FC } from 'react'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiExpandDiagonalLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
-import { IndexingType } from '../../create/step-two'
 import { ActionButtons } from './completed/common/action-buttons'
 import AddAnother from './completed/common/add-another'
 import ChunkContent from './completed/common/chunk-content'
@@ -30,12 +28,12 @@ type NewSegmentModalProps = {
   viewNewlyAddedChunk: () => void
 }
 
-const NewSegmentModal: FC<NewSegmentModalProps> = ({
+const NewSegmentModal = ({
   onCancel,
   docForm,
   onSave,
   viewNewlyAddedChunk,
-}) => {
+}: NewSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [question, setQuestion] = useState('')
@@ -150,11 +148,11 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">
+          <DrawerTitle className="system-xl-semibold text-text-primary">
             {t(($) => $['segment.addChunk'], { ns: 'datasetDocuments' })}
-          </div>
+          </DrawerTitle>
           <div className="flex items-center gap-x-2">
-            <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })!} />
+            <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })} />
             <Dot />
             <span className="system-xs-medium text-text-tertiary">{wordCountText}</span>
           </div>
@@ -179,7 +177,10 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
             className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
-            <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+            />
           </button>
           <button
             type="button"
@@ -187,7 +188,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
             className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { NodeDefault } from '../../types'
 import type { WebhookTriggerNodeType } from './types'
 import { BlockEnum } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 import { isValidParameterType } from './utils/parameter-type-utils'
 import { createWebhookRawVariable } from './utils/raw-variable'
 

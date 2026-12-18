@@ -1,23 +1,21 @@
 'use client'
-import type { FC } from 'react'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { JSX } from 'react'
+import { memo, useCallback, useState } from 'react'
 import Base from './base'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
-  title: React.JSX.Element | string
-  headerRight?: React.JSX.Element
+  title: JSX.Element | string
+  headerRight?: JSX.Element
   minHeight?: number
   onBlur?: () => void
   placeholder?: string
   readonly?: boolean
   isInNode?: boolean
-}>
+}
 
-const TextEditor: FC<Props> = ({
+const TextEditor = ({
   value,
   onChange,
   title,
@@ -27,13 +25,13 @@ const TextEditor: FC<Props> = ({
   placeholder,
   readonly,
   isInNode,
-}) => {
-  const [isFocus, { setTrue: setIsFocus, setFalse: setIsNotFocus }] = useBoolean(false)
+}: Props) => {
+  const [isFocus, setIsFocus] = useState(false)
 
   const handleBlur = useCallback(() => {
-    setIsNotFocus()
+    setIsFocus(false)
     onBlur?.()
-  }, [setIsNotFocus, onBlur])
+  }, [onBlur])
 
   return (
     <div>
@@ -48,7 +46,7 @@ const TextEditor: FC<Props> = ({
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onFocus={setIsFocus}
+          onFocus={() => setIsFocus(true)}
           onBlur={handleBlur}
           className="h-full w-full resize-none border-none bg-transparent px-3 text-[13px] leading-4.5 font-normal text-text-primary placeholder:text-components-input-text-placeholder focus:outline-hidden"
           placeholder={placeholder}
@@ -58,4 +56,4 @@ const TextEditor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(TextEditor)
+export default memo(TextEditor)

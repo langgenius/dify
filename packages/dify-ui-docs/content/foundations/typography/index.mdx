@@ -1,0 +1,44 @@
+---
+title: Typography
+description: Text style utilities that set font size, weight and line height together.
+---
+
+Dify UI ships its type scale as Tailwind CSS utilities. Each utility sets font size, font weight and line height together, and a few also set uppercase text. Use one utility per text element instead of combining `text-*`, `font-*` and `leading-*` classes.
+
+Names follow `<role>-<size>-<weight>`. Color is separate: pair a type utility with a text color token such as `text-text-secondary`.
+
+## System
+
+System styles are for interface text: labels, menu items, buttons and metadata.
+
+<TypeScale group="system" />
+
+## Body
+
+Body styles are for running text and descriptions.
+
+<TypeScale group="body" />
+
+## Title
+
+Title styles are for headings in panels, dialogs and pages.
+
+<TypeScale group="title" />
+
+## Code
+
+<TypeScale group="code" />
+
+## Keyboard
+
+`system-kbd` sets the text inside a keyboard shortcut. See [Kbd](/components/kbd).
+
+<TypeScale group="kbd" />
+
+## Extra theme keys
+
+Dify UI also adds these keys to the Tailwind CSS theme, so classes such as `text-2xs` work alongside the default scale.
+
+<ThemeKeys />
+
+The `docs-*` text styles on this site belong to the documentation site, not to Dify UI.

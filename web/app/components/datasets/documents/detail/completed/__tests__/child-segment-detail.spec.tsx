@@ -5,6 +5,7 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import ChildSegmentDetail from '../child-segment-detail'
+import { CompletedDrawer } from '../common/drawer'
 
 vi.mock('../../context', () => ({
   useDocumentContext: (select: (state: { canEdit: boolean }) => unknown) =>
@@ -28,17 +29,26 @@ function setup() {
   render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <ChildSegmentDetail
-        chunkId="parent-1"
-        childChunkInfo={{ id: 'child-1', content: 'Original', position: 1 }}
-        docForm={ChunkingMode.parentChild}
-        onUpdate={onUpdate}
-        onCancel={onCancel}
-      />
+      <CompletedDrawer open onClose={vi.fn()}>
+        <ChildSegmentDetail
+          chunkId="parent-1"
+          childChunkInfo={{ id: 'child-1', content: 'Original', position: 1 }}
+          docForm={ChunkingMode.parentChild}
+          onUpdate={onUpdate}
+          onCancel={onCancel}
+        />
+      </CompletedDrawer>
     </EventEmitterContextProvider>,
   )
   return { onUpdate, onCancel, emit: (event: string) => act(() => emit(event)) }
 }
+
+it('names the drawer after the child chunk editor', () => {
+  setup()
+  expect(
+    screen.getByRole('dialog', { name: 'datasetDocuments.segment.editChildChunk' }),
+  ).toBeInTheDocument()
+})
 
 it('saves edited content with parent and child identities and blocks duplicate saves while updating', async () => {
   const user = userEvent.setup()

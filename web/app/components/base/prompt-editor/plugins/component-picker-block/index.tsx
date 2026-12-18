@@ -16,13 +16,15 @@ import type {
 } from '../../types'
 import type { PickerBlockMenuOption } from './menu'
 import type { Var } from '@/app/components/workflow/types'
+// oxlint-disable-next-line no-restricted-imports -- LexicalTypeaheadMenuPlugin owns menu lifecycle, caret anchor, and keyboard commands and only delegates coordinate styling to useFloating.
 import { flip, offset, shift, useFloating } from '@floating-ui/react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
-import ReactDOM from 'react-dom'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import VarReferenceVars, {
@@ -32,10 +34,10 @@ import { normalizeSpecialVariableSelector } from '@/app/components/workflow/node
 import { useBasicTypeaheadTriggerMatch } from '../../hooks'
 import { $splitNodeContainingQuery } from '../../utils'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../agent-output-block/commands'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block/commands'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block/commands'
 import { useOptions } from './hooks'
 
 type ComponentPickerProps = {
@@ -99,28 +101,20 @@ const ComponentPicker = ({
 
   const [queryString, setQueryString] = useState<string | null>(null)
   const [blurHidden, setBlurHidden] = useState(false)
-  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const blurTimeout = useTimeout()
   const showAgentOutputAction = triggerString === '/' && agentOutputBlock?.show
-
-  const clearBlurTimer = useCallback(() => {
-    if (blurTimerRef.current) {
-      clearTimeout(blurTimerRef.current)
-      blurTimerRef.current = null
-    }
-  }, [])
 
   useEffect(() => {
     const unregister = mergeRegister(
       editor.registerCommand(
         BLUR_COMMAND,
         (event) => {
-          clearBlurTimer()
           const target = event?.relatedTarget as HTMLElement
           const isVariableMenuTarget =
             target?.classList?.contains('var-search-input') ||
             target?.closest?.(`.${VAR_REFERENCE_CHILD_POPUP_CLASS_NAME}`)
-          if (!isVariableMenuTarget)
-            blurTimerRef.current = setTimeout(() => setBlurHidden(true), 200)
+          if (isVariableMenuTarget) blurTimeout.clear()
+          else blurTimeout.start(200, () => setBlurHidden(true))
           return false
         },
         COMMAND_PRIORITY_EDITOR,
@@ -128,7 +122,7 @@ const ComponentPicker = ({
       editor.registerCommand(
         FOCUS_COMMAND,
         () => {
-          clearBlurTimer()
+          blurTimeout.clear()
           setBlurHidden(false)
           return false
         },
@@ -137,10 +131,10 @@ const ComponentPicker = ({
     )
 
     return () => {
-      if (blurTimerRef.current) clearTimeout(blurTimerRef.current)
+      blurTimeout.clear()
       unregister()
     }
-  }, [editor, clearBlurTimer])
+  }, [editor, blurTimeout])
 
   const { allFlattenOptions, workflowVariableOptions } = useOptions(
     contextBlock,
@@ -217,17 +211,18 @@ const ComponentPicker = ({
     editor.dispatchCommand(KEY_ESCAPE_COMMAND, escapeEvent)
   }, [editor])
 
+  const showWorkflowVariables = workflowVariableBlock?.show
+  const showManageInputField = workflowVariableBlock?.showManageInputField
+  const onManageInputField = workflowVariableBlock?.onManageInputField
   const renderMenu = useCallback<MenuRenderFn<PickerBlockMenuOption>>(
     (anchorElementRef, { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) => {
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
 
       if (blurHidden) return null
-      if (
-        !(
-          anchorElementRef.current &&
-          (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
-        )
-      )
+      if (!(
+        anchorElementRef.current &&
+        (allFlattenOptions.length || showWorkflowVariables || showAgentOutputAction)
+      ))
         return null
 
       setTimeout(() => {
@@ -236,7 +231,7 @@ const ComponentPicker = ({
 
       return (
         <>
-          {ReactDOM.createPortal(
+          {createPortal(
             // The `LexicalMenu` will try to calculate the position of the floating menu based on the first child.
             // Since we use floating ui, we need to wrap it with a div to prevent the position calculation being affected.
             // See https://github.com/facebook/lexical/blob/ac97dfa9e14a73ea2d6934ff566282d7f758e8bb/packages/lexical-react/src/shared/LexicalMenu.ts#L493
@@ -249,7 +244,7 @@ const ComponentPicker = ({
                 }}
                 ref={refs.setFloating}
               >
-                {workflowVariableBlock?.show && (
+                {showWorkflowVariables && (
                   <div className="p-1">
                     <VarReferenceVars
                       hideSearch={triggerString === '/'}
@@ -265,15 +260,15 @@ const ComponentPicker = ({
                       isSupportFileVar={isSupportFileVar}
                       onClose={handleClose}
                       onBlur={handleClose}
-                      showManageInputField={workflowVariableBlock.showManageInputField}
-                      onManageInputField={workflowVariableBlock.onManageInputField}
+                      showManageInputField={showManageInputField}
+                      onManageInputField={onManageInputField}
                       isInCodeGeneratorInstructionEditor={
                         currentBlock?.generatorType === GeneratorType.code
                       }
                     />
                   </div>
                 )}
-                {workflowVariableBlock?.show && !!options.length && (
+                {showWorkflowVariables && !!options.length && (
                   <div className="my-1 h-px w-full -translate-x-1 bg-divider-subtle"></div>
                 )}
                 <div>
@@ -287,7 +282,7 @@ const ComponentPicker = ({
                       }
                       {option.renderMenuOption({
                         queryString: effectiveQueryString,
-                        isSelected: workflowVariableBlock?.show ? false : selectedIndex === index,
+                        isSelected: showWorkflowVariables ? false : selectedIndex === index,
                         onSelect: () => {
                           selectOptionAndCleanUp(option)
                         },
@@ -302,7 +297,7 @@ const ComponentPicker = ({
                   <div className="mt-1 border-t border-divider-subtle p-1">
                     <button
                       type="button"
-                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         editor.update(() => {
@@ -338,7 +333,7 @@ const ComponentPicker = ({
     [
       blurHidden,
       allFlattenOptions.length,
-      workflowVariableBlock?.show,
+      showWorkflowVariables,
       showAgentOutputAction,
       floatingStyles,
       isPositioned,
@@ -351,8 +346,8 @@ const ComponentPicker = ({
       keyboardTarget,
       queryString,
       triggerString,
-      workflowVariableBlock?.showManageInputField,
-      workflowVariableBlock?.onManageInputField,
+      showManageInputField,
+      onManageInputField,
       filterWorkflowVar,
       editor,
       checkForTriggerMatch,

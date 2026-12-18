@@ -219,7 +219,7 @@ class Dataset(TypeBase, kw_only=True):
     )
 
     @property
-    def index_struct_dict(self):
+    def index_struct_dict(self) -> dict[str, Any] | None:
         return json.loads(self.index_struct) if self.index_struct else None
 
     @property
@@ -782,7 +782,8 @@ class TidbAuthBinding(TypeBase):
         default_factory=lambda: str(uuid4()),
         init=False,
     )
-    tenant_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
+    # A reassignment must invalidate the previous tenant even if this row was expired.
+    tenant_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, active_history=True)
     cluster_id: Mapped[str] = mapped_column(String(255), nullable=False)
     cluster_name: Mapped[str] = mapped_column(String(255), nullable=False)
     active: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.false())

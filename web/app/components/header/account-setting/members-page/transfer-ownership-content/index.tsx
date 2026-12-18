@@ -10,8 +10,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
@@ -31,7 +30,7 @@ type Step = (typeof STEP)[keyof typeof STEP]
 export const TransferOwnershipContent = () => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const locale = useLocale()
-  const verificationCodeInputId = React.useId()
+  const verificationCodeInputId = useId()
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -42,12 +41,12 @@ export const TransferOwnershipContent = () => {
   const [time, setTime] = useState<number>(0)
   const [stepToken, setStepToken] = useState<string>('')
   const [newOwner, setNewOwner] = useState<string>('')
-  const timerIdRef = React.useRef<number | undefined>(undefined)
+  const timerIdRef = useRef<number | undefined>(undefined)
   const retimeCountdown = useCallback((timerId?: number) => {
     if (timerIdRef.current !== undefined) window.clearInterval(timerIdRef.current)
     timerIdRef.current = timerId
   }, [])
-  React.useEffect(() => {
+  useEffect(() => {
     return retimeCountdown
   }, [retimeCountdown])
   const startCount = () => {

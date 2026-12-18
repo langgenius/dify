@@ -3,8 +3,15 @@
 import { Drawer as BaseDrawer } from '@base-ui/react/drawer'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
+import { backdropPositionClassName } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a swipeable drawer or bottom sheet.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Drawer](https://base-ui.com/react/components/drawer)
+ */
 const Drawer = BaseDrawer.Root
 const DrawerProvider = BaseDrawer.Provider
 const DrawerIndent = BaseDrawer.Indent
@@ -13,6 +20,11 @@ const DrawerSwipeArea = BaseDrawer.SwipeArea
 const DrawerPortal = BaseDrawer.Portal
 const DrawerTitle = BaseDrawer.Title
 const DrawerDescription = BaseDrawer.Description
+/**
+ * Closes the drawer when activated; unstyled so it can be composed via `render` with `Button` or
+ * `IconButton`.
+ * Renders a `<button>` element.
+ */
 const DrawerClose = BaseDrawer.Close
 const DrawerVirtualKeyboardProvider = BaseDrawer.VirtualKeyboardProvider
 const createDrawerHandle = BaseDrawer.createHandle
@@ -53,7 +65,8 @@ function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {
     <BaseDrawer.Backdrop
       className={(state) =>
         cn(
-          'absolute inset-0 bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
+          backdropPositionClassName,
+          'bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
           'transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none',
           resolveClassName(className, state),
         )

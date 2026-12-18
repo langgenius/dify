@@ -15,6 +15,7 @@ __all__ = [
     "AgentId",
     "DatasetByDocument",
     "DatasetByPipeline",
+    "DatasetBySegmentImport",
     "DatasetId",
     "PlainApp",
     "ResourceIdentity",
@@ -116,7 +117,15 @@ class AgentBehindApp(_ParamLocator):
         return ResourceIdentity(self.scope, binding.id)
 
     def owner_id(self, tenant_id: str, identity: ResourceIdentity) -> str | None:
-        return None
+        """Return the active standalone Agent's creator in ``tenant_id``, or ``None``.
+
+        Preconditions: ``identity`` carries ``RBACResourceScope.AGENT`` and the backing Agent's ID
+        returned by ``locate``.
+        Postconditions: resolves ownership strictly from the active Agent record (never the
+        backing App's maintainer), returning ``None`` when the Agent is missing, archived, or
+        belongs to another workspace.
+        """
+        return application_services().rbac.queries.get_agent_creator(tenant_id, identity.id)
 
 
 class DatasetId(_ParamLocator):
@@ -139,6 +148,19 @@ class DatasetByDocument(DatasetId):
         dataset_id = application_services().rbac.queries.get_dataset_id_by_document(tenant_id, document_id)
         if dataset_id is None:
             raise NotFound("Document not found")
+        return ResourceIdentity(self.scope, dataset_id)
+
+
+class DatasetBySegmentImport(DatasetId):
+    default_param = "job_id"
+
+    @override
+    def locate(self, tenant_id: str, path_args: Mapping[str, object]) -> ResourceIdentity | None:
+        """Use the dataset bound to this job in the active workspace for the read check."""
+        job_id = _required(path_args, self.param)
+        dataset_id = application_services().knowledge.segments.get_batch_import_dataset_id(tenant_id, job_id)
+        if dataset_id is None:
+            raise NotFound("The job does not exist.")
         return ResourceIdentity(self.scope, dataset_id)
 
 

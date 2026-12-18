@@ -5,7 +5,6 @@ import type { SkillUploadDecision, SkillUploadReviewItem } from './upload-workfl
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -15,9 +14,14 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getPathBaseName } from './tree-model'
-import { isUploadReviewItemSkipped, isUploadReviewResolved } from './upload-workflow'
+import {
+  isUploadReviewItemSkipped,
+  isUploadReviewResolved,
+  resolveUploadReviewItem,
+} from './upload-workflow'
 
 function getUploadIconClass(name: string) {
   const extension = name.split('.').at(-1)?.toLowerCase()
@@ -60,7 +64,7 @@ function UploadRowShell({
 
 function DecisionButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <Button size="small" variant="secondary" onClick={onClick}>
+    <Button size="sm" variant="secondary" onClick={onClick}>
       {children}
     </Button>
   )
@@ -139,21 +143,16 @@ function UploadReviewRow({
   )
 }
 
-export function SkillUploadReviewDialog({
-  items,
-  onDecision,
-  onOpenChange,
+function SkillUploadReviewSession({
+  initialItems,
   onUpload,
-  open,
 }: {
-  items: SkillUploadReviewItem[]
-  onDecision: (id: string, decision: SkillUploadDecision) => void
-  onOpenChange: (open: boolean) => void
-  onUpload: () => void
-  open: boolean
+  initialItems: SkillUploadReviewItem[]
+  onUpload: (items: SkillUploadReviewItem[]) => void
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
+  const [items, setItems] = useState(initialItems)
   const skippedItems = items.filter(isUploadReviewItemSkipped)
   const candidateItems = items.filter((item) => !isUploadReviewItemSkipped(item))
   const unresolvedCount = candidateItems.filter((item) => !isUploadReviewResolved(item)).length
@@ -170,129 +169,142 @@ export function SkillUploadReviewDialog({
           skipped: skippedItems.length,
         })
 
+  const handleDecision = (id: string, decision: SkillUploadDecision) => {
+    setItems((currentItems) =>
+      currentItems.map((item) => (item.id === id ? resolveUploadReviewItem(item, decision) : item)),
+    )
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-150">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['skillManagement.detail.uploadReviewTitle'])}</DialogTitle>
-          <DialogDescription>{summary}</DialogDescription>
-          <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
-        </DialogHeader>
-        <DialogBody className="flex flex-col gap-4">
-          {candidateItems.length > 0 && (
-            <div className="flex flex-col gap-1">
-              {candidateItems.map((item) => (
-                <UploadReviewRow key={item.id} item={item} onDecision={onDecision} />
-              ))}
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['skillManagement.detail.uploadReviewTitle'])}</DialogTitle>
+        <DialogDescription>{summary}</DialogDescription>
+        <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
+      </DialogHeader>
+      <DialogBody className="flex flex-col gap-4">
+        {candidateItems.length > 0 && (
+          <div className="flex flex-col gap-1">
+            {candidateItems.map((item) => (
+              <UploadReviewRow key={item.id} item={item} onDecision={handleDecision} />
+            ))}
+          </div>
+        )}
+        {skippedItems.length > 0 && (
+          <section className="flex flex-col gap-1">
+            <div className="flex h-6 items-center system-sm-medium text-text-secondary">
+              {t(($) => $['skillManagement.detail.uploadSkippedGroup'], {
+                count: skippedItems.length,
+              })}
             </div>
-          )}
-          {skippedItems.length > 0 && (
-            <section className="flex flex-col gap-1">
-              <div className="flex h-6 items-center system-sm-medium text-text-secondary">
-                {t(($) => $['skillManagement.detail.uploadSkippedGroup'], {
-                  count: skippedItems.length,
-                })}
-              </div>
-              {skippedItems.map((item) => (
-                <UploadReviewRow key={item.id} item={item} onDecision={onDecision} />
-              ))}
-            </section>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose render={<Button size="large" />}>
-            {tCommon(($) => $['operation.cancel'])}
-          </DialogClose>
-          <Button
-            size="large"
-            variant="primary"
-            disabled={unresolvedCount > 0 || readyCount === 0}
-            onClick={onUpload}
-          >
-            {t(($) => $['skillManagement.detail.uploadFilesButton'], { count: readyCount })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            {skippedItems.map((item) => (
+              <UploadReviewRow key={item.id} item={item} onDecision={handleDecision} />
+            ))}
+          </section>
+        )}
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose render={<Button size="lg" />}>
+          {tCommon(($) => $['operation.cancel'])}
+        </DialogClose>
+        <Button
+          size="lg"
+          variant="primary"
+          disabled={unresolvedCount > 0 || readyCount === 0}
+          onClick={() => onUpload(items)}
+        >
+          {t(($) => $['skillManagement.detail.uploadFilesButton'], { count: readyCount })}
+        </Button>
+      </DialogFooter>
+    </>
   )
 }
 
-export function SkillUploadFailuresDialog({
+export function SkillUploadReviewDialogContent({
+  initialItems,
+  onUpload,
+}: {
+  initialItems: SkillUploadReviewItem[]
+  onUpload: (items: SkillUploadReviewItem[]) => void
+}) {
+  return (
+    <DialogContent className="w-150">
+      <SkillUploadReviewSession initialItems={initialItems} onUpload={onUpload} />
+    </DialogContent>
+  )
+}
+
+export function SkillUploadFailuresDialogContent({
   items,
   onDecision,
-  onDismiss,
   onRetry,
   onRetryItem,
-  open,
 }: {
   items: SkillUploadQueueItem[]
   onDecision: (id: string, decision: SkillUploadDecision) => void
-  onDismiss: () => void
   onRetry: () => void
   onRetryItem: (id: string) => void
-  open: boolean
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const failedItems = items.filter((item) => item.status === 'failed')
   const retryableItems = failedItems.filter((item) => item.failureKind !== 'conflict')
+
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onDismiss()}>
-      <DialogContent className="w-150">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['skillManagement.detail.uploadFailureTitle'])}</DialogTitle>
-          <DialogDescription>
-            {t(($) => $['skillManagement.detail.uploadFailureSummary'], {
-              failed: failedItems.length,
-              total: items.length,
-            })}
-          </DialogDescription>
-          <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
-        </DialogHeader>
-        <DialogBody className="flex flex-col gap-1">
-          {failedItems.map((item) => (
-            <UploadRowShell
-              key={item.id}
-              name={getPathBaseName(item.name)}
-              message={item.error ?? t(($) => $['skillManagement.detail.uploadNetworkFailure'])}
-              actions={
-                item.failureKind === 'conflict' ? (
-                  <>
-                    <DecisionButton onClick={() => onDecision(item.id, 'replace')}>
-                      {t(($) => $['skillManagement.detail.uploadReplace'])}
-                    </DecisionButton>
-                    <DecisionButton onClick={() => onDecision(item.id, 'keep-both')}>
-                      {t(($) => $['skillManagement.detail.uploadKeepBoth'])}
-                    </DecisionButton>
-                    <DecisionButton onClick={() => onDecision(item.id, 'skip')}>
-                      {t(($) => $['skillManagement.detail.uploadSkip'])}
-                    </DecisionButton>
-                  </>
-                ) : (
-                  <DecisionButton onClick={() => onRetryItem(item.id)}>
-                    {tCommon(($) => $['operation.retry'])}
+    <DialogContent className="w-150">
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['skillManagement.detail.uploadFailureTitle'])}</DialogTitle>
+        <DialogDescription>
+          {t(($) => $['skillManagement.detail.uploadFailureSummary'], {
+            failed: failedItems.length,
+            total: items.length,
+          })}
+        </DialogDescription>
+        <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
+      </DialogHeader>
+      <DialogBody className="flex flex-col gap-1">
+        {failedItems.map((item) => (
+          <UploadRowShell
+            key={item.id}
+            name={getPathBaseName(item.name)}
+            message={item.error ?? t(($) => $['skillManagement.detail.uploadNetworkFailure'])}
+            actions={
+              item.failureKind === 'conflict' ? (
+                <>
+                  <DecisionButton onClick={() => onDecision(item.id, 'replace')}>
+                    {t(($) => $['skillManagement.detail.uploadReplace'])}
                   </DecisionButton>
-                )
-              }
-            />
-          ))}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose render={<Button size="large" />}>
-            {tCommon(($) => $['operation.cancel'])}
-          </DialogClose>
-          <Button
-            size="large"
-            variant="primary"
-            disabled={retryableItems.length === 0}
-            onClick={onRetry}
-          >
-            {t(($) => $['skillManagement.detail.uploadRetryCount'], {
-              count: retryableItems.length,
-            })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+                  <DecisionButton onClick={() => onDecision(item.id, 'keep-both')}>
+                    {t(($) => $['skillManagement.detail.uploadKeepBoth'])}
+                  </DecisionButton>
+                  <DecisionButton onClick={() => onDecision(item.id, 'skip')}>
+                    {t(($) => $['skillManagement.detail.uploadSkip'])}
+                  </DecisionButton>
+                </>
+              ) : (
+                <DecisionButton onClick={() => onRetryItem(item.id)}>
+                  {tCommon(($) => $['operation.retry'])}
+                </DecisionButton>
+              )
+            }
+          />
+        ))}
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose render={<Button size="lg" />}>
+          {tCommon(($) => $['operation.cancel'])}
+        </DialogClose>
+        <Button
+          size="lg"
+          variant="primary"
+          disabled={retryableItems.length === 0}
+          onClick={onRetry}
+        >
+          {t(($) => $['skillManagement.detail.uploadRetryCount'], {
+            count: retryableItems.length,
+          })}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   )
 }

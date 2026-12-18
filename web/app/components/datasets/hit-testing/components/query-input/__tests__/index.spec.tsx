@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { expectLoadingButton } from '@/test/button'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -37,7 +38,9 @@ const imageUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAA
 const dataset = createDatasetFixture({ is_multimodal: true })
 function render(ui: ReactElement) {
   const wrap = (view: ReactElement) => (
-    <DatasetDetailContext.Provider value={{ dataset }}>{view}</DatasetDetailContext.Provider>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+      {view}
+    </ContextSelectorProvider>
   )
   const view = renderWithConsoleQuery(wrap(ui))
   return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) }
@@ -183,9 +186,9 @@ describe('QueryInput', () => {
       const user = userEvent.setup()
       render(<QueryInput {...defaultProps} isExternal />)
       await user.click(screen.getByRole('button', { name: 'datasetHitTesting.settingTitle' }))
-      const topK = screen.getByRole('textbox', {
+      const topK = screen.getByRole<HTMLInputElement>('textbox', {
         name: 'appDebug.datasetConfig.top_k',
-      }) as HTMLInputElement
+      })
       expect(topK.form).toBeNull()
       await user.click(topK)
       await user.keyboard('{Enter}')
@@ -260,9 +263,9 @@ describe('QueryInput', () => {
     'blocks native form submission while invalid or pending (external: %s)',
     (isExternal) => {
       const { rerender } = render(<QueryInput {...defaultProps} isExternal={isExternal} loading />)
-      const textbox = screen.getByRole('textbox', {
+      const textbox = screen.getByRole<HTMLTextAreaElement>('textbox', {
         name: 'datasetHitTesting.input.title',
-      }) as HTMLTextAreaElement
+      })
       expect(textbox.form).not.toBeNull()
       fireEvent.submit(textbox.form!)
       expect(defaultProps.hitTestingMutation).not.toHaveBeenCalled()

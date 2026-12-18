@@ -1,9 +1,9 @@
+import type { MouseEvent } from 'react'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Radio } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatFileSize } from '@/utils/format'
 import FileIcon from './file-icon'
@@ -38,7 +38,7 @@ const Item = ({
   }, [file, onSelect])
 
   const handleClickItem = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
+    (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation()
       if (disabled) return
       if (isBucket || isFolder) {
@@ -92,7 +92,7 @@ const Item = ({
       ) : (
         <button
           type="button"
-          className="flex min-w-0 grow items-center gap-x-1 overflow-hidden rounded-sm border-0 bg-transparent p-0 py-0.5 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex min-w-0 grow items-center gap-x-1 overflow-hidden rounded-sm border-0 bg-transparent p-0 py-0.5 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClickItem}
         >
           <FileIcon type={type} fileName={name} className="shrink-0 transform-gpu" />
@@ -110,4 +110,4 @@ const Item = ({
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

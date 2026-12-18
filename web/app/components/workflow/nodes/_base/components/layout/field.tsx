@@ -17,8 +17,8 @@ export const Field = memo(
       <div>
         <FieldTitle
           {...fieldTitleProps}
-          collapsed={collapsed}
-          onCollapse={setCollapsed}
+          collapsed={supportCollapse ? collapsed : undefined}
+          onCollapse={supportCollapse ? setCollapsed : undefined}
           showArrow={supportCollapse}
           disabled={disabled}
         />

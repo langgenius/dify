@@ -82,7 +82,7 @@ export default function CreateWorkspace() {
           <Button
             type="submit"
             variant="primary"
-            size="large"
+            size="lg"
             loading={submitting}
             className="h-auto min-h-9 w-full py-2 whitespace-normal"
           >

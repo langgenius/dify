@@ -1,9 +1,9 @@
 import type { Window } from 'happy-dom'
 import type { ComponentProps } from 'react'
 import type { Mock } from 'vite-plus/test'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import type { consoleClient } from '@/service/console'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
@@ -26,16 +26,26 @@ vi.mock('react-papaparse', () => ({
   jsonToCSV: (data: unknown) => mockJsonToCSV(data),
 }))
 
-const { mockedFetchAnnotations, addAnnotation } = vi.hoisted(() => ({
-  addAnnotation: vi.fn<typeof consoleClient.apps.byAppId.annotations.post>(),
-  mockedFetchAnnotations: vi.fn(),
-}))
+const { mockedFetchAnnotations, addAnnotation, batchImport, batchImportStatus } = vi.hoisted(
+  () => ({
+    addAnnotation: vi.fn<typeof consoleClient.apps.byAppId.annotations.post>(),
+    mockedFetchAnnotations: vi.fn(),
+    batchImport: vi.fn<typeof consoleClient.apps.byAppId.annotations.batchImport.post>(),
+    batchImportStatus:
+      vi.fn<typeof consoleClient.apps.byAppId.annotations.batchImportStatus.byJobId.get>(),
+  }),
+)
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.annotations.batchImport.post': (input) => batchImport(input),
+      'apps.byAppId.annotations.batchImportStatus.byJobId.get': (input) => batchImportStatus(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.annotations.post': (input) => addAnnotation(input),
       'apps.byAppId.annotations.export.get': (input) => mockedFetchAnnotations(input),
@@ -80,7 +90,7 @@ const renderComponent = (
 }
 
 const openOperationsPopover = async (user: ReturnType<typeof userEvent.setup>) => {
-  const trigger = screen.getByRole('button', { name: 'common.operation.more' }) as HTMLButtonElement
+  const trigger = screen.getByRole<HTMLButtonElement>('button', { name: 'common.operation.more' })
   await user.click(trigger)
 }
 
@@ -138,7 +148,7 @@ const captureDownloadAnchor = () => {
     readBlob: () =>
       new Promise<string>((resolve) => {
         const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result ?? ''))
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
         reader.readAsText(capturedBlob!)
       }),
     restore: () => {
@@ -404,5 +414,44 @@ describe('HeaderOptions', () => {
     const { csvItem, jsonItem } = await getExportItems()
     expect(csvItem).not.toHaveAttribute('data-disabled')
     expect(jsonItem).not.toHaveAttribute('data-disabled')
+  })
+
+  it('keeps polling and calls onAdded after dismissing the bulk import modal while processing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const onAdded = vi.fn()
+    batchImport.mockResolvedValueOnce({ job_id: 'job-header', job_status: 'processing' })
+    batchImportStatus
+      .mockResolvedValueOnce({ job_id: 'job-header', job_status: 'processing', error_msg: '' })
+      .mockResolvedValueOnce({ job_id: 'job-header', job_status: 'completed', error_msg: '' })
+
+    render(<HeaderOptions appId="test-app-id" onAdded={onAdded} />, {
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      features: { annotation_quota_limit: { size: 0, limit: 10 } },
+    })
+
+    await openOperationsPopover(user)
+    await clickOperationAction(user, 'appAnnotation.table.header.bulkImport')
+    await screen.findByRole('dialog')
+
+    const csvFile = new File(['question,answer'], 'batch.csv', { type: 'text/csv' })
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    await user.upload(input, csvFile)
+
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))
+    await waitFor(() => expect(batchImportStatus).toHaveBeenCalledTimes(1))
+
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
+
+    await waitFor(() => {
+      expect(batchImportStatus).toHaveBeenCalledTimes(2)
+      expect(onAdded).toHaveBeenCalledTimes(1)
+    })
+    vi.useRealTimers()
   })
 })

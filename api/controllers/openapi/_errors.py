@@ -36,6 +36,7 @@ from werkzeug.exceptions import HTTPException
 
 from controllers.openapi._models import Hint
 from libs.external_api import http_status_message
+from services.workflow_test_credentials import TestCredentialNotReadyError, TestCredentialStatus
 
 REQUEST_VALIDATION_FAILED: Final = "Request validation failed"
 
@@ -69,6 +70,7 @@ class OpenApiErrorCode(StrEnum):
     # classes raised on the openapi surface)
     APP_UNAVAILABLE = "app_unavailable"
     AGENT_NOT_PUBLISHED = "agent_not_published"
+    APP_NOT_PUBLISHED = "app_not_published"
     CONVERSATION_COMPLETED = "conversation_completed"
     PROVIDER_NOT_INITIALIZE = "provider_not_initialize"
     PROVIDER_QUOTA_EXCEEDED = "provider_quota_exceeded"
@@ -136,6 +138,23 @@ class OpenApiErrorCode(StrEnum):
     SKILL_PACKAGE_INVALID = "skill_package_invalid"
     SKILL_REQUEST_REJECTED = "skill_request_rejected"
     MAX_KEYS_EXCEEDED = "max_keys_exceeded"
+    UPLOAD_NOT_FOUND = "upload_not_found"
+    UPLOAD_NOT_RECEIVED = "upload_not_received"
+    UPLOAD_LINK_EXPIRED = "upload_link_expired"
+    DOWNLOAD_LINK_EXPIRED = "download_link_expired"
+    UPLOAD_ALREADY_RECEIVED = "upload_already_received"
+    UPLOAD_TOO_LARGE = "upload_too_large"
+    UPLOAD_NOT_A_ZIP = "upload_not_a_zip"
+    UPLOAD_IS_A_FOLDER = "upload_is_a_folder"
+    UPLOAD_IS_ONE_FILE = "upload_is_one_file"
+    UPLOAD_FIELD_TOO_LONG = "upload_field_too_long"
+    UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
+    TRANSFERS_BUSY = "transfers_busy"
+    FILE_TRANSFERS_DISABLED = "file_transfers_disabled"
+    TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
+    TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
+    TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED = "trigger_subscription_limit_exceeded"
+    TRIGGER_SUBSCRIPTION_PROVIDER_ERROR = "trigger_subscription_provider_error"
 
 
 class ErrorDetail(BaseModel):
@@ -397,6 +416,13 @@ class RequestOverRouteLimits(OpenApiError):  # noqa: N818
     description = "Request is over this route's limits"
 
 
+class AppNotPublished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_NOT_PUBLISHED
+    description = "This app has never been published, so it has no version to run."
+    hint = "Publish the draft with publish.console_app, or test the draft with the test.console_app op for its mode."
+
+
 class RunNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.RUN_NOT_FOUND
@@ -535,6 +561,11 @@ class ProviderNotFound(OpenApiError):  # noqa: N818
     hint = "Provider ids look like langgenius/openai/openai; get.plugin shows them under provides."
 
 
+class TriggerProviderNotFound(ProviderNotFound):
+    description = "No trigger provider with this id in the workspace."
+    hint = "Trigger provider ids look like langgenius/lark_trigger/lark_trigger; get.trigger_provider lists them."
+
+
 class CredentialInvalid(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.CREDENTIAL_INVALID
@@ -599,6 +630,21 @@ class TestCredentialsNotReady(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.TEST_CREDENTIALS_NOT_READY
     description = "Every EndUser tool node needs a ready test credential before a draft test can run."
     hint = "Choose a test credential for each listed node in the Dify console draft, then retest."
+
+    @classmethod
+    def listing(cls, error: TestCredentialNotReadyError) -> "TestCredentialsNotReady":
+        """One detail per node whose test credential is not connected."""
+        return cls(
+            details=[
+                ErrorDetail(
+                    type=state.status,
+                    loc=["credentials", state.node_id],
+                    msg=f"Test credential is {state.status}.",
+                )
+                for state in error.result.credentials
+                if state.status is not TestCredentialStatus.CONNECTED
+            ]
+        )
 
 
 class EndUserAuthInTriggerWorkflow(OpenApiError):  # noqa: N818
@@ -690,6 +736,135 @@ class AppApiKeyNotReady(OpenApiError):  # noqa: N818
     code = 409
     error_code = OpenApiErrorCode.AGENT_NOT_PUBLISHED
     description = "Publish the Agent before enabling Web App or API access."
+
+
+class UploadNotFound(OpenApiError):  # noqa: N818
+    """404 on the transfer byte route; 400 when the id sits in a request body."""
+
+    error_code = OpenApiErrorCode.UPLOAD_NOT_FOUND
+    description = "No upload for this login. It is unknown, expired, or was dropped to make room."
+
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.code = status_code
+
+
+class UploadNotReceived(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_NOT_RECEIVED
+    description = "The upload was prepared but no file reached this server."
+
+
+class UploadLinkExpired(OpenApiError):  # noqa: N818
+    code = 410
+    error_code = OpenApiErrorCode.UPLOAD_LINK_EXPIRED
+    description = "The upload link has expired. Prepare again."
+
+
+class DownloadLinkExpired(OpenApiError):  # noqa: N818
+    code = 410
+    error_code = OpenApiErrorCode.DOWNLOAD_LINK_EXPIRED
+    description = (
+        "The download link has expired. Pass the id to an operation, or run the operation again for a new link."
+    )
+
+
+class UploadAlreadyReceived(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.UPLOAD_ALREADY_RECEIVED
+    description = "This upload already holds a different file. Prepare again to send another."
+
+
+class UploadTooLarge(OpenApiError):  # noqa: N818
+    code = 413
+    error_code = OpenApiErrorCode.UPLOAD_TOO_LARGE
+    description = "The file is larger than this server allows."
+
+
+class UploadFieldTooLong(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_FIELD_TOO_LONG
+    description = "The file's name or type is longer than this server stores."
+
+
+class UploadNotAZip(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_NOT_A_ZIP
+    description = "Send a zip of the folder's contents."
+
+
+class UploadIsAFolder(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_IS_A_FOLDER
+    description = (
+        'This upload is a folder, and this field takes one file. Call prepare.upload without "folder" and send '
+        "one file."
+    )
+
+
+class UploadIsOneFile(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_IS_ONE_FILE
+    description = (
+        'This upload is one file, and this field takes a folder. Call prepare.upload with "folder": true and send '
+        'the folder, or name each file: {"<name>": "<id>"}.'
+    )
+
+
+class UploadArchiveInvalid(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_ARCHIVE_INVALID
+    description = "The folder's zip cannot be unpacked."
+
+
+class UploadNotOneFile(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.BAD_REQUEST
+    description = "Send exactly one file part."
+
+
+class TransfersBusy(OpenApiError):  # noqa: N818
+    """429 with ``Retry-After``: every slot for transfer bytes in this process is taken."""
+
+    code = 429
+    error_code = OpenApiErrorCode.TRANSFERS_BUSY
+    description = "This server is moving as many files as it allows."
+
+    def __init__(self, *, retry_after_seconds: int) -> None:
+        super().__init__(f"{self.description} Retry after {retry_after_seconds} seconds.")
+        self.headers = {"Retry-After": str(retry_after_seconds)}
+
+
+class FileTransfersDisabled(OpenApiError):  # noqa: N818
+    code = 503
+    error_code = OpenApiErrorCode.FILE_TRANSFERS_DISABLED
+    description = "File transfers are turned off on this server."
+    hint = "Ask an admin to turn on OPENAPI_MCP_ENABLED."
+
+
+class TriggerSubscriptionNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_NOT_FOUND
+    description = "No trigger subscription with this id for this provider in this workspace."
+    hint = "Trigger subscriptions are listed under get.trigger_provider.subscription."
+
+
+class TriggerSubscriptionConflict(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_CONFLICT
+    description = "Trigger subscription name already exists or the subscription changed concurrently."
+
+
+class TriggerSubscriptionLimitExceeded(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED
+    description = "This trigger provider has reached the maximum number of subscriptions."
+
+
+class TriggerSubscriptionProviderFailed(OpenApiError):  # noqa: N818
+    code = 502
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_PROVIDER_ERROR
+    description = "The trigger provider plugin could not complete the requested subscription operation."
 
 
 def require_uuid(value: str, *, not_found: type[OpenApiError]) -> str:

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -10,17 +9,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   isShow: boolean
   onConfirm: () => void
   onCancel: () => void
-}>
+}
 const i18nPrefix = 'common.effectVarConfirm'
 
-const RemoveVarConfirm: FC<Props> = ({ isShow, onConfirm, onCancel }) => {
+const RemoveVarConfirm = ({ isShow, onConfirm, onCancel }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const title = t(($) => $[`${i18nPrefix}.title`], { ns: 'workflow' })
   const content = t(($) => $[`${i18nPrefix}.content`], { ns: 'workflow' })
@@ -44,4 +43,4 @@ const RemoveVarConfirm: FC<Props> = ({ isShow, onConfirm, onCancel }) => {
     </AlertDialog>
   )
 }
-export default React.memo(RemoveVarConfirm)
+export default memo(RemoveVarConfirm)

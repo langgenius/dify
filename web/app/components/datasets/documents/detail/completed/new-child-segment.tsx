@@ -1,9 +1,8 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiExpandDiagonalLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,12 +26,12 @@ type NewChildSegmentModalProps = {
   viewNewlyAddedChildChunk?: () => void
 }
 
-const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
+const NewChildSegmentModal = ({
   chunkId,
   onCancel,
   onSave,
   viewNewlyAddedChildChunk,
-}) => {
+}: NewChildSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [content, setContent] = useState('')
@@ -107,9 +106,9 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">
+          <DrawerTitle className="system-xl-semibold text-text-primary">
             {t(($) => $['segment.addChildChunk'], { ns: 'datasetDocuments' })}
-          </div>
+          </DrawerTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               label={t(($) => $['segment.newChildChunk'], { ns: 'datasetDocuments' }) as string}
@@ -139,7 +138,10 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
             className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
-            <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+            />
           </button>
           <button
             type="button"
@@ -147,7 +149,7 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
             className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

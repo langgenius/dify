@@ -44,7 +44,7 @@ it('opens the selected attachment and removes it without activating preview', as
       value={files}
       onChange={onChange}
       textArea={<textarea aria-label="Query" />}
-      actionButton={<button>Search</button>}
+      actionButton={<button type="button">Search</button>}
     />,
   )
   await user.click(screen.getAllByRole('img', { name: 'Preview' })[1]!)
@@ -63,7 +63,7 @@ it('hides image controls for text-only retrieval while leaving the query and act
       onChange={vi.fn()}
       showUploader={false}
       textArea={<textarea aria-label="Query" />}
-      actionButton={<button>Search</button>}
+      actionButton={<button type="button">Search</button>}
     />,
   )
   expect(screen.getByRole('textbox', { name: 'Query' })).toBeInTheDocument()
@@ -75,12 +75,31 @@ it('hides image controls for text-only retrieval while leaving the query and act
   ).not.toBeInTheDocument()
 })
 
+it('uses visible text to name the empty upload button and switches to tooltip aria-label when icon-only', () => {
+  const props = {
+    onChange: vi.fn(),
+    textArea: <textarea aria-label="Query" />,
+    actionButton: <button type="button">Search</button>,
+  }
+  const { unmount } = render(<ImageUploader {...props} value={[]} />)
+
+  const emptyTrigger = screen.getByRole('button', { name: /datasetHitTesting\.imageUploader\.tip/ })
+  expect(emptyTrigger).not.toHaveAttribute('aria-label')
+  expect(emptyTrigger.querySelector('div')).toBeNull()
+
+  unmount()
+  render(<ImageUploader {...props} value={files} />)
+  expect(
+    screen.getByRole('button', { name: /datasetHitTesting\.imageUploader\.tooltip/ }),
+  ).toBeInTheDocument()
+})
+
 it('ignores images dropped during text-only retrieval', async () => {
   const onChange = vi.fn<(files: FileEntity[]) => void>()
   const props = {
     onChange,
     textArea: <textarea aria-label="Query" />,
-    actionButton: <button>Search</button>,
+    actionButton: <button type="button">Search</button>,
   }
   const { rerender } = render(<ImageUploader {...props} showUploader={false} />)
   // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.

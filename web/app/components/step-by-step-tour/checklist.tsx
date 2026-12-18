@@ -1,8 +1,9 @@
 'use client'
 
-import type { DialogPopupProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
+import type { DialogPopupProps, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { StepByStepTourTaskId, StepByStepTourTaskView } from './types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -14,7 +15,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
-import { createContext, use, useEffect, useId, useRef } from 'react'
+import { createContext, use, useEffect, useId, useMemo, useRef } from 'react'
 import { waitForAccessibleElement } from './wait-for-accessible-element'
 
 type TourChecklistContextValue = {
@@ -31,9 +32,7 @@ function useTourChecklistContext() {
   return context
 }
 
-type TourChecklistProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type TourChecklistProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   children: ReactNode
 }
 
@@ -41,18 +40,23 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
   const popupRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
+  const contextValue = useMemo(
+    () => ({ popupRef, titleId, triggerRef }),
+    [popupRef, titleId, triggerRef],
+  )
 
   return (
     <Dialog
       modal={false}
       open={open}
-      onOpenChange={(nextOpen, { event, reason }) => {
+      onOpenChange={(nextOpen, details) => {
         if (nextOpen) {
-          onOpenChange(true)
+          onOpenChange(true, details)
           return
         }
         // Only the checklist's own keyboard exits minimize it: Escape from inside it or its
         // trigger, and Tab past it through a focus guard. Outside presses keep it open.
+        const { event, reason } = details
         const target = event.target instanceof Element ? event.target : null
         const escapedFromChecklist =
           reason === 'escape-key' &&
@@ -61,12 +65,14 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
           )
         const tabbedOut =
           reason === 'focus-out' && Boolean(target?.hasAttribute('data-base-ui-focus-guard'))
-        if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) onOpenChange(false)
+        if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) {
+          onOpenChange(false, details)
+          return
+        }
+        details.cancel()
       }}
     >
-      <TourChecklistContext value={{ popupRef, titleId, triggerRef }}>
-        {children}
-      </TourChecklistContext>
+      <TourChecklistContext value={contextValue}>{children}</TourChecklistContext>
     </Dialog>
   )
 }
@@ -168,7 +174,7 @@ export function TourChecklistBody({
             <>
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className="h-6 px-1.5 text-text-tertiary"
                 onClick={onSkip}
               >
@@ -248,7 +254,7 @@ function TourCompletionPrompt({
         ref={closeButtonRef}
         aria-describedby={`${titleId} ${descriptionId}`}
         variant="secondary"
-        size="medium"
+        size="md"
         className="mt-4 min-w-20"
         onClick={onDismiss}
       >
@@ -278,9 +284,7 @@ export function TourChecklistPill({
     >
       <span aria-hidden className="i-custom-vender-line-education-lesson-open-01 size-4 shrink-0" />
       <span className="w-26 shrink-0 truncate system-sm-medium">{title}</span>
-      <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-        {`${progress.completed}/${progress.total}`}
-      </span>
+      <Badge size="xs">{`${progress.completed}/${progress.total}`}</Badge>
     </button>
   )
 }
@@ -363,7 +367,7 @@ function TourTaskRow({
               <div className="mt-2 flex items-center gap-1 pb-1">
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   className="min-w-20.75"
                   disabled={disabled}
                   onClick={() => onStartTask(task.id)}
@@ -375,7 +379,7 @@ function TourTaskRow({
                     href={task.learnMoreHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-6 min-w-24.5 items-center justify-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-ghost-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="inline-flex h-6 min-w-24.5 items-center justify-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-ghost-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     {task.learnMoreLabel}
                     <span aria-hidden className="i-ri-arrow-right-up-line size-3.5" />

@@ -2,10 +2,10 @@
 
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
-import type { Plugin } from '../plugins/types'
 import type { ActionItem, SearchResult } from './actions/types'
 import type { GotoAnythingOption, ScopeSelection, SearchScope } from './command-options'
 import type { EmptyStateProps } from './components/empty-state'
+import type { Plugin } from '@/app/components/plugins/types'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -35,6 +35,7 @@ import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
 import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { isImeComposing } from '@/utils/ime'
 import { createActions, getActionSearchTerm, matchAction } from './actions'
 import { agentSearchQueryOptions } from './actions/agent'
 import { appSearchQueryOptions } from './actions/app'
@@ -299,10 +300,22 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     !isDebouncedCommandsMode &&
     Boolean(normalizedSearchQuery.trim()) &&
     Boolean(normalizedDebouncedQuery.trim())
-  let localSearchQuery = normalizedSearchQuery
-  if (isSameLocalAction || isSameGeneralSearch) localSearchQuery = normalizedDebouncedQuery
-  else if (isLocalSearchDebouncing)
-    localSearchQuery = getActionBaseQuery(normalizedSearchQuery, currentAction)
+  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedSearchQuery,
+    isCommandsMode,
+    currentAction,
+  )
+  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedDebouncedQuery,
+    isDebouncedCommandsMode,
+    debouncedAction,
+  )
+  const localSearchQuery =
+    isSameLocalAction || isSameGeneralSearch
+      ? normalizedDebouncedQuery
+      : isLocalSearchDebouncing
+        ? getActionBaseQuery(normalizedSearchQuery, currentAction)
+        : normalizedSearchQuery
   const localSearchEnabled = Boolean(trimmedSearchQuery) && !isCommandsMode
   const localSearchResults = useMemo(() => {
     if (!localSearchEnabled) return []
@@ -330,16 +343,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     skillSearchEnabled ? skillSearchQuery : undefined,
     agentSearchEnabled ? agentSearchQuery : undefined,
   ].filter((query) => query !== undefined)
-  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedSearchQuery,
-    isCommandsMode,
-    currentAction,
-  )
-  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedDebouncedQuery,
-    isDebouncedCommandsMode,
-    debouncedAction,
-  )
   const isSameRemoteSearch =
     currentRemoteSearchIdentity !== null &&
     currentRemoteSearchIdentity === debouncedRemoteSearchIdentity
@@ -402,8 +405,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
   }
 
   function handleKeyDownCapture(event: KeyboardEvent<HTMLElement>) {
-    // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isImeComposing(event)) return
     if (event.target !== inputRef.current) return
 
     if (event.key === 'Escape' && surface === 'drawer' && term) {
@@ -570,10 +572,10 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-divider-deep" />
             )}
             <AutocompleteInputGroup
-              size="medium"
+              size="md"
               className={cn(
                 // oxlint-disable-next-line shadcn/no-restyle -- The palette's search field is its header and keeps the ring off while the active descendant shows navigation.
-                'has-[input:focus]:ring-0',
+                'has-[input:focus]:outline-none',
                 surface === 'dialog'
                   ? 'h-auto gap-3 rounded-none border-0 bg-transparent px-4 py-3 hover:bg-transparent has-[input:focus]:bg-transparent'
                   : 'h-10 gap-2 rounded-[10px] px-3',
@@ -588,7 +590,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               )}
               <AutocompleteInput
                 ref={inputRef}
-                size="medium"
+                size="md"
                 aria-label={pageOption?.title ?? scopeOption?.title ?? searchTitle}
                 aria-describedby={searchHintId}
                 placeholder={placeholder}

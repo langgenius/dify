@@ -64,9 +64,7 @@ export function documentSourcesInfiniteOptions(
     enabled,
     input: (pageParam) => ({
       params: { control_space_id: knowledgeSpaceId },
-      query: {
-        ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-      },
+      query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
     }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,
     initialPageParam: null as string | null,

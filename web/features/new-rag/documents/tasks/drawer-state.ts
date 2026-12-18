@@ -32,10 +32,9 @@ export const taskDrawerOpenAtom = atom(
   (get) => get(documentTasksOpenAtom) && get(documentCanReadAtom),
 )
 
-export const taskDrawerOrderedBaseTasksAtom = atom((get) => {
-  if (!get(taskDrawerOpenAtom)) return []
-  return selectTaskDrawerTasks(get(drawerTasksAtom), get(documentTaskDrawerVisibleLimitAtom))
-})
+export const taskDrawerOrderedBaseTasksAtom = atom((get) =>
+  selectTaskDrawerTasks(get(drawerTasksAtom), get(documentTaskDrawerVisibleLimitAtom)),
+)
 
 const taskDrawerActionCountsAtom = atom((get) => {
   const tasks = get(taskDrawerOrderedBaseTasksAtom)
@@ -71,10 +70,9 @@ const taskDrawerPaginationStateAtom = atom((get) => {
       get(tasksQueryIsFetchingNextPageAtom) || get(documentsQueryIsFetchingNextPageAtom),
     ),
     hasMore: Boolean(
-      get(taskDrawerOpenAtom) &&
-      (tasks.length > orderedTaskCount ||
-        hasNextTaskPage ||
-        (hasUnresolvedTaskDocuments && hasNextDocumentPage)),
+      tasks.length > orderedTaskCount ||
+      hasNextTaskPage ||
+      (hasUnresolvedTaskDocuments && hasNextDocumentPage),
     ),
     hasNextDocumentPage,
     hasNextTaskPage,

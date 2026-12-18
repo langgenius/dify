@@ -1,8 +1,9 @@
 import type { ContextMenuActions } from '@langgenius/dify-ui/context-menu'
+import type { RefObject } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Edge, Node } from '../../types'
 import { ContextMenu, ContextMenuTrigger } from '@langgenius/dify-ui/context-menu'
-import { useRef } from 'react'
+import { useImperativeHandle, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useStoreApi } from 'reactflow'
 import { CanvasNodesCatalogProbe } from '../../__tests__/canvas-nodes-catalog-probe'
@@ -13,7 +14,8 @@ import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
 import { useSelectionInteractions } from '../../hooks/use-selection-interactions'
 import { NodeActionsMenu } from '../../node-actions-menu'
 import { NodeActionsContextMenuContent } from '../../node-actions-menu/context-menu-content'
-import { NoteEditor, NoteEditorContextProvider } from '../../note-node/note-editor'
+import { NoteEditorContextProvider } from '../../note-node/note-editor/context'
+import NoteEditor from '../../note-node/note-editor/editor'
 import NoteOperator from '../../note-node/note-editor/toolbar/operator'
 import { SelectionContextmenu } from '../../selection-contextmenu'
 import { WorkflowCanvas } from '../workflow-canvas'
@@ -53,7 +55,7 @@ export type CanvasProps = {
 }
 
 type FlowApi = ReturnType<typeof useStoreApi>
-export type FlowHandle = { current?: FlowApi }
+export type FlowHandle = RefObject<FlowApi | null>
 
 export function WorkflowCanvasFixture({
   nodes,
@@ -61,7 +63,8 @@ export function WorkflowCanvasFixture({
   contextMenuType,
   flowHandle,
 }: CanvasProps & { flowHandle: FlowHandle }) {
-  flowHandle.current = useStoreApi()
+  const flow = useStoreApi()
+  useImperativeHandle(flowHandle, () => flow, [flow])
   const { handleSelectionStart, handleSelectionChange, handleSelectionContextMenu } =
     useSelectionInteractions()
   const contextMenuActionsRef = useRef<ContextMenuActions>(null)
@@ -107,7 +110,7 @@ export function WorkflowCanvasFixture({
                 <NoteEditor containerElement={null} />
               </NoteEditorContextProvider>
             </div>
-            {createPortal(<button>Popup action</button>, document.body)}
+            {createPortal(<button type="button">Popup action</button>, document.body)}
           </WorkflowCanvas>
         </ContextMenuTrigger>
         {contextMenuType === 'node' ? (

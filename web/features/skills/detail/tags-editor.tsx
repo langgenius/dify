@@ -12,11 +12,12 @@ import {
   ComboboxTrigger,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
+import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { isCreateTagOption } from '@/features/tag-management/tag-option'
 import { TagSearchContentView } from '@/features/tag-management/tag-search-content'
 import { consoleQuery } from '@/service/console'
@@ -43,7 +44,7 @@ export function SkillTagsEditor({
   const { t: tCommon } = useTranslation(['common'])
   const queryClient = useQueryClient()
   const [addOpen, setAddOpen] = useState(false)
-  const [showTagManagement, setShowTagManagement] = useState(false)
+  const [tagManagementHandle] = useState(() => createDialogHandle())
   const [tagSearch, setTagSearch] = useState('')
   const [draftTags, setDraftTags] = useState<string[] | null>(null)
   const [isSavingTags, setIsSavingTags] = useState(false)
@@ -170,7 +171,7 @@ export function SkillTagsEditor({
           type="button"
           disabled={addOpen || isSavingTags}
           aria-label={t(($) => $['skillManagement.detail.removeTag'], { tag })}
-          className="flex h-3 max-w-0 shrink-0 items-center justify-center overflow-hidden text-text-quaternary opacity-0 outline-hidden transition-[max-width,margin,opacity] group-hover/tag:ms-0.5 group-hover/tag:max-w-3 group-hover/tag:opacity-100 hover:text-text-secondary focus-visible:ms-0.5 focus-visible:max-w-3 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex h-3 max-w-0 shrink-0 items-center justify-center overflow-hidden text-text-quaternary opacity-0 outline-hidden transition-[max-width,margin,opacity] group-hover/tag:ms-0.5 group-hover/tag:max-w-3 group-hover/tag:opacity-100 hover:text-text-secondary focus-visible:ms-0.5 focus-visible:max-w-3 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={() => saveTags(tags.filter((currentTag) => currentTag !== tag))}
         >
           <span aria-hidden className="i-ri-close-line size-3" />
@@ -235,7 +236,7 @@ export function SkillTagsEditor({
                     type="skill"
                     canBindOrUnbindTags
                     canManageTags
-                    onOpenTagManagement={() => setShowTagManagement(true)}
+                    onOpenTagManagement={() => tagManagementHandle.open(null)}
                     onClose={() => handleOpenChange(false)}
                   />
                 </ComboboxPopup>
@@ -249,11 +250,9 @@ export function SkillTagsEditor({
           </span>
         )}
       </div>
-      <TagManagementDialog
-        type="skill"
-        show={showTagManagement}
-        onClose={() => setShowTagManagement(false)}
-      />
+      <Dialog handle={tagManagementHandle}>
+        <TagManagementDialogContent type="skill" />
+      </Dialog>
     </>
   )
 }

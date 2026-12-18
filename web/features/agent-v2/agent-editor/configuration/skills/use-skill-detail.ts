@@ -28,6 +28,7 @@ const resolveSkillFileContentUrl = (url: string) => {
 }
 
 const fetchSkillFileContent = async (url: string) => {
+  // oxlint-disable-next-line no-restricted-properties -- Download authenticated skill file bytes from the server-supplied download URL; agent/app content contracts omit the path query.
   const response = await globalThis.fetch(resolveSkillFileContentUrl(url), {
     credentials: 'include',
     headers: {
@@ -174,13 +175,11 @@ export function useAgentSkillDetail({
   apiContext,
   canDownload,
   description,
-  isOpen,
   skill,
 }: {
   apiContext: AgentConfigApiContext
   canDownload: boolean
   description: string
-  isOpen: boolean
   skill: AgentSkill
 }): AgentSkillDetail {
   const { t: tCommon } = useTranslation(['common'])
@@ -201,32 +200,30 @@ export function useAgentSkillDetail({
         },
       },
     }),
-    enabled: isOpen && !apiContext.workflow && !apiContext.trialAppId,
+    enabled: !apiContext.workflow && !apiContext.trialAppId,
   })
   const workflowSkillInspectQuery = useQuery({
     ...consoleQuery.apps.byAppId.agent.config.skills.byName.inspect.get.queryOptions({
-      input:
-        isOpen && apiContext.workflow
-          ? {
-              params: { app_id: apiContext.workflow.appId, name: skill.name },
-              query: {
-                node_id: apiContext.workflow.nodeId,
-                draft_type: apiContext.draftType,
-                version_id: apiContext.versionId,
-              },
-            }
-          : skipToken,
+      input: apiContext.workflow
+        ? {
+            params: { app_id: apiContext.workflow.appId, name: skill.name },
+            query: {
+              node_id: apiContext.workflow.nodeId,
+              draft_type: apiContext.draftType,
+              version_id: apiContext.versionId,
+            },
+          }
+        : skipToken,
     }),
   })
   const trialSkillInspectQuery = useQuery(
     consoleQuery.trialApps.byAppId.agent.config.skills.byName.inspect.get.queryOptions({
-      input:
-        isOpen && apiContext.trialAppId
-          ? {
-              params: { app_id: apiContext.trialAppId, name: skill.name },
-              query: { version_id: apiContext.versionId },
-            }
-          : skipToken,
+      input: apiContext.trialAppId
+        ? {
+            params: { app_id: apiContext.trialAppId, name: skill.name },
+            query: { version_id: apiContext.versionId },
+          }
+        : skipToken,
     }),
   )
   const inspectQuery = apiContext.trialAppId
@@ -251,8 +248,8 @@ export function useAgentSkillDetail({
     ? undefined
     : (selectedFile?.configName ?? selectedFile?.id)
   const isFileDataPreview = hasFileDataPreview(selectedFile?.icon)
-  const shouldLoadTextPreview = isOpen && !!selectedPreviewPath && !isFileDataPreview
-  const shouldLoadFileData = isOpen && !!selectedPreviewPath && isFileDataPreview
+  const shouldLoadTextPreview = !!selectedPreviewPath && !isFileDataPreview
+  const shouldLoadFileData = !!selectedPreviewPath && isFileDataPreview
   const agentPreviewQuery = useQuery({
     ...consoleQuery.agent.byAgentId.config.skills.byName.files.preview.get.queryOptions({
       input:

@@ -3,7 +3,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
@@ -20,13 +20,7 @@ import { availablePlatformCandidatesOptions } from './available-platform-candida
 import { useContactsFeatureContext } from './composition-context'
 import { ContactAvatar } from './contact-avatar'
 
-function PlatformContactPickerContent({
-  onOpenChange,
-  onBusyChange,
-}: {
-  onOpenChange: (open: boolean) => void
-  onBusyChange: (busy: boolean) => void
-}) {
+function PlatformContactPickerContent({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
@@ -36,23 +30,22 @@ function PlatformContactPickerContent({
   const canImport = Boolean(
     context.workspaceId && context.imCentrallyManaged && context.permissions.canManageContacts,
   )
+  const keyword = search.trim()
+  const isSearching = canImport && keyword.length > 0
   const api = consoleQuery.workspaces.current.humanInput.v2
   const queryClient = useQueryClient()
   const candidates = useInfiniteQuery({
-    ...availablePlatformCandidatesOptions(queryClient, context.workspaceId, search),
-    enabled: canImport,
+    ...availablePlatformCandidatesOptions(queryClient, context.workspaceId, keyword),
+    enabled: isSearching,
   })
-  const contacts = candidates.data?.pages.flatMap((page) => page.data) ?? []
-  const pending = candidates.isPending
-  const error = candidates.error
+  const contacts = isSearching ? (candidates.data?.pages.flatMap((page) => page.data) ?? []) : []
+  const pending = isSearching && candidates.isPending
+  const error = isSearching ? candidates.error : null
   const add = useMutation(
     api.contacts.platform.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
-  useEffect(() => {
-    onBusyChange(add.isPending)
-  }, [add.isPending, onBusyChange])
 
   function toggleContact(id: string, checked: boolean) {
     add.reset()
@@ -92,13 +85,10 @@ function PlatformContactPickerContent({
           onValueChange={setSearch}
         />
       </div>
-      <div className="flex h-7 shrink-0 items-center px-3 system-xs-regular text-text-tertiary">
-        {t(($) => $['platformPicker.allMembers'])}
-      </div>
       <p role="status" aria-atomic="true" className="sr-only">
         {selectedIds.length
           ? t(($) => $['platformPicker.selected'], { count: selectedIds.length })
-          : !pending && !error
+          : isSearching && !pending && !error
             ? t(($) => $['directory.resultCount'], { count: contacts.length })
             : ''}
       </p>
@@ -108,7 +98,7 @@ function PlatformContactPickerContent({
             {t(($) => $['platformPicker.addForbidden'])}
           </p>
         )}
-        {canImport && pending && (
+        {pending && (
           <div className="space-y-2 p-3">
             {[0, 1, 2].map((key) => (
               <div
@@ -130,7 +120,7 @@ function PlatformContactPickerContent({
               )}
             </p>
             <Button
-              size="small"
+              size="sm"
               onClick={() => {
                 void candidates.refetch()
               }}
@@ -139,17 +129,16 @@ function PlatformContactPickerContent({
             </Button>
           </div>
         )}
-        {canImport && !pending && !error && contacts.length === 0 && (
+        {isSearching && !pending && !error && contacts.length === 0 && (
           <p className="flex min-h-24 items-center justify-center p-3 text-center system-sm-regular text-text-tertiary">
             {t(($) => $['platformPicker.empty'])}
           </p>
         )}
-        {canImport &&
-          !pending &&
+        {!pending &&
           contacts.map((contact) => (
             <label
               key={contact.id}
-              className="group flex min-h-8 cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 focus-within:ring-2 focus-within:ring-state-accent-solid hover:bg-state-base-hover"
+              className="group flex min-h-8 cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid hover:bg-state-base-hover"
             >
               <Checkbox
                 aria-label={t(($) => $['platformPicker.selectContact'], { name: contact.name })}
@@ -166,7 +155,7 @@ function PlatformContactPickerContent({
               </span>
             </label>
           ))}
-        {canImport && candidates.hasNextPage && (
+        {isSearching && candidates.hasNextPage && (
           <div className="p-2">
             {candidates.isFetchNextPageError && (
               <p role="alert" className="mb-2 system-xs-regular text-text-destructive">
@@ -203,19 +192,16 @@ function PlatformContactPickerContent({
             {t(($) => $['platformPicker.selected'], { count: selectedIds.length })}
           </span>
           <div className="flex gap-2">
-            <Button disabled={add.isPending} onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button disabled={add.isPending} />}>
               {t(($) => $['action.cancel'])}
-            </Button>
+            </DialogClose>
             <Button
               variant="primary"
               disabled={!canImport || !selectedIds.length}
               loading={add.isPending}
               onClick={() => {
                 if (canImport && selectedIds.length)
-                  add.mutate(
-                    { body: { candidate_ids: selectedIds } },
-                    { onSuccess: () => onOpenChange(false) },
-                  )
+                  add.mutate({ body: { candidate_ids: selectedIds } }, { onSuccess: onClose })
               }}
             >
               {t(($) => $['platformPicker.add'])}
@@ -227,25 +213,10 @@ function PlatformContactPickerContent({
   )
 }
 
-export function PlatformContactPickerDialog({
-  onOpenChange,
-  open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
-  const [busy, setBusy] = useState(false)
+export function PlatformContactPickerDialogContent({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!busy) onOpenChange(nextOpen)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="h-84 w-86.5 overflow-hidden">
-        <PlatformContactPickerContent onOpenChange={onOpenChange} onBusyChange={setBusy} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-84 w-86.5 overflow-hidden">
+      <PlatformContactPickerContent onClose={onClose} />
+    </DialogContent>
   )
 }

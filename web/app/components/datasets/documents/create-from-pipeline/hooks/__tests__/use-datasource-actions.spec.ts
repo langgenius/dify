@@ -19,7 +19,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 
 const datasource = (provider_type: DatasourceType, nodeId = 'node-1'): Datasource => ({
   nodeId,

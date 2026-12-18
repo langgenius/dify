@@ -4,7 +4,7 @@ import contextvars
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from functools import singledispatch
@@ -19,10 +19,10 @@ from werkzeug.exceptions import Forbidden, ImATeapot, NotFound
 from werkzeug.routing import Rule
 from werkzeug.test import TestResponse
 
-import libs.oauth_bearer as oauth_bearer_module
-import libs.rate_limit as rate_limit_module
+import controllers.openapi.auth.data as auth_data_module
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
+from controllers.common import bearer_rate_limit
 from controllers.common.rbac import (
     AgentBehindApp,
     DatasetId,
@@ -37,6 +37,7 @@ from controllers.openapi._app_settings import REGULAR_MODES
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi._contract import CapRequestBody, op_of
 from controllers.openapi._errors import (
+    FileTransfersDisabled,
     OpenApiErrorCode,
     OpenApiErrorFormatter,
     PrivateAppAccessDenied,
@@ -56,6 +57,7 @@ from controllers.openapi.auth.requirements import (
     CheckAppMode,
     CheckAppQuota,
     CheckDocumentsUploadQuota,
+    CheckFileTransfersEnabled,
     CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
     CheckRBACPermission,
@@ -76,7 +78,7 @@ from controllers.openapi.human_input_form import CheckFormSurface
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import BearerAuthenticator, ResolvedRow, sha256_hex
+from libs.hashing import sha256_hex
 from models import AppMode as _requirements_AppMode
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import EndUserType
@@ -94,6 +96,7 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.openapi.auth._world import (
     APP_ID,
     CLIENT_ID,
+    GRANT_ACCESS_SERVICES,
     TOKEN_ID,
     account_subject,
     make_account,
@@ -102,9 +105,11 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     make_membership,
     make_tenant,
     never_reached,
+    openapi_verifier,
     persist,
     sso_subject,
     system_features,
+    verifying_with,
     webapp_settings,
 )
 
@@ -208,6 +213,21 @@ class TestRequirementsCases:
         config_overrides(ENABLE_SKILL=False)
         with pytest.raises(SkillsDisabled):
             CheckSkillEnabled().run(subject, ctx, sqlite_session)
+
+    @staticmethod
+    @pytest.mark.parametrize("mcp", [True, False], ids=["mcp on", "mcp off"])
+    def test_transfers_are_off_exactly_when_the_mcp_endpoint_is_off(
+        sqlite_session: Session, config_overrides: Callable[..., None], mcp: bool
+    ) -> None:
+        subject = account_subject()
+        ctx = make_ctx(sqlite_session, subject=subject)
+        config_overrides(OPENAPI_MCP_ENABLED=mcp)
+
+        if mcp:
+            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
+            return
+        with pytest.raises(FileTransfersDisabled):
+            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
 
     class TestCheckRBACPermission:
         @staticmethod
@@ -373,9 +393,9 @@ every one of those.
 
 Requests run through the real Flask blueprint with the real router, the real
 pipeline and real database rows. The only substitutions are at process seams the
-router already treats as pluggable: the bound `BearerAuthenticator` (so a token's
-subject kind and scope set are chosen per row), the enterprise HTTP clients, and
-the flask-login mount. The RBAC backend and the enterprise web-app service are
+router already treats as pluggable: the shared bearer check, pointed at the test
+database (so a token's subject kind is chosen per row), the enterprise HTTP clients,
+and the flask-login mount. The RBAC backend and the enterprise web-app service are
 stubbed per row, so those rows pin how *this* code handles each answer they can
 give — never what the real services decide.
 
@@ -729,6 +749,54 @@ ROUTES: tuple[Route, ...] = (
         "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
+    Route(
+        "trigger_providers.get",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.get",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.create",
+        "POST",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.api_key_subscriptions.create",
+        "POST",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.describe",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.set",
+        "PATCH",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
     Route("skills.list", "GET", "/workspaces/{workspace_id}/skills", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("skills.describe", "GET", "/workspaces/{workspace_id}/skills/{skill_id}", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route(
@@ -1068,6 +1136,7 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
     Route("node_types.list", "GET", "/node-types", frozenset({Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE})),
+    Route("transfers.prepare", "POST", "/transfers", frozenset({Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE})),
     Route(
         "node_types.describe",
         "GET",
@@ -1666,6 +1735,10 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "mcp_providers.set": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "mcp_providers.delete": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "mcp_providers.refresh": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "trigger_providers.subscriptions.get": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.subscriptions.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.api_key_subscriptions.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.subscriptions.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "create.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "describe.dataset": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "set.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
@@ -1681,6 +1754,7 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "app_dsl.check": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_create.workflow": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "node_types.list": dict(_ANY_BEARER),
+    "transfers.prepare": dict(_ANY_BEARER),
     "app_workflow.node_run.workflow": dict(_ACCOUNT_EDITOR_APP),
     "app_info.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
     "app_info.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
@@ -1895,6 +1969,10 @@ def _draft_req(mode: _auth_matrix_AppMode) -> tuple[Requirement, ...]:
 
 
 _REQ_NODE_TYPES: tuple[Requirement, ...] = ()
+_REQ_TRANSFER_PREPARE = (
+    CheckFileTransfersEnabled(),
+    CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
+)
 _REQ_APP_CREATE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1968,6 +2046,22 @@ _REQ_PLUGIN_TASK = (
     CheckScope(Scope.WORKSPACE_READ),
     CheckWorkspaceMember(),
     CheckPluginInstallSetting(),
+)
+_REQ_TRIGGER_SUBSCRIPTION_READ = (
+    *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_SUBSCRIPTION_WRITE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckWorkspaceMember(),
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_API_KEY_SUBSCRIPTION_CREATE = (
+    *_REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    CheckRBACPermission(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace())),
 )
 
 
@@ -2082,6 +2176,14 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "tool_providers.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "tool_providers.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
     "tool_providers.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "trigger_providers.get": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "trigger_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "trigger_providers.subscriptions.get": _REQ_TRIGGER_SUBSCRIPTION_READ,
+    "trigger_providers.subscriptions.create": _REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    "trigger_providers.api_key_subscriptions.create": _REQ_TRIGGER_API_KEY_SUBSCRIPTION_CREATE,
+    "trigger_providers.subscriptions.describe": _REQ_TRIGGER_SUBSCRIPTION_READ,
+    "trigger_providers.subscriptions.set": _REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    "trigger_providers.subscriptions.delete": _req_admin_write(RBACPermission.PLUGIN_PREFERENCES),
     "skills.list": _REQ_SKILL_READ,
     "skills.describe": _REQ_SKILL_READ,
     "skills.versions": _REQ_SKILL_READ,
@@ -2167,6 +2269,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_workflow.env.delete": _REQ_ENV_WRITE,
     "node_types.list": _REQ_NODE_TYPES,
     "node_types.describe": _REQ_NODE_TYPES,
+    "transfers.prepare": _REQ_TRANSFER_PREPARE,
     "app_create.workflow": _REQ_APP_CREATE,
     "app_create.advanced_chat": _REQ_APP_CREATE,
     "app_workflow.node_run.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
@@ -2380,26 +2483,6 @@ def _admit_on_mount(*_args: object, **_kwargs: object) -> None:
     raise ImATeapot("admitted")
 
 
-class _MemoryResolver:
-    """Stands in for the DB-backed token resolver.
-
-    Token resolution is an input to the matrix, not part of it, and the shipped
-    resolver compares a timezone-aware expiry against a column SQLite hands back
-    naive.
-    """
-
-    def __init__(self, rows: dict[str, ResolvedRow]) -> None:
-        self._rows = rows
-
-    def resolve(self, token_hash: str) -> ResolvedRow | None:
-        return self._rows.get(token_hash)
-
-
-def _authenticator(rows: dict[str, ResolvedRow]) -> BearerAuthenticator:
-    resolver = _MemoryResolver(rows)
-    return BearerAuthenticator({TokenType.OAUTH_ACCOUNT: resolver, TokenType.OAUTH_EXTERNAL_SSO: resolver})
-
-
 def _system_features(
     *, edition: DeploymentEdition, webapp_auth: bool, license_status: LicenseStatus
 ) -> SystemFeatureModel:
@@ -2478,6 +2561,7 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "plugin_id": "langgenius/openai",
         "provider": "langgenius/openai/openai",
         "credential_id": str(uuid.uuid4()),
+        "subscription_id": str(uuid.uuid4()),
         "api_key_id": str(uuid.uuid4()),
         "model_type": "llm",
         "provider_id": str(uuid.uuid4()),
@@ -2501,21 +2585,21 @@ def _run_case(
     scenario: Scenario,
     app: Flask,
     world: World,
-    token_rows: dict[str, ResolvedRow],
+    sessions: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestResponse:
     edition = scenario.edition or (
         DeploymentEdition.ENTERPRISE if Trait.ENTERPRISE_ONLY in route.traits else DeploymentEdition.COMMUNITY
     )
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition, RBAC_ENABLED=scenario.rbac_enabled)
-    monkeypatch.setattr(oauth_bearer_module, "_authenticator", _authenticator(token_rows))
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
     if scenario.narrow_scopes:
         # No shipped token can fail `CheckScope`: `dfoa_` carries `Scope.FULL` and
         # `dfoe_` exactly the scopes its routes ask for. Scopes are a constant of
         # the subject, so the only way to reach the refusal is to blank them here.
         # Keep these rows: they are what catches a third token kind routed
         # somewhere it was not scoped for.
-        monkeypatch.setattr(oauth_bearer_module.AuthContext, "scopes", property(lambda _self: frozenset()))
+        monkeypatch.setattr(auth_data_module.AuthContext, "scopes", property(lambda _self: frozenset()))
 
     features = _system_features(
         edition=edition, webapp_auth=scenario.webapp_auth, license_status=scenario.license_status
@@ -2683,6 +2767,26 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("delete", "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}"): frozenset(
         {"200", "default"}
     ),
+    ("get", "/workspaces/{workspace_id}/trigger-providers"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}"): frozenset({"200", "default"}),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions"): frozenset(
+        {"201", "422", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions"): frozenset(
+        {"201", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("patch", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("delete", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "default"}
+    ),
     ("get", "/workspaces/{workspace_id}/model-providers/{provider}"): frozenset({"200", "default"}),
     ("post", "/workspaces/{workspace_id}/model-providers/{provider}/credentials"): frozenset({"201", "422", "default"}),
     ("patch", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}"): frozenset(
@@ -2757,6 +2861,9 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("delete", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "default"}),
     ("get", "/_health"): frozenset({"200", "default"}),
     ("post", "/mcp"): frozenset({"200", "default"}),
+    ("post", "/transfers"): frozenset({"201", "422", "default"}),
+    ("post", "/transfers/{transfer_id}"): frozenset({"200", "default"}),
+    ("get", "/transfers/{transfer_id}"): frozenset({"200", "default"}),
     ("get", "/_version"): frozenset({"200", "default"}),
     ("get", "/account"): frozenset({"200", "default"}),
     ("get", "/account/sessions"): frozenset({"200", "422", "default"}),
@@ -2879,11 +2986,6 @@ def _operations(document: dict[str, object]) -> Iterator[tuple[tuple[str, str], 
 
 class TestAuthMatrixCases:
     @staticmethod
-    @pytest.fixture
-    def token_rows() -> dict[str, ResolvedRow]:
-        return {}
-
-    @staticmethod
     @pytest.fixture(scope="module")
     def _matrix_app() -> Flask:
         """Register the matrix's unchanging routes once; each case gets a fresh client."""
@@ -2903,13 +3005,7 @@ class TestAuthMatrixCases:
 
         monkeypatch.setitem(_matrix_app.extensions, "application_services", account_application_services)
         monkeypatch.setattr(
-            rate_limit_module,
-            "LIMIT_BEARER_PER_TOKEN",
-            rate_limit_module.RateLimit(
-                0,
-                rate_limit_module.LIMIT_BEARER_PER_TOKEN.window,
-                rate_limit_module.LIMIT_BEARER_PER_TOKEN.scopes,
-            ),
+            bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
         )
 
         user_logged_in.connect(_admit_on_mount)
@@ -2920,7 +3016,7 @@ class TestAuthMatrixCases:
 
     @staticmethod
     @pytest.fixture
-    def world(sqlite_session_factory: sessionmaker[Session], token_rows: dict[str, ResolvedRow]) -> World:
+    def world(sqlite_session_factory: sessionmaker[Session]) -> World:
         """One workspace with an owner, a normal member and an outsider; two apps."""
         built = World(
             workspace_id=str(uuid.uuid4()),
@@ -2974,20 +3070,12 @@ class TestAuthMatrixCases:
         ]
 
         def mint(bearer: Bearer, prefix: str, *, account_id: str | None, email: str) -> None:
-            """Register a bearer with the fake resolver *and* persist the session row it
-            names, so the access service's ownership check has something real to match against.
+            """Persist the device token row a bearer names: admission and the access service's
+            ownership check both read it.
             """
             raw = prefix + uuid.uuid4().hex
             token_id = uuid.uuid4()
             issuer = "dify:account" if account_id else "https://idp.example"
-            token_rows[sha256_hex(raw)] = ResolvedRow(
-                subject_email=email,
-                subject_issuer=issuer,
-                account_id=uuid.UUID(account_id) if account_id else None,
-                client_id="difyctl",
-                token_id=token_id,
-                expires_at=None,
-            )
             row = OAuthAccessToken(
                 token_hash=sha256_hex(raw),
                 prefix=prefix,
@@ -3038,7 +3126,7 @@ class TestAuthMatrixCases:
         expected: Expect,
         matrix_app: Flask,
         world: World,
-        token_rows: dict[str, ResolvedRow],
+        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         response = _run_case(
@@ -3046,7 +3134,7 @@ class TestAuthMatrixCases:
             scenario=SCENARIOS[case],
             app=matrix_app,
             world=world,
-            token_rows=token_rows,
+            sessions=sqlite_session_factory,
             monkeypatch=monkeypatch,
         )
 
@@ -3091,6 +3179,14 @@ class TestAuthMatrixCases:
             "tool_providers.credential.create",
             "tool_providers.credential.set",
             "tool_providers.credential.delete",
+            "trigger_providers.get",
+            "trigger_providers.describe",
+            "trigger_providers.subscriptions.get",
+            "trigger_providers.subscriptions.create",
+            "trigger_providers.api_key_subscriptions.create",
+            "trigger_providers.subscriptions.describe",
+            "trigger_providers.subscriptions.set",
+            "trigger_providers.subscriptions.delete",
             "api_tool_providers.get",
             "api_tool_providers.create",
             "api_tool_providers.describe",
@@ -3208,10 +3304,10 @@ class TestAuthMatrixCases:
 
         expected = {(route.method, _rule_path(route)) for route in ROUTES}
         assert guarded == expected
-        # The remainder is the device-flow, documentation and catalog surface. Its size is
+        # The remainder is the device-flow, documentation, catalog, MCP and transfer-byte surface. Its size is
         # pinned rather than enumerated: a list of exemptions rots silently — the one this
         # replaced still named `swagger.json`, a route that is not registered at all.
-        assert len(unguarded) == 15
+        assert len(unguarded) == 17
 
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES, ids=[route.id for route in ROUTES])

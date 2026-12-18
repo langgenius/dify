@@ -6,34 +6,14 @@ import { render } from 'vitest-browser-react'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-avatar'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
-import { basePath } from '@/utils/var'
 import CreateAppModal from '../index'
-
-const emojiData = [
-  {
-    label: 'robot',
-    hexcode: '1F916',
-    tags: ['face', 'monster'],
-    emoji: '🤖',
-    text: '',
-    type: 1,
-    order: 125,
-    group: 0,
-    subgroup: 11,
-    version: 1,
-  },
-]
-const emojiMessages = {
-  groups: [{ key: 'smileys-emotion', message: 'smileys & emotion', order: 0 }],
-  subgroups: [{ key: 'face-costume', message: 'costumed & creatures', order: 11 }],
-  skinTones: [],
-}
 
 const mocks = vi.hoisted(() => ({
   track: vi.fn(),
@@ -45,14 +25,20 @@ vi.mock('@/app/components/base/amplitude/init', () => ({
 }))
 // The emoji picker loads static emojibase data from the app origin, outside the API.
 let navigation: TestNavigation
-const emojiCatalog = `${basePath}/emoji/emojibase-17.0.0/en`
+const uploadedAvatarId = '00000000-0000-4000-8000-00000000b1b2'
 const fake = setupFakeApi(() => ({
-  routes: [
-    route('GET', 'origin', `${emojiCatalog}/data.json`, () => emojiData),
-    route('GET', 'origin', `${emojiCatalog}/messages.json`, () => emojiMessages),
-  ],
+  routes: [...autoAvatarLibraryRoutes(), ...browserEmojiCatalogRoutes()],
   console: {
     features: { get: () => createFeaturesFixture() },
+    files: {
+      upload: {
+        post: ({ body }) => ({
+          id: uploadedAvatarId,
+          name: body.file instanceof File ? body.file.name : 'app-icon.png',
+          size: body.file.size,
+        }),
+      },
+    },
     apps: {
       post: () =>
         createAppDetailFixture({
@@ -64,7 +50,7 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
-async function renderModal({ quota = { size: 0, limit: 1 }, show = true } = {}) {
+async function renderModal({ quota = { size: 0, limit: 1 }, open: initialOpen = true } = {}) {
   fake.console.features.get.mockReturnValue(createFeaturesFixture({ apps: quota }))
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
@@ -72,16 +58,16 @@ async function renderModal({ quota = { size: 0, limit: 1 }, show = true } = {}) 
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
   })
-  function Owner({ forcedShow }: { forcedShow?: boolean }) {
-    const [open, setOpen] = useState(show)
+  function Owner({ forcedOpen }: { forcedOpen?: boolean }) {
+    const [open, setOpen] = useState(initialOpen)
     const [templates, setTemplates] = useState(false)
     return (
       <>
         <button onClick={() => setOpen(true)}>Open create app</button>
         {templates && <h1>App templates</h1>}
         <CreateAppModal
-          show={forcedShow ?? open}
-          onClose={() => setOpen(false)}
+          open={forcedOpen ?? open}
+          onOpenChange={setOpen}
           onCreateFromTemplate={() => {
             setOpen(false)
             setTemplates(true)
@@ -94,17 +80,17 @@ async function renderModal({ quota = { size: 0, limit: 1 }, show = true } = {}) 
   }
   navigation = createTestNavigation({ url: '/apps' })
   const { NavigationProvider } = navigation
-  const ui = (forcedShow?: boolean) => (
+  const ui = (forcedOpen?: boolean) => (
     <NavigationProvider>
       <Wrapper>
         <NuqsTestingAdapter>
-          <Owner forcedShow={forcedShow} />
+          <Owner forcedOpen={forcedOpen} />
         </NuqsTestingAdapter>
       </Wrapper>
     </NavigationProvider>
   )
   const view = await render(ui())
-  return { ...view, setShow: (value: boolean) => view.rerender(ui(value)) }
+  return { ...view, setOpen: (value: boolean) => view.rerender(ui(value)) }
 }
 const nameInput = () => page.getByRole('textbox', { name: 'app.newApp.name' })
 const createButton = () => page.getByRole('button', { name: /app\.newApp\.Create/ })
@@ -142,13 +128,14 @@ it('creates the named app and keeps submission busy until navigation replaces th
   await expect
     .poll(() => navigation.router.push.mock.calls)
     .toEqual([['/app/created-app/workflow']])
+  expect(fake.console.files.upload.post).toHaveBeenCalledOnce()
   expect(fake.console.apps.post).toHaveBeenCalledExactlyOnceWith({
     body: {
       name: 'My App',
       description: '',
-      icon_type: 'emoji',
-      icon: '🤖',
-      icon_background: '#FFEAD5',
+      icon_type: 'image',
+      icon: uploadedAvatarId,
+      icon_background: undefined,
       mode: 'advanced-chat',
     },
   })
@@ -183,7 +170,7 @@ it('waits for analytics completion before navigating without submitting twice', 
     .toEqual([['/app/created-app/workflow']])
 })
 
-it('shows the creation error while keeping the dialog available for correction', async () => {
+it('shows the creation error, reuses the uploaded avatar on retry, and keeps the dialog available', async () => {
   fake.console.apps.post.mockRejectedValueOnce(
     apiError({ status: 503, code: 'CREATE_FAILED', message: 'Creation failed' }),
   )
@@ -193,6 +180,24 @@ it('shows the creation error while keeping the dialog available for correction',
   await expect.element(page.getByText('Creation failed', { exact: true })).toBeVisible()
   await expect.element(dialog()).toBeVisible()
   await expect.element(createButton()).not.toHaveAttribute('aria-disabled', 'true')
+  expect(fake.console.files.upload.post).toHaveBeenCalledOnce()
+
+  await createButton().click()
+  await expect
+    .poll(() => navigation.router.push.mock.calls)
+    .toEqual([['/app/created-app/workflow']])
+  expect(fake.console.files.upload.post).toHaveBeenCalledOnce()
+  expect(fake.console.apps.post).toHaveBeenCalledTimes(2)
+  expect(fake.console.apps.post).toHaveBeenLastCalledWith({
+    body: {
+      name: 'My App',
+      description: '',
+      icon_type: 'image',
+      icon: uploadedAvatarId,
+      icon_background: undefined,
+      mode: 'advanced-chat',
+    },
+  })
 })
 
 it('shows real quota usage and prevents button or keyboard creation when the workspace is full', async () => {
@@ -257,10 +262,10 @@ it('creates a beginner chat app with the selected icon color through the scoped 
 it('restores keyboard creation after closing and reopening the outer dialog with the icon picker open', async () => {
   const view = await renderModal()
   await page.getByRole('button', { name: 'app.iconPicker.title' }).click()
-  // The public show prop can hide the outer dialog while a nested overlay is open.
-  await view.setShow(false)
+  // The public open prop can hide the outer dialog while a nested overlay is open.
+  await view.setOpen(false)
   await expect.element(page.getByPlaceholder('app.iconPicker.search')).not.toBeInTheDocument()
-  await view.setShow(true)
+  await view.setOpen(true)
   await nameInput().fill('Reopened App')
   await submitShortcut()
   await expect
@@ -321,4 +326,23 @@ it('keeps an in-flight create request single-submission until it succeeds', asyn
     createAppDetailFixture({ id: 'slow-app', mode: 'advanced-chat', maintainer: 'user-1' }),
   )
   await expect.poll(() => navigation.router.push.mock.calls).toEqual([['/app/slow-app/workflow']])
+})
+
+it('generates and shuffles a live app logo preview while typing', async () => {
+  await renderModal()
+  await nameInput().fill('Invoice Workflow')
+  const iconTrigger = page.getByRole('button', { name: 'app.iconPicker.title' })
+  await expect
+    .poll(() => iconTrigger.element().querySelector('img')?.getAttribute('src') ?? '')
+    .toMatch(/^data:image\/png;base64,/)
+  const firstSrc = iconTrigger.element().querySelector('img')!.getAttribute('src')!
+  expect(fake.console.files.upload.post).not.toHaveBeenCalled()
+
+  await page.getByRole('button', { name: 'app.iconPicker.shuffleAvatar' }).click()
+  await expect
+    .poll(() => {
+      const src = iconTrigger.element().querySelector('img')?.getAttribute('src') ?? ''
+      return src.startsWith('data:image/png;base64,') && src !== firstSrc ? src : ''
+    })
+    .toMatch(/^data:image\/png;base64,/)
 })

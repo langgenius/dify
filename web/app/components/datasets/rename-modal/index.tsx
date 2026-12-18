@@ -1,10 +1,12 @@
 'use client'
 import type { DatasetUpdatePayload } from '@dify/contracts/api/console/datasets/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -14,7 +16,8 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -23,11 +26,10 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import { toast } from '@/app/notifications'
-import { updateDatasetSetting } from '@/service/datasets'
+import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
-type RenameDatasetModalProps = {
-  open: boolean
+type RenameDatasetModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   dataset: {
     description?: string | null
     external_knowledge_info?: {
@@ -44,7 +46,6 @@ type RenameDatasetModalProps = {
     name: string
   }
   onSuccess?: () => void
-  onOpenChange: (open: boolean) => void
 }
 const RenameDatasetModal = ({
   open,
@@ -53,16 +54,18 @@ const RenameDatasetModal = ({
   onSuccess,
 }: RenameDatasetModalProps) => {
   const [loading, setLoading] = useState(false)
+  const actionsRef = useRef<DialogActions>(null)
   return (
     <Dialog
       open={open}
+      actionsRef={actionsRef}
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && loading) {
+        if (!nextOpen && details.reason !== 'imperative-action' && loading) {
           details.cancel()
           return
         }
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, details)
       }}
     >
       <DialogContent className="w-130">
@@ -71,7 +74,7 @@ const RenameDatasetModal = ({
           loading={loading}
           onLoadingChange={setLoading}
           onSuccess={onSuccess}
-          onClose={() => onOpenChange(false)}
+          onClose={() => actionsRef.current?.close()}
         />
       </DialogContent>
     </Dialog>
@@ -107,6 +110,10 @@ function RenameDatasetForm({
           background: dataset.icon_info?.icon_background || '',
         },
   )
+  // The handler reports the failure itself.
+  const { mutateAsync: updateDataset } = useMutation(
+    consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
+  )
   const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
     setAppIcon(icon)
   }, [])
@@ -132,10 +139,7 @@ function RenameDatasetForm({
         body.external_knowledge_id = externalKnowledgeId
         body.external_knowledge_api_id = externalKnowledgeApiId
       }
-      await updateDatasetSetting({
-        datasetId: dataset.id,
-        body,
-      })
+      await updateDataset({ params: { dataset_id: dataset.id }, body })
       if (onSuccess) onSuccess()
       onClose()
     } catch (error) {
@@ -157,6 +161,7 @@ function RenameDatasetForm({
     onClose,
     onSuccess,
     t,
+    updateDataset,
   ])
   return (
     <form
@@ -215,9 +220,9 @@ function RenameDatasetForm({
         </Field>
       </DialogBody>
       <DialogFooter>
-        <Button type="button" disabled={loading} onClick={onClose}>
+        <DialogClose disabled={loading} render={<Button type="button" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </Button>
+        </DialogClose>
         <Button type="submit" loading={loading} variant="primary">
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>

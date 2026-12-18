@@ -1,59 +1,56 @@
 'use client'
 
-import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  RiAccountCircleLine,
-  RiGlobalLine,
-  RiInfoCardLine,
-  RiMailLine,
-  RiTranslate2,
-} from '@remixicon/react'
+import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { cva } from 'class-variance-authority'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { ConsentActions } from '@/features/auth-consent/consent-actions'
+import { ConsentHeading } from '@/features/auth-consent/consent-heading'
+import { SignInPrompt } from '@/features/auth-consent/sign-in-prompt'
+import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
-import { getAvatarInitial } from '@/utils/avatar'
 import { buildOAuthCallbackUrl, buildReturnUrl, useSilentAuthorize } from './use-silent-authorize'
+
+const OAUTH_SCOPE_ICON_VARIANTS = {
+  'read:name': 'i-ri-info-card-line',
+  'read:email': 'i-ri-mail-line',
+  'read:avatar': 'i-ri-account-circle-line',
+  'read:interface_language': 'i-ri-translate-2',
+  'read:timezone': 'i-ri-global-line',
+} as const satisfies Record<string, `i-ri-${string}`>
+
+type KnownOAuthScope = keyof typeof OAUTH_SCOPE_ICON_VARIANTS
+
+const oauthScopeIconVariants = cva('size-4', {
+  variants: {
+    scope: OAUTH_SCOPE_ICON_VARIANTS,
+  },
+  defaultVariants: {
+    scope: 'read:avatar',
+  },
+})
+
+const isKnownOAuthScope = (scope: string): scope is KnownOAuthScope =>
+  scope in OAUTH_SCOPE_ICON_VARIANTS
 
 export default function OAuthAuthorize() {
   const { t } = useTranslation(['common', 'oauth'])
 
-  const SCOPE_INFO_MAP: Record<
-    string,
-    { icon: React.ComponentType<{ className?: string }>; label: string }
-  > = {
-    'read:name': {
-      icon: RiInfoCardLine,
-      label: t(($) => $['scopes.name'], { ns: 'oauth' }),
-    },
-    'read:email': {
-      icon: RiMailLine,
-      label: t(($) => $['scopes.email'], { ns: 'oauth' }),
-    },
-    'read:avatar': {
-      icon: RiAccountCircleLine,
-      label: t(($) => $['scopes.avatar'], { ns: 'oauth' }),
-    },
-    'read:interface_language': {
-      icon: RiTranslate2,
-      label: t(($) => $['scopes.languagePreference'], { ns: 'oauth' }),
-    },
-    'read:timezone': {
-      icon: RiGlobalLine,
-      label: t(($) => $['scopes.timezone'], { ns: 'oauth' }),
-    },
-  }
+  const scopeLabels = {
+    'read:name': t(($) => $['scopes.name'], { ns: 'oauth' }),
+    'read:email': t(($) => $['scopes.email'], { ns: 'oauth' }),
+    'read:avatar': t(($) => $['scopes.avatar'], { ns: 'oauth' }),
+    'read:interface_language': t(($) => $['scopes.languagePreference'], { ns: 'oauth' }),
+    'read:timezone': t(($) => $['scopes.timezone'], { ns: 'oauth' }),
+  } satisfies Record<KnownOAuthScope, string>
 
   const router = useRouter()
   const language = useLanguage()
@@ -152,7 +149,7 @@ export default function OAuthAuthorize() {
         {isOAuthError && (
           <Button
             variant="secondary"
-            size="large"
+            size="lg"
             onClick={() => void refetchOAuthApp()}
             loading={isOAuthFetching}
           >
@@ -180,17 +177,15 @@ export default function OAuthAuthorize() {
       )}
 
       <div className={`mt-5 mb-4 flex flex-col gap-2 ${isLoggedIn ? 'pb-2' : ''}`}>
-        <div className="title-4xl-semi-bold">
-          {isLoggedIn && (
-            <div className="text-text-primary">{t(($) => $.connect, { ns: 'oauth' })}</div>
-          )}
-          <div className="text-saas-dify-blue-inverted">{appLabel}</div>
-          {!isLoggedIn && (
-            <div className="text-text-primary">
-              {t(($) => $['tips.notLoggedIn'], { ns: 'oauth' })}
-            </div>
-          )}
-        </div>
+        <ConsentHeading
+          title={
+            isLoggedIn
+              ? t(($) => $.connect, { ns: 'oauth' })
+              : t(($) => $['tips.notLoggedIn'], { ns: 'oauth' })
+          }
+          subject={appLabel}
+          subjectFirst={!isLoggedIn}
+        />
         <div className="body-md-regular text-text-secondary">
           {isLoggedIn
             ? `${appLabel} ${t(($) => $['tips.loggedIn'], { ns: 'oauth' })}`
@@ -199,21 +194,12 @@ export default function OAuthAuthorize() {
       </div>
 
       {isLoggedIn && userProfile && (
-        <div className="flex items-center justify-between rounded-xl bg-background-section-burn-inverted p-3">
-          <div className="flex items-center gap-2.5">
-            <Avatar size="lg" aria-hidden="true">
-              <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
-              <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
-            </Avatar>
-            <div>
-              <div className="text-text-secondary">{userProfile.name}</div>
-              <div className="system-xs-regular text-text-tertiary">{userProfile.email}</div>
-            </div>
-          </div>
-          <Button variant="tertiary" size="small" onClick={onLoginSwitchClick}>
-            {t(($) => $.switchAccount, { ns: 'oauth' })}
-          </Button>
-        </div>
+        <SignedInAccount
+          name={userProfile.name}
+          email={userProfile.email}
+          avatarUrl={userProfile.avatar_url}
+          onSwitch={onLoginSwitchClick}
+        />
       )}
 
       {isLoggedIn && Boolean(authAppInfo?.scope) && (
@@ -222,47 +208,33 @@ export default function OAuthAuthorize() {
             .split(/\s+/)
             .filter(Boolean)
             .map((scope: string) => {
-              const scopeInfo = SCOPE_INFO_MAP[scope]
-              const ScopeIcon = scopeInfo?.icon ?? RiAccountCircleLine
+              const knownScope = isKnownOAuthScope(scope) ? scope : undefined
               return (
                 <div
                   key={scope}
                   className="flex items-center gap-2 body-sm-medium text-text-secondary"
                 >
-                  <ScopeIcon className="size-4" />
-                  {scopeInfo?.label ?? scope}
+                  <span
+                    aria-hidden="true"
+                    className={oauthScopeIconVariants({ scope: knownScope })}
+                  />
+                  {knownScope ? scopeLabels[knownScope] : scope}
                 </div>
               )
             })}
         </div>
       )}
 
-      <div className="flex flex-col items-center gap-2 pt-4">
+      <div className="pt-4">
         {!isLoggedIn ? (
-          <Link
-            href={`/signin?redirect_url=${encodeURIComponent(
-              buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`),
-            )}`}
-            className={cn(buttonVariants({ variant: 'primary', size: 'large' }), 'w-full')}
-          >
-            {t(($) => $.login, { ns: 'oauth' })}
-          </Link>
+          <SignInPrompt returnUrl={returnUrl} label={t(($) => $.login, { ns: 'oauth' })} />
         ) : (
-          <>
-            <Button
-              variant="primary"
-              size="large"
-              className="w-full"
-              onClick={onAuthorize}
-              disabled={!clientId || !redirectUri || isOAuthError}
-              loading={authorizing}
-            >
-              {t(($) => $.continue, { ns: 'oauth' })}
-            </Button>
-            <Link href="/apps" className={cn(buttonVariants({ size: 'large' }), 'w-full')}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Link>
-          </>
+          <ConsentActions
+            allowLabel={t(($) => $.continue, { ns: 'oauth' })}
+            onAllow={onAuthorize}
+            onCancel={() => router.push('/apps')}
+            pending={authorizing}
+          />
         )}
       </div>
       <div className="mt-4 py-2">
@@ -283,9 +255,9 @@ export default function OAuthAuthorize() {
               y2="9.17666"
               gradientUnits="userSpaceOnUse"
             >
-              <stop stop-color="white" stop-opacity="0.01" />
-              <stop offset="0.505" stop-color="#101828" stop-opacity="0.08" />
-              <stop offset="1" stop-color="white" stop-opacity="0.01" />
+              <stop stopColor="white" stopOpacity="0.01" />
+              <stop offset="0.505" stopColor="#101828" stopOpacity="0.08" />
+              <stop offset="1" stopColor="white" stopOpacity="0.01" />
             </linearGradient>
           </defs>
         </svg>

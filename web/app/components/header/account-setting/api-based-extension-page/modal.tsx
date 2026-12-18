@@ -2,10 +2,12 @@ import type {
   ApiBasedExtensionPayload,
   ApiBasedExtensionResponse,
 } from '@dify/contracts/api/console/api-based-extension/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -17,22 +19,21 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 
-type ApiBasedExtensionModalProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type ApiBasedExtensionModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onSaved: () => void
 } & (
-  | {
-      mode: 'create'
-    }
-  | {
-      mode: 'edit'
-      apiBasedExtension: ApiBasedExtensionResponse
-    }
-)
+    | {
+        mode: 'create'
+      }
+    | {
+        mode: 'edit'
+        apiBasedExtension: ApiBasedExtensionResponse
+      }
+  )
 
 export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
   const { open, mode, onOpenChange, onSaved } = props
@@ -128,18 +129,13 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
                 })}
               />
               <FieldDescription>
-                <a
+                <TextLink
                   href={docLink('/use-dify/workspace/api-extension/api-extension')}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex w-fit items-center text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="w-fit"
                 >
-                  <span
-                    className="me-1 i-custom-vender-line-education-book-open-01 size-3"
-                    aria-hidden="true"
-                  />
                   {t(($) => $['apiBasedExtension.link'], { ns: 'common' })}
-                </a>
+                </TextLink>
               </FieldDescription>
               <FieldError match="valueMissing">
                 {t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field: apiEndpointLabel })}
@@ -158,6 +154,7 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
               <FieldLabel>{apiKeyLabel}</FieldLabel>
               <Input
                 required
+                autoComplete="off"
                 defaultValue={editingApiBasedExtension?.api_key || ''}
                 placeholder={t(($) => $['apiBasedExtension.modal.apiKey.placeholder'], {
                   ns: 'common',
@@ -170,9 +167,9 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
             </Field>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button type="button" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
+            </DialogClose>
             <Button type="submit" variant="primary" disabled={isSaving}>
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>

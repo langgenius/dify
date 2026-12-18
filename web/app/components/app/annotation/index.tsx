@@ -6,26 +6,33 @@ import type { AnnotationReplyConfig } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { ANNOTATION_DEFAULT, APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
+import { LogPageTitle } from '@/features/logs/log-page-title'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { sleep } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
-import PageTitle from '../log-annotation/page-title'
 import Filter from './filter'
 import HeaderOpts from './header-opts'
 import { List } from './list'
@@ -41,7 +48,6 @@ function Annotation({ appDetail }: AnnotationProps) {
   const [isShowEdit, setIsShowEdit] = useState(false)
   const queryClient = useQueryClient()
   const [isChatApp] = useState(appDetail.mode !== 'completion')
-  const [controlRefreshSwitch, setControlRefreshSwitch] = useState(() => Date.now())
   const { data: annotationQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.annotation_quota_limit),
@@ -54,7 +60,7 @@ function Annotation({ appDetail }: AnnotationProps) {
   const [currPage, setCurrPage] = useState(0)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const debouncedQueryParams = useDebounce(queryParams, { wait: 500 })
+  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
 
   const annotationSettingInput = { params: { app_id: appDetail.id } }
   const { data: annotationConfig } = useQuery(
@@ -141,13 +147,9 @@ function Annotation({ appDetail }: AnnotationProps) {
     }
   }
 
-  useEffect(() => {
-    if (!isShowEdit) setControlRefreshSwitch(Date.now())
-  }, [isShowEdit])
-
   return (
     <div className="flex h-full flex-col">
-      <PageTitle
+      <LogPageTitle
         title={t(($) => $.title, { ns: 'appAnnotation' })}
         description={t(($) => $['noData.description'], { ns: 'appAnnotation' })}
         learnMoreHref={docLink('/use-dify/monitor/annotation-reply')}
@@ -172,7 +174,6 @@ function Annotation({ appDetail }: AnnotationProps) {
                     {t(($) => $.name, { ns: 'appAnnotation' })}
                   </div>
                   <Switch
-                    key={controlRefreshSwitch}
                     checked={annotationConfig?.enabled ?? false}
                     disabled={!annotationConfig?.enabled && isAnnotationQuotaUnavailable}
                     size="md"
@@ -181,7 +182,6 @@ function Annotation({ appDetail }: AnnotationProps) {
                         if (isAnnotationQuotaUnavailable) return
                         if (isAnnotationFull) {
                           setIsShowAnnotationFullModal(true)
-                          setControlRefreshSwitch(Date.now())
                           return
                         }
                         setIsShowEdit(true)
@@ -224,9 +224,9 @@ function Annotation({ appDetail }: AnnotationProps) {
                         })}
                         onClick={() => setIsShowEdit(true)}
                       >
-                        <RiEqualizer2Line
+                        <span
                           aria-hidden="true"
-                          className="size-4 text-text-tertiary"
+                          className="i-ri-equalizer-2-line size-4 text-text-tertiary"
                         />
                       </IconButton>
                     </div>
@@ -259,21 +259,17 @@ function Annotation({ appDetail }: AnnotationProps) {
             page={currPage + 1}
             totalPages={totalPages}
             onPageChange={(page) => setCurrPage(page - 1)}
-            labels={{
-              previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-              next: t(($) => $['pagination.next'], { ns: 'common' }),
-              editPageNumber: (page, totalPages) =>
-                t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-              pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-            }}
-            pageSize={{
-              value: limit,
-              options: [10, 25, 50],
-              onValueChange: setLimit,
-              label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-              ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-            }}
-          />
+          >
+            <PaginationContent>
+              <PaginationNavigation>
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList />
+              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+            </PaginationContent>
+          </Pagination>
         ) : null}
 
         {isShowEdit && (
@@ -305,7 +301,7 @@ function Annotation({ appDetail }: AnnotationProps) {
               const annotationId = await fetchAnnotationConfig()
               if (score !== annotationConfig?.score_threshold)
                 await consoleClient.apps.byAppId.annotationSettings.byAnnotationSettingId.post({
-                  params: { app_id: appDetail.id, annotation_setting_id: annotationId! },
+                  params: { app_id: appDetail.id, annotation_setting_id: annotationId },
                   body: { score_threshold: score },
                 })
 
@@ -323,4 +319,4 @@ function Annotation({ appDetail }: AnnotationProps) {
     </div>
   )
 }
-export default React.memo(Annotation)
+export default memo(Annotation)

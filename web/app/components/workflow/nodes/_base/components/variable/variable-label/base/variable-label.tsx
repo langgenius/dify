@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { capitalize } from 'es-toolkit/string'
 import { memo } from 'react'
-import { isConversationVar, isENV, isGlobalVar, isRagVariableVar } from '../../utils'
+import { isConversationVar, isENV, isGlobalVar, isRagVariableVar } from '../../var-prefix'
 import { useVarColor } from '../hooks'
 import VariableIcon from './variable-icon'
 import VariableName from './variable-name'
@@ -32,16 +32,14 @@ const VariableLabel = ({
     isRagVariableVar(variables)
   )
 
-  const badge = (
-    <div
-      className={cn(
-        'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
-        className,
-      )}
-      onClick={onClick}
-      ref={ref}
-      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
-    >
+  const badgeClassName = cn(
+    'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
+    onClick &&
+      'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+    className,
+  )
+  const badgeChildren = (
+    <>
       {isShowNodeLabel && <VariableNodeLabel nodeType={nodeType} nodeTitle={nodeTitle} />}
       {notShowFullPath && (
         <>
@@ -67,6 +65,40 @@ const VariableLabel = ({
         />
       )}
       {rightSlot}
+    </>
+  )
+  const badge = onClick ? (
+    <div
+      role="button"
+      tabIndex={0}
+      className={badgeClassName}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          e.currentTarget.dispatchEvent(
+            new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+            }),
+          )
+        }
+      }}
+      ref={ref}
+      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
+    >
+      {badgeChildren}
+    </div>
+  ) : (
+    <div
+      className={badgeClassName}
+      ref={ref}
+      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
+    >
+      {badgeChildren}
     </div>
   )
 

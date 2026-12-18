@@ -3,7 +3,7 @@ import queue
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
-from typing import Any, final
+from typing import Any, Protocol, final
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -36,6 +36,12 @@ class _StatusError:
 type ReadQueue = queue.Queue[SessionMessage | Exception | None]
 type WriteQueue = queue.Queue[SessionMessage | Exception | None]
 type StatusQueue = queue.Queue[_StatusReady | _StatusError]
+
+
+class _StatusQueueReader(Protocol):
+    """Expose read-only queue access to endpoint-status consumers."""
+
+    def get(self, block: bool = True, timeout: float | None = None) -> _StatusReady | _StatusError: ...
 
 
 class SSETransport:
@@ -194,17 +200,18 @@ class SSETransport:
         finally:
             write_queue.put(None)
 
-    def _wait_for_endpoint(self, status_queue: StatusQueue) -> str:
-        """Wait for the endpoint URL from the status queue.
+    def _wait_for_endpoint(self, status_queue: _StatusQueueReader) -> str:
+        """Wait for and validate the endpoint status.
 
         Args:
-            status_queue: Queue to read status from.
+            status_queue: Read-only queue that yields endpoint status.
 
         Returns:
             The endpoint URL.
 
         Raises:
-            ValueError: If endpoint URL is not received or there's an error.
+            ValueError: If no status is received or its type is unknown.
+            Exception: The exception carried by an error status.
         """
         try:
             status = status_queue.get(timeout=1)

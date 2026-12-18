@@ -1,9 +1,11 @@
 'use client'
 
+import type { AccountSettingTab } from './constants'
 import type { SettingsDestination } from './query-params'
+import type { IntegrationSection } from '@/app/components/integrations/routes'
 import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
-import { startTransition } from 'react'
+import { startTransition, useState } from 'react'
 import {
   isAccountSettingDestination,
   isIntegrationSettingDestination,
@@ -22,6 +24,17 @@ const IntegrationsSettingModal = dynamic(() => import('@/app/components/integrat
 
 export function SettingsModal() {
   const [destination, setDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
+  const isAccountOpen = isAccountSettingDestination(destination)
+  const isIntegrationOpen = isIntegrationSettingDestination(destination)
+  const [retainedAccountTab, setRetainedAccountTab] = useState<AccountSettingTab | null>(() =>
+    isAccountOpen ? destination : null,
+  )
+  const [retainedIntegrationSection, setRetainedIntegrationSection] =
+    useState<IntegrationSection | null>(() => (isIntegrationOpen ? destination : null))
+
+  if (isAccountOpen && destination !== retainedAccountTab) setRetainedAccountTab(destination)
+  if (isIntegrationOpen && destination !== retainedIntegrationSection)
+    setRetainedIntegrationSection(destination)
 
   const handleClose = () => {
     setDestination(null, { history: 'replace', shallow: true })
@@ -37,25 +50,24 @@ export function SettingsModal() {
     })
   }
 
-  if (isAccountSettingDestination(destination)) {
-    return (
-      <AccountSetting
-        activeTab={destination}
-        onCancelAction={handleClose}
-        onTabChangeAction={handleDestinationChange}
-      />
-    )
-  }
-
-  if (isIntegrationSettingDestination(destination)) {
-    return (
-      <IntegrationsSettingModal
-        section={destination}
-        onCancel={handleClose}
-        onSectionChange={handleDestinationChange}
-      />
-    )
-  }
-
-  return null
+  return (
+    <>
+      {retainedAccountTab && (
+        <AccountSetting
+          open={isAccountOpen}
+          activeTab={retainedAccountTab}
+          onCancelAction={handleClose}
+          onTabChangeAction={handleDestinationChange}
+        />
+      )}
+      {retainedIntegrationSection && (
+        <IntegrationsSettingModal
+          open={isIntegrationOpen}
+          section={retainedIntegrationSection}
+          onCancel={handleClose}
+          onSectionChange={handleDestinationChange}
+        />
+      )}
+    </>
+  )
 }

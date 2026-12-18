@@ -1,8 +1,9 @@
+import type { ReactElement, ReactNode } from 'react'
 import type { NotionPage } from '@/models/common'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -40,19 +41,19 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const render = (ui: React.ReactElement, credential = 'credential-123') => {
+const render = (ui: ReactElement, credential = 'credential-123') => {
   const store = createDataSourceStore()
   store.getState().setCurrentCredentialId(credential)
-  const wrap = (children: React.ReactNode) => (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider API.
-    <DatasetDetailContext.Provider
+  const wrap = (children: ReactNode) => (
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-123' }) }}
     >
       <DataSourceContext value={store}>{children}</DataSourceContext>
-    </DatasetDetailContext.Provider>
+    </ContextSelectorProvider>
   )
   const result = renderWithConsoleQuery(wrap(ui))
-  return { ...result, rerender: (next: React.ReactElement) => result.rerender(wrap(next)) }
+  return { ...result, rerender: (next: ReactElement) => result.rerender(wrap(next)) }
 }
 
 // Test data factory

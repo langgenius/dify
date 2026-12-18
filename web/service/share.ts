@@ -34,7 +34,7 @@ import {
   isAppAccessError,
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
-import { consoleClient } from '@/service/console'
+import { consoleClient } from './console'
 import { streamEvents } from './event-stream'
 import { webAppClient } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
@@ -492,12 +492,17 @@ export const audioToText = (
 
 const captureRawResponse = async (
   invoke: (onRawResponse: (response: Response) => void) => Promise<unknown>,
-): Promise<Response> => {
+): Promise<Response | null> => {
   let rawResponse: Response | undefined
   await invoke((response) => {
     rawResponse = response
   })
   if (!rawResponse) throw new Error('Expected a raw audio response.')
+  const mime = rawResponse.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+  if (rawResponse.ok && mime === 'application/json') {
+    if ((await rawResponse.json()) === null) return null
+    throw new Error('Expected audio or a null result.')
+  }
   return rawResponse
 }
 
@@ -510,7 +515,7 @@ export const textToAudioStream = (
     message_id?: string
     text?: string | null | undefined
   },
-): Promise<Response> => {
+): Promise<Response | null> => {
   if (appSourceType === AppSourceType.webApp) {
     return captureRawResponse((onRawResponse) =>
       webAppClient.textToAudio.post({ body }, { context: { onRawResponse } }),
@@ -518,14 +523,11 @@ export const textToAudioStream = (
   }
   const agentId = /^\/agent\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
   if (agentId) {
-    return (
-      consoleClient.agent.byAgentId.textToAudio
-        .post({
-          params: { agent_id: agentId },
-          body: { ...body, text: body.text ?? '' },
-        })
-        // The shared player consumes Response streams; generated binary calls return Blobs.
-        .then((audio) => new Response(audio))
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.agent.byAgentId.textToAudio.post(
+        { params: { agent_id: agentId }, body: { ...body, text: body.text ?? '' } },
+        { context: { onRawResponse } },
+      ),
     )
   }
   const installedAppId = /^\/installed-apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
@@ -598,15 +600,6 @@ export const fetchAccessToken = (params: { userId?: string; appCode: string }) =
   }
   request.then(clearRequest, clearRequest)
   return request
-}
-
-export const getUserCanAccess = async (appId: string, isInstalledApp: boolean) => {
-  if (isInstalledApp)
-    return consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp({
-      query: { appId },
-    })
-
-  return webAppClient.webapp.permission.get({ query: { appId } })
 }
 
 type HumanInputFormUploadTokenResponse = {

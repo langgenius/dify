@@ -2,15 +2,29 @@
 
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SkillPlaceholderActions } from './empty-state'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { DeleteSkillDialogContent } from '../delete-dialog'
 import { SkillCard } from './card'
 import { SkillPlaceholderState } from './empty-state'
 import { SKILL_GRID_CLASS_NAME } from './layout'
 import { SkillCardSkeleton, SkillCardSkeletonCards } from './skeleton'
 
 type SkillGridRetryState = { status: 'error'; isRetrying: boolean; onRetry: () => void }
+
+type DeleteSkillDialogPayload = {
+  skill: SkillResponse
+  adjacentFocusTargets: HTMLElement[]
+  fallbackFocus: { current: HTMLElement | null }
+}
 
 export type SkillGridState =
   | { status: 'pending' }
@@ -51,7 +65,7 @@ function SkillGridRetryStatus({ state }: { state: SkillGridRetryState }) {
       role="alert"
     >
       <span>{t(($) => $['skillManagement.loadingError'])}</span>
-      <Button loading={state.isRetrying} size="small" variant="secondary" onClick={state.onRetry}>
+      <Button loading={state.isRetrying} size="sm" variant="secondary" onClick={state.onRetry}>
         {tCommon(($) => $['operation.retry'])}
       </Button>
     </div>
@@ -83,6 +97,9 @@ function SkillGridPagination({
 
 export function SkillGrid({ state }: SkillGridProps) {
   const { t } = useTranslation(['skill'])
+  const sectionRef = useRef<HTMLElement>(null)
+  const deletePendingRef = useRef(false)
+  const [deleteSkillHandle] = useState(() => createAlertDialogHandle<DeleteSkillDialogPayload>())
   const isBusy =
     state.status === 'pending' ||
     (state.status === 'error' && state.isRetrying) ||
@@ -90,7 +107,13 @@ export function SkillGrid({ state }: SkillGridProps) {
   const readyContent = state.status === 'ready' ? state.content : undefined
 
   return (
-    <section aria-label={t(($) => $['skillManagement.listLabel'])} aria-busy={isBusy}>
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      className="outline-hidden"
+      aria-label={t(($) => $['skillManagement.listLabel'])}
+      aria-busy={isBusy}
+    >
       {state.status === 'pending' && (
         <div className={SKILL_GRID_CLASS_NAME}>
           <SkillCardSkeleton />
@@ -121,7 +144,6 @@ export function SkillGrid({ state }: SkillGridProps) {
             <SkillGridRetryStatus state={readyContent.refresh} />
           )}
           {/* Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility */}
-          {/* oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers. */}
           <ul role="list" className={SKILL_GRID_CLASS_NAME}>
             {readyContent.skills.map((skill) => (
               <SkillCard
@@ -129,6 +151,15 @@ export function SkillGrid({ state }: SkillGridProps) {
                 canDelete={readyContent.cardActions.canDelete}
                 canEdit={readyContent.cardActions.canEdit}
                 skill={skill}
+                onDelete={(item) =>
+                  deleteSkillHandle.openWithPayload({
+                    skill,
+                    adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
+                      sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
+                    ),
+                    fallbackFocus: { current: null },
+                  })
+                }
                 onOpenTagManagement={readyContent.cardActions.onOpenTagManagement}
               />
             ))}
@@ -136,6 +167,42 @@ export function SkillGrid({ state }: SkillGridProps) {
           <SkillGridPagination state={readyContent.pagination} />
         </>
       )}
+      <AlertDialog
+        handle={deleteSkillHandle}
+        onOpenChange={(open, details) => {
+          if (!open && deletePendingRef.current && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) deletePendingRef.current = false
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent
+            finalFocus={() => {
+              const fallback = payload?.fallbackFocus.current
+              if (!fallback) return true
+              const target =
+                payload.adjacentFocusTargets.find((element) => element.isConnected) ?? fallback
+              target.focus({ preventScroll: true })
+              return false
+            }}
+          >
+            {payload && (
+              <DeleteSkillDialogContent
+                skill={payload.skill}
+                onPendingChange={(pending) => {
+                  deletePendingRef.current = pending
+                }}
+                onDeleted={() => {
+                  payload.fallbackFocus.current = sectionRef.current
+                  deleteSkillHandle.close()
+                }}
+              />
+            )}
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
     </section>
   )
 }

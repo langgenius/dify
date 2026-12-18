@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type EmptySearchResultProps = {
@@ -22,11 +22,11 @@ const EmptySearchResult = ({
       <div className="system-sm-regular text-text-secondary">
         {t(($) => $['onlineDrive.emptySearchResult'], { ns: 'datasetPipeline' })}
       </div>
-      <Button variant="secondary-accent" size="small" onClick={onResetKeywords}>
+      <Button variant="secondary-accent" size="sm" onClick={onResetKeywords}>
         <span>{t(($) => $['onlineDrive.resetKeywords'], { ns: 'datasetPipeline' })}</span>
       </Button>
     </div>
   )
 }
 
-export default React.memo(EmptySearchResult)
+export default memo(EmptySearchResult)

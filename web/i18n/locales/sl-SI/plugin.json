@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Potreben je opis",
   "auth.appUser.enterDescription": "Vnesite opis povezave.",
   "auth.appUser.oauth": "Odobri z OAuth",
-  "auth.appUser.oauthClientDescription": "Za pooblastitev končnih uporabnikov se uporablja ločen odjemalec.",
   "auth.appUser.oauthDescription": "Uporabniki aplikacije povežejo svoj račun.",
   "auth.appUser.selectMethod": "Izberite vsaj en način.",
   "auth.appUser.setupClient": "Nastavite odjemalca OAuth.",

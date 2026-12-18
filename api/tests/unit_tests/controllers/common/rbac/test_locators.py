@@ -11,6 +11,7 @@ from controllers.common.rbac import locators
 from controllers.common.rbac.checks import RBACCheck, enforce_rbac_checks
 from core.rbac import RBACPermission, RBACResourceScope
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.dataset import Pipeline
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_document
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -126,8 +127,13 @@ def test_app_owner_resolution_preserves_normal_app_requirement(
         assert locator.owner_id("other-workspace", identity) is None
 
 
+@pytest.mark.parametrize("locator", [locators.AgentId(), locators.AgentBehindApp()])
 @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
-def test_agent_owner_resolution_is_workspace_scoped(rbac_domain: RBACDomain, status: AgentStatus) -> None:
+def test_agent_owner_resolution_is_workspace_scoped(
+    rbac_domain: RBACDomain,
+    locator: locators.AgentId | locators.AgentBehindApp,
+    status: AgentStatus,
+) -> None:
     with rbac_domain.sessions.begin() as session:
         session.add(
             Agent(
@@ -140,7 +146,6 @@ def test_agent_owner_resolution_is_workspace_scoped(rbac_domain: RBACDomain, sta
                 status=status,
             )
         )
-    locator = locators.AgentId()
     identity = locators.ResourceIdentity(RBACResourceScope.AGENT, "agent")
     assert locator.owner_id("workspace", identity) == ("owner" if status == AgentStatus.ACTIVE else None)
     assert locator.owner_id("other-workspace", identity) is None
@@ -198,14 +203,80 @@ def test_agent_creator_bypasses_rbac_only_in_own_workspace(
             }
 
 
+@pytest.mark.parametrize(
+    ("account_id", "agent_status", "expected_bypass"),
+    [
+        ("agent-creator", AgentStatus.ACTIVE, True),
+        ("app-maintainer", AgentStatus.ACTIVE, False),
+        ("agent-creator", AgentStatus.ARCHIVED, False),
+        ("other-member", AgentStatus.ACTIVE, False),
+    ],
+)
+def test_agent_behind_app_uses_active_agent_creator_not_app_maintainer(
+    app: Flask,
+    rbac_domain: RBACDomain,
+    monkeypatch: pytest.MonkeyPatch,
+    account_id: str,
+    agent_status: AgentStatus,
+    expected_bypass: bool,
+) -> None:
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
+    rbac_domain.transport.response = {"allowed": False}
+    with rbac_domain.sessions.begin() as session:
+        session.add(make_app(app_id="app", tenant_id="workspace", mode=AppMode.AGENT, maintainer="app-maintainer"))
+        session.add(
+            Agent(
+                id="agent",
+                tenant_id="workspace",
+                name="Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id="app",
+                backing_app_id="app",
+                created_by="agent-creator",
+                status=agent_status,
+            )
+        )
+    checks = [
+        RBACCheck(RBACPermission.APP_VIEW_LAYOUT, locators.PlainApp()),
+        RBACCheck(RBACPermission.AGENT_PREVIEW, locators.AgentBehindApp()),
+    ]
+    with app.test_request_context():
+        if expected_bypass:
+            enforce_rbac_checks(
+                tenant_id="workspace",
+                account_id=account_id,
+                checks=checks,
+                path_args={"app_id": "app"},
+            )
+            assert not rbac_domain.transport.requests
+        else:
+            with pytest.raises(Forbidden):
+                enforce_rbac_checks(
+                    tenant_id="workspace",
+                    account_id=account_id,
+                    checks=checks,
+                    path_args={"app_id": "app"},
+                )
+            assert rbac_domain.transport.only_request.json == {
+                "tenant_id": "workspace",
+                "account_id": account_id,
+                "scene": "agent_preview",
+                "resource_type": "agent",
+                "resource_id": "agent",
+            }
+
+
 @pytest.mark.parametrize("locator", [locators.DatasetByDocument(), locators.DatasetByPipeline()])
 def test_nested_dataset_resolution_checks_ownership_and_maps_missing_resources(
     app: Flask, rbac_domain: RBACDomain, locator: locators.DatasetByDocument | locators.DatasetByPipeline
 ) -> None:
     with rbac_domain.sessions.begin() as session:
         dataset = make_dataset(dataset_id="dataset", tenant_id="workspace", maintainer="owner")
-        dataset.pipeline_id = "pipeline"
-        session.add(dataset)
+        pipeline = Pipeline(tenant_id="workspace", name="Pipeline")
+        pipeline.id = "pipeline"
+        dataset.pipeline_id = pipeline.id
+        session.add_all((dataset, pipeline))
         session.add(make_document(document_id="document", dataset_id="dataset", tenant_id="workspace"))
     args = {"document_id": "document", "pipeline_id": "pipeline"}
     with app.test_request_context():

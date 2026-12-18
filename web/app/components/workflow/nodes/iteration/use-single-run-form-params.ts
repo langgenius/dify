@@ -12,8 +12,8 @@ import {
   getNodeInfoById,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
-  isSystemVar,
 } from '../_base/components/variable/utils'
+import { isSystemVar } from '../_base/components/variable/var-prefix'
 
 const i18nPrefix = 'nodes.iteration'
 
@@ -135,7 +135,7 @@ const useSingleRunFormParams = ({
         onChange: setInputVarValues,
       },
       {
-        label: t(($) => $[`${i18nPrefix}.input`], { ns: 'workflow' })!,
+        label: t(($) => $[`${i18nPrefix}.input`], { ns: 'workflow' }),
         inputs: [
           {
             label: '',

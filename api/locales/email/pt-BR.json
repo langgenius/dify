@@ -150,6 +150,14 @@
     "mention": "{commenter_name} mencionou você em {app_name}.",
     "reply": "[link]Abra o {application_title}[/link] para responder ao comentário."
   },
+  "log_export_ready": {
+    "subject": "Sua exportação de logs está pronta",
+    "logo_alt": "Logotipo do Dify",
+    "ready": "O arquivo CSV com os logs está pronto para baixar.",
+    "app_ready": "O arquivo CSV com os logs de “{app_name}” está pronto para baixar.",
+    "button": "Baixar CSV",
+    "expiration": "Disponível até {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify: desativação automática de documentos nas bases de conhecimento",
     "logo_alt": "Logotipo do Dify",

@@ -2,11 +2,12 @@ import type {
   FileScanProviderResponse,
   FileScanProviderTypeResponse,
 } from '@dify/contracts/api/console/file-scan/types.gen'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { FileScanProviderDialog } from '../scanner-dialog'
+import { FileScanProviderDialogContent } from '../scanner-dialog'
 
 // Provider ids are UUIDs in the contract.
 const scannerId = '00000000-0000-4000-8000-000000000001'
@@ -39,13 +40,13 @@ async function renderDialog(provider?: FileScanProviderResponse) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper()
   await render(
     <ConsoleProvider>
-      <FileScanProviderDialog
-        open
-        provider={provider}
-        providerTypes={providerTypes}
-        onOpenChange={vi.fn()}
-        onSaved={onSaved}
-      />
+      <Dialog open disablePointerDismissal>
+        <FileScanProviderDialogContent
+          provider={provider}
+          providerTypes={providerTypes}
+          onSaved={onSaved}
+        />
+      </Dialog>
     </ConsoleProvider>,
   )
   return { onSaved }
@@ -105,7 +106,9 @@ it('offers only the available services and swaps the fields with the selected on
 it('links to the page where the selected cloud vendor issues API keys', async () => {
   await renderDialog()
   const keyLink = (vendor: string) =>
-    page.getByRole('link', { name: `fileScan.dialog.getApiKey:{"vendor":"${vendor}"}` })
+    page.getByRole('link', {
+      name: `fileScan.dialog.getApiKey:{"vendor":"${vendor}"} common.operation.opensInNewTab`,
+    })
   const anyKeyLink = () => page.getByRole('link', { name: /fileScan\.dialog\.getApiKey/ })
 
   await expect
@@ -127,16 +130,20 @@ it('links to the page where the selected cloud vendor issues API keys', async ()
   await expect.element(anyKeyLink()).not.toBeInTheDocument()
 })
 
-it.each([
-  ['api', false],
-  ['scanii', true],
-])('shows the key link when editing a %s scanner: %s', async (type, shown) => {
-  await renderDialog(scanner({ provider_type: type }))
+it('hides the key link when editing an api scanner', async () => {
+  await renderDialog(scanner({ provider_type: 'api' }))
   const link = page.getByRole('link', { name: /fileScan\.dialog\.getApiKey/ })
 
   await expect.element(saveButton()).toBeVisible()
-  if (shown) await expect.element(link).toHaveAttribute('href', 'https://www.scanii.com/accounts')
-  else await expect.element(link).not.toBeInTheDocument()
+  await expect.element(link).not.toBeInTheDocument()
+})
+
+it('shows the key link when editing a scanii scanner', async () => {
+  await renderDialog(scanner({ provider_type: 'scanii' }))
+  const link = page.getByRole('link', { name: /fileScan\.dialog\.getApiKey/ })
+
+  await expect.element(saveButton()).toBeVisible()
+  await expect.element(link).toHaveAttribute('href', 'https://www.scanii.com/accounts')
 })
 
 it('saves a custom endpoint only once its address is an http or https URL', async () => {

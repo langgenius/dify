@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Beschrijving vereist",
   "auth.appUser.enterDescription": "Voer een verbindingsbeschrijving in.",
   "auth.appUser.oauth": "Autoriseren met OAuth",
-  "auth.appUser.oauthClientDescription": "Voor de autorisatie van eindgebruikers wordt een afzonderlijke client gebruikt.",
   "auth.appUser.oauthDescription": "App-gebruikers koppelen hun eigen account.",
   "auth.appUser.selectMethod": "Selecteer minstens één methode.",
   "auth.appUser.setupClient": "Stel een OAuth-client in.",

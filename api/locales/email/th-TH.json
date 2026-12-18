@@ -150,6 +150,14 @@
     "mention": "{commenter_name} กล่าวถึงคุณใน {app_name}",
     "reply": "[link]เปิด {application_title}[/link] เพื่อตอบกลับความคิดเห็น"
   },
+  "log_export_ready": {
+    "subject": "ส่งออกบันทึกเรียบร้อยแล้ว",
+    "logo_alt": "โลโก้ Dify",
+    "ready": "ไฟล์ CSV ของบันทึกพร้อมให้ดาวน์โหลดแล้ว",
+    "app_ready": "ไฟล์ CSV ของบันทึกจาก «{app_name}» พร้อมให้ดาวน์โหลดแล้ว",
+    "button": "ดาวน์โหลด CSV",
+    "expiration": "ดาวน์โหลดได้จนถึง {expires_at}"
+  },
   "document_clean_notify": {
     "subject": "การแจ้งเตือนการปิดใช้งานเอกสารในฐานความรู้ Dify โดยอัตโนมัติ",
     "logo_alt": "โลโก้ Dify",

@@ -2,7 +2,6 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,10 +11,10 @@ import FeatureCard from '@/app/components/base/features/new-feature-panel/featur
 import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
 import { ModerationDialogContent } from './dialog-content'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const Moderation = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'common'])
@@ -59,14 +58,16 @@ const Moderation = ({ disabled, onChange }: Props) => {
       )
   }, [codeBasedExtensionList?.data, locale, moderation?.type, t])
 
+  const inputsEnabled = moderation?.config?.inputs_config?.enabled
+  const outputsEnabled = moderation?.config?.outputs_config?.enabled
   const enableContent = useMemo(() => {
-    if (moderation?.config?.inputs_config?.enabled && moderation.config?.outputs_config?.enabled)
+    if (inputsEnabled && outputsEnabled)
       return t(($) => $['feature.moderation.allEnabled'], { ns: 'appDebug' })
-    else if (moderation?.config?.inputs_config?.enabled)
+    else if (inputsEnabled)
       return t(($) => $['feature.moderation.inputEnabled'], { ns: 'appDebug' })
-    else if (moderation?.config?.outputs_config?.enabled)
+    else if (outputsEnabled)
       return t(($) => $['feature.moderation.outputEnabled'], { ns: 'appDebug' })
-  }, [moderation?.config?.inputs_config?.enabled, moderation?.config?.outputs_config?.enabled, t])
+  }, [inputsEnabled, outputsEnabled, t])
 
   return (
     <>
@@ -117,7 +118,7 @@ const Moderation = ({ disabled, onChange }: Props) => {
                   />
                 }
               >
-                <RiEqualizer2Line className="size-4" />
+                <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                 {t(($) => $['operation.settings'], { ns: 'common' })}
               </DialogTrigger>
             </div>

@@ -1,5 +1,7 @@
 'use client'
 
+import type { InputProps } from '@langgenius/dify-ui/input'
+import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -8,10 +10,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -91,7 +95,7 @@ function EnvEditorScope({
 }: {
   editable?: boolean
   scope: EnvScope
-  onChange?: (scope: EnvScope) => void
+  onChange?: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
 }) {
   const { t } = useTranslation(['agentV2'])
 
@@ -106,17 +110,20 @@ function EnvEditorScope({
   return (
     <Select<EnvScope>
       value={scope}
-      onValueChange={(nextValue) => {
+      onValueChange={(nextValue, eventDetails) => {
         if (!nextValue) return
 
-        onChange?.(nextValue)
+        onChange?.(nextValue, eventDetails)
       }}
     >
       <SelectTrigger
         aria-label={t(($) => $['agentDetail.configure.advancedSettings.envEditor.scopeSelector'])}
-        className="h-full w-full max-w-none rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover [&>*:last-child]:size-3.5"
+        className="h-full max-w-none rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
       >
-        {t(($) => $[scopeLabelKeys[scope]])}
+        <SelectValue>{t(($) => $[scopeLabelKeys[scope]])}</SelectValue>
+        <SelectIcon>
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
+        </SelectIcon>
       </SelectTrigger>
       <SelectContent className="min-w-24">
         {envScopeOptions.map((option) => (
@@ -157,12 +164,11 @@ function EnvEditorInput({
   shouldFocus,
   value,
   onValueChange,
-}: {
+}: Pick<InputProps, 'onValueChange'> & {
   'aria-label': string
   placeholder: string
   shouldFocus?: boolean
   value: string
-  onValueChange: (value: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -174,7 +180,8 @@ function EnvEditorInput({
     <Input
       ref={inputRef}
       aria-label={ariaLabel}
-      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none ring-inset hover:bg-state-base-hover focus-visible:bg-state-base-hover"
+      autoComplete="off"
+      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
       placeholder={placeholder}
       value={value}
       onValueChange={onValueChange}
@@ -198,9 +205,9 @@ function EnvEditorRow({
   editable?: boolean
   isHighlighted?: boolean
   onDelete: () => void
-  onKeyChange?: (key: string) => void
-  onScopeChange: (scope: EnvScope) => void
-  onValueChange?: (value: string) => void
+  onKeyChange?: InputProps['onValueChange']
+  onScopeChange: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
+  onValueChange?: InputProps['onValueChange']
   showScope?: boolean
 }) {
   const { t } = useTranslation(['agentV2'])
@@ -233,7 +240,7 @@ function EnvEditorRow({
             )}
             shouldFocus={autoFocusField === 'key'}
             value={variable.key}
-            onValueChange={onKeyChange ?? (() => {})}
+            onValueChange={onKeyChange}
           />
         ) : (
           <span
@@ -255,7 +262,7 @@ function EnvEditorRow({
             )}
             shouldFocus={autoFocusField === 'value'}
             value={displayedValue}
-            onValueChange={onValueChange ?? (() => {})}
+            onValueChange={onValueChange}
           />
         ) : (
           <span className="min-w-0 truncate px-3 system-xs-regular text-text-secondary">
@@ -351,7 +358,7 @@ function EnvEditorDraftRow({
         type="button"
         aria-label={t(($) => $['agentDetail.configure.advancedSettings.envEditor.add'])}
         onClick={() => onAdd({ focusField: 'value' })}
-        className="flex h-full w-full min-w-0 items-center px-3 text-start system-xs-regular text-components-input-text-placeholder hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-full w-full min-w-0 items-center px-3 text-start system-xs-regular text-components-input-text-placeholder hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         {valuePlaceholder}
       </button>
@@ -598,7 +605,7 @@ export function AgentEnvEditor() {
                   <button
                     type="button"
                     onClick={() => envImportInputRef.current?.click()}
-                    className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     <span aria-hidden className="i-ri-file-upload-line size-3.5" />
                     <span className="system-xs-medium">

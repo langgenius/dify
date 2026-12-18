@@ -343,7 +343,7 @@ it('closes a nested preview without dismissing the log-detail drawer', async () 
 
 it('switches preview action hints without leaking the inline hint into the dialog', async () => {
   const view = await render(
-    <TooltipProvider delay={0} closeDelay={0}>
+    <TooltipProvider delay={0}>
       <MermaidDiagram source={'flowchart LR\n A[Start] --> B[Finish]'} />
     </TooltipProvider>,
   )

@@ -356,32 +356,29 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           </div>
         )}
       </div>
-      {logKind === 'workflow' && (
-        <WorkflowContextProvider>
-          <MessageLogModal
-            appId={appDetail.id}
-            width={width}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        </WorkflowContextProvider>
-      )}
-      {logKind === 'agent' && (
-        <AgentLogModal
+      <WorkflowContextProvider>
+        <MessageLogModal
+          open={logKind === 'workflow'}
           appId={appDetail.id}
-          floating
           width={width}
           currentLogItem={selectedLogItem}
           onCancel={() => setSelectedLogItem(undefined)}
         />
-      )}
-      {logKind === 'prompt' && (
-        <PromptLogModal
-          width={width}
-          currentLogItem={selectedLogItem}
-          onCancel={() => setSelectedLogItem(undefined)}
-        />
-      )}
+      </WorkflowContextProvider>
+      <AgentLogModal
+        open={logKind === 'agent'}
+        appId={appDetail.id}
+        floating
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={logKind === 'prompt'}
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
     </div>
   )
 }
@@ -403,7 +400,7 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
   )
   const completion = useQuery(
     consoleQuery.apps.byAppId.completionConversations.byConversationId.get.queryOptions({
-      input: !isChatMode ? input : skipToken,
+      input: isChatMode ? skipToken : input,
     }),
   )
   const detailQuery = isChatMode ? chat : completion

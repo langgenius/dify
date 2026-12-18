@@ -95,9 +95,18 @@ it('renders the anonymous 404 page when the profile request times out', async ()
     mocks.getProfile.mockImplementation(
       (_input, options) =>
         new Promise((_resolve, reject) => {
-          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), {
-            once: true,
-          })
+          options?.signal?.addEventListener(
+            'abort',
+            () =>
+              reject(
+                options.signal?.reason instanceof Error
+                  ? options.signal.reason
+                  : new DOMException('Aborted', 'AbortError'),
+              ),
+            {
+              once: true,
+            },
+          )
           resolve()
         }),
     )

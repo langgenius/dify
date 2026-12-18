@@ -1,6 +1,7 @@
 import type { Edge, Node } from '../../types'
 import type { FlowHandle } from './workflow-canvas-fixture'
 import { detectPlatform } from '@tanstack/react-hotkeys'
+import { createRef } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -53,13 +54,13 @@ export async function setupWorkflowCanvas(props: CanvasProps = {}, commentMode =
   const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
   // Draft persistence is supplied by the owning editor; graph mutations and history stay real.
   const save = vi.fn(async () => undefined)
-  const flowHandle: FlowHandle = {}
+  const flowHandle: FlowHandle = createRef()
   const nodes = props.nodes ?? initialNodes
   const edges = props.edges ?? []
   const { NavigationProvider } = createTestNavigation({ url: '/app/app-1/workflow' })
   const screen = await render(
     <NavigationProvider>
-      <button>Before canvas</button>
+      <button type="button">Before canvas</button>
       <WorkflowCanvasFixture
         nodes={nodes}
         edges={edges}

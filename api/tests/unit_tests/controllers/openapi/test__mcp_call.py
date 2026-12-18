@@ -15,11 +15,16 @@ from http import HTTPMethod
 import pytest
 from flask import Flask, g, request
 
-from constants import HEADER_NAME_IDEMPOTENCY_KEY, HEADER_NAME_JOB_WAIT_SECONDS, HEADER_NAME_STREAM_RESULT
-from controllers.openapi import _mcp_call
+from constants import (
+    HEADER_NAME_FILE_RESULT,
+    HEADER_NAME_IDEMPOTENCY_KEY,
+    HEADER_NAME_JOB_WAIT_SECONDS,
+    HEADER_NAME_STREAM_RESULT,
+)
+from controllers.openapi import _mcp_call, _transfer
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for, op_registry
+from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi._mcp_call import (
-    FileInputUnsupported,
     OpCall,
     RouteMismatch,
     UnsafeHeaderValue,
@@ -27,16 +32,19 @@ from controllers.openapi._mcp_call import (
     call_op,
 )
 from controllers.openapi._stream_result import StreamResult
+from controllers.openapi._transfer import FileResult
 from controllers.openapi.jobs import WAIT_JOB_OP
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from extensions.ext_application_services import ApplicationServices
+from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
 
-_BEARER = "Bearer dfoa_admitted"
+_BEARER = f"Bearer {ADMITTED_TOKEN}"
 _TRACE_ID = "trace-mcp-call"
 _OUTER = "outer"
 _CALLER_ADDR = "203.0.113.7"
 _OUTER_HOST_URL = "https://dify.example.com:8443/"
 _LONE_SURROGATE = "\ud800"
 _INNER = "inner"
+_UNKNOWN_UPLOAD = "00000000-0000-4000-8000-000000000000"
 
 _marker: ContextVar[str] = ContextVar("mcp_call_test_marker")
 
@@ -44,10 +52,12 @@ _marker: ContextVar[str] = ContextVar("mcp_call_test_marker")
 @dataclass(frozen=True, slots=True)
 class _SeenRequest:
     path: str
+    view_args: dict[str, object]
     query: dict[str, list[str]]
     headers: dict[str, str]
     remote_addr: str | None
     host_url: str
+    body: object
 
 
 @pytest.fixture
@@ -61,10 +71,12 @@ def inner_requests(openapi_app: Flask) -> list[_SeenRequest]:
         seen.append(
             _SeenRequest(
                 path=request.path,
+                view_args=dict(request.view_args or {}),
                 query={key: request.args.getlist(key) for key in request.args},
                 headers=dict(request.headers),
                 remote_addr=request.remote_addr,
                 host_url=request.host_url,
+                body=request.get_json(silent=True),
             )
         )
         g.mcp_call_marker = _INNER
@@ -112,6 +124,7 @@ def test_the_inner_request_carries_the_callers_authorization_and_the_catalog_fin
     assert headers["X-Trace-Id"] == _TRACE_ID
     assert headers["Accept"] == "application/json"
     assert headers[HEADER_NAME_STREAM_RESULT] == StreamResult.JOB
+    assert headers[HEADER_NAME_FILE_RESULT] == FileResult.TRANSFER
 
 
 _RUN_WORKFLOW = "run.console_app.workflow"
@@ -153,9 +166,9 @@ def test_a_job_field_a_header_cannot_carry_is_refused_before_anything_runs(
     assert inner_requests == []
 
 
-@pytest.mark.parametrize("bad", ["a/b", "a?b", "a#b", 5, None])
+@pytest.mark.parametrize("bad", ["a?b", "a#b", 5, None])
 @pytest.mark.usefixtures("admitted_bearer")
-def test_a_path_value_with_a_slash_is_refused_before_anything_runs(
+def test_a_path_value_with_a_query_or_fragment_mark_is_refused_before_anything_runs(
     openapi_app: Flask, inner_requests: list[_SeenRequest], bad: object
 ) -> None:
     with openapi_app.test_request_context():
@@ -187,6 +200,28 @@ def test_a_url_value_that_is_not_utf8_text_is_refused_before_anything_runs(
     assert inner_requests == []
 
 
+def test_a_slash_reaches_a_placeholder_that_takes_it_as_one_value(
+    admitted_bearer: AdmittedWorld, openapi_app: Flask, inner_requests: list[_SeenRequest]
+) -> None:
+    """Provider ids hold slashes (langgenius/openai/openai); a <path:...> placeholder takes them whole."""
+    with openapi_app.test_request_context():
+        _call("describe.model_provider", {"workspace_id": admitted_bearer.workspace_id, "provider": "acme/foo/foo"})
+
+    assert inner_requests[0].view_args == {"workspace_id": admitted_bearer.workspace_id, "provider": "acme/foo/foo"}
+
+
+@pytest.mark.usefixtures("admitted_bearer")
+def test_a_slash_that_moves_text_into_another_value_is_refused_before_anything_runs(
+    openapi_app: Flask, inner_requests: list[_SeenRequest]
+) -> None:
+    """The built path matches the op's own rule, but reads back workspace_id "w" and provider "a/model-providers/b"."""
+    with openapi_app.test_request_context():
+        with pytest.raises(RouteMismatch):
+            _call("describe.model_provider", {"workspace_id": "w/model-providers/a", "provider": "b"})
+
+    assert inner_requests == []
+
+
 @pytest.mark.usefixtures("admitted_bearer")
 def test_a_percent_encoded_slash_reaches_the_op_as_text(openapi_app: Flask, inner_requests: list[_SeenRequest]) -> None:
     with openapi_app.test_request_context():
@@ -210,14 +245,20 @@ def test_a_built_path_that_matches_another_rule_is_refused(
     assert inner_requests == []
 
 
-def test_a_file_bound_input_is_refused(
-    admitted_bearer: AdmittedWorld, openapi_app: Flask, inner_requests: list[_SeenRequest]
+def test_a_file_bound_key_goes_into_the_json_body(
+    admitted_bearer: AdmittedWorld,
+    openapi_app: Flask,
+    inner_requests: list[_SeenRequest],
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with openapi_app.test_request_context():
-        with pytest.raises(FileInputUnsupported):
-            _call("upload.console_app.file", {"app_id": admitted_bearer.app_id, "file": "upload-id"})
+    monkeypatch.setattr(_transfer, "application_services", lambda: account_application_services)
 
-    assert inner_requests == []
+    with openapi_app.test_request_context():
+        result = _call("upload.console_app.file", {"app_id": admitted_bearer.app_id, "file": _UNKNOWN_UPLOAD})
+
+    assert inner_requests[0].body == {"file": _UNKNOWN_UPLOAD}
+    assert (result.status, result.body["code"]) == (400, OpenApiErrorCode.UPLOAD_NOT_FOUND)
 
 
 @pytest.mark.usefixtures("admitted_bearer")

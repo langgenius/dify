@@ -39,6 +39,7 @@ from controllers.openapi._errors import (
     WebAppAccessRequiresEE,
 )
 from controllers.openapi._models import Hint
+from controllers.openapi._transfer import require_file_transfers
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import (
     load_app,
@@ -66,7 +67,7 @@ _DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRE
 
 
 class Rank(IntEnum):
-    """Three bands, coarsest first. Ties fall back to declaration order —
+    """Four bands, coarsest first. Ties fall back to declaration order —
     endpoint-declared ahead of pipeline-fixed — so `Pipeline.run`'s sort stays
     stable rather than needing every requirement in its own band.
     """
@@ -74,6 +75,7 @@ class Rank(IntEnum):
     FIRST = 0  # reject the caller before anything touches data
     EARLY = 10  # must precede permission checks
     NORMAL = 20  # default - declared order decides
+    LAST = 30  # spends a budget, so it runs after every check that refuses without spending
 
 
 class Requirement(ABC):
@@ -112,7 +114,7 @@ class CheckSubject(Requirement):
 
 
 def assert_license_valid() -> None:
-    """The router's deployment-wide gate, answered before `extract_bearer`."""
+    """The router's deployment-wide gate, answered before `extract_bearer_token`."""
     if SystemFeatureService.get_public_system_features().license.status in _DEAD_LICENSE_STATUSES:
         raise Forbidden("license_invalid")
 
@@ -268,7 +270,10 @@ class CheckAppQuota(Requirement):
 
 class CheckKnowledgeRateLimit(Requirement):
     """The cloud knowledge-base request rate limit the service API applies to
-    dataset and document writes. Inert outside Cloud."""
+    dataset and document writes. Inert outside Cloud. Each check counts a
+    request against the workspace, so it ranks last."""
+
+    rank = Rank.LAST
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -366,6 +371,16 @@ class CheckSkillEnabled(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if not dify_config.ENABLE_SKILL:
             raise SkillsDisabled()
+
+
+class CheckFileTransfersEnabled(Requirement):
+    """Ranked ahead of membership and permission checks so every caller gets 503 while file transfers are off."""
+
+    rank = Rank.EARLY
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        require_file_transfers()
 
 
 class CheckAppAccess(Requirement):
