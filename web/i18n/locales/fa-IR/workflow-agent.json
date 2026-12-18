@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "پیکربندی inline",
   "nodes.agent.roster.inlineSetup.type": "فقط در این گره",
   "nodes.agent.roster.makeCopy": "ایجاد کپی",
-  "nodes.agent.roster.more": "اقدامات بیشتر عامل",
   "nodes.agent.roster.openPanel": "باز کردن جزئیات {{name}}",
   "nodes.agent.roster.panelLabel": "جزئیات {{name}}",
   "nodes.agent.sessionContinuity.description": "در حالت روشن، عامل تاریخچه خود را در این گفتگو حفظ می‌کند. در حالت خاموش، برای هر پیام کاربر یک جلسه جدید آغاز می‌کند.",

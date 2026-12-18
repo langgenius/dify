@@ -1,6 +1,10 @@
 from services.entities.app_list_entities import AppListMode
 
 
+class ConsoleAppNotFoundError(Exception):
+    pass
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 

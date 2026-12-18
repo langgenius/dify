@@ -1,27 +1,14 @@
 # Backend and cross-service architecture rules
 
 This directory records durable invariants for the **Python backend in `api/`**, its cross-service
-contracts, and the backend/OpenSpec CI gates that check them. A rule applies across backend
-modules; the feature named in a rule's evidence is only where the lesson was learned.
+contracts, and the backend/OpenSpec CI gates that check them. Each topic links to the
+relevant guides. Product behaviour lives in [the capability specs](../specs/).
 
 **Out of scope (SSOT boundaries).** Frontend (`web/`) and design-system (`packages/dify-ui/`)
 conventions are NOT governed here. Their single sources of truth live in `web/AGENTS.md`,
 `web/docs/`, `web/service/console/README.md`, `packages/dify-ui/AGENTS.md`,
 `packages/dify-ui-docs/content/`, their scoped skills under `.agents/skills/`, and their linters
 under `packages/tooling/`. Do not restate or mirror package-owned contracts in this directory.
-
-It is not a changelog and not generic best practice. Rules come from two sources:
-
-1. **Fixes and optimisations in the git history.** Durable backend invariants distilled from past
-   incidents, with the commits that motivated them.
-2. **Conventions the backend already documents or enforces.** `api/AGENTS.md`,
-   `docs/BACKEND_*.md`, `api/.importlinter`, the guard scripts in `scripts/`, and the backend
-   workflows in `.github/workflows/`. A rule names the document, lint rule or guard that states or
-   enforces it.
-
-Those documents remain the owners of their mechanisms; a rule here does not restate them in full,
-it states the part a reviewer checks in a diff and links the evidence. Product behaviour (what a
-feature does for a user) lives in `openspec/specs/`.
 
 ## Rule format
 
@@ -33,21 +20,16 @@ alternative.
 
 **Why.** The failure this prevents, as a user, operator or the bill would see it.
 
-**Evidence.** Commits (short hash + subject + what was wrong and what the fix did) and/or the
-convention source (document, lint rule, guard script, configuration).
-
 **Test case.** An existing test (file › test title), a CI guard or lint rule (command), or
 "Gap:" followed by the concrete check that should exist.
 ```
 
 - IDs are `DIFY-<TOPIC>-<NN>` and are permanent. A retired rule keeps its number and is marked
   "Retired by <change>"; numbers are never reused.
-- The title, **Rule** and **Why** are written without feature vocabulary, so that they can be
-  applied to a different module. Feature names, paths and commits appear under **Evidence** and
-  **Test case** only.
-- Evidence is real: every cited commit exists in this repository (`git cat-file -e <hash>`), on
-  `origin/main` or — for the granular commits behind the squash `d80a16f715c`, PR #45514 — on
-  `origin/codex/tidy-v1`; every cited file and test exists in the tree.
+- Write the title, **Rule** and **Why** so the rule applies across modules. Keep specific test
+  names and commands in **Test case**.
+- Link to the relevant guide or section in the topic introduction. Check that the document and
+  any named test exist in the repository.
 - A rule whose test case starts with or contains "Gap:" is itself a finding: the next change in
   that area should close it.
 
@@ -63,9 +45,8 @@ convention source (document, lint rule, guard script, configuration).
 
 ## Maintenance and boundaries
 
-1. **Reference only — not a per-PR changelog.** Do NOT append evidence lines, review notes, or
-   issue IDs on routine bug fixes. Only edit this directory when a durable backend or cross-service
-   invariant itself changes or is newly introduced.
+1. **Keep rules current.** Edit this directory when a durable backend or cross-service
+   invariant changes or a new one is introduced. Keep routine bug-fix notes in the pull request.
 2. **Respect package SSOT.** Never duplicate conventions owned by `web/`, `packages/dify-ui/`,
    scoped `AGENTS.md` files, or `.agents/skills/`. Prefer encoding repeatable checks as linters,
    ast-grep guards, or tests rather than prose rules.

@@ -1,5 +1,6 @@
 'use client'
 
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { RefObject } from 'react'
 import type { StepByStepTourGuide } from './target-registry'
 import type {
@@ -774,13 +775,11 @@ function SkipRecoveryPrompt({
   message,
   onOpenChange,
   open,
-}: {
+}: Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   anchorRef: RefObject<HTMLButtonElement | null>
   dismissLabel: string
   label: string
   message: string
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }) {
   const dismissRef = useRef<HTMLButtonElement>(null)
   const shouldRestoreFocusRef = useRef(false)
@@ -792,7 +791,7 @@ function SkipRecoveryPrompt({
         shouldRestoreFocusRef.current =
           !nextOpen &&
           (eventDetails.reason === 'close-press' || eventDetails.reason === 'escape-key')
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, eventDetails)
       }}
     >
       <PopoverPortal className="aria-hidden:invisible">

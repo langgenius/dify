@@ -14,7 +14,7 @@ import { DrawerPayloadDemo } from './demos/payload'
 
 ## Usage guidelines
 
-- Use `Drawer` when the panel needs gestures: the user swipes it away or drags it between snap points, as with a bottom sheet or mobile navigation. A panel that slides in from a screen edge without gestures is a positioned `Dialog`.
+- Use `Drawer` when the panel needs gestures: the user swipes it away or drags it between snap points, as with a bottom sheet or mobile navigation. A panel that slides in from a screen edge without gestures uses [`Sheet`](/components/sheet).
 - Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height panels, and `DrawerPopup` styles each direction from `data-swipe-direction`.
 - Compose `DrawerPortal`, `DrawerBackdrop`, `DrawerViewport` and `DrawerPopup` explicitly. Put the panel's content in `DrawerContent`, which scrolls and lets mouse users select text without starting a swipe.
 - Every drawer has a `DrawerTitle`, which names it. Add a `DrawerDescription` when a sentence of context helps.

@@ -1,13 +1,13 @@
 'use client'
+import type { MenuProps } from '@langgenius/dify-ui/menu'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = {
+type Props = Pick<MenuProps, 'onOpenChange'> & {
   inCard?: boolean
-  onOpenChange?: (open: boolean) => void
   onEdit: () => void
   onRemove: () => void
 }

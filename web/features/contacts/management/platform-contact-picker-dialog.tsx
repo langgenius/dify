@@ -3,7 +3,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
@@ -20,13 +20,7 @@ import { availablePlatformCandidatesOptions } from './available-platform-candida
 import { useContactsFeatureContext } from './composition-context'
 import { ContactAvatar } from './contact-avatar'
 
-function PlatformContactPickerContent({
-  onOpenChange,
-  onBusyChange,
-}: {
-  onOpenChange: (open: boolean) => void
-  onBusyChange: (busy: boolean) => void
-}) {
+function PlatformContactPickerContent({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
@@ -52,9 +46,6 @@ function PlatformContactPickerContent({
       meta: { errorToast: false },
     }),
   )
-  useEffect(() => {
-    onBusyChange(add.isPending)
-  }, [add.isPending, onBusyChange])
 
   function toggleContact(id: string, checked: boolean) {
     add.reset()
@@ -201,19 +192,16 @@ function PlatformContactPickerContent({
             {t(($) => $['platformPicker.selected'], { count: selectedIds.length })}
           </span>
           <div className="flex gap-2">
-            <Button disabled={add.isPending} onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button disabled={add.isPending} />}>
               {t(($) => $['action.cancel'])}
-            </Button>
+            </DialogClose>
             <Button
               variant="primary"
               disabled={!canImport || !selectedIds.length}
               loading={add.isPending}
               onClick={() => {
                 if (canImport && selectedIds.length)
-                  add.mutate(
-                    { body: { candidate_ids: selectedIds } },
-                    { onSuccess: () => onOpenChange(false) },
-                  )
+                  add.mutate({ body: { candidate_ids: selectedIds } }, { onSuccess: onClose })
               }}
             >
               {t(($) => $['platformPicker.add'])}
@@ -225,25 +213,10 @@ function PlatformContactPickerContent({
   )
 }
 
-export function PlatformContactPickerDialog({
-  onOpenChange,
-  open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
-  const [busy, setBusy] = useState(false)
+export function PlatformContactPickerDialogContent({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!busy) onOpenChange(nextOpen)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="h-84 w-86.5 overflow-hidden">
-        <PlatformContactPickerContent onOpenChange={onOpenChange} onBusyChange={setBusy} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-84 w-86.5 overflow-hidden">
+      <PlatformContactPickerContent onClose={onClose} />
+    </DialogContent>
   )
 }

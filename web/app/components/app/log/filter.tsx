@@ -24,7 +24,7 @@ type IFilterProps = {
 const Filter = ({
   isChatMode,
   appId,
-  filterOptions: { periods, annotations, hasAnnotationCount, clearedPeriod, allowCustom },
+  filterOptions: { periods, annotations, hasAnnotationCount, allowCustom },
   queryParams,
   setQueryParams,
   identityOptions,
@@ -41,14 +41,13 @@ const Filter = ({
         onChange={(timeRange) => setQueryParams({ ...queryParams, ...timeRange })}
         timezone={timezone}
         allowCustom={allowCustom}
-        clearedPeriod={clearedPeriod}
       />
       <Chip
-        className="min-w-37.5"
-        panelClassName="w-[270px]"
-        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        panelClassName="w-67.5"
+        placeholder={t(($) => $['filter.annotationStatus'], { ns: 'appLog' })}
         disabled={!hasAnnotationCount}
         showLeftIcon={false}
+        emptyValue="all"
         value={queryParams.annotation_status || 'all'}
         onSelect={(item) => {
           setQueryParams({
@@ -56,8 +55,11 @@ const Filter = ({
             annotation_status: item.value,
           })
         }}
-        onClear={() => setQueryParams({ ...queryParams, annotation_status: 'all' })}
-        items={annotations.map(({ value, label }) => ({ value, name: label }))}
+        items={annotations.map(({ value, label, menuLabel }) => ({
+          value,
+          name: menuLabel ?? label,
+          triggerName: label,
+        }))}
       />
       {identityOptions && (
         <LogIdentityField
@@ -78,8 +80,8 @@ const Filter = ({
         }}
       />
       {isChatMode && (
-        <>
-          <div className="h-3.5 w-px bg-divider-regular"></div>
+        <div className="flex max-w-full min-w-0 items-center gap-3">
+          <div className="hidden h-3.5 w-px shrink-0 bg-divider-regular sm:block" />
           <Sort
             value={{
               field: queryParams.sort_by?.endsWith('updated_at') ? 'updated_at' : 'created_at',
@@ -96,7 +98,7 @@ const Filter = ({
               setQueryParams({ ...queryParams, sort_by: order === 'desc' ? `-${field}` : field })
             }}
           />
-        </>
+        </div>
       )}
     </>
   )
