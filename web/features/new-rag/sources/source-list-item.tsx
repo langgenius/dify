@@ -1,5 +1,6 @@
 'use client'
 
+import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
 import type { Source, SourceDisplayStatus } from './source-models'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -46,10 +47,8 @@ export function SourceRow({
   ensureModelSetupReady,
   onCheckedChange,
   source,
-}: {
-  checked: boolean
+}: Required<Pick<CheckboxProps, 'checked' | 'onCheckedChange'>> & {
   ensureModelSetupReady: () => Promise<boolean>
-  onCheckedChange: (checked: boolean) => void
   source: Source
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeSources'])

@@ -1,5 +1,6 @@
 'use client'
 
+import type { CheckboxGroupProps } from '@langgenius/dify-ui/checkbox-group'
 import type { PopoverPortalProps } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -13,10 +14,8 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { useState } from 'react'
 
-type TagFilterPopoverProps = {
+type TagFilterPopoverProps = Required<Pick<CheckboxGroupProps, 'value' | 'onValueChange'>> & {
   options: { name: string; label: string }[]
-  value: string[]
-  onValueChange: (value: string[]) => void
   label: string
   searchLabel: string
   emptyText?: string
@@ -72,7 +71,7 @@ export function TagFilterPopover({
             <CheckboxGroup
               aria-label={label}
               value={value}
-              onValueChange={(tags) => onValueChange(tags)}
+              onValueChange={onValueChange}
               className="max-h-112 min-h-0 overflow-y-auto overscroll-contain p-1"
             >
               {filteredOptions.map((option) => (

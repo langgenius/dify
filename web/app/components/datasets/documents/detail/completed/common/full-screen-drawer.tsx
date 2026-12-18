@@ -1,15 +1,14 @@
-import type { ReactNode } from 'react'
+import type { CompletedDrawerProps } from './drawer'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
 import { CompletedDrawer } from './drawer'
 
-type DocumentDetailDrawerProps = {
-  open: boolean
-  onClose?: () => void
-  onOpenChangeComplete?: (open: boolean) => void
+type DocumentDetailDrawerProps = Pick<
+  CompletedDrawerProps,
+  'children' | 'modal' | 'onOpenChangeComplete' | 'open'
+> & {
+  onClose?: CompletedDrawerProps['onClose']
   fullScreen: boolean
-  modal?: boolean
-  children: ReactNode
 }
 
 export function DocumentDetailDrawer({
