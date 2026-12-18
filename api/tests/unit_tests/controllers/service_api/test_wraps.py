@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 from flask import Flask, g
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import text
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
@@ -451,7 +452,8 @@ class TestValidateAppToken:
         app_model = _app_model(tenant_id=str(uuid.uuid4()))
         sqlite_session.add(app_model)
         sqlite_session.commit()
-        app_model.status = "abnormal"  # pyrefly: ignore[bad-argument-type]
+        sqlite_session.execute(text("UPDATE apps SET status = 'abnormal' WHERE id = :id"), {"id": app_model.id})
+        sqlite_session.commit()
         mock_validate_token.return_value = _api_token(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
