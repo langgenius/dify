@@ -144,6 +144,7 @@ def test_text_cannot_issue_an_edit_or_outline() -> None:
 # spec: workflow-point-and-talk/inspect-generation-activity
 def test_stream_reports_only_measured_activity(monkeypatch: pytest.MonkeyPatch) -> None:
     """A provider with intermittent usage reveals only counts and approved tool metadata."""
+
     class ActivityClock:
         def __init__(self) -> None:
             self.samples = iter([0, 0.5, 1, 1.125, 2, 3])
