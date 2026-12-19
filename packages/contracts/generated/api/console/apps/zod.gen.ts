@@ -2718,6 +2718,7 @@ export const zCanvasPoint = z.object({
  * CanvasNodeSummary
  */
 export const zCanvasNodeSummary = z.object({
+  distance: z.number().gte(0).nullish(),
   handles: z.array(z.string()).max(128).optional(),
   id: z.string().max(128),
   outputs: z.array(z.string()).max(64),

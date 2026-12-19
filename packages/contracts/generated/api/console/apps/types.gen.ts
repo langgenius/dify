@@ -2759,6 +2759,7 @@ export type CanvasLink = {
 }
 
 export type CanvasNodeSummary = {
+  distance?: number | null
   handles?: Array<string>
   id: string
   outputs: Array<string>

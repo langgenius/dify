@@ -26928,6 +26928,7 @@ You cannot transfer ownership to yourself.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| distance | number |  | No |
 | handles | [ string ] |  | No |
 | id | string |  | Yes |
 | outputs | [ string ] |  | Yes |

@@ -65,6 +65,7 @@ class CanvasLink(BaseModel):
 
 
 class CanvasNodeSummary(BaseModel):
+    distance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     parent: str = Field(default="", max_length=128)
     handles: list[str] = Field(default_factory=list, max_length=128)
     id: str = Field(max_length=128)

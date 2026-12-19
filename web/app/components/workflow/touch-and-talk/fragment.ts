@@ -84,25 +84,39 @@ export function describeNodes(nodes: Node[]) {
     }))
 }
 
-function focusedNode(nodes: Node[], origin: XYPosition) {
-  const editable = nodes.filter(
-    (n) => !n.hidden && n.type === CUSTOM_NODE && n.data.type !== BlockEnum.StartPlaceholder,
-  )
-  const hits = editable.filter((n) => {
-    const parent = n.parentId ? nodes.find((p) => p.id === n.parentId) : undefined
-    const x = origin.x - n.position.x - (parent?.position.x ?? 0)
-    const y = origin.y - n.position.y - (parent?.position.y ?? 0)
-    return (
-      x >= 0 &&
-      y >= 0 &&
-      x < (n.width ?? n.data.width ?? NODE_WIDTH) &&
-      y < (n.height ?? n.data.height ?? 48)
+function rankByTouch(nodes: Node[], origin: XYPosition) {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const ranked = nodes.flatMap((node, index) => {
+    const parent = node.parentId ? byId.get(node.parentId) : undefined
+    if (
+      node.hidden ||
+      parent?.hidden ||
+      node.type !== CUSTOM_NODE ||
+      node.data.type === BlockEnum.StartPlaceholder
     )
+      return []
+    const x = origin.x - node.position.x - (parent?.position.x ?? 0)
+    const y = origin.y - node.position.y - (parent?.position.y ?? 0)
+    const width = node.width ?? node.data.width ?? NODE_WIDTH
+    const height = node.height ?? node.data.height ?? 48
+    const distance = Math.hypot(Math.max(0, -x, x - width), Math.max(0, -y, y - height))
+    return [{ node, distance, index }]
   })
-  const hit = hits.reverse().find((n) => !!n.parentId) ?? hits[0]
-  if (hit) return hit
-  const selected = editable.filter((n) => n.selected || n.data.selected)
-  return selected.length === 1 ? selected[0] : undefined
+  // Prefer the child under the pointer over its enclosing container, then the topmost node.
+  ranked.sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      Number(!!b.node.parentId) - Number(!!a.node.parentId) ||
+      b.index - a.index,
+  )
+  const selected = ranked.filter(({ node }) => node.selected || node.data.selected)
+  const focus =
+    ranked[0]?.distance === 0
+      ? ranked[0].node
+      : selected.length === 1
+        ? selected[0]?.node
+        : undefined
+  return { focus, ranked }
 }
 
 // Never serialize the whole node: HTTP headers, tool credentials and runtime
@@ -142,8 +156,14 @@ function focusedSettings(node: Node) {
 }
 
 export function snapshotCanvas(graph: Graph, origin: XYPosition) {
-  const focus = focusedNode(graph.nodes, origin)
-  const nodes = describeNodes(graph.nodes)
+  const { focus, ranked } = rankByTouch(graph.nodes, origin)
+  const remaining = new Map(describeNodes(graph.nodes).map((n) => [n.id, n]))
+  const nearby = ranked.map(({ node, distance }) => {
+    const summary = remaining.get(node.id)!
+    remaining.delete(node.id)
+    return { ...summary, distance }
+  })
+  const nodes = [...nearby, ...remaining.values()]
   const ids = new Set(nodes.map((n) => n.id))
   const links = graph.edges
     .filter((e) => ids.has(e.source) && ids.has(e.target))

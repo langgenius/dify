@@ -49,6 +49,48 @@ const editor = {
   },
 }
 
+// spec: workflow-touch-and-talk/resolve-nearby-references
+it('ranks visible bounds by Euclidean distance without focusing a near miss or leaking settings', () => {
+  const far = createNode({ id: 'far', position: { x: 106, y: 100 } })
+  const near = createNode({
+    id: 'near',
+    position: { x: -103, y: 46 },
+    width: 200,
+    height: 50,
+    data: { code: 'private' },
+  })
+  const hidden = createNode({ id: 'hidden', hidden: true, position: { x: 100, y: 100 } })
+  const graph = { nodes: [far, hidden, near], edges: [] }
+  const snapshot = snapshotCanvas(graph, { x: 100, y: 100 })
+  expect(snapshot.nodes).toMatchObject([
+    { id: 'near', distance: 5 },
+    { id: 'far', distance: 6 },
+    { id: 'hidden' },
+  ])
+  expect(snapshot.nodes[2]).not.toHaveProperty('distance')
+  expect(snapshot.focused_id).toBeUndefined()
+  expect(JSON.stringify(snapshot)).not.toContain('private')
+  expect(graph.nodes[0]).toBe(far)
+})
+
+// spec: workflow-touch-and-talk/resolve-nearby-references
+it('ranks a touched child before its container using canvas coordinates', () => {
+  const parent = createNode({
+    id: 'parent',
+    position: { x: 500, y: -100 },
+    width: 600,
+    height: 300,
+    data: { type: BlockEnum.Iteration },
+  })
+  const child = createNode({ id: 'child', parentId: 'parent', position: { x: 110, y: 100 } })
+  const snapshot = snapshotCanvas({ nodes: [child, parent], edges: [] }, { x: 620, y: 10 })
+  expect(snapshot.nodes).toMatchObject([
+    { id: 'child', distance: 0 },
+    { id: 'parent', distance: 0 },
+  ])
+  expect(snapshot.focused_id).toBe('child')
+})
+
 // spec: workflow-touch-and-talk/edit-the-full-node-catalog
 it.each(
   catalog

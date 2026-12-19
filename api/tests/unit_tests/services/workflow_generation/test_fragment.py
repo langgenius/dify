@@ -21,6 +21,18 @@ def generate(instance: Mock, instruction: str, canvas: str) -> fragment.Resolved
     return events[-1][0]
 
 
+# spec: workflow-touch-and-talk/resolve-nearby-references
+def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
+    instance = Mock(model_name="demo", provider="plugin")
+    nodes = [{"id": str(i), "distance": i, "outputs": ["long" * 200]} for i in range(7)]
+    instance.invoke_llm.side_effect = RuntimeError("stop after prompt")
+    with pytest.raises(RuntimeError, match="stop after prompt"):
+        generate(instance, "edit nearby", json.dumps({"nodes": nodes, "focused_id": "0"}))
+    prompt = json.loads(instance.invoke_llm.call_args.args[0][1].content)
+    assert prompt["focused_id"] == "0"
+    assert prompt["nearby"] == [{"id": str(i), "distance": i} for i in range(5)]
+
+
 # spec: workflow-touch-and-talk/stream-edits-before-completion
 def test_stream_batches_before_model_finishes() -> None:
     instance = Mock(model_name="demo", provider="plugin")

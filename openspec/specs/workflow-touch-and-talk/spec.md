@@ -37,6 +37,11 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **THEN** the editor builds the requested fragment using the marketplace declaration and independently offers one-click installation to authorized authors
 - **AND** dismissing the offer leaves the fragment intact, installation never replays the request, and canvas undo never uninstalls a plugin
 
+#### Scenario: Resolve nearby references
+- **WHEN** an author points near several nodes and refers to a nearby step
+- **THEN** visible candidates are presented nearest first by Euclidean distance to the node bounds, including children at their canvas positions
+- **AND** an explicit target takes precedence over proximity, which alone never requests deletion or exposes additional node settings
+
 #### Scenario: Edit existing nodes
 - **WHEN** the author requests a move or connection between identified top-level nodes
 - **THEN** the editor preserves their identities and unrelated content and records the edit as one undoable action
