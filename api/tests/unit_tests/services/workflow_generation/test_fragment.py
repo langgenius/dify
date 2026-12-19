@@ -88,6 +88,36 @@ def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turn
     assert count == turns
 
 
+# spec: workflow-touch-and-talk/reject-invalid-edits
+@pytest.mark.parametrize(
+    ("names", "reason"),
+    [
+        (["read_file"], "request limit"),
+        (["unknown", "list_files"], "tool limit"),
+        (["final_result", "list_files"], "alone"),
+    ],
+)
+def test_tool_rounds_are_bounded_and_mixed_results_do_not_commit(names: list[str], reason: str) -> None:
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        calls = [
+            AssistantPromptMessage.ToolCall(
+                id=name,
+                type="function",
+                function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments="{}"),
+            )
+            for name in names
+        ]
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="", tool_calls=calls), finish_reason="tool_calls"
+            ),
+        )
+
+    with pytest.raises(fragment.FragmentError, match=reason):
+        next(fragment.generate_fragment(ScriptedModel(invoke), "tenant", "edit", "{}"))
+
+
 # spec: workflow-touch-and-talk/stream-edits-before-completion
 def test_stream_batches_before_model_finishes() -> None:
     operations = [{"kind": "llm", "id": "a"}, {"kind": "llm", "id": "b"}, {"kind": "link", "id": "a", "target": "b"}]

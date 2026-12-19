@@ -872,6 +872,32 @@ def _read_sse_frames(response) -> list[dict]:
     return frames
 
 
+# spec: workflow-touch-and-talk/reject-invalid-edits
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        (ProviderTokenNotInitError("missing"), ProviderNotInitializeError),
+        (QuotaExceededError(), generator_module.ProviderQuotaExceededError),
+        (InvokeError("unavailable"), generator_module.CompletionRequestError),
+    ],
+)
+def test_fragment_provider_errors_precede_stream(
+    monkeypatch: pytest.MonkeyPatch, cause: Exception, expected: type[Exception]
+) -> None:
+    def unavailable(tenant_id: str, *, is_chatflow: bool) -> None:
+        assert tenant_id == "tenant"
+        assert not is_chatflow
+        raise cause
+
+    monkeypatch.setattr(generator_module, "fragment_model", unavailable)
+    api = generator_module.WorkflowFragmentApi()
+    payload = generator_module.FragmentPayload.model_validate(
+        {"instruction": "move here", "nodes": [], "links": [], "origin": {"x": 0, "y": 0}}
+    )
+    with pytest.raises(expected):
+        _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.WORKFLOW))
+
+
 # spec: workflow-touch-and-talk/stream-edits-before-completion
 @pytest.mark.parametrize(
     "failure",
