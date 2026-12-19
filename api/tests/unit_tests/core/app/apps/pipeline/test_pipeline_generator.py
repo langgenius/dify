@@ -1,4 +1,5 @@
 import contextlib
+import contextvars
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import core.app.apps.pipeline.pipeline_generator as module
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from core.datasource.__base.datasource_runtime import DatasourceRuntime
 from core.datasource.entities.datasource_entities import (
@@ -58,12 +59,40 @@ WORKFLOW_ID = "00000000-0000-0000-0000-000000000004"
 USER_ID = "00000000-0000-0000-0000-000000000005"
 
 
-class FakeRagPipelineGenerateEntity(SimpleNamespace):
-    single_iteration_run = single_loop_run = None
-    datasource_type = "website_crawl"
-
-    def model_dump(self) -> dict[str, object]:
-        return dict(self.__dict__)
+def _build_rag_pipeline_generate_entity(
+    *,
+    task_id: str = "t",
+    tenant_id: str = TENANT_ID,
+    app_id: str = PIPELINE_ID,
+    workflow_id: str = WORKFLOW_ID,
+    user_id: str = USER_ID,
+    dataset_id: str = DATASET_ID,
+    invoke_from: InvokeFrom = InvokeFrom.WEB_APP,
+    document_id: str | None = None,
+) -> RagPipelineGenerateEntity:
+    pipeline_config = PipelineConfig(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        app_mode=AppMode.RAG_PIPELINE,
+        workflow_id=workflow_id,
+    )
+    return RagPipelineGenerateEntity(
+        user_from=UserFrom.END_USER,
+        task_id=task_id,
+        app_config=pipeline_config,
+        pipeline_config=pipeline_config,
+        datasource_type=DatasourceProviderType.WEBSITE_CRAWL.value,
+        datasource_info={},
+        dataset_id=dataset_id,
+        batch="test",
+        document_id=document_id,
+        inputs={},
+        files=[],
+        user_id=user_id,
+        stream=False,
+        invoke_from=invoke_from,
+        workflow_execution_id=str(uuid4()),
+    )
 
 
 class _FileAdmission:
@@ -114,7 +143,6 @@ def generator(
     )
 
     _patch_sqlite_engine(mocker, sqlite_engine)
-    mocker.patch.object(module, "RagPipelineGenerateEntity", FakeRagPipelineGenerateEntity)
     mocker.patch.object(module.contexts, "plugin_tool_providers", SimpleNamespace(set=MagicMock()))
     mocker.patch.object(module.contexts, "plugin_tool_providers_lock", SimpleNamespace(set=MagicMock()))
 
@@ -235,11 +263,6 @@ def test_generate_debugger_calls_generate(
         "_format_datasource_info_list",
         return_value=[{"name": "file"}],
     )
-    mocker.patch.object(
-        module.PipelineConfigManager,
-        "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", rag_pipeline_variables=[]),
-    )
     mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
 
     mocker.patch.object(generator, "_generate", return_value={"result": "ok"})
@@ -341,7 +364,13 @@ def test_generate_published_pipeline_rejects_when_document_creation_limits_excee
     mocker.patch.object(
         module.PipelineConfigManager,
         "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", rag_pipeline_variables=[]),
+        return_value=PipelineConfig(
+            tenant_id=pipeline.tenant_id,
+            app_id=pipeline.id,
+            app_mode=AppMode.RAG_PIPELINE,
+            workflow_id=workflow.id,
+            rag_pipeline_variables=[],
+        ),
     )
 
     limits = DocumentCreationLimits(
@@ -455,7 +484,13 @@ def test_generate_retry_preserves_original_document_for_index_replacement(
     mocker.patch.object(
         module.PipelineConfigManager,
         "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", rag_pipeline_variables=[]),
+        return_value=PipelineConfig(
+            tenant_id=pipeline.tenant_id,
+            app_id=pipeline.id,
+            app_mode=AppMode.RAG_PIPELINE,
+            workflow_id=workflow.id,
+            rag_pipeline_variables=[],
+        ),
     )
     mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
 
@@ -537,8 +572,7 @@ def test_generate_worker_handles_errors(
     _persist_worker_records(sqlite_session)
     _patch_sqlite_engine(mocker, sqlite_engine)
 
-    application_generate_entity = FakeRagPipelineGenerateEntity(
-        app_config=SimpleNamespace(tenant_id=TENANT_ID, app_id=PIPELINE_ID, workflow_id=WORKFLOW_ID),
+    application_generate_entity = _build_rag_pipeline_generate_entity(
         invoke_from=InvokeFrom.WEB_APP,
         user_id=USER_ID,
         dataset_id=DATASET_ID,
@@ -552,9 +586,9 @@ def test_generate_worker_handles_errors(
     queue_manager = MagicMock()
     generator._generate_worker(
         flask_app=flask_app,
-        application_generate_entity=application_generate_entity,  # pyrefly: ignore[bad-argument-type] - stand-in for the pipeline generate entity.
+        application_generate_entity=application_generate_entity,
         queue_manager=queue_manager,
-        context=contextlib.nullcontext(),  # pyrefly: ignore[bad-argument-type] - no context in tests.
+        context=contextvars.copy_context(),
         variable_loader=MagicMock(),
         workflow_execution_repository=MagicMock(),
         workflow_node_execution_repository=MagicMock(),
@@ -575,8 +609,7 @@ def test_generate_worker_sets_system_user_id_for_external_call(
     _persist_worker_records(sqlite_session)
     _patch_sqlite_engine(mocker, sqlite_engine)
 
-    application_generate_entity = FakeRagPipelineGenerateEntity(
-        app_config=SimpleNamespace(tenant_id=TENANT_ID, app_id=PIPELINE_ID, workflow_id=WORKFLOW_ID),
+    application_generate_entity = _build_rag_pipeline_generate_entity(
         invoke_from=InvokeFrom.WEB_APP,
         user_id=USER_ID,
         dataset_id=DATASET_ID,
@@ -591,9 +624,9 @@ def test_generate_worker_sets_system_user_id_for_external_call(
 
     generator._generate_worker(
         flask_app=flask_app,
-        application_generate_entity=application_generate_entity,  # pyrefly: ignore[bad-argument-type] - stand-in for the pipeline generate entity.
+        application_generate_entity=application_generate_entity,
         queue_manager=MagicMock(),
-        context=contextlib.nullcontext(),  # pyrefly: ignore[bad-argument-type] - no context in tests.
+        context=contextvars.copy_context(),
         variable_loader=MagicMock(),
         workflow_execution_repository=workflow_execution_repository,
         workflow_node_execution_repository=workflow_node_execution_repository,
@@ -622,13 +655,14 @@ def test_generate_raises_when_workflow_not_found(
         generator._generate(
             session=session,
             flask_app=flask_app,
-            context=contextlib.nullcontext(),  # pyrefly: ignore[bad-argument-type] - no context in tests.
+            context=contextvars.copy_context(),
             pipeline=_build_pipeline(),
             workflow_id="wf",
             user=_build_user(),
-            application_generate_entity=FakeRagPipelineGenerateEntity(  # pyrefly: ignore[bad-argument-type] - stand-in.
+            application_generate_entity=_build_rag_pipeline_generate_entity(
                 task_id="t",
-                app_config=SimpleNamespace(app_id="pipe"),
+                app_id="pipe",
+                workflow_id="wf",
                 user_id="user",
                 invoke_from=InvokeFrom.DEBUGGER,
             ),
@@ -680,13 +714,14 @@ def test_generate_uses_draft_variables_only_for_a_draft_workflow(
     result = generator._generate(
         session=session,
         flask_app=flask_app,
-        context=contextlib.nullcontext(),  # pyrefly: ignore[bad-argument-type] - no context in tests.
+        context=contextvars.copy_context(),
         pipeline=_build_pipeline(),
         workflow_id=workflow.id,
         user=_build_user(),
-        application_generate_entity=FakeRagPipelineGenerateEntity(  # pyrefly: ignore[bad-argument-type] - stand-in.
+        application_generate_entity=_build_rag_pipeline_generate_entity(
             task_id="t",
-            app_config=SimpleNamespace(app_id="pipe"),
+            app_id="pipe",
+            workflow_id=workflow.id,
             user_id="user",
             invoke_from=invocation,
             document_id="doc" if document_run else None,
@@ -766,7 +801,7 @@ def test_handle_response_value_error_triggers_generate_task_stopped(
 ) -> None:
     _build_pipeline()
     workflow = _build_workflow()
-    app_entity = FakeRagPipelineGenerateEntity(task_id="t")
+    app_entity = _build_rag_pipeline_generate_entity(task_id="t")
 
     task_pipeline = MagicMock()
     task_pipeline.process.side_effect = ValueError("I/O operation on closed file.")
@@ -774,7 +809,7 @@ def test_handle_response_value_error_triggers_generate_task_stopped(
 
     with pytest.raises(GenerateTaskStoppedError):
         generator._handle_response(
-            application_generate_entity=app_entity,  # pyrefly: ignore[bad-argument-type] - stand-in.
+            application_generate_entity=app_entity,
             workflow=workflow,
             queue_manager=MagicMock(),
             user=_build_user(),
