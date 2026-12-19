@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -10,6 +10,18 @@ from core.tools.__base.tool import ToolParameter
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from graphon.model_runtime.utils.encoders import jsonable_encoder
+
+
+class ToolApiEntityPayload(TypedDict):
+    """JSON payload accepted by ToolApiEntity.model_validate."""
+
+    author: str
+    name: str
+    label: dict[str, str]
+    description: dict[str, str]
+    parameters: list[dict[str, object]] | None
+    labels: list[str]
+    output_schema: Mapping[str, object]
 
 
 class ToolApiEntity(BaseModel):

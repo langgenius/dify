@@ -79,6 +79,7 @@ from models.enums import PermissionEnum
 from models.provider_ids import ToolProviderID
 
 # from models.provider_ids import ToolProviderID
+from services.credentials.query import CredentialQuery
 from services.plugin.oauth_service import OAuthProxyService
 from services.tools.api_tools_manage_service import ApiToolManageService, ApiToolPreviewResult
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
@@ -655,8 +656,20 @@ class ToolBuiltinProviderUpdateApi(Resource):
         return dump_response(SimpleResultResponse, result)
 
 
+def _resolve_credential_query(credential_query: CredentialQuery | None) -> CredentialQuery:
+    """Use the injected query service or the application service for a live request."""
+    if credential_query is not None:
+        return credential_query
+    return application_services().credential_queries
+
+
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/credentials")
 class ToolBuiltinProviderGetCredentialsApi(Resource):
+    def __init__(self, credential_query: CredentialQuery | None = None) -> None:
+        """Store an optional query dependency for direct resource callers."""
+        super().__init__()
+        self._credential_query = credential_query
+
     @console_ns.doc(params=query_params_from_model(BuiltinCredentialListQuery))
     @console_ns.response(
         200,
@@ -683,7 +696,7 @@ class ToolBuiltinProviderGetCredentialsApi(Resource):
                 provider_name=provider,
                 user=user,
                 include_credential_ids=query.include_credential_ids or None,
-                credential_query=application_services().credential_queries,
+                credential_query=_resolve_credential_query(self._credential_query),
             ),
         )
 
@@ -1390,6 +1403,11 @@ class ToolBuiltinProviderGetOauthClientSchemaApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/credential/info")
 class ToolBuiltinProviderGetCredentialInfoApi(Resource):
+    def __init__(self, credential_query: CredentialQuery | None = None) -> None:
+        """Store an optional query dependency for direct resource callers."""
+        super().__init__()
+        self._credential_query = credential_query
+
     @console_ns.doc(params=query_params_from_model(BuiltinCredentialListQuery))
     @console_ns.response(
         200,
@@ -1414,7 +1432,7 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
                 provider=provider,
                 user=user,
                 include_credential_ids=query.include_credential_ids or None,
-                credential_query=application_services().credential_queries,
+                credential_query=_resolve_credential_query(self._credential_query),
             ),
         )
 

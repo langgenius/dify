@@ -63,6 +63,7 @@ from controllers.console.workspace.tool_providers import (
     is_valid_url,
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
+from core.tools.entities.api_entities import ToolApiEntityPayload
 from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter
@@ -269,10 +270,8 @@ class TestToolProviderApisCases:
     @staticmethod
     @pytest.fixture
     def credential_query(
-        app: Flask,
         sqlite_session_factory: sessionmaker[Session],
         redis_transport: tuple[RedisClientWrapper, MagicMock],
-        monkeypatch: pytest.MonkeyPatch,
     ) -> CredentialQuery:
         services = build_application_services(
             database_client=sqlite_session_factory,
@@ -280,7 +279,6 @@ class TestToolProviderApisCases:
             initialization_password="",
             redis=redis_transport[0],
         )
-        monkeypatch.setitem(app.extensions, "application_services", services)
         return services.credential_queries
 
     class TestUtils:
@@ -409,7 +407,7 @@ class TestToolProviderApisCases:
                 assert method(api, req, "t", make_account(), "provider")["result"] == "success"
 
         def test_get_credentials(self, app: Flask, credential_query: CredentialQuery) -> None:
-            api = ToolBuiltinProviderGetCredentialsApi()
+            api = ToolBuiltinProviderGetCredentialsApi(credential_query=credential_query)
             method = unwrap(api.get)
 
             with (
@@ -464,7 +462,7 @@ class TestToolProviderApisCases:
                 assert method(api, req, "t", "provider")["result"] == "success"
 
         def test_get_credential_info(self, app: Flask, credential_query: CredentialQuery) -> None:
-            api = ToolBuiltinProviderGetCredentialInfoApi()
+            api = ToolBuiltinProviderGetCredentialInfoApi(credential_query=credential_query)
             method = unwrap(api.get)
 
             with (
@@ -911,15 +909,17 @@ def _i18n(text: str) -> dict[str, str]:
     return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
 
 
-def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple[dict[str, object], dict[str, object]]:
-    expected: dict[str, object] = {
+def _tool_response(
+    controller_module: ModuleType, name: str = "tool-a"
+) -> tuple[dict[str, object], ToolApiEntityPayload]:
+    expected: ToolApiEntityPayload = {
         "author": "Dify",
         "name": name,
         "label": _i18n(name),
         "description": _i18n(f"{name} description"),
-        "parameters": list[object](),
-        "labels": list[object](),
-        "output_schema": dict[str, object](),
+        "parameters": [],
+        "labels": [],
+        "output_schema": {},
     }
     tool = controller_module.ToolApiEntity.model_validate(expected)
     return tool.model_dump(mode="json"), expected
