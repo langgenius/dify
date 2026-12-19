@@ -412,9 +412,9 @@ def test_payload_preserves_public_validation_and_compatibility() -> None:
     assert HitTestingPayload.model_validate({"query": "query", "top_k": 3}).model_dump(exclude_none=True) == {
         "query": "query"
     }
-    assert len(HitTestingPayload(query="x" * 250).query) == 250
+    assert len(HitTestingPayload(query="x" * 16000).query) == 16000
     with pytest.raises(ValueError, match="query"):
-        HitTestingPayload(query="x" * 251)
+        HitTestingPayload(query="x" * 16001)
 
 
 @pytest.mark.parametrize("suffix", ["retrieve", "hit-testing"])
@@ -484,7 +484,7 @@ def test_serializes_hit_testing_records(runtime: _Runtime) -> None:
     assert record["tsne_position"] is None
 
 
-@pytest.mark.parametrize("payload", [{}, {"query": "x" * 251}, {"query": "query", "attachment_ids": "invalid"}])
+@pytest.mark.parametrize("payload", [{}, {"query": "x" * 16001}, {"query": "query", "attachment_ids": "invalid"}])
 def test_invalid_payload_never_reaches_application(runtime: _Runtime, payload: dict[str, object]) -> None:
     assert _request(runtime, payload=payload).status_code == 400
     runtime.service.retrieve.assert_not_called()
@@ -611,9 +611,9 @@ class TestHitTestingPayload:
         assert "external_retrieval_model" in HitTestingPayload.model_json_schema()["properties"]
 
     def test_query_max_length(self) -> None:
-        assert len(HitTestingPayload(query="x" * 250).query) == 250
+        assert len(HitTestingPayload(query="x" * 16000).query) == 16000
         with pytest.raises(ValueError, match="1 validation error for HitTestingPayload\\\nquery"):
-            HitTestingPayload(query="x" * 251)
+            HitTestingPayload(query="x" * 16001)
 
     def test_external_retrieval_settings_are_validated_while_unknown_fields_remain_ignored(self) -> None:
         payload = HitTestingPayload.model_validate(
