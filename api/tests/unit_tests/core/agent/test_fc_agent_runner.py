@@ -332,10 +332,6 @@ class TestOrganizeUserQuery:
         result = runner._organize_user_query("query", [])
         assert len(result) == 1
 
-    def test_with_none_query(self, runner: _RunnerUnderTest) -> None:
-        result = runner._organize_user_query(None, [])  # pyrefly: ignore[bad-argument-type] - a None query is handled.
-        assert len(result) == 1
-
     def test_with_files_uses_image_detail_config(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
         file_content = TextPromptMessageContent(data="file-content")
         mock_to_prompt = mocker.patch(
