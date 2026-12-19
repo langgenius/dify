@@ -62,14 +62,44 @@ class TestBillingServiceSubscriptionInfo:
         }
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
-    def test_get_vector_space_forwards_bypass_cache(self, bypass_cache: bool) -> None:
+    def test_get_vector_space_uses_the_generated_billing_client(
+        self, bypass_cache: bool, config_overrides: Callable[..., None]
+    ) -> None:
         reply = builders.vector_space(size=12.5, limit=50, usage_unknown=True)
+        request_targets: list[str] = []
 
-        with patch.object(billing, "subscription_get_subscription_vector_space", return_value=reply) as get:
-            result = BillingService.get_vector_space(TENANT_ID, bypass_cache=bypass_cache)
+        class BillingHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                request_targets.append(self.path)
+                body = reply.model_dump_json(by_alias=True).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
-        assert result is reply
-        get.assert_called_once_with(tenant_id=TENANT_ID, bypass_cache=bypass_cache)
+        with ThreadingHTTPServer(("127.0.0.1", 0), BillingHandler) as server:
+            server_thread = Thread(target=server.serve_forever, daemon=True)
+            server_thread.start()
+            config_overrides(BILLING_API_URL=f"http://127.0.0.1:{server.server_port}/v1")
+            try:
+                result = BillingService.get_vector_space(
+                    TENANT_ID,
+                    bypass_cache=bypass_cache,
+                    vector_space=billing.subscription_get_subscription_vector_space,
+                )
+            finally:
+                server.shutdown()
+                server_thread.join()
+
+        assert result == reply
+        [request_target] = request_targets
+        parsed_request = urlsplit(request_target)
+        assert parsed_request.path == "/v1/subscription/vector-space"
+        assert parse_qs(parsed_request.query) == {
+            "tenant_id": [TENANT_ID],
+            "bypass_cache": [str(bypass_cache).lower()],
+        }
 
     def test_get_knowledge_rate_limit_returns_the_generated_reply(self) -> None:
         reply = billing.GetKnowledgeRateLimitReply(subscription_plan="professional", limit=100)

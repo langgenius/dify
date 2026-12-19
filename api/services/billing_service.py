@@ -19,6 +19,12 @@ class SubscriptionInfoClient(Protocol):
     def __call__(self, *, tenant_id: str, exclude_vector_space: bool) -> billing.GetSubscriptionInfoReply: ...
 
 
+class VectorSpaceClient(Protocol):
+    """Callable generated-client operation used to fetch vector-space quota."""
+
+    def __call__(self, *, tenant_id: str, bypass_cache: bool) -> billing.VectorSpaceQuota: ...
+
+
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
     """The spec types quota metadata as a string map."""
     return {key: value if isinstance(value, str) else str(value) for key, value in (meta or {}).items()}
@@ -46,8 +52,19 @@ class BillingService:
         return subscription_info(tenant_id=tenant_id, exclude_vector_space=exclude_vector_space)
 
     @classmethod
-    def get_vector_space(cls, tenant_id: str, bypass_cache: bool = False) -> billing.VectorSpaceQuota:
-        return billing.subscription_get_subscription_vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
+    def get_vector_space(
+        cls,
+        tenant_id: str,
+        bypass_cache: bool = False,
+        *,
+        vector_space: VectorSpaceClient = billing.subscription_get_subscription_vector_space,
+    ) -> billing.VectorSpaceQuota:
+        """Fetch vector-space quota through the generated billing operation.
+
+        The injected operation receives the tenant ID and cache-bypass flag; its reply and errors
+        pass through unchanged. The default preserves existing callers.
+        """
+        return vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
 
     @classmethod
     def invalidate_vector_space_cache(cls, tenant_id: str) -> None:
