@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { UpgradeModal } from '../upgrade-modal'
+import { EmailUpgradeDialogContent } from '../email-upgrade-dialog-content'
 
 it('opens pricing in URL state and applies the public hide action', async () => {
   await page.viewport(1280, 900)
@@ -17,7 +17,7 @@ it('opens pricing in URL state and applies the public hide action', async () => 
     <Query>
       <UrlState>
         <Dialog defaultOpen>
-          <UpgradeModal />
+          <EmailUpgradeDialogContent />
         </Dialog>
       </UrlState>
     </Query>,

@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { segmentImportStatus } from '@/types/dataset'
@@ -167,7 +167,7 @@ export function SegmentAdd({
         </MenuContent>
       </Menu>
       <Dialog handle={upgradeDialog}>
-        <PlanUpgradeModal
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.addChunks.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.addChunks.description'], { ns: 'billing' })}
         />

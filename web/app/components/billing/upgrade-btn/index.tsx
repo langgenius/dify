@@ -1,6 +1,6 @@
 'use client'
 
-import type { ComponentProps, CSSProperties, MouseEvent } from 'react'
+import type { ComponentProps, MouseEvent } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -14,13 +14,10 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-type Props = Omit<ComponentProps<'button'>, 'color' | 'onClick'> & {
-  className?: string
-  style?: CSSProperties
+type Props = Omit<ComponentProps<'button'>, 'color'> & {
   size?: 's' | 'm' | 'custom'
   isPlain?: boolean
   isShort?: boolean
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   loc?: string
   labelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | 'triggerLimitModal.upgrade'
 }

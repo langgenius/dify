@@ -10,7 +10,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -325,7 +325,7 @@ const CreateFormPipeline = () => {
       )}
 
       <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
-        <PlanUpgradeModal
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}
         />

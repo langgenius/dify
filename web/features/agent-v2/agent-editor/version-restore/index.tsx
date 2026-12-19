@@ -18,7 +18,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { toast } from '@/app/notifications'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -112,7 +112,7 @@ export function AgentVersionRestore({
         canRestore,
       })}
       <Dialog handle={upgradeDialog}>
-        <PlanUpgradeModal
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.agentRestore.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.agentRestore.description'], { ns: 'billing' })}
         />

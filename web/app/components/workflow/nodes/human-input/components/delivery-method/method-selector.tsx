@@ -16,7 +16,7 @@ import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entr
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { DeliveryMethodType } from '../../types'
-import { UpgradeModal } from './upgrade-modal'
+import { EmailUpgradeDialogContent } from './email-upgrade-dialog-content'
 
 const i18nPrefix = 'nodes.humanInput'
 
@@ -166,7 +166,7 @@ const MethodSelector = ({ data, onAdd }: MethodSelectorProps) => {
             {emailDeliveryInfo.noPermission ? (
               <Dialog>
                 <DialogTrigger className={emailOptionClassName}>{emailOptionContent}</DialogTrigger>
-                <UpgradeModal />
+                <EmailUpgradeDialogContent />
               </Dialog>
             ) : (
               <button

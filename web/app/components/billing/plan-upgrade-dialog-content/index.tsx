@@ -1,37 +1,29 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import type { UpgradeDialogContentProps } from '@/app/components/base/upgrade-dialog-content'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
-import { UpgradeModal } from '@/app/components/base/upgrade-modal'
+import { UpgradeDialogContent } from '@/app/components/base/upgrade-dialog-content'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
-type Props = {
-  iconClassName?: string
-  title: string
-  description: string
-  extraInfo?: ReactNode
+export type PlanUpgradeDialogContentProps = Omit<UpgradeDialogContentProps, 'footer'> & {
   loc?: string
   onUpgrade?: () => void
 }
 
-export function PlanUpgradeModal({
+export function PlanUpgradeDialogContent({
   iconClassName = 'i-custom-vender-other-square-checklist',
-  title,
-  description,
-  extraInfo,
   loc = 'trigger-events-limit-modal',
   onUpgrade,
-}: Props) {
+  ...props
+}: PlanUpgradeDialogContentProps) {
   const { t } = useTranslation(['billing'])
 
   return (
-    <UpgradeModal
+    <UpgradeDialogContent
       iconClassName={iconClassName}
-      title={title}
-      description={description}
-      extraInfo={extraInfo}
+      {...props}
       footer={
         <>
           <DialogClose render={<Button />}>

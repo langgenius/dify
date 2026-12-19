@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { getTriggerEventsQuota } from '@/app/components/billing/quota'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
-import TriggerEventsLimitModal from './index'
+import { TriggerEventsLimitDialogContent } from './index'
 
 const TRIGGER_EVENTS_LOCALSTORAGE_PREFIX = 'trigger-events-limit-dismissed'
 
@@ -74,7 +74,7 @@ function CycleQuotaPrompt({
         }
       }}
     >
-      <TriggerEventsLimitModal quota={quota} />
+      <TriggerEventsLimitDialogContent quota={quota} />
     </Dialog>
   )
 }

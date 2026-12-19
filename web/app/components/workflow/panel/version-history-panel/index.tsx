@@ -15,7 +15,7 @@ import { useAtomValue } from 'jotai'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { toast } from '@/app/notifications'
@@ -461,7 +461,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         />
       )}
       <Dialog handle={restoreUpgradeDialog}>
-        <PlanUpgradeModal
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />

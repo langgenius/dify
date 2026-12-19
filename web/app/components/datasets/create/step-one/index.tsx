@@ -12,7 +12,7 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
 import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
@@ -412,7 +412,7 @@ const StepOne = ({
         />
       </div>
       <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
-        <PlanUpgradeModal
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}
         />

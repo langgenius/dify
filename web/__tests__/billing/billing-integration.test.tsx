@@ -15,9 +15,9 @@ import AnnotationFullModal from '@/app/components/billing/annotation-full/modal'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import Billing from '@/app/components/billing/billing-page'
 import { PlanComp } from '@/app/components/billing/plan'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import PriorityLabel from '@/app/components/billing/priority-label'
-import TriggerEventsLimitModal from '@/app/components/billing/trigger-events-limit-modal'
+import { TriggerEventsLimitDialogContent } from '@/app/components/billing/trigger-events-limit-modal'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import { consoleQuery } from '@/service/console'
@@ -344,14 +344,14 @@ describe('Upgrade Flow Integration', () => {
     })
   })
 
-  describe('PlanUpgradeModal upgrade flow', () => {
+  describe('PlanUpgradeDialogContent upgrade flow', () => {
     it('should close the notice and open pricing when clicking upgrade button in modal', async () => {
       const user = userEvent.setup()
       const onOpenChange = vi.fn()
 
       render(
         <Dialog defaultOpen onOpenChange={onOpenChange}>
-          <PlanUpgradeModal title="Upgrade Required" description="You need a better plan" />
+          <PlanUpgradeDialogContent title="Upgrade Required" description="You need a better plan" />
         </Dialog>,
       )
 
@@ -374,7 +374,7 @@ describe('Upgrade Flow Integration', () => {
 
       render(
         <Dialog defaultOpen onOpenChange={onOpenChange}>
-          <PlanUpgradeModal title="Test" description="Test" />
+          <PlanUpgradeDialogContent title="Test" description="Test" />
         </Dialog>,
       )
 
@@ -465,13 +465,13 @@ describe('Capacity Full Components Integration', () => {
     })
   })
 
-  describe('TriggerEventsLimitModal integration', () => {
+  describe('TriggerEventsLimitDialogContent integration', () => {
     it('should display trigger limit title, usage info, and upgrade button', () => {
       setupBilling({ billing: { subscription: { plan: 'professional' } } })
 
       render(
         <Dialog defaultOpen>
-          <TriggerEventsLimitModal quota={{ usage: 18000, limit: 20000, resetInDays: 5 }} />
+          <TriggerEventsLimitDialogContent quota={{ usage: 18000, limit: 20000, resetInDays: 5 }} />
         </Dialog>,
       )
 
@@ -492,7 +492,7 @@ describe('Capacity Full Components Integration', () => {
 
       render(
         <Dialog defaultOpen onOpenChange={onOpenChange}>
-          <TriggerEventsLimitModal quota={{ usage: 20000, limit: 20000 }} />
+          <TriggerEventsLimitDialogContent quota={{ usage: 20000, limit: 20000 }} />
         </Dialog>,
       )
 

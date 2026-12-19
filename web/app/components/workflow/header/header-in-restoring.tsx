@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -186,7 +186,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
         {requiresUpgrade ? (
           <Dialog>
             <DialogTrigger disabled={isPlanUnavailable || !canRestore} render={restoreButton} />
-            <PlanUpgradeModal
+            <PlanUpgradeDialogContent
               title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
               description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
             />
