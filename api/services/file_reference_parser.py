@@ -243,7 +243,31 @@ def trusted_upload_file_ids(payload: object, *, execution_results: object = ()) 
     return file_ids
 
 
-def added_trusted_upload_file_ids(*, previous: object, current: object) -> set[str]:
-    """Return explicit UploadFile references introduced by one payload update."""
+def added_trusted_upload_file_ids(
+    *,
+    previous: object,
+    current: object,
+    previous_execution_results: object = (),
+    execution_results: object = (),
+) -> set[str]:
+    """Return references introduced by one payload update with their validation kind.
 
-    return trusted_upload_file_ids(current) - trusted_upload_file_ids(previous)
+    ``previous_execution_results`` and ``execution_results`` describe free
+    execution text: canonical references found only there stay
+    ``TextFileReferenceId`` values, so the writer may resolve them to a tenant
+    ToolFile. Typed upload mappings in either payload remain required, and an ID
+    that was text-only before and becomes an explicit upload reference is
+    returned without the marker so the writer validates it again.
+    """
+
+    previous_ids = trusted_upload_file_ids(previous, execution_results=previous_execution_results)
+    current_ids = trusted_upload_file_ids(current, execution_results=execution_results)
+    previous_checked = {file_id for file_id in previous_ids if not isinstance(file_id, TextLinkedUploadFileId)}
+    previous_required = {file_id for file_id in previous_checked if not isinstance(file_id, TextFileReferenceId)}
+    return {
+        file_id
+        for file_id in current_ids
+        if file_id not in previous_required
+        and (not isinstance(file_id, TextFileReferenceId) or file_id not in previous_checked)
+        and (not isinstance(file_id, TextLinkedUploadFileId) or file_id not in previous_ids)
+    }

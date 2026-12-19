@@ -4,6 +4,7 @@ import pytest
 
 from core.workflow.file_reference import build_file_reference
 from services.file_reference_parser import (
+    TextFileReferenceId,
     TextLinkedUploadFileId,
     added_trusted_upload_file_ids,
     extract_upload_file_ids_from_markdown,
@@ -175,3 +176,38 @@ def test_added_trusted_upload_file_ids_ignores_unchanged_historical_references()
     }
 
     assert added_trusted_upload_file_ids(previous=previous, current=current) == {"new-file"}
+
+
+def test_added_trusted_upload_file_ids_marks_new_execution_result_reference_as_text() -> None:
+    reference = build_file_reference(record_id=_ID_1)
+
+    introduced = added_trusted_upload_file_ids(previous=None, current=None, execution_results={"content": reference})
+
+    assert introduced == {_ID_1}
+    assert isinstance(next(iter(introduced)), TextFileReferenceId)
+
+
+def test_added_trusted_upload_file_ids_rechecks_new_explicit_reference_over_previous_text() -> None:
+    reference = build_file_reference(record_id=_ID_1)
+    previous = {"content": reference}
+    current = {"file": {"file_kind": "upload_file", "file_id": _ID_1}}
+
+    introduced = added_trusted_upload_file_ids(
+        previous=None,
+        current=current,
+        previous_execution_results=previous,
+        execution_results=current,
+    )
+
+    assert introduced == {_ID_1}
+    assert not isinstance(next(iter(introduced)), TextFileReferenceId)
+
+
+def test_added_trusted_upload_file_ids_rechecks_new_explicit_reference_over_previous_preview_link() -> None:
+    previous = {"content": f"![a](/files/{_ID_1}/file-preview)"}
+    current = {"file": {"file_kind": "upload_file", "file_id": _ID_1}}
+
+    introduced = added_trusted_upload_file_ids(previous=previous, current=current)
+
+    assert introduced == {_ID_1}
+    assert not isinstance(next(iter(introduced)), TextLinkedUploadFileId)

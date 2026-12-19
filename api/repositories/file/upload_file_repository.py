@@ -43,9 +43,21 @@ def lock_added_upload_file_references(
     previous: object = None,
     current: object = None,
     image_icon_id: str | None = None,
+    previous_execution_results: object = (),
+    execution_results: object = (),
 ) -> None:
-    """Lock new structured or textual file references in the owner transaction."""
-    file_ids = added_trusted_upload_file_ids(previous=previous, current=current)
+    """Lock new structured or textual file references in the owner transaction.
+
+    ``previous_execution_results`` and ``execution_results`` are free execution
+    text: canonical references introduced there may resolve to a tenant
+    ToolFile, while typed upload mappings still require a tenant UploadFile.
+    """
+    file_ids = added_trusted_upload_file_ids(
+        previous=previous,
+        current=current,
+        previous_execution_results=previous_execution_results,
+        execution_results=execution_results,
+    )
     if image_icon_id:
         file_ids.add(image_icon_id)
     if file_ids:
