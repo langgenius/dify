@@ -588,6 +588,7 @@ async def test_invalid_output_schema_fails_before_resource_and_model_io(monkeypa
         assert isinstance(sink.events["test"][-1], RunFailedEvent)
 
 
+# spec: agent-v2-backend-composition/reuse-unchanged-eager-results-already-present-in-restored-history
 @pytest.mark.anyio
 @pytest.mark.parametrize("user", ["hello", ""])
 async def test_knowledge_user_context_is_captured_in_history_and_restored_cache(monkeypatch, user):
@@ -597,11 +598,21 @@ async def test_knowledge_user_context_is_captured_in_history_and_restored_cache(
         calls.append(request)
         return httpx.Response(200, json={"results": [], "usage": {}})
 
-    async def stream(messages, info):
-        user_contents = [
-            p.content for m in messages if isinstance(m, ModelRequest) for p in m.parts if isinstance(p, UserPromptPart)
+    def eager_knowledge_prompts(messages):
+        return [
+            p.content
+            for m in messages
+            if isinstance(m, ModelRequest)
+            for p in m.parts
+            if isinstance(p, UserPromptPart) and "Knowledge retrieval results" in str(p.content)
         ]
-        assert any("Knowledge retrieval results" in str(content) for content in user_contents)
+
+    seen_eager_counts = []
+
+    async def stream(messages, info):
+        count = len(eager_knowledge_prompts(messages))
+        assert count == 1
+        seen_eager_counts.append(count)
         yield "done"
 
     knowledge = RunLayerSpec(
@@ -623,19 +634,19 @@ async def test_knowledge_user_context_is_captured_in_history_and_restored_cache(
         first, _ = run_runner(request(knowledge, user=user), services, monkeypatch, stream)
         await first.run()
         snapshot = first.terminal_session_snapshot
+        assert snapshot is not None
         saved = history.State.model_validate(snapshot.layers["history"])
-        assert any(
-            "Knowledge retrieval results" in str(p.content)
-            for m in saved.messages
-            if isinstance(m, ModelRequest)
-            for p in m.parts
-            if isinstance(p, UserPromptPart)
-        )
+        assert len(eager_knowledge_prompts(saved.messages)) == 1
         second, _ = run_runner(
             request(knowledge, snapshot=snapshot, user=user), services, monkeypatch, stream, run_id="second"
         )
         await second.run()
         assert len(calls) == 1
+        assert seen_eager_counts == [1, 1]
+        second_snapshot = second.terminal_session_snapshot
+        assert second_snapshot is not None
+        second_saved = history.State.model_validate(second_snapshot.layers["history"])
+        assert len(eager_knowledge_prompts(second_saved.messages)) == 1
 
 
 @pytest.mark.anyio
