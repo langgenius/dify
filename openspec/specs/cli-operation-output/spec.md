@@ -103,7 +103,7 @@ A CLI error SHALL print one error envelope to stderr in JSON mode (or its human-
 #### Scenario: Envelope shape and codes
 
 - **GIVEN** any failure
-- **THEN** stderr carries `{"error": {code, message, hint?, details?, schema?, http_status?, method?, url?, raw_response?, server?}}` where `code` is one of `not_logged_in`, `auth_expired`, `access_denied`, `usage_invalid_flag`, `usage_missing_arg`, `input_invalid`, `config_invalid_key`, `config_invalid_value`, `catalog_unavailable`, `unknown_op`, `network_connection`, `rate_limited`, `server_error`, `keyring_unavailable`, `skill_missing`, `unknown`, and a server's canonical error body is preserved under `server` with its `code`, `message`, `hint`, `hints` and `details`, its hints rendering as actionable next lines naming the operation to run
+- **THEN** stderr carries `{"error": {code, message, hint?, details?, schema?, http_status?, method?, url?, raw_response?, server?}}` where `code` is one of `not_logged_in`, `auth_expired`, `access_denied`, `usage_invalid_flag`, `usage_missing_arg`, `input_invalid`, `config_invalid_key`, `config_invalid_value`, `catalog_unavailable`, `unknown_op`, `network_connection`, `rate_limited`, `server_error`, `keyring_unavailable`, `skill_missing`, `upgrade_unavailable`, `upgrade_integrity`, `unknown`, and a server's canonical error body is preserved under `server` with its `code`, `message`, `hint`, `hints` and `details`, its hints rendering as actionable next lines naming the operation to run
 
 #### Scenario: Exit code mapping
 

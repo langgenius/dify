@@ -8,6 +8,7 @@ import { io } from './io'
 import { ops } from './ops'
 import { session } from './session'
 import { token } from './token'
+import { upgradeNotice } from './upgrade-notice'
 
 // What a command may reach through `ctx.get`. `needs` is a compile-time allow-list,
 // never a load list: a plugin builds only when something asks for it, so a command
@@ -22,6 +23,7 @@ export const BASE_PLUGINS = [
   http,
   ops,
   io,
+  upgradeNotice,
 ] as const
 
 export type CommandContext = BuildContext<(typeof BASE_PLUGINS)[number]>

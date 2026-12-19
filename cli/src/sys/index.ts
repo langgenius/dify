@@ -1,6 +1,8 @@
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 
 export function getEnv(name: string): string | undefined {
   return process.env[name]
@@ -58,6 +60,34 @@ export function arch(): string {
 
 export function pid(): number {
   return Number(process.pid)
+}
+
+export function execPath(): string {
+  return process.execPath
+}
+
+export type RunFileOptions = Readonly<{ env: NodeJS.ProcessEnv; timeoutMs: number }>
+
+const execFileAsync = promisify(execFile)
+
+/** Runs `path` to completion; rejects unless it exits 0 within the timeout. */
+export async function runFile(
+  path: string,
+  args: readonly string[],
+  opts: RunFileOptions,
+): Promise<void> {
+  await execFileAsync(path, [...args], {
+    env: opts.env,
+    timeout: opts.timeoutMs,
+    windowsHide: true,
+  })
+}
+
+/** Starts `path` in the background and returns at once; nothing waits on it or hears from it. */
+export function spawnDetached(path: string, args: readonly string[]): void {
+  const child = spawn(path, args, { detached: true, stdio: 'ignore', windowsHide: true })
+  child.on('error', () => {})
+  child.unref()
 }
 
 export type Platform = {
