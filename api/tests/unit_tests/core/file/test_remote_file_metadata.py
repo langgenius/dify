@@ -288,3 +288,34 @@ def test_unquoted_content_disposition_filename_regression() -> None:
 
     assert info.filename == "myfile.csv"
     assert info.extension == ".csv"
+
+
+@pytest.mark.parametrize(
+    ("content_disposition", "expected"),
+    [
+        ('attachment; filename="quarterly-report.pdf"', ("quarterly-report.pdf", ".pdf", "application/pdf")),
+        ("attachment; filename=myfile.csv", ("myfile.csv", ".csv", "text/csv")),
+    ],
+)
+def test_content_disposition_filename_takes_precedence_over_url_basename(
+    content_disposition: str, expected: tuple[str, str, str]
+) -> None:
+    response = make_response(
+        url="https://example.com/download?id=123",
+        headers={"Content-Disposition": content_disposition, "Content-Type": "application/octet-stream"},
+    )
+
+    info = guess_file_info_from_response(response)
+
+    assert (info.filename, info.extension, info.mimetype) == expected
+
+
+def test_empty_content_disposition_filename_falls_back_to_url_basename() -> None:
+    response = make_response(
+        url="https://example.com/report.txt",
+        headers={"Content-Disposition": 'attachment; filename=""', "Content-Type": "text/plain"},
+    )
+
+    info = guess_file_info_from_response(response)
+
+    assert (info.filename, info.extension, info.mimetype) == ("report.txt", ".txt", "text/plain")
