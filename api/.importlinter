@@ -609,12 +609,17 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:tool-credential-application-boundary]
-name = Runtime credential refresh policies are framework and persistence neutral
+name = Credential metadata and runtime services are framework and persistence neutral
 type = forbidden
 source_modules =
     services.credentials.tool_runtime
     services.credentials.refresh
+    services.credentials.runtime
+    services.credentials.runtime_types
+    services.data_source.credential_metadata_service
 forbidden_modules =
+    adapters
+    celery
     configs
     controllers
     core
@@ -625,6 +630,29 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:inner-credential-controllers]
+name = Inner credential handlers only use application services for metadata and runtime resolution
+type = forbidden
+source_modules =
+    controllers.inner_api.runtime_credentials
+    controllers.inner_api.datasource_credentials
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.application_services
+    models
+    repositories
+    services.credentials.runtime_adapters
+    services.credentials.tool_cache
+    services.credentials.tool_runtime_adapters
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
 
 [importlinter:contract:tool-credential-adapter-boundary]
 name = Tool runtime credential persistence is reached only through composition

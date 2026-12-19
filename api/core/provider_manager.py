@@ -34,14 +34,13 @@ from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderC
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
+from domain.plugins.model_credentials import secret_variables
 from enums import DeploymentEdition
 from extensions import ext_hosting_provider
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
-    CredentialFormSchema,
-    FormType,
     ProviderEntity,
 )
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
@@ -1353,7 +1352,7 @@ class ProviderManager:
             return None
 
         # Get provider credential secret variables
-        provider_credential_secret_variables = self._extract_secret_variables(
+        provider_credential_secret_variables = secret_variables(
             provider_entity.provider_credential_schema.credential_form_schemas
             if provider_entity.provider_credential_schema
             else []
@@ -1434,7 +1433,7 @@ class ProviderManager:
     ) -> list[CustomModelConfiguration]:
         """Get custom model configurations."""
         # Get model credential secret variables
-        model_credential_secret_variables = self._extract_secret_variables(
+        model_credential_secret_variables = secret_variables(
             provider_entity.model_credential_schema.credential_form_schemas
             if provider_entity.model_credential_schema
             else []
@@ -1630,7 +1629,7 @@ class ProviderManager:
                     provider_credentials = _credentials_adapter.validate_json(encrypted_config)
 
                 # Get provider credential secret variables
-                provider_credential_secret_variables = self._extract_secret_variables(
+                provider_credential_secret_variables = secret_variables(
                     provider_entity.provider_credential_schema.credential_form_schemas
                     if provider_entity.provider_credential_schema
                     else []
@@ -1659,21 +1658,6 @@ class ProviderManager:
             credentials=current_using_credentials,
         )
 
-    @staticmethod
-    def _extract_secret_variables(credential_form_schemas: list[CredentialFormSchema]) -> list[str]:
-        """
-        Extract secret input form variables.
-
-        :param credential_form_schemas:
-        :return:
-        """
-        secret_input_form_variables = []
-        for credential_form_schema in credential_form_schemas:
-            if credential_form_schema.type == FormType.SECRET_INPUT:
-                secret_input_form_variables.append(credential_form_schema.variable)
-
-        return secret_input_form_variables
-
     def _to_model_settings(
         self,
         provider_entity: ProviderEntity,
@@ -1689,13 +1673,13 @@ class ProviderManager:
         """
         # Get provider model credential secret variables
         if ConfigurateMethod.PREDEFINED_MODEL in provider_entity.configurate_methods:
-            model_credential_secret_variables = self._extract_secret_variables(
+            model_credential_secret_variables = secret_variables(
                 provider_entity.provider_credential_schema.credential_form_schemas
                 if provider_entity.provider_credential_schema
                 else []
             )
         else:
-            model_credential_secret_variables = self._extract_secret_variables(
+            model_credential_secret_variables = secret_variables(
                 provider_entity.model_credential_schema.credential_form_schemas
                 if provider_entity.model_credential_schema
                 else []

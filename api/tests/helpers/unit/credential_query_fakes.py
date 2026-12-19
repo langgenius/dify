@@ -75,10 +75,3 @@ class DatasourceCredentialQuery(CredentialQuery):
         self, *, workspace_id: str, provider: str, actor_id: str | None
     ) -> Sequence[TriggerSubscriptionRecord]:
         raise AssertionError(f"unexpected trigger subscription lookup: {workspace_id=} {provider=} {actor_id=}")
-
-
-@dataclass(frozen=True)
-class CredentialServices:
-    """The part of the application services registry that credential controllers read."""
-
-    credential_queries: CredentialQuery

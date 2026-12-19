@@ -5,10 +5,10 @@ from dataclasses import replace
 
 import pytest
 
-from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from services.credentials.tool_runtime import ToolRuntimeCredential
+from services.credentials.query import ToolRuntimeCredential
+from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
 
 

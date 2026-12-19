@@ -50,6 +50,7 @@ from extensions.application_services.authorization_server import (
     build_authorization_server_services,
 )
 from extensions.application_services.consumer import build_consumer_service
+from extensions.application_services.credentials import build_runtime_credentials
 from extensions.application_services.data_sources import (
     DataSourceServices,
     build_data_source_credentials,
@@ -212,6 +213,7 @@ from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
+from services.credentials.runtime import RuntimeCredentialService
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
@@ -454,6 +456,7 @@ class ApplicationServices:
     advanced_prompt_templates: AdvancedPromptTemplateService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
+    runtime_credentials: RuntimeCredentialService
     workflow_test_credentials: WorkflowTestCredentialService
     accounts: AccountServices
     app_api_keys: AppApiKeyService
@@ -1051,6 +1054,7 @@ def build_application_services(
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
+        runtime_credentials=build_runtime_credentials(credential_queries),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(
@@ -1066,7 +1070,7 @@ def build_application_services(
             ),
             planner=DraftTestCredentialPlanner(),
             credentials=WorkspaceTestCredentialGateway(
-                queries=CredentialQueryRepository(session_factory=database_client),
+                queries=credential_queries,
                 auth=PluginCredentialAuthClient(),
             ),
         ),

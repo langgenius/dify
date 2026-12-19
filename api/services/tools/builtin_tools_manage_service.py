@@ -12,7 +12,7 @@ from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from constants.end_user_connections import OAuthClientSource
 from core.helper.name_generator import generate_incremental_name
 from core.helper.position_helper import is_filtered
-from core.helper.provider_cache import NoOpProviderCredentialCache, ToolProviderCredentialsCache
+from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.plugin_service import PluginService
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
@@ -37,6 +37,7 @@ from models.provider_ids import ToolProviderID
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.credentials.query import CredentialQuery, ToolCredentialRecord
+from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.tools.tools_transform_service import ToolTransformService
 

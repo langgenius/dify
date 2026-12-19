@@ -9,7 +9,7 @@ from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import plugin_inner_api_only
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from services.data_source.credential_metadata_service import DatasourceCredentialMetadataService
+from libs.helper import dump_response
 
 
 class InnerDatasourceDefaultCredentialPayload(BaseModel):
@@ -58,22 +58,10 @@ class InnerDatasourceDefaultCredentialApi(Resource):
     )
     @model_validate(InnerDatasourceDefaultCredentialPayload)
     def post(self, payload: InnerDatasourceDefaultCredentialPayload):
-        credential = DatasourceCredentialMetadataService(
-            credential_query=application_services().credential_queries
-        ).resolve_default(
+        # Resolve a validated plugin request to visible metadata or a null credential.
+        credential = application_services().data_sources.credential_metadata.resolve_default(
             tenant_id=payload.tenant_id,
             plugin_id=payload.plugin_id,
             provider=payload.provider,
         )
-        return {
-            "credential": (
-                {
-                    "id": credential.id,
-                    "name": credential.name,
-                    "type": credential.type,
-                    "is_default": credential.is_default,
-                }
-                if credential is not None
-                else None
-            )
-        }
+        return dump_response(InnerDatasourceDefaultCredentialResponse, {"credential": credential})

@@ -7,24 +7,47 @@ from hashlib import sha256
 
 from core.entities import PluginCredentialType
 from core.helper.credential_utils import runtime_check_credential_policy_compliance
-from core.helper.provider_cache import ToolProviderCredentialsCache
+from core.helper.provider_encryption import ProviderConfigEncrypter, create_provider_encrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from core.tools.utils.encryption import ProviderConfigEncrypter, create_provider_encrypter
 from models.provider_ids import ToolProviderID
+from services.credentials.query import ToolRuntimeCredential
+from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.credentials.tool_runtime import (
     RefreshedToolCredential,
     ToolCredentialNotFoundError,
     ToolCredentialRefreshError,
     ToolCredentialService,
-    ToolRuntimeCredential,
 )
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 logger = logging.getLogger(__name__)
+
+
+def _tool_encrypter(
+    controller: BuiltinToolProviderController, record: ToolRuntimeCredential, cache: ToolProviderCredentialsCache
+) -> ProviderConfigEncrypter:
+    """Bind the stored credential type's schema to the caller's cache without reading any secret values."""
+    encrypter, _ = create_provider_encrypter(
+        tenant_id=record.workspace_id,
+        config=[
+            item.to_basic_provider_config()
+            for item in controller.get_credentials_schema_by_type(CredentialType(record.credential_type))
+        ],
+        cache=cache,
+    )
+    return encrypter
+
+
+def decrypt_tool_snapshot(
+    controller: BuiltinToolProviderController, record: ToolRuntimeCredential, cache: ToolProviderCredentialsCache
+) -> dict[str, object]:
+    """Decode a detached snapshot with the selected cache, propagating malformed stored JSON."""
+    encrypter = _tool_encrypter(controller, record, cache)
+    return dict(encrypter.decrypt(json.loads(record.encrypted_credentials or "{}")))
 
 
 class ProviderToolCredentialRuntime:
@@ -77,22 +100,13 @@ class ProviderToolCredentialRuntime:
             ),
         )
 
-    def _encrypter(self, record: ToolRuntimeCredential) -> ProviderConfigEncrypter:
-        encrypter, _ = create_provider_encrypter(
-            tenant_id=record.workspace_id,
-            config=[
-                item.to_basic_provider_config()
-                for item in self._controller.get_credentials_schema_by_type(CredentialType(record.credential_type))
-            ],
-            cache=self._cache(record),
-        )
-        return encrypter
-
     def decrypt(self, record: ToolRuntimeCredential) -> dict[str, object]:
-        return dict(self._encrypter(record).decrypt(json.loads(record.encrypted_credentials or "{}")))
+        """Decrypt a stored tool snapshot with its runtime cache policy."""
+        return decrypt_tool_snapshot(self._controller, record, self._cache(record))
 
     def encrypt(self, record: ToolRuntimeCredential, credentials: Mapping[str, object]) -> str:
-        return json.dumps(self._encrypter(record).encrypt(credentials))
+        """Encrypt refreshed tool values with the schema bound to this credential type."""
+        return json.dumps(_tool_encrypter(self._controller, record, self._cache(record)).encrypt(credentials))
 
     def invalidate(self, record: ToolRuntimeCredential) -> None:
         self._cache(record).delete()

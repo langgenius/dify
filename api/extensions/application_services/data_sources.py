@@ -17,13 +17,13 @@ from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from libs.datetime_utils import utc_now
 from libs.login import current_request_actor_id
+from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.data_source.api_key_auth_repository import SQLAlchemyDataSourceApiKeyAuthBindingRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.data_source.oauth_binding_repository import SQLAlchemyDataSourceOAuthBindingRepository
 from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJobRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from services.credentials.query import CredentialQuery
 from services.credentials.redis_refresh_lock import RedisCredentialRefreshLock
 from services.data_source.auth.api_key_gateways import (
     ProviderApiKeyAuthCredentialValidator,
@@ -45,6 +45,7 @@ from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     TrustedStoredDatasourceCredentialGateway,
 )
+from services.data_source.credential_metadata_service import DatasourceCredentialMetadataService
 from services.data_source.notion_import_adapters import PluginNotionSourceGateway
 from services.data_source.notion_import_application_service import NotionImportApplicationService
 from services.data_source.notion_oauth_gateway import NotionDataSourceGateway
@@ -72,6 +73,7 @@ from services.knowledge.dataset_access import DatasetAccessService
 
 @dataclass(frozen=True, slots=True)
 class DataSourceServices:
+    credential_metadata: DatasourceCredentialMetadataService
     providers: DatasourceProviderService
     credentials: ActorAwareDatasourceCredentialGateway
     auth: DatasourceAuthService
@@ -147,8 +149,9 @@ def build_data_source_services(
     datasets: SQLAlchemyDatasetRepository,
     documents: SQLAlchemyDocumentRepository,
     credentials: DataSourceCredentials,
-    queries: CredentialQuery,
+    queries: CredentialQueryRepository,
 ) -> DataSourceServices:
+    """Compose datasource use cases with distinct metadata and credential management ports on shared queries."""
     oauth_bindings = SQLAlchemyDataSourceOAuthBindingRepository(session_factory=database_client)
     notion_gateway = NotionDataSourceGateway(
         client_id=dify_config.NOTION_CLIENT_ID or "",
@@ -160,6 +163,7 @@ def build_data_source_services(
         credentials=DatasourceCredentialGateway(datasource_credentials=credentials.providers), documents=documents
     )
     return DataSourceServices(
+        credential_metadata=DatasourceCredentialMetadataService(credential_query=queries),
         credentials=credentials.actor,
         providers=credentials.providers,
         auth=DatasourceAuthService(

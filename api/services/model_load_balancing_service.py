@@ -21,6 +21,7 @@ from core.plugin.impl.model_runtime_factory import (
     create_plugin_provider_manager,
 )
 from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
+from domain.plugins.model_credentials import secret_variables
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import (
     CredentialFormSchema,
@@ -314,9 +315,7 @@ class ModelLoadBalancingService:
             credentials = _decode_encrypted_config(load_balancing_config.encrypted_config)
 
             # Get provider credential secret variables
-            credential_secret_variables = provider_configuration.extract_secret_variables(
-                credential_schemas.credential_form_schemas
-            )
+            credential_secret_variables = secret_variables(credential_schemas.credential_form_schemas)
 
             # decrypt secret strings; switch booleans are not tokens
             for variable in credential_secret_variables:
@@ -744,9 +743,7 @@ class ModelLoadBalancingService:
         credential_schemas = self._get_credential_schema(provider_configuration)
 
         # Get provider credential secret variables
-        provider_credential_secret_variables = provider_configuration.extract_secret_variables(
-            credential_schemas.credential_form_schemas
-        )
+        provider_credential_secret_variables = secret_variables(credential_schemas.credential_form_schemas)
 
         credentials = LoadBalancingCredentials.model_validate(dict(credentials.root))
 
