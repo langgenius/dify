@@ -6,6 +6,7 @@ from contextlib import closing
 from dataclasses import replace
 
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
@@ -253,7 +254,14 @@ class WorkflowRunAgg:
                         | GraphRunFailedEvent
                         | GraphRunAbortedEvent,
                     ):
-                        self._refresh_form_completions()
+                        # The engine has already handed the terminal outcome to its persistence layers.
+                        # A failed read for a supplemental form notification must not replace that outcome.
+                        try:
+                            self._refresh_form_completions()
+                        except SQLAlchemyError:
+                            logger.exception(
+                                "Failed to refresh form completions for terminal workflow %s", self._run_id
+                            )
                     if isinstance(event, GraphRunStartedEvent):
                         self._api_run_repository().bind_workflow_task(
                             tenant_id=self._run_context.tenant_id,

@@ -609,6 +609,158 @@ class TestWorkflowRunAggCases:
         assert isinstance(events[-1], QueueWorkflowSucceededEvent)
 
     @staticmethod
+    @pytest.mark.parametrize("fault_phase", ["before_completion", "after_completion", "none"])
+    def test_form_refresh_does_not_replace_committed_workflow_result(sqlite_session: Session, fault_phase: str) -> None:
+        from sqlalchemy import event
+        from sqlalchemy.exc import OperationalError
+
+        from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
+        from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+        from tests.unit_tests.core.app.apps.test_workflow_app_runner import (
+            _make_paused_workflow,
+            _resume_events,
+            _save_form,
+        )
+
+        # A resumed workflow can recheck a still-pending form after the engine
+        # has committed the terminal result. Fail that query, not the engine.
+        waiting = _save_form(sqlite_session, status=HumanInputFormStatus.WAITING)
+        queue = WorkflowAppQueueManager("task", "user", InvokeFrom.DEBUGGER, AppMode.WORKFLOW)
+        runner = WorkflowBasedAppRunner(
+            queue_manager=queue, knowledge_retrieval=make_knowledge_retriever(), app_id="app"
+        )
+        entry = _make_paused_workflow(runner, [waiting])
+        bind = sqlite_session.get_bind()
+        assert isinstance(bind, Engine)
+        failed_reads: list[str] = []
+
+        def fail_completion_read(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
+            if "human_input_forms.id IN (" not in statement or failed_reads:
+                return
+            with Session(bind) as reader:
+                stored = reader.get(WorkflowRun, "run-1")
+                assert stored is not None
+                phase = (
+                    "after_completion" if stored.status == WorkflowExecutionStatus.SUCCEEDED else "before_completion"
+                )
+                if fault_phase == phase:
+                    failed_reads.append(str(stored.status))
+                    raise OperationalError(statement, None, OSError("form read temporarily unavailable"))
+
+        event.listen(bind, "before_cursor_execute", fail_completion_read)
+        try:
+            for engine_event in _resume_events(runner, entry):
+                runner.handle_event(entry, engine_event)
+        finally:
+            event.remove(bind, "before_cursor_execute", fail_completion_read)
+
+        events = [message.event for message in queue.listen()]
+        terminals = [
+            type(item).__name__
+            for item in events
+            if isinstance(item, QueueWorkflowSucceededEvent | QueueWorkflowFailedEvent)
+        ]
+        with Session(bind) as reader:
+            stored = reader.get(WorkflowRun, "run-1")
+            assert stored is not None
+            assert stored.finished_at is not None
+            trace = (failed_reads, terminals, str(stored.status))
+        if fault_phase == "before_completion":
+            assert trace == (["running"], ["QueueWorkflowFailedEvent"], "failed")
+        elif fault_phase == "after_completion":
+            assert trace == (["succeeded"], ["QueueWorkflowSucceededEvent"], "succeeded"), trace
+        else:
+            assert trace == ([], ["QueueWorkflowSucceededEvent"], "succeeded")
+
+    @staticmethod
+    @pytest.mark.usefixtures("_local_storage")
+    def test_form_refresh_read_failure_preserves_abort_after_durable_resume(
+        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sqlalchemy import event
+        from sqlalchemy.exc import OperationalError
+
+        from core.app.entities.queue_entities import QueueStopEvent
+
+        original, runs, nodes = make_workflow_runner(sqlite_engine, human_input=True)
+        entity = original.application_generate_entity
+        config = PauseStateLayerConfig(sqlite_engine, entity.user_id)
+        WorkflowRunAgg.run(original, config, runs, nodes)
+        assert isinstance(list(original._queue_manager.listen())[-1].event, QueueWorkflowPausedEvent)
+        with Session(sqlite_engine) as reader:
+            pause = reader.scalar(
+                select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
+            )
+            assert pause is not None
+            snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+
+        entity = entity.model_copy(update={"task_id": str(uuid4())})
+        queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
+        resumed = WorkflowAppRunner(
+            application_generate_entity=entity,
+            queue_manager=queue,
+            knowledge_retrieval=make_knowledge_retriever(),
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            workflow=original._workflow,
+            system_user_id=entity.user_id,
+            graph_runtime_state=RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state),
+            response_stream_filter=snapshot.get_response_stream_filter(),
+            execution_driver=WorkflowRunAgg.run,
+        )
+        # Use Dify's real warm-shutdown command channel to abort the restored engine.
+        monkeypatch.setattr("core.app.apps.workflow.app_runner.celery_warm_shutdown_started", lambda: True)
+        aborted_snapshots: list[tuple[datetime, str | None]] = []
+
+        def fail_after_abort(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
+            if "human_input_forms.id IN (" not in statement or aborted_snapshots:
+                return
+            with Session(sqlite_engine) as reader:
+                stored = reader.get(WorkflowRun, entity.workflow_execution_id)
+                if stored is not None and stored.status == WorkflowExecutionStatus.STOPPED:
+                    assert stored.finished_at is not None
+                    aborted_snapshots.append((stored.finished_at, stored.error))
+                    raise OperationalError(statement, None, OSError("form read temporarily unavailable"))
+
+        event.listen(sqlite_engine, "before_cursor_execute", fail_after_abort)
+        try:
+            WorkflowRunAgg.run(resumed, config, runs, nodes)
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", fail_after_abort)
+
+        terminals = [
+            message.event
+            for message in queue.listen()
+            if isinstance(message.event, QueueStopEvent | QueueWorkflowFailedEvent | QueueWorkflowPausedEvent)
+        ]
+        assert len(aborted_snapshots) == 1
+        assert len(terminals) == 1, terminals
+        assert isinstance(terminals[0], QueueStopEvent), terminals
+        finished_at, error = aborted_snapshots[0]
+        assert terminals[0].reason == error
+        with Session(sqlite_engine) as reader:
+            stored = reader.get(WorkflowRun, entity.workflow_execution_id)
+            assert stored is not None
+            assert (stored.status, stored.finished_at, stored.error) == (
+                WorkflowExecutionStatus.STOPPED,
+                finished_at,
+                error,
+            )
+
+    @staticmethod
     @pytest.mark.usefixtures("_local_storage")
     def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(sqlite_engine: Engine) -> None:
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent, QueueWorkflowStartedEvent
