@@ -65,18 +65,21 @@ describe('AppDetailTop', () => {
     await expect.element(search).toHaveFocus()
   })
 
-  // TODO(https://github.com/langgenius/dify/issues/45934): collapsing leaves focus on body.
-  it.fails('collapses and expands without dropping keyboard focus', async () => {
+  it('collapses and expands without dropping keyboard focus', async () => {
     const screen = await renderTop(<AppSidebarTopOwner />)
-    await userEvent.click(screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' }))
+    const collapse = screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' })
+    await expect.element(collapse).toBeVisible()
+    collapse.element().focus()
+
+    await userEvent.keyboard('{Enter}')
     const expand = screen.getByRole('button', { name: 'layout.sidebar.expandSidebar' })
-    const retainedFocus = document.activeElement === expand.element()
+    await expect.element(expand).toHaveFocus()
     await expect
       .element(screen.getByRole('link', { name: 'navigation.menus.apps' }))
       .not.toBeInTheDocument()
 
-    await userEvent.click(expand)
+    await userEvent.keyboard('{Enter}')
     await expect.element(screen.getByRole('link', { name: 'navigation.menus.apps' })).toBeVisible()
-    expect(retainedFocus).toBe(true)
+    await expect.element(collapse).toHaveFocus()
   })
 })
