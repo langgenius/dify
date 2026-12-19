@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from datetime import datetime
-from json import JSONDecodeError
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
+from core.db.session_factory import session_factory
 from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
-from models.dataset import Document
 from models.knowledge_fs import KnowledgeFSUpgradeFileLease, KnowledgeFSUpgradeFileLeaseStatus
 from models.model import UploadFile
+from repositories.file.upload_file_repository import UploadFileRepository
+from services.file_adapters import build_upload_file_reclaimer
 
 
 def active_upgrade_file_ids(
@@ -94,14 +94,13 @@ def release_upgrade_file_lease(
     still_protected = any(
         lease.status == KnowledgeFSUpgradeFileLeaseStatus.ACTIVE and lease.expires_at > released_at for lease in leases
     )
-    if not cleanup_requested or still_protected or _legacy_document_references_file(session, upload_file_id):
+    if not cleanup_requested or still_protected:
         return False
     upload_file = session.get(UploadFile, upload_file_id)
     if upload_file is None:
         return False
-    storage.delete(upload_file.key)
-    session.delete(upload_file)
-    return True
+    # Owner-lock contention keeps the file and its cleanup request; the expiry sweep retries it.
+    return _reclaim_unreferenced_upload_file(session, upload_file, retry_on_contention=False)
 
 
 def cleanup_deferred_upgrade_files(
@@ -110,7 +109,11 @@ def cleanup_deferred_upgrade_files(
     limit: int = 100,
     now: datetime | None = None,
 ) -> int:
-    """Retry bounded cleanup requests after abandoned migration leases expire."""
+    """Retry bounded cleanup requests after abandoned migration leases expire.
+
+    A file that another owner still references keeps its row and blob and its cleanup request is cleared. Owner-lock
+    contention raises, rolling back only that file's transaction so its request is retried by the next run.
+    """
 
     cleanup_at = now or naive_utc_now()
     with session_maker() as session:
@@ -151,38 +154,42 @@ def cleanup_deferred_upgrade_files(
                 for lease in leases
             ):
                 continue
-            if _legacy_document_references_file(session, upload_file_id):
-                for lease in leases:
-                    lease.cleanup_requested_at = None
-                continue
             upload_file = session.get(UploadFile, upload_file_id)
-            if upload_file is None:
+            if upload_file is None or not _reclaim_unreferenced_upload_file(session, upload_file):
+                # Another owner still uses the file; that owner's cleanup reclaims it later.
                 for lease in leases:
                     lease.cleanup_requested_at = None
                 continue
-            storage.delete(upload_file.key)
-            session.delete(upload_file)
             cleaned += 1
     return cleaned
 
 
-def _legacy_document_references_file(session: Session, upload_file_id: str) -> bool:
-    candidates = session.scalars(
-        sa.select(Document.data_source_info).where(
-            Document.data_source_type == "upload_file",
-            Document.data_source_info.contains(upload_file_id),
-        )
+def _reclaim_unreferenced_upload_file(
+    session: Session,
+    upload_file: UploadFile,
+    *,
+    retry_on_contention: bool = True,
+) -> bool:
+    """Delete a source file once no owning domain references it.
+
+    Uses the same owner registry as ordinary document cleanup, so legacy documents, chat attachments, workflow
+    runs and the other owners all retain the file. Metadata removal is staged in ``session`` and the blob is
+    deleted only after the caller's outer transaction commits. Returns whether the file was deleted.
+    """
+
+    session_maker = session_factory.get_session_maker()
+    reclaimer = build_upload_file_reclaimer(
+        session_factory=session_maker,
+        files=UploadFileRepository(session_factory=session_maker),
     )
-    for candidate in candidates:
-        if not candidate:
-            continue
-        try:
-            payload = json.loads(candidate)
-        except (JSONDecodeError, TypeError):
-            continue
-        if isinstance(payload, dict) and str(payload.get("upload_file_id") or "") == upload_file_id:
-            return True
-    return False
+    deleted_ids = reclaimer.delete_unreferenced_files_in_session(
+        session,
+        tenant_id=upload_file.tenant_id,
+        file_ids=(upload_file.id,),
+        delete_blob=storage.delete,
+        retry_on_contention=retry_on_contention,
+    )
+    return upload_file.id in deleted_ids
 
 
 __all__ = [
