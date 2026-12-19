@@ -49,6 +49,82 @@ const editor = {
   },
 }
 
+// spec: workflow-touch-and-talk/edit-a-large-canvas-locally
+it('keeps local nodes, distant dependencies and the iteration entry without trimming the actual draft', () => {
+  const parent = createNode({
+    id: 'it',
+    position: { x: 500, y: 0 },
+    width: 600,
+    height: 300,
+    data: {
+      type: BlockEnum.Iteration,
+      start_node_id: 'entry',
+      iterator_selector: ['rank', 'top'],
+      output_selector: ['child', 'text'],
+    },
+  })
+  const entry = createNode({
+    id: 'entry',
+    type: 'custom-iteration-start',
+    parentId: 'it',
+    data: { type: BlockEnum.IterationStart },
+  })
+  const child = createNode({
+    id: 'child',
+    parentId: 'it',
+    position: { x: 110, y: 100 },
+    data: { variables: [{ value_selector: ['source', 'text'] }] },
+  })
+  const distant = ['source', 'rank', 'merge', 'omitted'].map((id, i) =>
+    createNode({ id, position: { x: 100000 + i * 300, y: 0 } }),
+  )
+  const local = Array.from({ length: 170 }, (_, i) =>
+    createNode({ id: `n${i}`, position: { x: 1200 + i * 300, y: 0 } }),
+  )
+  const nodes = [...distant, ...local, parent, entry, child]
+  const edges = [
+    createEdge({ source: 'rank', target: 'it' }),
+    createEdge({ source: 'entry', target: 'child' }),
+    createEdge({ source: 'it', target: 'merge' }),
+    createEdge({ source: 'merge', target: 'omitted' }),
+  ]
+  const graph = { nodes, edges }
+  const snapshot = snapshotCanvas(graph, { x: 620, y: 110 })
+  const ids = snapshot.nodes.map((n) => n.id)
+  expect(ids).toHaveLength(150)
+  expect(ids.slice(0, 3)).toEqual(['child', 'it', 'n0'])
+  expect(ids).toEqual(expect.arrayContaining(['source', 'rank', 'entry', 'merge']))
+  expect(ids).not.toContain('omitted')
+  expect(snapshot.links).toHaveLength(3)
+  expect(snapshot.links.every((e) => ids.includes(e.source) && ids.includes(e.target))).toBe(true)
+  const next = stageFragment(
+    graph,
+    response({ kind: 'update', id: 'child', node_type: 'code', title: 'Extract' }),
+    editor,
+  )
+  expect(next.nodes).toHaveLength(nodes.length)
+  expect(next.nodes.find((n) => n.id === 'child')?.data.title).toBe('Extract')
+  expect(next.nodes.find((n) => n.id === 'omitted')).toEqual(distant[3])
+  expect(next.edges).toEqual(edges)
+})
+
+// spec: workflow-touch-and-talk/edit-a-large-canvas-locally
+it('keeps the selected fallback and its last link ahead of dense unrelated wiring', () => {
+  const nodes = Array.from({ length: 180 }, (_, i) =>
+    createNode({ id: `n${i}`, position: { x: i * 300, y: 0 }, selected: i === 179 }),
+  )
+  const edges = Array.from({ length: 510 }, (_, i) =>
+    createEdge({ source: `n${i % 30}`, target: `n${30 + Math.floor(i / 30)}` }),
+  )
+  edges.push(createEdge({ source: 'n178', target: 'n179', sourceHandle: 'branch' }))
+  const snapshot = snapshotCanvas({ nodes, edges }, { x: -1, y: 0 })
+  expect(snapshot.focused_id).toBe('n179')
+  expect(snapshot.nodes[0]?.id).toBe('n0')
+  expect(snapshot.links).toHaveLength(500)
+  expect(snapshot.links[0]).toEqual({ source: 'n178', target: 'n179', handle: 'branch' })
+  expect(edges[0]?.source).toBe('n0')
+})
+
 // spec: workflow-touch-and-talk/resolve-nearby-references
 it('ranks visible bounds by Euclidean distance without focusing a near miss or leaking settings', () => {
   const far = createNode({ id: 'far', position: { x: 106, y: 100 } })

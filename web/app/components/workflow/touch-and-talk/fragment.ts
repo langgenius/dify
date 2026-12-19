@@ -3,6 +3,7 @@ import type { Connection, XYPosition } from 'reactflow'
 import type { CodeNodeType } from '../nodes/code/types'
 import type { HumanInputNodeType } from '../nodes/human-input/types'
 import type { IterationNodeType } from '../nodes/iteration/types'
+import type { LoopNodeType } from '../nodes/loop/types'
 import type { StartNodeType } from '../nodes/start/types'
 import type { Edge, Node, ToolWithProvider } from '../types'
 import { isEqual, isPlainObject } from 'es-toolkit/predicate'
@@ -70,18 +71,18 @@ function branches(node: Node) {
   return node.data._targetBranches?.map((b) => b.id) ?? []
 }
 
+const isCanvasNode = (n: Node) => n.type === CUSTOM_NODE || !!n.parentId
+
 export function describeNodes(nodes: Node[]) {
-  return nodes
-    .filter((n) => n.type === CUSTOM_NODE || !!n.parentId)
-    .map((n) => ({
-      id: n.id,
-      title: n.data.title,
-      type: getNodeCatalogType(n.data),
-      ...(n.parentId && { parent: n.parentId }),
-      ...(branches(n).length && { handles: branches(n) }),
-      position: { x: n.position.x, y: n.position.y },
-      outputs: outputs(n).slice(0, 64),
-    }))
+  return nodes.filter(isCanvasNode).map((n) => ({
+    id: n.id,
+    title: n.data.title,
+    type: getNodeCatalogType(n.data),
+    ...(n.parentId && { parent: n.parentId }),
+    ...(branches(n).length && { handles: branches(n) }),
+    position: { x: n.position.x, y: n.position.y },
+    outputs: outputs(n).slice(0, 64),
+  }))
 }
 
 function rankByTouch(nodes: Node[], origin: XYPosition) {
@@ -155,23 +156,74 @@ function focusedSettings(node: Node) {
   return JSON.stringify(settings).length <= 24000 ? settings : {}
 }
 
+// Match FragmentPayload limits. Reserve one third for connections beyond the local cluster.
+const MAX_NODES = 150
+const MAX_LINKS = 500
+const LOCAL_NODES = Math.floor((MAX_NODES * 2) / 3)
+
+function localNodes(ordered: Node[], edges: Edge[], focus?: Node) {
+  if (ordered.length <= MAX_NODES) return ordered
+  const byId = new Map(ordered.map((n) => [n.id, n]))
+  const kept = new Set<string>()
+  const include = (id?: string) => {
+    const node = id && byId.get(id)
+    if (!node || kept.has(node.id) || kept.size >= MAX_NODES) return
+    if (node.parentId) {
+      if (!byId.has(node.parentId)) return
+      kept.add(node.parentId)
+    }
+    if (kept.size < MAX_NODES) kept.add(node.id)
+  }
+  include(focus?.id)
+  for (const node of ordered) {
+    if (kept.size >= LOCAL_NODES) break
+    include(node.id)
+  }
+
+  const neighbors = new Map<string, Set<string>>()
+  for (const id of kept) neighbors.set(id, new Set())
+  for (const { source, target } of edges) {
+    neighbors.get(source)?.add(target)
+    neighbors.get(target)?.add(source)
+  }
+  for (const [id, connected] of neighbors) {
+    const node = byId.get(id)!
+    if (node.data.type === BlockEnum.Iteration || node.data.type === BlockEnum.Loop)
+      include((node.data as IterationNodeType | LoopNodeType).start_node_id)
+    if (node.data.type === BlockEnum.Iteration)
+      include((node.data as IterationNodeType).output_selector?.[0])
+    for (const selector of getNodeUsedVars(node)) include(selector?.[0])
+    for (const neighbor of connected) include(neighbor)
+    if (kept.size === MAX_NODES) break
+  }
+  for (const node of ordered) {
+    if (kept.size === MAX_NODES) break
+    include(node.id)
+  }
+  return ordered.filter((n) => kept.has(n.id))
+}
+
 export function snapshotCanvas(graph: Graph, origin: XYPosition) {
   const { focus, ranked } = rankByTouch(graph.nodes, origin)
-  const remaining = new Map(describeNodes(graph.nodes).map((n) => [n.id, n]))
-  const nearby = ranked.map(({ node, distance }) => {
-    const summary = remaining.get(node.id)!
-    remaining.delete(node.id)
-    return { ...summary, distance }
-  })
-  const nodes = [...nearby, ...remaining.values()]
-  const ids = new Set(nodes.map((n) => n.id))
-  const links = graph.edges
-    .filter((e) => ids.has(e.source) && ids.has(e.target))
-    .map(({ source, target, sourceHandle }) => ({
-      source,
-      target,
-      handle: sourceHandle || 'source',
-    }))
+  const distances = new Map(ranked.map(({ node, distance }) => [node.id, distance]))
+  const ordered = [
+    ...ranked.map(({ node }) => node),
+    ...graph.nodes.filter((n) => isCanvasNode(n) && !distances.has(n.id)),
+  ]
+  const nodes = describeNodes(localNodes(ordered, graph.edges, focus)).map((n) =>
+    distances.has(n.id) ? { ...n, distance: distances.get(n.id) } : n,
+  )
+  const ranks = new Map(nodes.map((n, i) => [n.id, n.id === focus?.id ? -1 : i]))
+  const internal = graph.edges.filter((e) => ranks.has(e.source) && ranks.has(e.target))
+  if (internal.length > MAX_LINKS) {
+    const priority = (e: Edge) => Math.min(ranks.get(e.source)!, ranks.get(e.target)!)
+    internal.sort((a, b) => priority(a) - priority(b))
+  }
+  const links = internal.slice(0, MAX_LINKS).map(({ source, target, sourceHandle }) => ({
+    source,
+    target,
+    handle: sourceHandle || 'source',
+  }))
   return {
     nodes,
     links,

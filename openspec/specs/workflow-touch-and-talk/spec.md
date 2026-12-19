@@ -46,6 +46,12 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **THEN** the editor builds the requested fragment using the marketplace declaration and independently offers one-click installation to authorized authors
 - **AND** dismissing the offer leaves the fragment intact, installation never replays the request, and canvas undo never uninstalls a plugin
 
+#### Scenario: Edit a large canvas locally
+
+- **WHEN** a canvas exceeds 150 nodes or 500 links and an author requests a local change
+- **THEN** the editor sends a bounded snapshot prioritizing the focus, nearby nodes, container context and direct dependencies
+- **AND** every included link has both endpoints in the snapshot and editing preserves unrelated nodes and links outside it
+
 #### Scenario: Resolve nearby references
 
 - **WHEN** an author points near several nodes and refers to a nearby step
