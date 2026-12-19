@@ -2,7 +2,6 @@
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactElement } from 'react'
 import type { Authorization as AuthorizationPayloadType } from '../../types'
-import type { Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -20,8 +19,8 @@ import { produce } from 'immer'
 import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputSupportSelectVar from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
+import { isTextVar } from '@/app/components/workflow/nodes/_base/components/variable/text-var-types'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
-import { VarType } from '@/app/components/workflow/types'
 import { APIType, AuthorizationType } from '../../types'
 import RadioGroup from './radio-group'
 
@@ -68,11 +67,7 @@ function AuthorizationForm({
   const [isFocus, setIsFocus] = useState(false)
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
-    filterVar: (varPayload: Var) => {
-      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
-
-      return textVariableTypes.includes(varPayload.type)
-    },
+    filterVar: isTextVar,
   })
 
   const [tempPayload, setTempPayload] = useState<AuthorizationPayloadType>(payload)

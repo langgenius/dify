@@ -5,7 +5,7 @@ import type { FormInputSchema } from './form-input-item.helpers'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Event, Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider, ValueSelector, Var } from '@/app/components/workflow/types'
+import type { ToolWithProvider, ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import {
@@ -29,7 +29,6 @@ import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-pick
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
-import { VarType } from '@/app/components/workflow/types'
 import { pluginDynamicOptionsMutationOptions } from '@/service/plugin-list-queries'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
 import { VarKindType } from '../types'
@@ -48,6 +47,7 @@ import {
 } from './form-input-item.helpers'
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
+import { isTextVar } from './variable/text-var-types'
 import VarReferencePicker from './variable/var-reference-picker'
 
 type Props = {
@@ -124,11 +124,7 @@ const FormInputItem = ({
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
-    filterVar: (varPayload: Var) => {
-      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
-
-      return textVariableTypes.includes(varPayload.type)
-    },
+    filterVar: isTextVar,
   })
 
   // Fetch dynamic options hook for tools

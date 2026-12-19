@@ -1,11 +1,10 @@
-import type { Var } from '../../types'
 import type { Authorization, Body, HttpNodeType, Method, Timeout } from './types'
 import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useMemo } from 'react'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import { useStore } from '../../store/workflow'
-import { VarType } from '../../types'
+import { isTextVar } from '../_base/components/variable/text-var-types'
 import useVarList from '../_base/hooks/use-var-list'
 import useKeyValueList from './hooks/use-key-value-list'
 import { BodyType } from './types'
@@ -139,12 +138,6 @@ const useConfig = (id: string, payload: HttpNodeType) => {
     [inputs, setInputs],
   )
 
-  const filterVar = useCallback((varPayload: Var) => {
-    const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
-
-    return textVariableTypes.includes(varPayload.type)
-  }, [])
-
   const handleCurlImport = useCallback(
     (newNode: HttpNodeType) => {
       const newInputs = produce(inputs, (draft: HttpNodeType) => {
@@ -175,7 +168,7 @@ const useConfig = (id: string, payload: HttpNodeType) => {
     inputs,
     handleVarListChange,
     handleAddVariable,
-    filterVar,
+    filterVar: isTextVar,
     handleMethodChange,
     handleUrlChange,
     // headers

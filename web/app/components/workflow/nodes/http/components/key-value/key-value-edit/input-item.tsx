@@ -1,12 +1,14 @@
 'use client'
 import type { MouseEvent } from 'react'
-import type { Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
-import { VarType } from '@/app/components/workflow/types'
+import {
+  isTextOrFileVar,
+  isTextVar,
+} from '@/app/components/workflow/nodes/_base/components/variable/text-var-types'
 import useAvailableVarList from '../../../../_base/hooks/use-available-var-list'
 
 type Props = {
@@ -43,12 +45,7 @@ const InputItem = ({
   const [isFocus, setIsFocus] = useState(false)
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
-    filterVar: (varPayload: Var) => {
-      const supportVarTypes: VarType[] = [VarType.string, VarType.number, VarType.secret]
-      if (isSupportFile) supportVarTypes.push(VarType.file, VarType.arrayFile)
-
-      return supportVarTypes.includes(varPayload.type)
-    },
+    filterVar: isSupportFile ? isTextOrFileVar : isTextVar,
   })
 
   const handleRemove = useCallback(

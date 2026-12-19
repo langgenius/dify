@@ -1,9 +1,7 @@
+import { isTextVarType } from '@/app/components/workflow/nodes/_base/components/variable/text-var-types'
 import { VarType } from '@/app/components/workflow/types'
 
-const HTTP_BODY_VARIABLE_TYPES: VarType[] = [
-  VarType.string,
-  VarType.number,
-  VarType.secret,
+const HTTP_BODY_EXTRA_VARIABLE_TYPES: readonly VarType[] = [
   VarType.object,
   VarType.arrayNumber,
   VarType.arrayString,
@@ -11,5 +9,5 @@ const HTTP_BODY_VARIABLE_TYPES: VarType[] = [
 ]
 
 export const isSupportedHttpBodyVariable = (type: VarType) => {
-  return HTTP_BODY_VARIABLE_TYPES.includes(type)
+  return isTextVarType(type) || HTTP_BODY_EXTRA_VARIABLE_TYPES.includes(type)
 }
