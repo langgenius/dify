@@ -25,8 +25,7 @@ function Waveform({ bars }: { bars: number[] }) {
 }
 
 export default function Activity({ activity }: { activity: ReturnType<typeof createActivity> }) {
-  const { t } = useTranslation(['workflow', 'workflowGenerator'])
-  const [open, setOpen] = useState(false)
+  const { t, i18n } = useTranslation(['workflow', 'workflowGenerator'])
   const [sample, setSample] = useState<ReturnType<typeof activity.sample>>()
   useEffect(() => {
     const timer = window.setInterval(() => setSample(activity.sample()), sampleMs)
@@ -56,20 +55,25 @@ export default function Activity({ activity }: { activity: ReturnType<typeof cre
     : !calls.length && elapsed >= 1200
       ? t(($) => $['workflowGenerator.phases.planning'], { ns: 'workflowGenerator' })
       : ''
-  const speed = rate !== null ? `${rate} tokens/s` : null
+  const seconds = (elapsed / 1000).toLocaleString(i18n.language, {
+    style: 'unit',
+    unit: 'second',
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
+  const milliseconds = (ms: number) =>
+    ms.toLocaleString(i18n.language, { style: 'unit', unit: 'millisecond' })
+  const speed = rate !== null ? `${rate} ${t(($) => $['pointAndTalk.tokensPerSecond'])}` : null
   return (
     <>
       {last && <span key={last.sequence} aria-hidden className={styles.toolPulse} />}
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover>
         <PopoverTrigger
           openOnHover
-          onFocus={(event) => {
-            if (event.currentTarget.matches(':focus-visible')) setOpen(true)
-          }}
-          aria-label={label}
-          className={`${styles.activity} flex max-w-60 flex-col items-center gap-1 border border-divider-subtle bg-components-panel-bg px-2.5 py-1 system-xs-regular text-text-secondary tabular-nums shadow-xs ${summary ? 'rounded-xl' : 'rounded-full'}`}
+          className={`${styles.activity} flex max-w-60 flex-col items-center gap-1 border border-divider-subtle bg-components-panel-bg px-2.5 py-1 system-xs-regular text-text-secondary tabular-nums shadow-xs hover:text-text-primary active:text-text-accent data-popup-open:text-text-accent ${summary ? 'rounded-xl' : 'rounded-full'}`}
         >
-          {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- The popover shows the full outline on hover, tap and focus. */}
+          <span className="sr-only">{label} </span>
+          {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- The popover shows the full outline on hover, tap and keyboard activation. */}
           {summary && <span className="max-w-full truncate system-xs-medium">{summary}</span>}
           <span className="flex items-center gap-2">
             {last && showTool ? (
@@ -77,21 +81,21 @@ export default function Activity({ activity }: { activity: ReturnType<typeof cre
                 <span aria-hidden className="i-ri-tools-line size-3.5 text-text-accent" />
                 {last.tool}
                 {last.result && (
-                  <span className="text-text-tertiary">{last.result.elapsed_ms} ms</span>
+                  <span className="text-text-tertiary">{milliseconds(last.result.elapsed_ms)}</span>
                 )}
               </>
             ) : (
               <>
                 <Waveform bars={bars} />
-                {speed ?? `${(elapsed / 1000).toFixed(1)} s`}
+                {speed ?? seconds}
               </>
             )}
           </span>
         </PopoverTrigger>
-        <PopoverContent side="right" sideOffset={8} initialFocus={false} className="w-60 p-3">
+        <PopoverContent side="inline-end" sideOffset={8} className="w-60 p-3">
           <div className="flex items-center justify-between system-xs-medium text-text-secondary">
             <PopoverTitle>{label}</PopoverTitle>
-            <span className="tabular-nums">{(elapsed / 1000).toFixed(1)} s</span>
+            <span className="tabular-nums">{seconds}</span>
           </div>
           {summary && <div className="mt-2 system-xs-regular text-text-secondary">{summary}</div>}
           <div className="mt-2 flex items-center justify-between system-xs-regular text-text-tertiary tabular-nums">
@@ -125,7 +129,7 @@ export default function Activity({ activity }: { activity: ReturnType<typeof cre
                   )}
                   <span className="ms-auto text-text-tertiary tabular-nums">
                     {result
-                      ? `${result.elapsed_ms} ms`
+                      ? milliseconds(result.elapsed_ms)
                       : t(($) => $['common.running'], { ns: 'workflow' })}
                   </span>
                 </li>

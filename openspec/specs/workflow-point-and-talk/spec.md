@@ -53,14 +53,15 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 
 - **WHEN** the author opens the picker with speech recognition configured, holds on the canvas and releases after speaking
 - **THEN** a microphone cursor gives way to a live spectrum that contracts to a circular loading indicator with a dotted ripple until processing finishes
-- **AND** the indicator stays at the chosen point while edits and layout changes stream in; hovering or focusing the circle reveals its cancel action, which stops further edits
+- **AND** the indicator stays at the chosen point while edits and layout changes stream in; its visible cancel action stops further edits
 
 #### Scenario: Inspect generation activity
 
 - **WHEN** an edit is being generated
 - **THEN** a compact waveform at the chosen point reflects recent model output and falls quiet when output pauses
 - **AND** an output token rate appears only when the model reports token counts; stream updates are never counted as tokens
-- **AND** the author can inspect elapsed time and the last three authoring tool calls, including running state and completed durations, by hovering or focusing the activity indicator
+- **AND** the author can inspect elapsed time and the last three authoring tool calls, including running state and completed durations, by hovering over or activating the activity indicator
+- **AND** Escape dismisses the activity details without cancelling generation
 - **AND** a compact window shows recent recognized step types from validated edit calls; unsupported steps, private reasoning, tool arguments and results are never displayed
 - **AND** activity never applies edits and resets for each generation without interfering with cancellation
 
@@ -104,6 +105,14 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **WHEN** an edit needs more detail than the nearby summaries
 - **THEN** the assistant can read task-independent guides by topic, inspect a node's connections and available bindings, locate consumers of an output and check the snapshot for structural issues
 - **AND** lookups reflect edits already applied to the generation's private draft, expose no additional literal settings, and cannot see concurrent edits by other authors
+
+#### Scenario: Keep platform-managed secrets outside model context
+
+- **GIVEN** a workflow uses secret environment variables, HTTP authorization or plugin inputs marked as secret
+- **WHEN** the author asks the assistant to inspect, edit, clarify or repair the workflow
+- **THEN** the assistant receives no platform-managed secret values through prompts, task files, tool definitions, tool results or diagnostics
+- **AND** the assistant may see variable references without resolving their secret values
+- **AND** unrelated edits preserve the existing secret configuration
 
 #### Scenario: Finish after discovery is exhausted
 

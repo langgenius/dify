@@ -8,11 +8,12 @@ import styles from './signal.module.css'
 type SignalProps = {
   inline?: boolean
   onCancel?: () => void
+  cancelRef?: RefObject<HTMLButtonElement | null>
   recorderRef: RefObject<VoiceRecorder | null>
   phase: 'ready' | 'starting' | 'speaking' | 'converting' | 'planning'
 }
 
-export default function Signal({ inline, phase, recorderRef, onCancel }: SignalProps) {
+export default function Signal({ inline, phase, recorderRef, onCancel, cancelRef }: SignalProps) {
   const { t } = useTranslation(['common'])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const loading = phase === 'converting' || phase === 'planning'
@@ -56,7 +57,11 @@ export default function Signal({ inline, phase, recorderRef, onCancel }: SignalP
   }, [phase, recorderRef])
 
   return (
-    <div className={styles.signal} data-loading={loading} data-inline={inline}>
+    <div
+      className={styles.signal}
+      data-loading={loading ? '' : undefined}
+      data-inline={inline ? '' : undefined}
+    >
       {loading && <div className={styles.ripple} />}
       <div className={styles.capsule}>
         <div aria-hidden="true" className={styles.spectrum}>
@@ -65,6 +70,7 @@ export default function Signal({ inline, phase, recorderRef, onCancel }: SignalP
         </div>
         {loading && (
           <IconButton
+            ref={cancelRef}
             type="button"
             variant="ghost-accent"
             size="xl"
@@ -72,10 +78,7 @@ export default function Signal({ inline, phase, recorderRef, onCancel }: SignalP
             className={styles.spinner}
             onClick={onCancel}
           >
-            <span aria-hidden="true" className="grid place-items-center">
-              <span className={`i-ri-sparkling-2-fill size-5 ${styles.sparkle}`} />
-              <span className={`i-ri-close-line size-5 ${styles.cancel}`} />
-            </span>
+            <span aria-hidden="true" className="i-ri-close-line size-5" />
           </IconButton>
         )}
       </div>

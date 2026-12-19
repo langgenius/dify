@@ -1,6 +1,6 @@
 import type { FragmentStreamEventResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactFlowInstance } from 'reactflow'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { consoleQuery } from '@/service/console'
 import { paintedPixelCount } from '@/test/browser-media'
@@ -45,7 +45,7 @@ it('reacts to microphone levels and contracts into a loader until the plan arriv
   const picker = screen.getByRole('button', { name: 'workflow.pointAndTalk.hint' })
   expect(getComputedStyle(picker.element()).cursor).toContain('data:image/svg+xml')
   const press = Promise.resolve(picker.click({ position: { x: 450, y: 360 }, delay: 1600 }))
-  await expect.element(screen.getByText('common.voiceInput.speaking')).toBeVisible()
+  await expect.element(screen.getByRole('status')).toHaveTextContent('common.voiceInput.speaking')
   const canvas = document.querySelector('canvas')!
   await expect.poll(() => paintedPixelCount(canvas)).toBeGreaterThan(0)
   const quiet = paintedPixelCount(canvas)
@@ -140,6 +140,14 @@ it('keeps questions and replies separate and commits once after a typed and a sp
   await input.fill('Search')
   await screen.getByRole('button', { name: 'common.operation.send' }).click()
   await expect.element(screen.getByText('Where should it go?')).toBeVisible()
+  await expect.element(input).toHaveFocus()
+  expect(
+    screen
+      .getByText('Which node?')
+      .element()
+      .compareDocumentPosition(screen.getByText('Where should it go?').element()) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
   await expect.element(input).toHaveValue('')
   expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
   await screen.getByRole('button', { name: 'common.voiceInput.start' }).click()
@@ -200,7 +208,7 @@ it('discards a late voice reply when the author cancels clarification', async ()
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
   await expect.poll(() => panel.getBoundingClientRect().width).toBeLessThan(48)
   const dot = document
-    .querySelector('[data-loading="true"] canvas')!
+    .querySelector('[data-loading] canvas')!
     .parentElement!.parentElement!.getBoundingClientRect()
   expect(dot.left + dot.width / 2).toBeCloseTo(bounds.left + 850)
   expect(dot.top + dot.height / 2).toBeCloseTo(bounds.top + 600)
@@ -261,10 +269,11 @@ it('offers supported reasoning settings and sends the selection only for the edi
     { data: createDefaultModelFixture() },
   )
   await screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }).click()
-  const effort = screen.getByRole('combobox', { name: 'Reasoning effort' })
-  await expect.element(effort.getByText('low')).toBeVisible()
+  const effort = screen.getByRole('combobox', { name: /^Reasoning effort / })
+  await expect.element(effort).toHaveAccessibleName('Reasoning effort low')
   await effort.click()
   await page.getByRole('option', { name: 'high' }).click()
+  await expect.element(effort).toHaveAccessibleName('Reasoning effort high')
   await screen.getByRole('textbox').fill('Move Search here')
   await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
   await expect
@@ -312,9 +321,10 @@ it('shows measured output and recent calls without obstructing cancellation at t
     .click({ position: { x: 885, y: 640 } })
   await screen.getByRole('textbox').fill('Add search')
   await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
-  const activity = screen.getByRole('button', { name: 'workflow.pointAndTalk.activity' })
-  await expect.element(activity).toHaveTextContent('42 tokens/s')
+  const activity = screen.getByRole('button', { name: /^workflow\.pointAndTalk\.activity / })
+  await expect.element(activity).toHaveAccessibleName(/42 workflow.pointAndTalk.tokensPerSecond/)
   const cancel = screen.getByRole('button', { name: 'common.operation.cancel' })
+  await expect.element(cancel).toHaveFocus()
   expect(activity.element().getBoundingClientRect().bottom).toBeLessThan(
     cancel.element().getBoundingClientRect().top,
   )
@@ -325,12 +335,23 @@ it('shows measured output and recent calls without obstructing cancellation at t
     )
     .toBeVisible()
   expect(activity.element().textContent).toContain('list_models')
-  await activity.hover()
   const details = page.getByRole('dialog', { name: 'workflow.pointAndTalk.activity' })
+  await userEvent.keyboard('{Tab}')
+  await expect.element(activity).toHaveFocus()
+  await expect.element(details).not.toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(details).toBeVisible()
+  await expect.poll(() => details.element().contains(document.activeElement)).toBe(true)
   await expect.element(details.getByText('82 ms')).toBeVisible()
   await expect.element(details.getByText('workflow.common.running')).toBeVisible()
   await expect.element(details.getByText('list_files')).not.toBeInTheDocument()
-  await expect.element(details).not.toHaveTextContent('tokens/s')
+  await expect.element(details).not.toHaveTextContent('tokensPerSecond')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(details).not.toBeInTheDocument()
+  await expect.element(activity).toHaveFocus()
+  expect(close).not.toHaveBeenCalled()
+  await activity.hover()
+  await expect.element(details).toBeVisible()
   await cancel.click()
   pending.resolve()
   expect(close).toHaveBeenCalledOnce()
@@ -412,8 +433,8 @@ it.each(['cancel', 'disconnect', 'complete'])(
     await expect.poll(() => flow?.getViewport()).toEqual({ x: 30, y: -153, zoom: 2 })
     const cancel = screen.getByRole('button', { name: 'common.operation.cancel' })
     const circle = cancel.element()
-    expect(circle.closest('[data-loading="true"]')).toBeTruthy()
-    expect(circle.getBoundingClientRect().width).toBe(48)
+    expect(circle.closest('[data-loading]')).toBeTruthy()
+    expect(circle.getBoundingClientRect().width).toBeGreaterThanOrEqual(36)
     nextOperation.resolve()
     await expect.poll(titles).toEqual(['First', 'Second'])
     const second = flow!.getNodes()[1]!
@@ -424,9 +445,7 @@ it.each(['cancel', 'disconnect', 'complete'])(
     const edgeViewport = { x: 350 - midpoint * 2, y: -153, zoom: 2 }
     await expect.poll(() => flow?.getViewport()).toEqual(edgeViewport)
     expect(cancel.element()).toBe(circle)
-    await cancel.hover()
     expect(getComputedStyle(circle.querySelector('.i-ri-close-line')!).display).not.toBe('none')
-    expect(getComputedStyle(circle.querySelector('.i-ri-sparkling-2-fill')!).display).toBe('none')
     if (reason === 'cancel') await cancel.click()
     pending.resolve()
     await expect

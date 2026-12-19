@@ -26,14 +26,6 @@
     opacity 150ms;
 }
 
-.composer[inert] {
-  transform: scale(0.12);
-  opacity: 0;
-  transition:
-    transform 180ms ease-in,
-    opacity 110ms 70ms;
-}
-
 @starting-style {
   .composer {
     transform: scale(0.12);
@@ -53,7 +45,7 @@
   color: var(--color-text-accent);
 }
 
-.signal[data-loading='true'] {
+.signal[data-loading] {
   left: var(--anchor-x);
 }
 
@@ -89,7 +81,7 @@
   }
 }
 
-.signal[data-inline='true'] {
+.signal[data-inline] {
   left: 50%;
   top: 50%;
 }
@@ -124,12 +116,13 @@
   background: radial-gradient(circle, currentColor 1px, transparent 1.6px) center / 5px 4px repeat-x;
 }
 
-.signal[data-loading='true'] .capsule {
+.signal[data-loading] .capsule {
+  overflow: visible;
   width: 48px;
   animation: none;
 }
 
-.signal[data-loading='true'] .spectrum {
+.signal[data-loading] .spectrum {
   opacity: 0;
   transform: scaleX(0.1);
 }
@@ -137,21 +130,9 @@
 .spinner {
   position: absolute;
   pointer-events: auto;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
   display: grid;
   place-items: center;
   animation: appear 180ms 90ms both;
-}
-
-.cancel,
-.spinner:is(:hover, :focus-visible) .sparkle {
-  display: none;
-}
-
-.spinner:is(:hover, :focus-visible) .cancel {
-  display: block;
 }
 
 .spinner::after {
@@ -218,7 +199,6 @@
 @media (prefers-reduced-motion: reduce) {
   .composer,
   .toolPulse,
-  .composer[inert],
   .signal,
   .capsule,
   .spinner,

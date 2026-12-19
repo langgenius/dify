@@ -945,6 +945,127 @@ def test_edit_group_streams_once_and_preserves_call_order() -> None:
     assert frames[-1][0].operations[-1].config == {"old": ["b", "text"], "new": ["a", "text"]}
 
 
+@pytest.mark.parametrize("large", [False, True], ids=["inline", "task-file"])
+# spec: workflow-point-and-talk/keep-platform-managed-secrets-outside-model-context
+def test_private_secrets_stay_out_of_every_model_turn(large: bool) -> None:
+    """Exercise real lookups and repair with secret values present only in the private draft."""
+    trigger_secret = "CANARY_TRIGGER_SECRET"
+    http_secret = "CANARY_HTTP_AUTH"
+    tool_secret = "CANARY_TOOL_SECRET"
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {
+                    "id": "trigger",
+                    "data": {
+                        "type": "trigger-plugin",
+                        "parameters_schema": [{"name": "token", "type": "secret-input"}],
+                        "event_configurations": {"token": trigger_secret},
+                    },
+                },
+                {
+                    "id": "http",
+                    "data": {
+                        "type": "http-request",
+                        "authorization": {"type": "api-key", "config": {"type": "bearer", "api_key": http_secret}},
+                        "headers": "X-Key: {{#env.SERVICE_KEY#}}",
+                    },
+                    "outputs": ["body"],
+                },
+                {
+                    "id": "search",
+                    "data": {
+                        "type": "tool",
+                        "paramSchemas": [{"name": "key", "type": "secret-input"}],
+                        "tool_configurations": {"key": {"type": "constant", "value": tool_secret}},
+                        "tool_parameters": {"query": {"type": "mixed", "value": "{{#http.body#}}"}},
+                    },
+                },
+                {"id": "end", "data": {"type": "end", "outputs": [{"value_selector": ["search", "text"]}]}},
+            ],
+            "links": [
+                {"source": "trigger", "target": "http"},
+                {"source": "http", "target": "search"},
+                {"source": "search", "target": "end"},
+            ],
+        }
+    )
+    canvas = json.dumps(
+        {
+            "focused_id": "http",
+            "focused_settings": {"method": "get", "desc": "Public description" * (240 if large else 1)},
+            "nodes": [{"id": "http", "type": "http-request", "title": "Fetch", "distance": 0}],
+        }
+    )
+    turns = 0
+
+    def invoke(
+        messages: list[PromptMessage],
+        _params: object,
+        tools: list[PromptMessageTool],
+        *_args: object,
+        **_kwargs: object,
+    ) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        # History is mutable. Check the exact request before yielding each response.
+        request = "\n".join(item.model_dump_json() for item in [*messages, *tools])
+        for secret in (trigger_secret, http_secret, tool_secret):
+            assert secret not in request, f"Private value reached model turn {turns}: {secret}"
+        feedback = [
+            json.loads(m.content) for m in messages if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+        ]
+        if turns == 1:
+            assert "Fetch" in request
+            assert "Which step?" in request
+            assert "Missing connection" in request
+            assert ("Public description" in request) == (not large)
+            yield tool_chunk(
+                ("read_file", '{"path":"/canvas.json"}'),
+                ("inspect_node", '{"node_id":"trigger"}'),
+                ("inspect_node", '{"node_id":"http"}'),
+                ("inspect_node", '{"node_id":"search"}'),
+                ("find_references", '{"node_id":"http"}'),
+                ("validate_workflow", "{}"),
+            )
+        elif turns == 2:
+            assert feedback[0] == canvas
+            assert [result["node"]["id"] for result in feedback[1:4]] == ["trigger", "http", "search"]
+            assert ["env", "SERVICE_KEY"] in feedback[2]["node"]["references"]
+            assert feedback[4]["matches"][0]["consumer"] == "search"
+            assert feedback[5]["issues"] == []
+            # Break a binding so the next turn receives a real private-draft diagnostic.
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"unlink","id":"http","target":"search"}'), ("final_result", "{}")
+            )
+        else:
+            assert "cannot read http.body" in feedback[-1]["error"]
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"link","id":"http","target":"search"}'),
+                ("emit_operation", '{"kind":"move","id":"http"}'),
+                ("final_result", "{}"),
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(
+            ScriptedModel(invoke),
+            "tenant",
+            "Fetch",
+            canvas,
+            draft=draft,
+            previous_turns=[{"instruction": "Move it", "clarification": "Which step?"}],
+            apply_error="Missing connection",
+        )
+        if isinstance(event, tuple)
+    ]
+    assert turns == 3
+    assert frames[-1][1]
+    changes = [plan.changes for plan, _ in frames if plan.changes]
+    assert [placement.id for delta in changes for placement in delta.placements] == ["http"]
+    assert all(not delta.nodes and not delta.removed for delta in changes)
+
+
 # spec: workflow-point-and-talk/edit-and-validate-a-private-draft
 def test_private_draft_repair_and_live_inspection() -> None:
     """Inspect applied changes, reject an incomplete finish, and publish only the missing link on repair."""

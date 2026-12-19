@@ -938,8 +938,10 @@ def test_fragment_stream_only_commits_completed_edits(
         assert "apply_error" not in json.loads(canvas)
         assert "reasoning_effort" not in json.loads(canvas)
         assert "draft" not in json.loads(canvas)
+        assert "CANARY_HTTP_AUTH" not in canvas
         assert draft is not None
         assert draft.nodes[0].data["answer"] == "private input"
+        assert draft.nodes[1].data["authorization"]["config"]["api_key"] == "CANARY_HTTP_AUTH"
         assert reasoning_effort == "low"
         assert apply_error == "Unknown move target"
         assert previous_turns == [{"instruction": "move Search", "clarification": "Where?"}]
@@ -956,7 +958,22 @@ def test_fragment_stream_only_commits_completed_edits(
     payload = generator_module.FragmentPayload.model_validate(
         {
             "instruction": "move here",
-            "draft": {"nodes": [{"id": "a", "data": {"type": "answer", "answer": "private input"}}], "links": []},
+            "draft": {
+                "nodes": [
+                    {"id": "a", "data": {"type": "answer", "answer": "private input"}},
+                    {
+                        "id": "http",
+                        "data": {
+                            "type": "http-request",
+                            "authorization": {
+                                "type": "api-key",
+                                "config": {"type": "bearer", "api_key": "CANARY_HTTP_AUTH"},
+                            },
+                        },
+                    },
+                ],
+                "links": [],
+            },
             "nodes": [],
             "links": [],
             "origin": {"x": 0, "y": 0},

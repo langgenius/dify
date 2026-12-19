@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { memo } from 'react'
+import { memo, use } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   collaborationUpgradeDialogAtom,
@@ -14,6 +14,7 @@ import {
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowOrganize } from '../hooks/use-workflow-organize'
 import { useWorkflowMoveMode } from '../hooks/use-workflow-panel-interactions'
+import { PointAndTalkToolbarContext } from '../point-and-talk/toolbar'
 import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import AddBlock from './add-block'
@@ -22,12 +23,8 @@ import { useOperator } from './hooks'
 import TipPopup from './tip-popup'
 import { toolbarClassName, toolbarModeToggleClassName } from './toolbar-styles'
 
-type ControlProps = {
-  pointAndTalkActive?: boolean
-  onPointAndTalkChange?: (active: boolean) => void
-}
-
-const Control = ({ pointAndTalkActive, onPointAndTalkChange }: ControlProps) => {
+const Control = () => {
+  const pointAndTalk = use(PointAndTalkToolbarContext)
   const { t } = useTranslation(['workflow', 'billing'])
   const aiLabel = t(($) => $['pointAndTalk.label'], { ns: 'workflow' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
@@ -57,14 +54,22 @@ const Control = ({ pointAndTalkActive, onPointAndTalkChange }: ControlProps) => 
   return (
     <div className={cn('pointer-events-auto', toolbarClassName)}>
       <AddBlock />
-      {onPointAndTalkChange && (
+      {pointAndTalk && (
         <TipPopup title={aiLabel}>
           <Toggle
-            pressed={pointAndTalkActive}
-            onPressedChange={onPointAndTalkChange}
+            pressed={pointAndTalk.active}
+            disabled={pointAndTalk.disabled}
+            onPressedChange={pointAndTalk.open}
             className={toolbarModeToggleClassName}
             render={
-              <IconButton size="lg" aria-label={aiLabel} className="rounded-md">
+              <IconButton
+                ref={pointAndTalk.triggerRef}
+                disabled={pointAndTalk.disabled}
+                focusableWhenDisabled
+                size="lg"
+                aria-label={aiLabel}
+                className="rounded-md"
+              >
                 <span aria-hidden className="i-ri-sparkling-2-fill size-4" />
               </IconButton>
             }

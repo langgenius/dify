@@ -138,6 +138,13 @@ async function renderEditor({
   )
 }
 
+it('keeps Point and Talk visible and unavailable in comment mode', async () => {
+  const screen = await renderEditor({})
+  const toggle = screen.getByRole('button', { name: 'workflow.pointAndTalk.label' })
+  await expect.element(toggle).toBeVisible()
+  await expect.element(toggle).toHaveAttribute('aria-disabled', 'true')
+})
+
 // spec: workflow-point-and-talk/type-without-speech-recognition
 it.each(['workflow', 'advanced-chat'] as const)(
   'accepts typed instructions on the %s canvas without a speech model',
@@ -146,11 +153,25 @@ it.each(['workflow', 'advanced-chat'] as const)(
       mode,
       nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
     })
-    await screen.getByRole('button', { name: 'workflow.pointAndTalk.label' }).click()
-    await screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }).click()
-    const input = screen.getByRole('textbox', { name: 'workflow.pointAndTalk.textHint' })
+    const toggle = screen.getByRole('button', { name: 'workflow.pointAndTalk.label' })
+    await toggle.click()
+    const picker = screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' })
+    await expect.element(picker).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    const input = screen.getByRole('textbox', {
+      name: 'workflowGenerator.workflowGenerator.instruction',
+    })
+    await expect.element(input).toHaveFocus()
+    await expect.element(picker).toBeDisabled()
     await input.fill('Add a search node')
+    input
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+      )
     await expect.element(input).toHaveValue('Add a search node')
+    await userEvent.keyboard('{Escape}')
+    await expect.element(toggle).toHaveFocus()
   },
 )
 
@@ -178,7 +199,9 @@ it.each(['workflow', 'advanced-chat'] as const)(
     expect(Math.abs(aiRect.left - noteRect.left)).toBeLessThan(3)
     expect(aiRect.top).toBeLessThan(noteRect.top)
     await button.click()
-    await expect.element(screen.getByText('workflow.pointAndTalk.hint')).toBeVisible()
+    await expect
+      .element(screen.getByRole('status').filter({ hasText: 'workflow.pointAndTalk.hint' }))
+      .toBeInTheDocument()
   },
 )
 

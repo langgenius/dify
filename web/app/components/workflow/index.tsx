@@ -29,6 +29,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -96,6 +97,7 @@ import Operator from './operator'
 import Control from './operator/control'
 import { WorkflowLocalStorageBridge } from './persistence/local-storage-bridge'
 import PointAndTalk from './point-and-talk'
+import { PointAndTalkToolbarContext } from './point-and-talk/toolbar'
 import { WorkflowCanvas } from './shortcuts/workflow-canvas'
 import CustomSimpleNode from './simple-node'
 import { CUSTOM_SIMPLE_NODE } from './simple-node/constants'
@@ -528,6 +530,37 @@ export const Workflow = memo(
       enabled: canUsePointAndTalk,
     })
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
+    const pointAndTalkToolbar = useMemo(
+      () =>
+        resource.kind === 'app'
+          ? {
+              triggerRef,
+              active: pointAndTalkActive,
+              disabled: !canUsePointAndTalk,
+              open: () => setPointAndTalkApp(resource.appId),
+            }
+          : null,
+      [resource, pointAndTalkActive, canUsePointAndTalk],
+    )
+    const pointAndTalkTools = useMemo(
+      () => [
+        ...(buildInTools ?? []),
+        ...(customTools ?? []),
+        ...(workflowTools ?? []),
+        ...(mcpTools ?? []),
+      ],
+      [buildInTools, customTools, workflowTools, mcpTools],
+    )
+    const wasActiveRef = useRef(false)
+    useLayoutEffect(() => {
+      if (wasActiveRef.current && !pointAndTalkActive) {
+        closePointAndTalk()
+        triggerRef.current?.focus({ preventScroll: true })
+      }
+      wasActiveRef.current = pointAndTalkActive
+    }, [pointAndTalkActive, closePointAndTalk])
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {
@@ -656,29 +689,14 @@ export const Workflow = memo(
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
           <WorkflowCommentLayer />
         </div>
-        {pointAndTalkActive && (
-          <PointAndTalk
-            appId={resource.appId}
-            voiceEnabled={!!speechModel?.model}
-            tools={[
-              ...(buildInTools ?? []),
-              ...(customTools ?? []),
-              ...(workflowTools ?? []),
-              ...(mcpTools ?? []),
-            ]}
-            close={() => setPointAndTalkApp(undefined)}
-          />
-        )}
-        <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
+        <div
+          inert={pointAndTalkActive}
+          className="workflow-editor-controls pointer-events-none absolute inset-0 isolate"
+        >
           <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
-            <Control
-              pointAndTalkActive={pointAndTalkActive}
-              onPointAndTalkChange={
-                canUsePointAndTalk
-                  ? (active) => setPointAndTalkApp(active ? resource.appId : undefined)
-                  : undefined
-              }
-            />
+            <PointAndTalkToolbarContext value={pointAndTalkToolbar}>
+              <Control />
+            </PointAndTalkToolbarContext>
           </div>
           <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
@@ -690,6 +708,14 @@ export const Workflow = memo(
           ) : null}
         </div>
         {children}
+        {pointAndTalkActive && (
+          <PointAndTalk
+            appId={resource.appId}
+            voiceEnabled={!!speechModel?.model}
+            tools={pointAndTalkTools}
+            close={closePointAndTalk}
+          />
+        )}
         <AlertDialog
           open={!!showConfirm}
           onOpenChange={(open) => {
