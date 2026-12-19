@@ -2,9 +2,24 @@
 
 ## Purpose
 
-Define how callers filter interactive knowledge queries and how the Retrieval Test page preserves or clears metadata conditions across retrieval modes.
+Define how the console opens admitted streams, applies metadata conditions across retrieval modes and presents workflow records without timing data.
 
 ## Requirements
+
+### Requirement: Open admitted streams behind a console access gateway
+
+The console SHALL preserve same-origin browser access to the gateway when opening an admitted query or research stream. It SHALL NOT send browser credentials to another origin. The short-lived capability bound to the request remains mandatory, even for a signed-in member.
+
+#### Scenario: Open a stream through the console gateway
+
+- **GIVEN** a member has passed the console access gateway and received a stream capability
+- **WHEN** the member runs a query or resumes research on the same origin
+- **THEN** the stream uses the existing gateway session and the issued capability together
+
+#### Scenario: Open a stream on a different origin
+
+- **WHEN** an admitted stream is hosted on a different origin
+- **THEN** the console presents the stream capability without sending browser credentials
 
 ### Requirement: Filter an Interactive Query by Metadata
 
@@ -32,3 +47,13 @@ For **Fast** and **Deep**, the composer SHALL let a user filter by existing meta
 - **WHEN** the user applies a comparison against zero, switches to **Deep** and runs the query
 - **THEN** the query includes the numeric comparison and **Research** stays unavailable until the user clears the condition
 - **AND** the next query after clearing has no metadata filters
+
+### Requirement: Keep a History of Records
+
+The page SHALL display known retrieval counts in completed workflow records even when the elapsed time is unavailable.
+
+#### Scenario: Read a workflow record without timing data
+
+- **GIVEN** a completed workflow record has a known chunk count but no reliable elapsed time
+- **WHEN** the member opens Records
+- **THEN** the row shows the count, including zero, and omits the duration
