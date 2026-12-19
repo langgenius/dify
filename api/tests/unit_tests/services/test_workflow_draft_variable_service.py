@@ -27,7 +27,7 @@ from factories.variable_factory import build_segment
 from graphon.enums import BuiltinNodeTypes as _workflow_draft_variable_service_BuiltinNodeTypes
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.nodes import BuiltinNodeTypes as _workflow_draft_variable_service_sqlite_BuiltinNodeTypes
-from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
+from graphon.variables.segments import ArrayFileSegment, FileSegment, SecretSegment, StringSegment
 from graphon.variables.types import SegmentType
 from libs import datetime_utils
 from libs.datetime_utils import naive_utc_now
@@ -898,6 +898,40 @@ class TestWorkflowDraftVariableServiceCases:
 
             sys_var = next(v for v in draft_vars if v.node_id == SYSTEM_VARIABLE_NODE_ID)
             assert sys_var.name == str(SystemVariableKey.WORKFLOW_EXECUTION_ID)
+
+        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        def test_start_node_save_skips_secret_environment_variables(
+            self, mock_batch_upsert: Mock, sqlite_session: Session
+        ) -> None:
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
+            mock_user.id = "test-user-id"
+            saver = DraftVariableSaver(
+                session=sqlite_session,
+                tenant_id="test-tenant-id",
+                app_id="test-app-id",
+                node_id="start-node-id",
+                node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
+                node_execution_id="exec-id",
+                user=mock_user,
+                files=_mock_file_creator(),
+                secret_environment_variable_names={"API_KEY"},
+            )
+
+            saver.save(
+                outputs={
+                    "env.API_KEY": "sk-secret-plain",
+                    "env.OTHER_SECRET": SecretSegment(value="sk-secret-segment"),
+                    "env.REGION": "eu",
+                    "sys.workflow_run_id": "run-id-123",
+                }
+            )
+
+            mock_batch_upsert.assert_called_once()
+            draft_vars = mock_batch_upsert.call_args[0][1]
+
+            env_names = [v.name for v in draft_vars if v.node_id == ENVIRONMENT_VARIABLE_NODE_ID]
+            assert env_names == ["REGION"]
+            assert any(v.node_id == SYSTEM_VARIABLE_NODE_ID for v in draft_vars)
 
     class TestWorkflowDraftVariableService:
         def _get_test_app_id(self) -> str:
