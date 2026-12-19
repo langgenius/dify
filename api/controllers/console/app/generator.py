@@ -31,6 +31,7 @@ from core.helper.code_executor.python3.python3_code_provider import Python3CodeP
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
 from core.llm_generator.llm_generator import LLMGenerator
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
+from extensions.ext_database import db
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -668,9 +669,33 @@ class WorkflowInstructionSuggestionsApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(WorkflowInstructionSuggestionsPayload)
-    def post(self, req_data: WorkflowInstructionSuggestionsPayload, current_tenant_id: str):
+    def post(
+        self,
+        req_data: WorkflowInstructionSuggestionsPayload,
+        current_tenant_id: str,
+        *,
+        session: Session | None = None,
+    ):
+        """Generate suggestions using an injected Session or the request-scoped default.
+
+        Preconditions: decorators validate the payload and tenant ID; an injected
+        session, when provided, is an active SQLAlchemy Session.
+        Args:
+            req_data: Validated workflow instruction suggestion options.
+            current_tenant_id: Tenant whose default model generates suggestions.
+            session: Optional Session override. None selects db.session(); a supplied
+                Session is forwarded unchanged and is not closed here.
+        Returns: The response payload containing generated suggestions, including an
+            empty list when the generator soft-fails.
+        Side effects: Calls the LLM generator with the selected Session. The route
+            preserves the selected Session identity and does not manage its lifecycle.
+        Failure behavior: Validation failures remain handled by the decorators; the
+            generator's soft-failure result is returned as an empty suggestions list.
+        """
+        active_session = session if session is not None else db.session()
         suggestions = LLMGenerator.generate_workflow_instruction_suggestions(
             tenant_id=current_tenant_id,
+            session=active_session,
             mode=req_data.mode,
             language=req_data.language,
             count=req_data.count,
