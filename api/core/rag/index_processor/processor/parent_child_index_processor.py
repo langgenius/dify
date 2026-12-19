@@ -10,8 +10,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.app.apps.exc import ModerationInvocationError
-from core.db.session_factory import session_factory
 from core.entities.knowledge_entities import PreviewDetail
 from core.model_manager import ModelInstance
 from core.rag.cleaner.clean_processor import CleanProcessor
@@ -387,97 +385,13 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         *,
         session: Session,
     ) -> list[PreviewDetail]:
+        """Summarize the parent items with the same deadline as paragraph previews.
+
+        Publish summaries only after the whole batch succeeds. Failures leave the
+        supplied preview items untouched.
         """
-        For each parent chunk in preview_texts, concurrently call generate_summary to generate a summary
-        and write it to the summary attribute of PreviewDetail.
-        In preview mode, failures raise rather than returning partial previews.
-        Moderation failures retain their original type for the HTTP error mapping.
+        from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 
-        Note: For parent-child structure, we only generate summaries for parent chunks.
-        """
-        import concurrent.futures
-
-        from flask import current_app
-
-        # Capture Flask app context for worker threads
-        flask_app = None
-        try:
-            flask_app = current_app._get_current_object()  # type: ignore
-        except RuntimeError:
-            logger.warning("No Flask application context available, summary generation may fail")
-
-        def process(preview: PreviewDetail) -> None:
-            """Generate summary for a single preview item (parent chunk)."""
-            from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
-
-            if flask_app:
-                # Ensure Flask app context in worker thread
-                with flask_app.app_context():
-                    with session_factory.create_session() as worker_session:
-                        summary, _ = ParagraphIndexProcessor.generate_summary(
-                            tenant_id=tenant_id,
-                            text=preview.content,
-                            summary_index_setting=summary_index_setting,
-                            document_language=doc_language,
-                            session=worker_session,
-                        )
-                    preview.summary = summary
-            else:
-                # Fallback: try without app context (may fail)
-                with session_factory.create_session() as worker_session:
-                    summary, _ = ParagraphIndexProcessor.generate_summary(
-                        tenant_id=tenant_id,
-                        text=preview.content,
-                        summary_index_setting=summary_index_setting,
-                        document_language=doc_language,
-                        session=worker_session,
-                    )
-                preview.summary = summary
-
-        # Generate summaries concurrently using ThreadPoolExecutor
-        # Set a reasonable timeout to prevent hanging (60 seconds per chunk, max 5 minutes total)
-        timeout_seconds = min(300, 60 * len(preview_texts))
-        errors: list[Exception] = []
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(preview_texts))) as executor:
-            futures = [executor.submit(process, preview) for preview in preview_texts]
-            # Wait for all tasks to complete with timeout
-            done, not_done = concurrent.futures.wait(futures, timeout=timeout_seconds)
-
-            # Cancel tasks that didn't complete in time
-            if not_done:
-                timeout_error_msg = (
-                    f"Summary generation timeout: {len(not_done)} chunks did not complete within {timeout_seconds}s"
-                )
-                logger.warning("%s. Cancelling remaining tasks...", timeout_error_msg)
-                # In preview mode, timeout is also an error
-                errors.append(TimeoutError(timeout_error_msg))
-                for future in not_done:
-                    future.cancel()
-                # Wait a bit for cancellation to take effect
-                concurrent.futures.wait(not_done, timeout=5)
-
-            # Collect exceptions from completed futures
-            for future in done:
-                try:
-                    future.result()  # This will raise any exception that occurred
-                except Exception as e:
-                    logger.exception("Error in summary generation future")
-                    errors.append(e)
-
-        # In preview mode (indexing-estimate), if there are any errors, fail the request
-        if errors:
-            for error in errors:
-                if isinstance(error, ModerationInvocationError):
-                    raise error
-            error_messages = [str(e) for e in errors]
-            error_summary = (
-                f"Failed to generate summaries for {len(errors)} chunk(s). "
-                f"Errors: {'; '.join(error_messages[:3])}"  # Show first 3 errors
-            )
-            if len(errors) > 3:
-                error_summary += f" (and {len(errors) - 3} more)"
-            logger.error("Summary generation failed in preview mode: %s", error_summary)
-            raise ValueError(error_summary)
-
-        return preview_texts
+        return ParagraphIndexProcessor().generate_summary_preview(
+            tenant_id, preview_texts, summary_index_setting, doc_language, session=session
+        )
