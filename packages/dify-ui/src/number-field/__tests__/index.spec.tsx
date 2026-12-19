@@ -188,12 +188,33 @@ describe('NumberField wrapper', () => {
 
   describe('Group size propagation', () => {
     it.each([
-      { size: 'sm' as const, height: 24, controlsWidth: 20, unitGap: 5, unitEnd: 7 },
-      { size: 'md' as const, height: 32, controlsWidth: 24, unitGap: 6, unitEnd: 10 },
-      { size: 'lg' as const, height: 36, controlsWidth: 24, unitGap: 8, unitEnd: 14 },
+      {
+        size: 'sm' as const,
+        height: 24,
+        controlsWidth: 20,
+        unitGap: 5,
+        unitEnd: 7,
+        inputFont: '12px',
+      },
+      {
+        size: 'md' as const,
+        height: 32,
+        controlsWidth: 24,
+        unitGap: 6,
+        unitEnd: 10,
+        inputFont: '13px',
+      },
+      {
+        size: 'lg' as const,
+        height: 36,
+        controlsWidth: 24,
+        unitGap: 8,
+        unitEnd: 14,
+        inputFont: '14px',
+      },
     ])(
       'should be $height px tall with $controlsWidth px steppers and a $unitGap px unit gap at size $size',
-      async ({ size, height, controlsWidth, unitGap, unitEnd }) => {
+      async ({ size, height, controlsWidth, unitGap, unitEnd, inputFont }) => {
         const screen = await render(
           <NumberField defaultValue={8}>
             <NumberFieldGroup size={size} data-testid="group">
@@ -218,6 +239,8 @@ describe('NumberField wrapper', () => {
           Number.parseFloat(getComputedStyle(input).paddingRight)
         expect(unit.getBoundingClientRect().left - inputTextEnd).toBe(unitGap)
         expect(Number.parseFloat(getComputedStyle(unit).paddingRight)).toBe(unitEnd)
+        expect(getComputedStyle(input).fontSize).toBe(inputFont)
+        expect(getComputedStyle(unit).fontSize).toBe('13px')
       },
     )
   })

@@ -441,6 +441,34 @@ export const stylingContractRules = {
         },
         {
           pattern:
+            '^(NumberFieldUnit|NumberFieldControls|NumberFieldIncrement|NumberFieldDecrement)$',
+          allow: ['*'],
+          deny: [
+            ...focusIndicatorOverrides,
+            ...textFieldSpacingAndTypeOverrides,
+            'w',
+            'min-w',
+            'max-w',
+            'h',
+            'min-h',
+            'max-h',
+            'size',
+            'm',
+            'mx',
+            'my',
+            'ms',
+            'me',
+            'mt',
+            'mb',
+            '[width*]',
+            '[height*]',
+            '[margin*]',
+          ],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. NumberFieldGroup sets the unit spacing, stepper width, button padding and focus indicator from its size prop.',
+        },
+        {
+          pattern:
             '^(ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,

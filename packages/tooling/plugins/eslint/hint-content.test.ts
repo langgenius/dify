@@ -509,6 +509,27 @@ it('keeps height, padding, radius and type scale on the NumberFieldGroup size pr
   ])
 })
 
+it('keeps NumberField unit, stepper column and stepper button sizing on the group size prop', () => {
+  const diagnostics = lintFixture(`
+    import { NumberFieldControls, NumberFieldDecrement, NumberFieldIncrement, NumberFieldUnit } from '@langgenius/dify-ui/number-field'
+    const examples = <>
+      <NumberFieldUnit className="text-text-secondary pe-2 text-xs" />
+      <NumberFieldControls className="hidden sm:flex w-8" />
+      <NumberFieldIncrement className="opacity-50 py-0" />
+      <NumberFieldDecrement className="focus-visible:outline-none h-3" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'pe-2',
+    'text-xs',
+    'w-8',
+    'py-0',
+    'focus-visible:outline-none',
+    'h-3',
+  ])
+})
+
 it('keeps padding, radius and type scale on the Textarea size prop while callers set its height', () => {
   const diagnostics = lintFixture(`
     import { Textarea } from '@langgenius/dify-ui/textarea'
