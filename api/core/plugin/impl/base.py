@@ -338,6 +338,7 @@ class BasePluginClient:
         params: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
         transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse] | None = None,
+        map_malformed_error_to_internal_server: bool = False,
     ) -> T:
         """Request and validate a plugin-daemon response.
 
@@ -345,13 +346,15 @@ class BasePluginClient:
 
         Preconditions: ``type_`` is the expected final payload type; when a transformer
         is supplied, the response body is a JSON object with a plugin-daemon envelope.
-        Postconditions: responses with transformers are parsed into
+        Postconditions: successful responses with transformers are parsed into
         ``PluginDaemonRawResponse`` once before mutation, then validated as the requested
         final response; extra JSON fields and the existing data-null error behavior are
         preserved. Without a transformer, legacy normalization is unchanged.
 
-        Nonzero codes expect a JSON-encoded daemon error. An invalid error message raises
-        ValueError with the original message and code.
+        Nonzero codes skip the transformer and expect a JSON-encoded daemon error. By default,
+        an invalid error message raises ValueError with the original message and code. Public
+        provider-list callers set map_malformed_error_to_internal_server to keep those diagnostics
+        out of the response and retain them on the chained exception instead.
         """
         try:
             response = self._request(method, path, headers, data, params, files)
@@ -371,8 +374,9 @@ class BasePluginClient:
             json_response = response.json()
             if transformer is not None:
                 parsed_response = PluginDaemonRawResponse.model_validate(json_response)
-                transformed_response = transformer(parsed_response)
-                json_response = transformed_response.model_dump(mode="json")
+                if parsed_response.code == 0:
+                    transformed_response = transformer(parsed_response)
+                    json_response = transformed_response.model_dump(mode="json")
             json_response = _normalize_plugin_daemon_response_for_type(json_response, type_)
             # https://stackoverflow.com/questions/59634937/variable-foo-class-is-not-valid-as-type-but-why
             rep = PluginDaemonBasicResponse[type_].model_validate(json_response)  # type: ignore
@@ -387,7 +391,11 @@ class BasePluginClient:
         if rep.code != 0:
             try:
                 error = PluginDaemonError.model_validate_json(rep.message)
-            except Exception as e:
+            except ValidationError as e:
+                if map_malformed_error_to_internal_server:
+                    diagnostic = PluginDaemonInnerError(rep.code, rep.message)
+                    diagnostic.__cause__ = e
+                    raise PluginDaemonInternalServerError(description="Internal Server Error") from diagnostic
                 raise ValueError(f"{rep.message}, code: {rep.code}") from e
 
             self._handle_plugin_daemon_error(error.error_type, error.message)
