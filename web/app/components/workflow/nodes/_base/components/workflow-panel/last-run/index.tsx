@@ -46,7 +46,7 @@ const LastRun = ({
   isNativeAgent,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
-  nodeInfo: _nodeInfo,
+  nodeInfo,
   runningStatus: oneStepRunRunningStatus,
   onSingleRunClicked,
   singleRunDisabledReason,
@@ -155,6 +155,20 @@ const LastRun = ({
   const noLastRun = displayedLastRun === null && !expectedExecutionId
   const runResult = (canRunLastRun ? displayedLastRun : singleRunResult) || displayedLastRun || {}
   const lastRunNode = runResult as Partial<NodeTracing>
+  const singleRunDetails =
+    isRunAfterSingleRun && nodeInfo?.node_id === nodeId && nodeInfo.details?.length
+      ? nodeInfo
+      : undefined
+  const resultNodeInfo = singleRunDetails
+    ? {
+        ...(runResult as NodeTracing),
+        details: singleRunDetails.details,
+        execution_metadata: {
+          ...(runResult as NodeTracing).execution_metadata,
+          ...singleRunDetails.execution_metadata,
+        },
+      }
+    : (runResult as NodeTracing)
   const externalInvocationId = getExternalAgentInvocationId(lastRunNode)
   const executionTokens = lastRunNode.execution_metadata?.total_tokens
   const externalAgentCaptureSource =
@@ -237,7 +251,7 @@ const LastRun = ({
         created_by={
           (runResult as any)?.created_by_account?.created_by || otherResultPanelProps?.created_by
         }
-        nodeInfo={runResult as NodeTracing}
+        nodeInfo={resultNodeInfo}
         showSteps={false}
         externalTrace={externalTrace}
         externalInvocationId={externalInvocationId}
