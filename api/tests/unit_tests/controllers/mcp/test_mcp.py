@@ -203,7 +203,10 @@ class TestMCPAppApi:
 
         assert isinstance(response, Response)
         assert response.status_code == 200
-        assert response.get_json()["result"]["protocolVersion"] == "2024-11-05"
+        response_payload = module.MCPJSONRPCResponse.model_validate(response.get_json()).root
+        assert isinstance(response_payload, module.mcp_types.JSONRPCResponse)
+        initialize_result = module.mcp_types.InitializeResult.model_validate(response_payload.result)
+        assert initialize_result.protocolVersion == "2024-11-05"
 
     def test_notification_initialized(self) -> None:
         fake_payload(
@@ -260,9 +263,10 @@ class TestMCPAppApi:
 
         server = _server("inactive")
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
+        db.session.add_all([server, app])
+        db.session.commit()
 
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
 
