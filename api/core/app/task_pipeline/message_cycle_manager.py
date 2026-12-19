@@ -1,6 +1,7 @@
 import hashlib
 import logging
 from threading import Thread, Timer
+from typing import TypedDict
 
 from flask import Flask, current_app
 from sqlalchemy import select
@@ -41,6 +42,13 @@ from repositories.entities.web_execution import EndUserBusyError
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)
+
+
+class ConversationNameWorkerKwargs(TypedDict):
+    flask_app: Flask
+    conversation_id: str
+    query: str
+    message_id: str | None
 
 
 class MessageCycleManager:
@@ -94,15 +102,16 @@ class MessageCycleManager:
         if auto_generate_conversation_name and is_first_message:
             # start generate thread
             # time.sleep not block other logic
+            worker_kwargs: ConversationNameWorkerKwargs = {
+                "flask_app": current_app._get_current_object(),  # type: ignore
+                "conversation_id": conversation_id,
+                "query": query,
+                "message_id": message_id,
+            }
             thread = Timer(
                 1,
                 self._generate_conversation_name_worker,
-                kwargs={
-                    "flask_app": current_app._get_current_object(),  # type: ignore
-                    "conversation_id": conversation_id,
-                    "query": query,
-                    "message_id": message_id,
-                },
+                kwargs=dict(worker_kwargs),
             )
             thread.daemon = True
             thread.start()

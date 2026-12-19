@@ -11,17 +11,25 @@ from flask import Flask, current_app
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.app_config.entities import AppAdditionalFeatures
+from core.app.app_config.entities import (
+    AppAdditionalFeatures,
+    EasyUIBasedAppConfig,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfigEntity,
+    PromptTemplateEntity,
+)
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueRetrieverResourcesEvent
 from core.app.entities.task_entities import MessageStreamResponse, StreamEvent, TaskStateMetadata, WorkflowTaskState
 from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
-from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
+from core.app.task_pipeline.message_cycle_manager import ConversationNameWorkerKwargs, MessageCycleManager
 from graphon.file import FileTransferMethod, FileType
 from models.account import Account
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
-from models.model import App, Conversation, MessageAnnotation, MessageFile
+from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile
 from services.knowledge.entities.citation import RetrievalSourceMetadata
+from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_app, make_conversation
 
 
@@ -62,6 +70,57 @@ def _conversation(*, conversation_id: str = "conv-1", app_id: str = "app-id") ->
         status="normal",
         from_source=ConversationFromSource.API,
         inputs={},
+    )
+
+
+def _easy_ui_app_config(app_mode: AppMode) -> EasyUIBasedAppConfig:
+    """Create a valid minimal configuration for the naming entity tests."""
+    return EasyUIBasedAppConfig(
+        tenant_id="tenant-1",
+        app_id="app-id",
+        app_mode=app_mode,
+        app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+        app_model_config_id="model-config-id",
+        app_model_config_dict={},
+        model=ModelConfigEntity(provider="test-provider", model="test-model", mode="chat"),
+        prompt_template=PromptTemplateEntity(
+            prompt_type=PromptTemplateEntity.PromptType.SIMPLE,
+            simple_prompt_template="Hello",
+        ),
+        additional_features=AppAdditionalFeatures(),
+        variables=[],
+    )
+
+
+def _chat_entity(*, auto_generate_conversation_name: bool) -> ChatAppGenerateEntity:
+    """Build a chat entity with the fields used by conversation naming."""
+    return ChatAppGenerateEntity(
+        task_id="task-id",
+        app_config=_easy_ui_app_config(AppMode.CHAT),
+        model_conf=make_model_config(provider="test-provider", model="test-model", mode="chat"),
+        inputs={},
+        query="hello",
+        files=[],
+        user_id="user-id",
+        stream=False,
+        invoke_from=InvokeFrom.WEB_APP,
+        is_new_conversation=True,
+        extras={"auto_generate_conversation_name": auto_generate_conversation_name},
+    )
+
+
+def _completion_entity() -> CompletionAppGenerateEntity:
+    """Build a completion entity to exercise the completion-type guard."""
+    return CompletionAppGenerateEntity(
+        task_id="task-id",
+        app_config=_easy_ui_app_config(AppMode.COMPLETION),
+        model_conf=make_model_config(provider="test-provider", model="test-model", mode="completion"),
+        inputs={},
+        query="hello",
+        files=[],
+        user_id="user-id",
+        stream=False,
+        invoke_from=InvokeFrom.WEB_APP,
     )
 
 
@@ -281,17 +340,12 @@ class TestMessageCycleManagerOptimization:
     ) -> None:
         """Return None when completion entities are used for conversation naming.
 
-        Args: message_cycle_manager with DummyCompletion injected as CompletionAppGenerateEntity.
+        Args: message_cycle_manager with a CompletionAppGenerateEntity.
         Returns: None, indicating no name generation for completion apps.
         Side effects: None expected.
         """
-
-        class DummyCompletion:
-            pass
-
-        with patch("core.app.task_pipeline.message_cycle_manager.CompletionAppGenerateEntity", DummyCompletion):
-            message_cycle_manager._application_generate_entity = DummyCompletion()  # pyrefly: ignore[bad-assignment]
-            result = message_cycle_manager.generate_conversation_name(conversation_id="c1", query="hi")
+        message_cycle_manager._application_generate_entity = _completion_entity()
+        result = message_cycle_manager.generate_conversation_name(conversation_id="c1", query="hi")
 
         assert result is None
 
@@ -299,9 +353,9 @@ class TestMessageCycleManagerOptimization:
         self, message_cycle_manager: MessageCycleManager
     ) -> None:
         """Spawn background generation thread for the first chat message."""
-        message_cycle_manager._application_generate_entity.is_new_conversation = True  # pyrefly: ignore[missing-attribute]
-        message_cycle_manager._application_generate_entity.extras = {"auto_generate_conversation_name": True}
-        flask_app = object()
+        application_generate_entity = _chat_entity(auto_generate_conversation_name=True)
+        message_cycle_manager._application_generate_entity = application_generate_entity
+        flask_app = Flask(__name__)
 
         class DummyTimer:
             def __init__(
@@ -309,12 +363,12 @@ class TestMessageCycleManagerOptimization:
                 interval: int,
                 function: object,
                 args: list[object] | None = None,
-                kwargs: dict[str, object] | None = None,
+                kwargs: ConversationNameWorkerKwargs | None = None,
             ) -> None:
                 self.interval = interval
                 self.function = function
                 self.args = args or []
-                self.kwargs = kwargs or {}
+                self.kwargs = kwargs
                 self.daemon = False
                 self.started = False
 
@@ -337,24 +391,25 @@ class TestMessageCycleManagerOptimization:
         assert thread.function == message_cycle_manager._generate_conversation_name_worker
         assert thread.started is True
         assert thread.daemon is True
+        assert thread.kwargs is not None
         assert thread.kwargs["flask_app"] is flask_app
         assert thread.kwargs["conversation_id"] == "conv-1"
         assert thread.kwargs["query"] == "hello"
         assert thread.kwargs["message_id"] == "message-1"
-        assert message_cycle_manager._application_generate_entity.is_new_conversation is False  # pyrefly: ignore[missing-attribute]
+        assert application_generate_entity.is_new_conversation is False
 
     def test_generate_conversation_name_skips_thread_when_auto_generate_disabled(
         self, message_cycle_manager: MessageCycleManager
     ) -> None:
         """Skip thread creation when auto naming is disabled but still mark conversation as not new."""
-        message_cycle_manager._application_generate_entity.is_new_conversation = True  # pyrefly: ignore[missing-attribute]
-        message_cycle_manager._application_generate_entity.extras = {"auto_generate_conversation_name": False}
+        application_generate_entity = _chat_entity(auto_generate_conversation_name=False)
+        message_cycle_manager._application_generate_entity = application_generate_entity
 
         with patch("core.app.task_pipeline.message_cycle_manager.Timer") as mock_timer:
             result = message_cycle_manager.generate_conversation_name(conversation_id="conv-2", query="hello")
 
         assert result is None
-        assert message_cycle_manager._application_generate_entity.is_new_conversation is False  # pyrefly: ignore[missing-attribute]
+        assert application_generate_entity.is_new_conversation is False
         mock_timer.assert_not_called()
 
     def test_generate_conversation_name_worker_returns_when_conversation_missing(
