@@ -14,6 +14,7 @@ class DatasetAdmissionPolicy:
     billing_resources: tuple[str, ...] = ()
     require_paid_segments: bool = False
     require_edit_permission: bool = False
+    allow_scoped_list: bool = False
 
 
 class DatasetAdmissionIdentityError(Exception):
@@ -89,6 +90,14 @@ class DatasetAdmissionService:
         remote_ip: str | None,
         policy: DatasetAdmissionPolicy,
     ) -> RequestContext:
+        """Admit a validated token identity using its current workspace bindings.
+
+        Only an opted-in collection read may admit a restricted legacy key without
+        a dataset ID. Its returned context carries the complete legacy subset so
+        downstream queries cannot widen access. KnowledgeFS-only keys stay denied;
+        resource-token scopes and unrestricted workspace keys keep their semantics.
+        Revoked identities and unauthorized scopes fail before limits are checked.
+        """
         if not workspace_id:
             raise DatasetAdmissionIdentityError("Tenant id is required for this token.")
         if resource_dataset_ids is not None:
@@ -101,8 +110,11 @@ class DatasetAdmissionService:
             key_scope = self._keys.get_active_scope(workspace_id, api_key_id)
             if key_scope is None:
                 raise DatasetAdmissionIdentityError("The API key no longer exists.")
-            if key_scope.restricted and (dataset_id is None or dataset_id not in key_scope.dataset_ids):
-                raise DatasetAdmissionScopeError("The API key is not authorized to access this knowledge base.")
+            if key_scope.restricted:
+                if dataset_id is None and policy.allow_scoped_list and key_scope.dataset_ids:
+                    resource_dataset_ids = key_scope.dataset_ids
+                elif dataset_id is None or dataset_id not in key_scope.dataset_ids:
+                    raise DatasetAdmissionScopeError("The API key is not authorized to access this knowledge base.")
         if dataset_id is not None:
             enabled = self._datasets.get_api_enabled(DatasetRef(workspace_id, dataset_id))
             if enabled is None:
