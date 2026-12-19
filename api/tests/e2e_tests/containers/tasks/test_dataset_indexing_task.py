@@ -419,7 +419,7 @@ class TestDatasetIndexingTaskIntegration:
         self._assert_documents_parsing(db_session_with_containers, document_ids)
 
     def test_document_paused_error_handling(self, db_session_with_containers: Session, patched_external_dependencies):
-        """Handle DocumentIsPausedError and keep persisted state consistent."""
+        """Attempt every document despite pause errors and keep persisted state consistent."""
         # Arrange
         dataset, documents = self._create_test_dataset_and_documents(db_session_with_containers, document_count=2)
         document_ids = [doc.id for doc in documents]
@@ -429,7 +429,9 @@ class TestDatasetIndexingTaskIntegration:
         _document_indexing(dataset.id, document_ids)
 
         # Assert
-        patched_external_dependencies["indexing_runner_instance"].run.assert_called_once()
+        calls = patched_external_dependencies["indexing_runner_instance"].run.call_args_list
+        attempted_ids = sorted([ref.document_id for ref in call.args[0]] for call in calls)
+        assert attempted_ids == sorted([document_id] for document_id in document_ids)
         self._assert_documents_parsing(db_session_with_containers, document_ids)
 
     def test_dataset_not_found_error_handling(self, patched_external_dependencies):

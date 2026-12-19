@@ -18,6 +18,7 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from enums import DeploymentEdition
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
+from repositories.knowledge.document_repository import require_indexing_document
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError, KnowledgeIndexingLockBusyError
@@ -451,6 +452,51 @@ def test_runner_failure_does_not_publish_summaries(
     _document_indexing(dataset_id, document_ids[:1])
 
     summary.assert_not_called()
+
+
+def test_pausing_one_document_preserves_sibling_indexing_and_summaries(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tenant_id: str,
+    dataset_id: str,
+) -> None:
+    """Given a paused middle document, the batch completes and queues summaries for both siblings only."""
+    first, paused, last = (str(uuid4()) for _ in range(3))
+    document_ids = [first, paused, last]
+    _persist_rows(
+        sqlite_session,
+        tenant_id=tenant_id,
+        dataset_id=dataset_id,
+        document_ids=document_ids,
+        summary_enabled=True,
+        need_summary=True,
+    )
+    sqlite_session.get_one(Document, paused).is_paused = True
+    sqlite_session.commit()
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+
+    def complete(refs: list[DocumentRef]) -> None:
+        """Complete each available document, letting the repository reject a paused one."""
+        with Session(sqlite_session.get_bind()) as writer, writer.begin():
+            for ref in refs:
+                require_indexing_document(writer, ref).indexing_status = IndexingStatus.COMPLETED
+
+    queued_ids: list[str] = []
+
+    def record_summary(_dataset_id: str, document_id: str, _options: None) -> None:
+        """Record each eligible summary without contacting a broker."""
+        queued_ids.append(document_id)
+
+    runner = _DocumentIndexingRunner(complete)
+    monkeypatch.setattr(task_module, "build_document_indexing_service", lambda **_kwargs: runner)
+    monkeypatch.setattr(task_module.generate_summary_index_task, "delay", record_summary)
+
+    _document_indexing(dataset_id, document_ids)
+
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(Document, last).indexing_status == IndexingStatus.COMPLETED
+    assert sqlite_session.get_one(Document, paused).is_paused
+    assert sorted(queued_ids) == sorted([first, last])
 
 
 def test_completed_eligible_document_publishes_summary(

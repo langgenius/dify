@@ -63,12 +63,10 @@ def document_indexing_task(dataset_id: str, document_ids: list):
 
 
 def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
-    """
-    Process document for tasks
-    :param dataset_id:
-    :param document_ids:
+    """Index active members of a dataset batch and queue summaries for eligible completions.
 
-    Usage: _document_indexing(dataset_id, document_ids)
+    A pause applies only to its document. Lock, lease and Redis failures still
+    propagate for retry; other execution errors stop the batch before summary dispatch.
     """
     start_at = time.perf_counter()
 
@@ -177,18 +175,18 @@ def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
                 if document_id not in pending:
                     continue
                 ref, status = pending[document_id]
-                if status == IndexingStatus.INDEXING:
-                    indexing_service.run_in_indexing_status(ref)
-                elif status == IndexingStatus.SPLITTING:
-                    indexing_service.run_in_splitting_status(ref)
-                else:
-                    indexing_service.run([ref])
+                try:
+                    if status == IndexingStatus.INDEXING:
+                        indexing_service.run_in_indexing_status(ref)
+                    elif status == IndexingStatus.SPLITTING:
+                        indexing_service.run_in_splitting_status(ref)
+                    else:
+                        indexing_service.run([ref])
+                except DocumentIsPausedError:
+                    logger.info("Document %s in dataset %s paused during indexing", document_id, dataset_id)
 
         end_at = time.perf_counter()
         logger.info(click.style(f"Processed dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
-    except DocumentIsPausedError as ex:
-        logger.info(click.style(str(ex), fg="yellow"))
-        has_error = True
     except (KnowledgeIndexingLockBusyError, KnowledgeIndexingLeaseLostError, RedisError):
         raise
     except Exception:
