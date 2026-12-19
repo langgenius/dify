@@ -49,7 +49,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
           {t(($) => $['mcp.modal.noHeaders'], { ns: 'tools' })}
         </div>
         {!readonly && (
-          <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
+          <Button variant="secondary" size="sm" onClick={handleAddItem} className="w-full">
             <span aria-hidden="true" className="i-ri-add-line size-4" />
             {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
           </Button>
@@ -118,7 +118,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
         ))}
       </div>
       {!readonly && (
-        <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
+        <Button variant="secondary" size="sm" onClick={handleAddItem} className="w-full">
           <span aria-hidden="true" className="i-ri-add-line size-4" />
           {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
         </Button>

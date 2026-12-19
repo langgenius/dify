@@ -71,6 +71,8 @@ def test_rbac_disabled_fallback_grants_every_dataset_point_knowledge_fs_consults
     assert product_permissions_from_rbac_keys(permissions["control-1"]) == frozenset(KnowledgeFSProductPermission)
 
 
+# spec: knowledge-spaces/actions-granted-by-each-role
+# spec: knowledge-spaces/role-based-access-control-removes-the-edit-permission
 def test_dataset_permission_keys_translate_to_capabilities() -> None:
     # dataset_edit covers both settings/content edits and document writes, like the legacy console.
     assert product_permissions_from_rbac_keys(["dataset_edit"]) == frozenset(
@@ -91,6 +93,7 @@ def test_legacy_knowledge_space_keys_are_still_accepted_during_the_transition() 
     )
 
 
+# spec: knowledge-spaces/permission-service-is-unreachable
 def test_rbac_transport_failure_filters_every_control_space() -> None:
     port = DifyKnowledgeFSProductRBACPort()
     with patch.object(rbac_service.RBACService.KnowledgeFSPermissions, "batch_get", side_effect=RuntimeError("down")):

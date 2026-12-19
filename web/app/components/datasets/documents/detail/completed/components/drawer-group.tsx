@@ -18,6 +18,7 @@ type DrawerGroupProps = {
     isEditMode?: boolean
   }
   onCloseSegmentDetail: () => void
+  onSegmentDetailOpenChangeComplete: (open: boolean) => void
   onUpdateSegment: (
     segmentId: string,
     question: string,
@@ -37,6 +38,8 @@ type DrawerGroupProps = {
   }
   currChunkId: string
   onCloseChildSegmentDetail: () => void
+  onChildSegmentDetailOpenChangeComplete: (open: boolean) => void
+  onNewChunkOpenChangeComplete: (open: boolean) => void
   onUpdateChildChunk: (segmentId: string, childChunkId: string, content: string) => Promise<void>
   showNewChildSegmentModal: boolean
   onCloseNewChildChunkModal: () => void
@@ -49,6 +52,7 @@ type DrawerGroupProps = {
 export function DrawerGroup({
   currSegment,
   onCloseSegmentDetail,
+  onSegmentDetailOpenChangeComplete,
   onUpdateSegment,
   showNewSegmentModal,
   onCloseNewSegmentModal,
@@ -57,6 +61,8 @@ export function DrawerGroup({
   currChildChunk,
   currChunkId,
   onCloseChildSegmentDetail,
+  onChildSegmentDetailOpenChangeComplete,
+  onNewChunkOpenChangeComplete,
   onUpdateChildChunk,
   showNewChildSegmentModal,
   onCloseNewChildChunkModal,
@@ -71,6 +77,7 @@ export function DrawerGroup({
         open={currSegment.showModal}
         fullScreen={fullScreen}
         onClose={onCloseSegmentDetail}
+        onOpenChangeComplete={onSegmentDetailOpenChangeComplete}
       >
         <SegmentDetail
           key={currSegment.segInfo?.id}
@@ -86,6 +93,7 @@ export function DrawerGroup({
         open={showNewSegmentModal}
         fullScreen={fullScreen}
         onClose={onCloseNewSegmentModal}
+        onOpenChangeComplete={onNewChunkOpenChangeComplete}
         modal
       >
         <NewSegment
@@ -100,6 +108,7 @@ export function DrawerGroup({
         open={currChildChunk.showModal}
         fullScreen={fullScreen}
         onClose={onCloseChildSegmentDetail}
+        onOpenChangeComplete={onChildSegmentDetailOpenChangeComplete}
       >
         <ChildSegmentDetail
           key={currChildChunk.childChunkInfo?.id}
@@ -115,6 +124,7 @@ export function DrawerGroup({
         open={showNewChildSegmentModal}
         fullScreen={fullScreen}
         onClose={onCloseNewChildChunkModal}
+        onOpenChangeComplete={onNewChunkOpenChangeComplete}
         modal
       >
         <NewChildSegment

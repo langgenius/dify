@@ -103,6 +103,7 @@ describe('KnowledgeSpaceShell', () => {
     await waitFor(() => expect(document.title).toBe('Refund policy.pdf - Dify'))
   })
 
+  // spec: knowledge-spaces/sections-of-the-workspace
   it('renders the header, breadcrumb, and route navigation once the space loads', async () => {
     renderShell()
 
@@ -152,6 +153,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(current).toEqual([within(navigation).getByRole('link', { name: linkName })])
   })
 
+  // spec: knowledge-spaces/member-not-allowed-to-configure-access
   it('does not report API access status when the user cannot inspect its configuration', async () => {
     service.getSpace.mockResolvedValue(space({ permission_keys: [] }))
 
@@ -173,6 +175,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(await screen.findByText(`knowledgeSpace.apiAccess${status}`)).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/member-allowed-to-configure-access
   it('opens the KnowledgeFS API access dialog with the loaded status', async () => {
     const user = userEvent.setup()
     renderShell()
@@ -189,6 +192,7 @@ describe('KnowledgeSpaceShell', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  // spec: knowledge-spaces/collapsing-the-side-navigation
   it('lets users collapse and restore the knowledge detail sidebar', async () => {
     const user = userEvent.setup()
     renderShell()
@@ -201,6 +205,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(screen.getByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/opening-a-knowledge-base-right-after-creation
   it('waits for a provisioning space before mounting data-plane children', async () => {
     service.getSpace
       .mockResolvedValueOnce(space({ state: 'provisioning' }))
@@ -230,6 +235,7 @@ describe('KnowledgeSpaceShell', () => {
     },
   )
 
+  // spec: knowledge-spaces/temporary-load-failure
   it('offers a retry after transient loading errors are exhausted', async () => {
     const user = userEvent.setup()
     service.getSpace.mockRejectedValue(new Error('temporary failure'))

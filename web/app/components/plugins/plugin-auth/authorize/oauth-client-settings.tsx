@@ -1,3 +1,8 @@
+import type {
+  DialogActions,
+  DialogChangeEventDetails,
+  DialogProps,
+} from '@langgenius/dify-ui/dialog'
 import type { PluginPayload } from '../types'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -5,6 +10,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -24,10 +30,8 @@ import {
   useSetPluginOAuthCustomClientHook,
 } from '../hooks/use-credential'
 
-type OAuthClientSettingsProps = {
+type OAuthClientSettingsProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   pluginPayload: PluginPayload
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
   onClose?: () => void
   editValues?: Record<string, unknown>
   disabled?: boolean
@@ -59,9 +63,10 @@ const OAuthClientSettings = ({
     doingActionRef.current = value
     setDoingAction(value)
   }, [])
+  const actionsRef = useRef<DialogActions>(null)
   const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      onOpenChange?.(nextOpen)
+    (nextOpen: boolean, details: DialogChangeEventDetails) => {
+      onOpenChange?.(nextOpen, details)
       if (!nextOpen) onClose?.()
     },
     [onClose, onOpenChange],
@@ -95,22 +100,13 @@ const OAuthClientSettings = ({
       onClientTypeChange?.(__oauth_client__ === 'default' ? 'default' : 'custom')
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
 
-      onOpenChange?.(false)
-      onClose?.()
+      actionsRef.current?.close()
       onUpdate?.()
       return true
     } finally {
       handleSetDoingAction(false)
     }
-  }, [
-    onClose,
-    onOpenChange,
-    onUpdate,
-    onClientTypeChange,
-    setPluginOAuthCustomClient,
-    t,
-    handleSetDoingAction,
-  ])
+  }, [onUpdate, onClientTypeChange, setPluginOAuthCustomClient, t, handleSetDoingAction])
 
   const handleConfirmAndAuthorize = useCallback(async () => {
     try {
@@ -133,8 +129,7 @@ const OAuthClientSettings = ({
         schemas.some((schema) => schema.name === '__oauth_client__') ? 'default' : undefined,
       )
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      onOpenChange?.(false)
-      onClose?.()
+      actionsRef.current?.close()
       onUpdate?.()
     } finally {
       handleSetDoingAction(false)
@@ -146,8 +141,6 @@ const OAuthClientSettings = ({
     deletePluginOAuthCustomClient,
     t,
     handleSetDoingAction,
-    onClose,
-    onOpenChange,
   ])
   const form = useForm({
     defaultValues: editValues || defaultValues,
@@ -185,7 +178,12 @@ const OAuthClientSettings = ({
   )
 
   return (
-    <Dialog open={open} disablePointerDismissal onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={handleOpenChange}
+    >
       <DialogContent backdropProps={{ forceRender: true }}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}</DialogTitle>
@@ -218,9 +216,9 @@ const OAuthClientSettings = ({
               {t(($) => $['operation.remove'], { ns: 'common' })}
             </Button>
           )}
-          <Button variant="secondary" onClick={() => handleOpenChange(false)} disabled={isDisabled}>
+          <DialogClose disabled={isDisabled} render={<Button variant="secondary" />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
           <div className="mx-1 h-4 w-px bg-divider-regular"></div>
           <Button onClick={handleConfirm} disabled={isDisabled}>
             {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}

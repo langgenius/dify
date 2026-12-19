@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "説明の入力が必要",
   "auth.appUser.enterDescription": "接続の説明を入力してください。",
   "auth.appUser.oauth": "OAuth で認証",
-  "auth.appUser.oauthClientDescription": "エンドユーザーの認可には専用のクライアントを使用します。",
   "auth.appUser.oauthDescription": "アプリユーザーが自分のアカウントを接続します。",
   "auth.appUser.selectMethod": "認証方法を少なくとも 1 つ選択してください。",
   "auth.appUser.setupClient": "OAuth クライアントを設定してください。",

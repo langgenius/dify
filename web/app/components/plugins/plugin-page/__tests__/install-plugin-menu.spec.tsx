@@ -3,6 +3,7 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import InstallPluginMenu from '../install-plugin-menu'
 
 const { upload } = vi.hoisted(() => ({ upload: vi.fn() }))
@@ -28,10 +29,19 @@ const renderMenu = (
   systemFeatures: ConsoleQueryTestOptions['systemFeatures'] = { enable_marketplace: true },
 ) => {
   const onSwitchToMarketplaceTab = vi.fn()
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   return {
     ...renderWithConsoleQuery(
-      <InstallPluginMenu onSwitchToMarketplaceTab={onSwitchToMarketplaceTab} {...props} />,
-      { systemFeatures },
+      <UrlProvider>
+        <InstallPluginMenu onSwitchToMarketplaceTab={onSwitchToMarketplaceTab} {...props} />
+      </UrlProvider>,
+      {
+        systemFeatures,
+        features: {
+          plugin_github_install_enabled: true,
+          plugin_local_package_install_enabled: true,
+        },
+      },
     ),
     onSwitchToMarketplaceTab,
   }

@@ -1,3 +1,4 @@
+import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -12,15 +13,14 @@ import {
 type DrawerSide = 'right' | 'left' | 'bottom' | 'top'
 type DrawerSwipeDirection = 'right' | 'left' | 'down' | 'up'
 
-type CompletedDrawerProps = {
-  open: boolean
-  onClose: () => void
-  side?: DrawerSide
-  panelClassName?: string
-  panelContentClassName?: string
-  modal?: boolean
-  children: ReactNode
-}
+export type CompletedDrawerProps = Required<Pick<DrawerProps, 'open'>> &
+  Pick<DrawerProps, 'modal' | 'onOpenChangeComplete'> & {
+    onClose: () => void
+    side?: DrawerSide
+    panelClassName?: string
+    panelContentClassName?: string
+    children: ReactNode
+  }
 
 const SIDE_TO_SWIPE_DIRECTION: Record<DrawerSide, DrawerSwipeDirection> = {
   right: 'right',
@@ -40,24 +40,24 @@ const DRAWER_POPUP_CLASS_NAME = [
 export function CompletedDrawer({
   open,
   onClose,
+  onOpenChangeComplete,
   side = 'right',
   children,
   panelClassName,
   panelContentClassName,
   modal = false,
 }: CompletedDrawerProps) {
-  if (!open) return null
-
   return (
     <Drawer
       open={open}
       modal={modal}
       swipeDirection={SIDE_TO_SWIPE_DIRECTION[side]}
-      disablePointerDismissal
+      disablePointerDismissal={!modal}
       onOpenChange={(nextOpen) => !nextOpen && onClose()}
+      onOpenChangeComplete={onOpenChangeComplete}
     >
       <DrawerPortal>
-        {modal && <DrawerBackdrop onClick={onClose} />}
+        {modal && <DrawerBackdrop />}
         <DrawerViewport className="pointer-events-none">
           <DrawerPopup
             aria-modal={modal ? 'true' : 'false'}

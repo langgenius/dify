@@ -10,6 +10,7 @@ import {
   DrawerContent,
   DrawerPopup,
   DrawerPortal,
+  DrawerTitle,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -127,9 +128,9 @@ export const EventDetailDrawer = (props: EventDetailDrawerProps) => {
                     packageName={providerInfo.name.split('/').pop() || ''}
                   />
                 </div>
-                <div className="mt-1 system-md-semibold text-text-primary">
+                <DrawerTitle className="mt-1 system-md-semibold text-text-primary">
                   {eventInfo?.identity?.label[language]}
-                </div>
+                </DrawerTitle>
                 <Description
                   className="mt-3 mb-2 h-auto"
                   text={eventInfo.description[language]!}

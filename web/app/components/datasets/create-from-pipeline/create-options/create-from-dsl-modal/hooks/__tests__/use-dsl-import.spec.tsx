@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { httpErrorFromResponse } from '@/service/http-error'
+import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
+import { createDeferred } from '@/test/deferred'
 import { CreateFromDSLModalTab, useDSLImport } from '../use-dsl-import'
 
 const mockPush = vi.fn()
@@ -14,12 +15,20 @@ vi.mock('@/next/navigation', () => ({
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
+const getDraft = vi.fn()
+const saveDraft = vi.fn()
 
+// boundary: keep the import and authorization reset real while controlling the console requests.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': (input) => getDraft(input),
+      'rag.pipelines.byPipelineId.workflows.draft.post': (input) => saveDraft(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipelines.imports.post': (input) => mockImportDSL(input),
       'rag.pipelines.imports.byImportId.confirm.post': (input) => mockImportDSLConfirm(input),
@@ -95,6 +104,8 @@ describe('useDSLImport', () => {
     vi.clearAllMocks()
     mockImportDSL.mockReset()
     mockImportDSLConfirm.mockReset()
+    getDraft.mockReset().mockResolvedValue({ graph: { nodes: [], edges: [] }, hash: 'initial' })
+    saveDraft.mockReset()
     mockPush.mockReset()
     toastMocks.record.mockReset()
     mockHandleCheckPluginDependencies.mockReset()
@@ -147,10 +158,25 @@ describe('useDSLImport', () => {
   })
 
   describe('handleCreateApp with URL mode', () => {
-    it('should handle successful import with COMPLETED status', async () => {
+    // spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
+    it('resets imported App user tools before opening the created pipeline', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(createImportDSLResponse({ status: 'completed' }))
       mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
+      const saved = createDeferred<{ hash: string; updated_at: number }>()
+      getDraft.mockResolvedValueOnce({
+        graph: {
+          nodes: [
+            {
+              id: 'tool',
+              data: { type: 'tool', credential_source: 'end_user', test_credential_id: 'test-key' },
+            },
+          ],
+          edges: [],
+        },
+        hash: 'initial',
+      })
+      saveDraft.mockReturnValueOnce(saved.promise)
 
       const onSuccess = vi.fn()
       const onClose = vi.fn()
@@ -171,6 +197,20 @@ describe('useDSLImport', () => {
         vi.advanceTimersByTime(400)
       })
 
+      await waitFor(() =>
+        expect(saveDraft).toHaveBeenCalledExactlyOnceWith({
+          params: { pipeline_id: 'pipeline-456' },
+          body: expect.objectContaining({
+            graph: {
+              nodes: [{ id: 'tool', data: { type: 'tool', credential_source: 'workspace' } }],
+              edges: [],
+            },
+            hash: 'initial',
+          }),
+        }),
+      )
+      expect(mockPush).not.toHaveBeenCalled()
+      await act(async () => saved.resolve({ hash: 'saved', updated_at: 1 }))
       await waitFor(() => {
         expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
           body: { mode: 'yaml-url', yaml_url: 'https://example.com/test.pipeline' },
@@ -225,6 +265,9 @@ describe('useDSLImport', () => {
           }),
         )
       })
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'))
+      expect(getDraft).toHaveBeenCalledExactlyOnceWith({ params: { pipeline_id: 'pipeline-456' } })
+      expect(saveDraft).not.toHaveBeenCalled()
 
       vi.useRealTimers()
     })
@@ -399,9 +442,9 @@ describe('useDSLImport', () => {
         vi.advanceTimersByTime(400)
       })
 
-      await waitFor(() => {
-        expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
-      })
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'))
+      expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
+      expect(getDraft).not.toHaveBeenCalled()
 
       vi.useRealTimers()
     })
@@ -508,7 +551,7 @@ describe('useDSLImport', () => {
   })
 
   describe('onDSLConfirm', () => {
-    it('should call importDSLConfirm and handle success', async () => {
+    it('opens a confirmed import even if the draft reload fails', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
 
       // First, trigger pending status to get importId
@@ -524,6 +567,12 @@ describe('useDSLImport', () => {
         pipeline_id: 'pipeline-456',
         dataset_id: 'dataset-789',
       })
+      getDraft.mockRejectedValueOnce(
+        createHttpError(
+          { status: 500, statusText: '', headers: new Headers() },
+          { message: 'Draft unavailable' },
+        ),
+      )
 
       mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
 
@@ -551,14 +600,19 @@ describe('useDSLImport', () => {
       })
 
       expect(result.current.showConfirmModal).toBe(true)
+      expect(getDraft).not.toHaveBeenCalled()
 
       // Call onDSLConfirm
       await act(async () => {
-        result.current.onDSLConfirm()
+        await result.current.onDSLConfirm()
       })
 
       await waitFor(() => {
         expect(mockImportDSLConfirm).toHaveBeenCalledWith({ params: { import_id: 'import-123' } })
+        expect(getDraft).toHaveBeenCalledExactlyOnceWith({
+          params: { pipeline_id: 'pipeline-456' },
+        })
+        expect(toastMocks.api.error).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
         expect(onSuccess).toHaveBeenCalledOnce()
         expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
           'pipeline-456',

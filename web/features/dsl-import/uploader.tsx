@@ -110,7 +110,7 @@ export function Uploader({
                   render={
                     <Button
                       variant="ghost-accent"
-                      size="small"
+                      size="sm"
                       className="ms-1 h-6 px-1 text-sm font-normal hover:bg-transparent hover:not-data-disabled:underline"
                     />
                   }
@@ -154,7 +154,9 @@ export function Uploader({
               className="font-inter flex flex-wrap items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase"
             >
               <span>{displayName}</span>
-              <span className="text-text-quaternary">·</span>
+              <span aria-hidden="true" className="text-text-quaternary">
+                ·
+              </span>
               <span>{formatFileSize(file.size)}</span>
             </div>
           </div>

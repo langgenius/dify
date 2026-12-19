@@ -1,12 +1,13 @@
 import io
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from typing import Any, Literal, cast
+from types import TracebackType
+from typing import Any, Literal, Protocol, Self, cast
 from urllib.parse import urlparse
 
 from flask import make_response, redirect, request, send_file
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import (
     BaseModel,
     Field,
@@ -15,7 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden
 
 from configs import dify_config
@@ -30,6 +31,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.wraps import (
     RBACPermission,
@@ -43,11 +45,13 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from core.db.session_factory import session_factory
-from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
+from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.entities.provider_entities import ProviderConfig
 from core.mcp.auth.auth_flow import auth, handle_callback
+from core.mcp.entities import AuthResult, OAuthCallbackState
 from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from core.mcp.mcp_client import MCPClient
+from core.mcp.types import OAuthTokens
 from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthAuthorizationUrlResponse
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.api_entities import (
@@ -66,7 +70,6 @@ from core.tools.entities.tool_entities import (
 )
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import alphanumeric, dump_response, uuid_value
@@ -1418,6 +1421,15 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/mcp")
 class ToolProviderMCPApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._session_maker = session_maker
+
     @console_ns.expect(console_ns.models[MCPProviderCreatePayload.__name__])
     @console_ns.response(
         200, "MCP provider created successfully", console_ns.models[ToolProviderApiEntityResponse.__name__]
@@ -1486,9 +1498,10 @@ class ToolProviderMCPApi(Resource):
         configuration = req_data.configuration or MCPConfiguration()
         authentication = req_data.authentication
 
+        maker = self._session_maker or session_factory.get_session_maker()
+
         # Step 1: Get provider data for URL validation (short-lived session, no network I/O)
-        validation_data = None
-        with sessionmaker(db.engine).begin() as session:
+        with maker() as session:
             service = MCPToolManageService(session=session)
             validation_data = service.get_provider_for_url_validation(
                 tenant_id=current_tenant_id, provider_id=req_data.provider_id
@@ -1503,7 +1516,7 @@ class ToolProviderMCPApi(Resource):
         )
 
         # Step 3: Perform database update in a transaction
-        with sessionmaker(db.engine).begin() as session:
+        with maker.begin() as session:
             service = MCPToolManageService(session=session)
             # Resolve "leave unchanged" (None) against the stored value, and gate
             # the result on the Enterprise edition — both are API-layer concerns, so
@@ -1536,16 +1549,66 @@ class ToolProviderMCPApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
     @with_current_tenant_id
     @model_validate(MCPProviderDeletePayload)
-    def delete(self, req_data: MCPProviderDeletePayload, current_tenant_id: str):
-        with sessionmaker(db.engine).begin() as session:
-            service = MCPToolManageService(session=session)
-            service.delete_provider(tenant_id=current_tenant_id, provider_id=req_data.provider_id)
+    @with_session
+    def delete(self, session: Session, req_data: MCPProviderDeletePayload, current_tenant_id: str):
+        service = MCPToolManageService(session=session)
+        service.delete_provider(tenant_id=current_tenant_id, provider_id=req_data.provider_id)
 
         return SimpleResultResponse(result="success").model_dump(mode="json")
 
 
+class _MCPClientContext(Protocol):
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None: ...
+
+
+class _MCPClientFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        server_url: str,
+        headers: dict[str, str],
+        timeout: float | None,
+        sse_read_timeout: float | None,
+    ) -> _MCPClientContext: ...
+
+
+class _MCPAuthHandler(Protocol):
+    def __call__(
+        self,
+        provider: MCPProviderEntity,
+        authorization_code: str | None = None,
+        *,
+        resource_metadata_url: str | None = None,
+        scope_hint: str | None = None,
+    ) -> AuthResult: ...
+
+
+class _MCPCallbackHandler(Protocol):
+    def __call__(self, state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]: ...
+
+
 @console_ns.route("/workspaces/current/tool-provider/mcp/auth")
 class ToolMCPAuthApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+        mcp_client_factory: _MCPClientFactory = MCPClient,
+        auth_handler: _MCPAuthHandler = auth,
+    ) -> None:
+        super().__init__(api=api)
+        self._session_maker = session_maker
+        self._mcp_client_factory = mcp_client_factory
+        self._auth_handler = auth_handler
+
     @console_ns.expect(console_ns.models[MCPAuthPayload.__name__])
     @console_ns.response(200, "MCP provider authorized successfully", console_ns.models[MCPAuthResponse.__name__])
     @setup_required
@@ -1556,8 +1619,9 @@ class ToolMCPAuthApi(Resource):
     @model_validate(MCPAuthPayload)
     def post(self, req_data: MCPAuthPayload, tenant_id: str):
         provider_id = req_data.provider_id
+        maker = self._session_maker or session_factory.get_session_maker()
 
-        with sessionmaker(db.engine).begin() as session:
+        with maker() as session:
             service = MCPToolManageService(session=session)
             db_provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
             if not db_provider:
@@ -1571,14 +1635,14 @@ class ToolMCPAuthApi(Resource):
         # Try to connect without active transaction
         try:
             # Use MCPClientWithAuthRetry to handle authentication automatically
-            with MCPClient(
+            with self._mcp_client_factory(
                 server_url=server_url,
                 headers=headers,
                 timeout=provider_entity.timeout,
                 sse_read_timeout=provider_entity.sse_read_timeout,
             ):
                 # Update credentials in new transaction
-                with sessionmaker(db.engine).begin() as session:
+                with maker.begin() as session:
                     service = MCPToolManageService(session=session)
                     service.update_provider_credentials(
                         provider_id=provider_id,
@@ -1590,23 +1654,23 @@ class ToolMCPAuthApi(Resource):
         except MCPAuthError as e:
             try:
                 # Pass the extracted OAuth metadata hints to auth()
-                auth_result = auth(
+                auth_result = self._auth_handler(
                     provider_entity,
                     req_data.authorization_code,
                     resource_metadata_url=e.resource_metadata_url,
                     scope_hint=e.scope_hint,
                 )
-                with sessionmaker(db.engine).begin() as session:
+                with maker.begin() as session:
                     service = MCPToolManageService(session=session)
                     response = service.execute_auth_actions(auth_result)
                     return dump_response(MCPAuthResponse, response)
             except MCPRefreshTokenError as e:
-                with sessionmaker(db.engine).begin() as session:
+                with maker.begin() as session:
                     service = MCPToolManageService(session=session)
                     service.clear_provider_credentials(provider_id=provider_id, tenant_id=tenant_id)
                 raise ValueError(f"Failed to refresh token, please try to authorize again: {e}") from e
         except (MCPError, ValueError) as e:
-            with sessionmaker(db.engine).begin() as session:
+            with maker.begin() as session:
                 service = MCPToolManageService(session=session)
                 service.clear_provider_credentials(provider_id=provider_id, tenant_id=tenant_id)
             parsed = urlparse(server_url)
@@ -1630,11 +1694,15 @@ class ToolMCPDetailApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
     @with_current_tenant_id
-    def get(self, tenant_id: str, provider_id: str):
-        with sessionmaker(db.engine).begin() as session:
-            service = MCPToolManageService(session=session)
-            provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-            return _dump_tool_provider_payload(ToolTransformService.mcp_provider_to_user_provider(provider).to_dict())
+    @with_session(write=False)
+    def get(self, session: Session, tenant_id: str, provider_id: str):
+        service = MCPToolManageService(session=session)
+        provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
+        user = provider.load_user(session)
+        user_name = user.name if user else ""
+        return _dump_tool_provider_payload(
+            ToolTransformService.mcp_provider_to_user_provider(provider, user_name=user_name).to_dict()
+        )
 
 
 @console_ns.route("/workspaces/current/tools/mcp")
@@ -1644,17 +1712,26 @@ class ToolMCPListAllApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_tenant_id
-    def get(self, tenant_id: str):
-        with sessionmaker(db.engine).begin() as session:
-            service = MCPToolManageService(session=session)
-            # Skip sensitive data decryption for list view to improve performance
-            tools = service.list_providers(tenant_id=tenant_id, include_sensitive=False)
+    @with_session(write=False)
+    def get(self, session: Session, tenant_id: str):
+        service = MCPToolManageService(session=session)
+        # Skip sensitive data decryption for list view to improve performance
+        tools = service.list_providers(tenant_id=tenant_id, include_sensitive=False)
 
-            return _dump_tool_provider_payload_list([tool.to_dict() for tool in tools])
+        return _dump_tool_provider_payload_list([tool.to_dict() for tool in tools])
 
 
 @console_ns.route("/workspaces/current/tool-provider/mcp/update/<path:provider_id>")
 class ToolMCPUpdateApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        service_factory: Callable[[Session], MCPToolManageService] = MCPToolManageService,
+    ) -> None:
+        super().__init__(api=api)
+        self._service_factory = service_factory
+
     @console_ns.response(
         200, "MCP provider tools refreshed successfully", console_ns.models[ToolProviderApiEntityResponse.__name__]
     )
@@ -1663,18 +1740,29 @@ class ToolMCPUpdateApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
     @with_current_tenant_id
-    def get(self, tenant_id: str, provider_id: str):
-        with sessionmaker(db.engine).begin() as session:
-            service = MCPToolManageService(session=session)
-            tools = service.list_provider_tools(
-                tenant_id=tenant_id,
-                provider_id=provider_id,
-            )
-            return _dump_tool_provider_payload(tools.to_dict())
+    @with_session
+    def get(self, session: Session, tenant_id: str, provider_id: str):
+        service = self._service_factory(session)
+        tools = service.list_provider_tools(
+            tenant_id=tenant_id,
+            provider_id=provider_id,
+        )
+        return _dump_tool_provider_payload(tools.to_dict())
 
 
 @console_ns.route("/mcp/oauth/callback")
 class ToolMCPCallbackApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+        callback_handler: _MCPCallbackHandler = handle_callback,
+    ) -> None:
+        super().__init__(api=api)
+        self._session_maker = session_maker
+        self._callback_handler = callback_handler
+
     @console_ns.doc(params=query_params_from_model(MCPCallbackQuery))
     @console_ns.response(302, "Redirect to OAuth callback page")
     def get(self):
@@ -1682,12 +1770,13 @@ class ToolMCPCallbackApi(Resource):
         state_key = query.state
         authorization_code = query.code
 
-        # Create service instance for handle_callback
-        with sessionmaker(db.engine).begin() as session:
+        # handle_callback reads Redis state and exchanges the OAuth code over HTTP;
+        # keep that network I/O outside the database write transaction.
+        state_data, tokens = self._callback_handler(state_key, authorization_code)
+
+        maker = self._session_maker or session_factory.get_session_maker()
+        with maker.begin() as session:
             mcp_service = MCPToolManageService(session=session)
-            # handle_callback now returns state data and tokens
-            state_data, tokens = handle_callback(state_key, authorization_code)
-            # Save tokens using the service layer
             mcp_service.save_oauth_data(
                 state_data.provider_id, state_data.tenant_id, tokens.model_dump(), OAuthDataType.TOKENS
             )

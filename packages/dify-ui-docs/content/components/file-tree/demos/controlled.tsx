@@ -29,7 +29,7 @@ export function FileTreeControlledDemo() {
           Workflow files
         </p>
         <Button
-          size="small"
+          size="sm"
           variant="ghost"
           onClick={() => setOpenFolders(allOpen ? [] : folders.map(({ name }) => name))}
         >

@@ -30,6 +30,8 @@ from controllers.openapi.auth.context import Context
 from enums import WebAppAccessMode
 from extensions.ext_application_services import application_services
 from models import AppMode
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
 from services.app_site_service import AppSiteAppNotFoundError, AppSiteChanges, AppSiteNotFoundError
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.app_entities import AppFieldChanges, AppRecord
@@ -108,9 +110,12 @@ def update_agent_app_info(ctx: Context, patch: AgentAppInfoPatch) -> AgentAppInf
 
 
 def _update_app_info(ctx: Context, changes: dict[str, Any]) -> AppRecord:
-    return application_services().apps.console.update_fields(
-        ctx.request_context, ctx.app.id, cast(AppFieldChanges, changes)
-    )
+    try:
+        return application_services().apps.console.update_fields(
+            ctx.request_context, ctx.app.id, cast(AppFieldChanges, changes)
+        )
+    except AgentAppNameConflictError as error:
+        raise AgentNameConflictError from error
 
 
 def _access_ready(ctx: Context) -> bool:
@@ -145,7 +150,10 @@ def agent_service_api(ctx: Context) -> AgentServiceApi:
 
 
 def update_agent_service_api(ctx: Context, enabled: bool) -> AgentServiceApi:
-    record = application_services().apps.console.set_api_enabled(ctx.request_context, ctx.app.id, enabled)
+    try:
+        record = application_services().apps.console.set_api_enabled(ctx.request_context, ctx.app.id, enabled)
+    except AgentAppAccessNotReadyError as error:
+        raise AgentAccessNotReadyError from error
     return _agent_service_api(ctx, record.enable_api)
 
 
@@ -181,7 +189,10 @@ def _update_site(ctx: Context, patch: BaseModel) -> None:
     except (AppSiteNotFoundError, AppSiteAppNotFoundError) as error:
         raise NotFound(str(error)) from error
     if enabled is not None:
-        application_services().apps.console.set_site_enabled(ctx.request_context, ctx.app.id, enabled)
+        try:
+            application_services().apps.console.set_site_enabled(ctx.request_context, ctx.app.id, enabled)
+        except AgentAppAccessNotReadyError as error:
+            raise AgentAccessNotReadyError from error
 
 
 def update_webapp[T: BaseModel](ctx: Context, patch: BaseModel, model: type[T]) -> T:

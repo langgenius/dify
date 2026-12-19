@@ -487,9 +487,11 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     services:
       qdrant:
-        image: qdrant/qdrant:v1.8.3
+        # Match Compose's multilingual build, including Chinese segmentation.
+        image: langgenius/qdrant:v1.8.3
         ports:
           - 6333:6333
+          - 6334:6334
       elasticsearch:
         image: docker.elastic.co/elasticsearch/elasticsearch:8.14.3
         env:
@@ -502,11 +504,13 @@ jobs:
           --health-cmd "curl -fsS http://localhost:9200/_cluster/health"
           --health-interval 10s --health-timeout 5s --health-retries 30
       weaviate:
-        image: cr.weaviate.io/semitechnologies/weaviate:1.39.2
+        image: cr.weaviate.io/semitechnologies/weaviate:1.39.13
+        options: --workdir /go/pkg/mod
         env:
           AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: 'true'
           PERSISTENCE_DATA_PATH: /var/lib/weaviate
           DEFAULT_VECTORIZER_MODULE: none
+          ENABLE_TOKENIZER_GSE_CH: 'true'
           CLUSTER_HOSTNAME: node1
         ports:
           - 8080:8080
@@ -542,3 +546,13 @@ jobs:
         run: >-
           uv run --project api --no-sync pytest
           api/tests/e2e_tests/knowledge_fs_vector --no-cov -q
+      - name: Verify legacy and native Qdrant text indexes over gRPC
+        env:
+          QDRANT_URL: http://localhost:6333
+          QDRANT_GRPC_ENABLED: 'true'
+          QDRANT_GRPC_PORT: '6334'
+          KNOWLEDGE_FS_VECTOR_INTEGRATION: '1'
+          DEPLOYMENT_EDITION: COMMUNITY
+        run: >-
+          uv run --project api --no-sync pytest
+          api/tests/e2e_tests/knowledge_fs_vector/test_fulltext.py -k qdrant --no-cov -q

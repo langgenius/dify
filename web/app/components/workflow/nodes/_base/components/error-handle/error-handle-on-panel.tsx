@@ -28,7 +28,7 @@ const ErrorHandle = ({ id, data }: ErrorHandleProps) => {
   const titleId = useId()
 
   const { t } = useTranslation(['workflow', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const isExternalAgent = isExternalAgentWorkflowPreviewData(data)
   const { error_strategy, default_value } = data
   const { collapsed, setCollapsed, handleErrorHandleTypeChange } = useErrorHandle(id, data)

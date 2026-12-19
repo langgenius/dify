@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "需要填写连接说明",
   "auth.appUser.enterDescription": "请输入连接说明。",
   "auth.appUser.oauth": "通过 OAuth 授权",
-  "auth.appUser.oauthClientDescription": "使用独立的客户端进行应用用户授权。",
   "auth.appUser.oauthDescription": "应用用户连接自己的账号。",
   "auth.appUser.selectMethod": "请至少选择一种授权方式。",
   "auth.appUser.setupClient": "请配置 OAuth 客户端。",

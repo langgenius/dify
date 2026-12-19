@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "الوصف مطلوب",
   "auth.appUser.enterDescription": "أدخل وصفًا للاتصال.",
   "auth.appUser.oauth": "التفويض باستخدام OAuth",
-  "auth.appUser.oauthClientDescription": "يُستخدم عميل منفصل لتفويض المستخدمين النهائيين.",
   "auth.appUser.oauthDescription": "يربط مستخدمو التطبيق حساباتهم الخاصة.",
   "auth.appUser.selectMethod": "اختر طريقة واحدة على الأقل.",
   "auth.appUser.setupClient": "قم بإعداد عميل OAuth.",

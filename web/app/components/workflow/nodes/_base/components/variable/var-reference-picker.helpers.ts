@@ -10,14 +10,8 @@ import type {
   ValueSelector,
 } from '@/app/components/workflow/types'
 import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
-import {
-  getNodeInfoById,
-  isConversationVar,
-  isENV,
-  isGlobalVar,
-  isRagVariableVar,
-  isSystemVar,
-} from './utils'
+import { getNodeInfoById } from './utils'
+import { isConversationVar, isENV, isGlobalVar, isRagVariableVar, isSystemVar } from './var-prefix'
 
 type DynamicSchemaParams = {
   dynamicOptions: FormOption[] | null

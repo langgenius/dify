@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Потрібен опис",
   "auth.appUser.enterDescription": "Введіть опис підключення.",
   "auth.appUser.oauth": "Авторизувати через OAuth",
-  "auth.appUser.oauthClientDescription": "Для авторизації кінцевих користувачів використовується окремий клієнт.",
   "auth.appUser.oauthDescription": "Користувачі застосунку підключають власні облікові записи.",
   "auth.appUser.selectMethod": "Виберіть принаймні один спосіб.",
   "auth.appUser.setupClient": "Налаштуйте клієнт OAuth.",

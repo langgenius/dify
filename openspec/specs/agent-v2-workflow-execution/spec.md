@@ -130,6 +130,63 @@ The Workflow editor SHALL preserve unsaved inline Agent edits when newer server 
 - **WHEN** an editor has unsaved inline Agent instructions and receives a newer server snapshot
 - **THEN** the editor retains the unsaved instructions rather than replacing them with the incoming snapshot
 
+### Requirement: Limit Built-in Agent Task References to Upstream Outputs
+
+In Workflow and Chatflow, the built-in Agent task picker SHALL offer only upstream outputs. The editor SHALL reject direct task references to the reserved namespaces `sys`, `env`, `conversation`, `rag`, `current`, `last_run`, `error_message` and `$output`. This restriction SHALL NOT apply to route conditions or change automatic delivery of the user query and uploaded files.
+
+#### Scenario: Select a task input in Chatflow
+
+- **WHEN** an editor opens the Agent task variable picker with upstream inputs, system variables, environment variables and conversation variables available
+- **THEN** the picker offers the upstream inputs and omits reserved variables, including `sys.user_id`, `sys.query` and `sys.files`
+
+#### Scenario: Correct an unsupported task reference
+
+- **WHEN** an editor opens or pastes a task containing `{{#sys.user_id#}}`
+- **THEN** the editor keeps the original task editable and explains how to use an upstream Template output and when query and files are supplied automatically
+- **AND** the editor blocks publication, full preview and single-node execution until the unsupported references are removed
+
+#### Scenario: Reference system variables in routes only
+
+- **WHEN** the task references an upstream output and an enabled route references a system variable
+- **THEN** the task passes variable validation and single-node debugging includes the route dependency
+
+### Requirement: Limit and Explain Agent Task Text Inputs
+
+The built-in Agent SHALL retain up to the first 4,000 Unicode code points of each upstream text variable referenced in the Agent Task. It SHALL mark truncated values and count retained characters before that marker. The editor SHALL describe the available limit in the Agent Task field. After an accepted Builder test request, the node's Input details in Last Run and Tracing SHALL show each truncated variable's identity, original character count, applicable limit, and retained character count.
+
+#### Scenario: Show the Agent Task text limit
+
+- **WHEN** a Builder configures the task for a built-in Agent and the text variable limit is available
+- **THEN** the editor describes the limit for each text variable referenced in the Agent Task
+
+#### Scenario: Omit a task limit when unavailable
+
+- **WHEN** an editor opens an External Agent or the built-in Agent's text variable limit is unavailable
+- **THEN** the Agent Task field omits the limit description
+
+#### Scenario: Apply the text limit independently to each variable
+
+- **GIVEN** an Agent Task references text variables of 4,000, 4,001, and 500 Unicode code points
+- **WHEN** the Agent node runs
+- **THEN** the Agent receives the full 4,000 and 500 character values and a marked 4,000 character prefix for the 4,001 character value
+
+#### Scenario: Record truncation after request acceptance
+
+- **GIVEN** a referenced upstream text variable exceeds the limit
+- **WHEN** the Agent accepts a Builder test request and the run later fails
+- **THEN** the resulting node execution still records the variable's identity, original character count, limit, and retained character count
+- **AND** a request rejected before acceptance or a published Web App run omits the Builder diagnostic
+
+#### Scenario: Last Run shows truncated task input
+
+- **WHEN** a Builder runs the Agent node alone and an upstream text variable is truncated
+- **THEN** Last Run displays the notice next to the node's Input, including while saved Last Run data is waiting to catch up with the result
+
+#### Scenario: Tracing shows truncated task input
+
+- **WHEN** a Builder opens the Agent node Input in Workflow Test Run Tracing after an upstream text variable is truncated
+- **THEN** Tracing displays the notice using the recorded upstream node title when available and the variable selector as a fallback
+
 ### Requirement: Persist Agent Node Output Declarations and References
 
 The Workflow editor SHALL persist Agent node output declarations as part of the editable Workflow configuration and SHALL keep task references to those outputs synchronized when an output is renamed.
@@ -143,57 +200,6 @@ The Workflow editor SHALL persist Agent node output declarations as part of the 
 
 - **WHEN** an editor renames a custom output that a task prompt references
 - **THEN** the task prompt references the new output name and retains it after a refresh
-
-#### Executable Scenarios
-
-```gherkin
-@agent-v2 @authenticated @output-variables
-Feature: Agent v2 output variables
-  @core @prepared @stable-model
-  Scenario: Workflow Agent v2 output variables persist after refresh
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And a workflow app with an Agent v2 node has been created via API
-    When I open the app from the app list
-    And I open the Agent v2 workflow node panel
-    And I add these Agent v2 workflow node output variables
-      | name           | type          |
-      | e2e_summary    | string        |
-      | e2e_report_pdf | file          |
-      | e2e_topics     | array[string] |
-    Then the Agent v2 workflow node output variables should be saved in the workflow draft
-    When I refresh the current page
-    And I open the Agent v2 workflow node panel
-    Then I should see the Agent v2 workflow node output variables
-
-  @core @prepared @stable-model
-  Scenario: Workflow Agent v2 nested object output variables persist after refresh
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And a workflow app with an Agent v2 node has been created via API
-    When I open the app from the app list
-    And I open the Agent v2 workflow node panel
-    And I add a required Agent v2 workflow node object output variable with text and analysis fields
-    Then the Agent v2 workflow node nested object output variable should be saved in the workflow draft
-    When I refresh the current page
-    And I open the Agent v2 workflow node panel
-    Then I should see the Agent v2 workflow node nested object output variable
-
-  @core @prepared @stable-model
-  Scenario: Workflow Agent v2 prompt output reference stays synced when renamed
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And a workflow app with an Agent v2 node has been created via API
-    When I open the app from the app list
-    And I open the Agent v2 workflow node panel
-    And I insert an output reference from the Agent v2 workflow node task editor
-    Then the Agent v2 workflow node task should reference the output
-    When I rename the Agent v2 workflow node task output reference
-    Then the Agent v2 workflow node task should reference the renamed output
-    When I refresh the current page
-    And I open the Agent v2 workflow node panel
-    Then the Agent v2 workflow node task should reference the renamed output
-```
 
 ### Requirement: Preserve Agent Node Output Routes and Connections
 
@@ -209,44 +215,6 @@ The Workflow editor SHALL persist Agent node output routes and their downstream 
 - **WHEN** an editor disables Agent output routes and undoes that change once
 - **THEN** the routes and their successful connections are restored
 
-#### Executable Scenarios
-
-```gherkin
-@agent-v2 @authenticated @core @output-routes
-Feature: Agent v2 output routes across workflow surfaces
-  @output-route-sort
-  Scenario: Dragging output routes preserves their saved order
-    Given I am signed in as the default E2E admin
-    And a workflow with two Agent v2 output routes and a failure branch has been created via API
-    When I open the app from the app list
-    And I open the Agent v2 workflow node panel
-    And I drag the Rejected Agent output route above Accepted
-    Then the Agent output route order should be saved as Rejected then Accepted
-    When I refresh the current page
-    And I open the Agent v2 workflow node panel
-    Then the Agent output route editor should show Rejected before Accepted
-
-  @output-route-snippet
-  Scenario: Inserting a routed Agent snippet leaves its route destinations for the user to choose
-    Given I am signed in as the default E2E admin
-    And a published snippet ending in an Agent v2 with output routes has been created via API
-    And a "workflow" app has been created via API
-    And a minimal runnable workflow draft has been synced
-    When I open the app from the app list
-    And I insert the routed Agent snippet between Start and End
-    Then the inserted Agent should receive the Start connection and leave its output routes unconnected
-
-  @output-route-undo
-  Scenario: One undo restores output routes and their connections after disabling them
-    Given I am signed in as the default E2E admin
-    And a workflow with two Agent v2 output routes and a failure branch has been created via API
-    When I open the app from the app list
-    And I open the Agent v2 workflow node panel
-    And I disable the Agent output routes and undo the saved change once
-    And I open the Agent v2 workflow node panel
-    Then the Agent output routes and both successful connections should be restored
-```
-
 ### Requirement: Preserve Context and Quota During Output Retry
 
 Each output-validation retry within the same node execution SHALL reuse the latest available session state and cumulative per-operation dispatch allowance at its original limit. The node SHALL provide failed field names, expected types and safe reasons without including raw invalid values in the correction feedback. A new independent node execution SHALL receive a fresh allowance.
@@ -261,4 +229,4 @@ Each output-validation retry within the same node execution SHALL reuse the late
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.
-- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, and output handling. The existing retry test verifies that the node returns the successful retry's numeric output and the scheduler selects only its route; it does not verify replay of upstream input or downstream execution. The fenced Cucumber scenarios above exercise editor behavior, not Workflow node execution.
+- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, and output handling. The existing retry test verifies that the node returns the successful retry's numeric output and the scheduler selects only its route; it does not verify replay of upstream input or downstream execution. The E2E Cucumber scenarios under `e2e/features/agent-v2/` exercise editor behavior, not Workflow node execution.

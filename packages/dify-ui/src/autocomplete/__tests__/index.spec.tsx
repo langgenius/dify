@@ -20,17 +20,7 @@ import {
   AutocompletePositioner,
   AutocompleteStatus,
   AutocompleteTrigger,
-  useAutocompleteFilteredItems,
 } from '../index'
-
-export function AutocompleteTypeExamples() {
-  const filteredItems = useAutocompleteFilteredItems<string>()
-
-  // @ts-expect-error internally filtered items are read-only
-  filteredItems[0] = 'workflow'
-
-  return null
-}
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -155,6 +145,29 @@ describe('Autocomplete wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Open autocomplete suggestions' }))
         .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type when clear and trigger render as non-native buttons', async () => {
+      const screen = await renderAutocomplete({
+        children: (
+          <AutocompleteInputGroup>
+            <AutocompleteInput aria-label="Search suggestions" />
+            <AutocompleteClear nativeButton={false} render={<span />} />
+            <AutocompleteTrigger data-testid="trigger" nativeButton={false} render={<span />} />
+          </AutocompleteInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear autocomplete' })
+      const trigger = screen.getByTestId('trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open autocomplete suggestions')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
 
     it('should preserve explicit labels and custom children', async () => {

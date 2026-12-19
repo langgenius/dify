@@ -1570,8 +1570,10 @@ def test_save_execution_data_locks_reference_hidden_by_truncation(
     assert error.value.missing_file_ids == (missing_file_id,)
 
 
-def test_save_many_persists_agent_tool_file_output(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+@pytest.mark.parametrize("batch", [False, True], ids=["single-node", "batch"])
+@pytest.mark.parametrize("as_text", [False, True], ids=["structured-file", "text-reference"])
+def test_persists_agent_tool_file_output(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], batch: bool, as_text: bool
 ) -> None:
     tool_file = ToolFile(
         user_id="user-1",
@@ -1585,17 +1587,24 @@ def test_save_many_persists_agent_tool_file_output(
     with sqlite_session_factory.begin() as session:
         session.add(tool_file)
 
-    output = {
-        "report": {
-            "transfer_method": "tool_file",
-            "reference": build_file_reference(record_id=tool_file.id),
-        }
-    }
-    execution = _execution(outputs=output)
+    reference = build_file_reference(record_id=tool_file.id)
+    output = (
+        {"text": f"Generated report: {reference}"}
+        if as_text
+        else {"report": {"transfer_method": "tool_file", "reference": reference}}
+    )
+    process_data = {"observation": f"Tool generated media file: {reference}"} if as_text else None
+    execution = _execution(outputs=output, process_data=process_data)
 
-    _repository(monkeypatch, sqlite_session_factory).save_many([execution])
+    repository = _repository(monkeypatch, sqlite_session_factory)
+    if batch:
+        repository.save_many([execution])
+    else:
+        repository.save_with_execution_data(execution)
 
     with sqlite_session_factory() as session:
         persisted = session.get(WorkflowNodeExecutionModel, execution.id)
         assert persisted is not None
+        assert persisted.status == WorkflowNodeExecutionStatus.SUCCEEDED
         assert persisted.outputs_dict == output
+        assert persisted.process_data_dict == process_data

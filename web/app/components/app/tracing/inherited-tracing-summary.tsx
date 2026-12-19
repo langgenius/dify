@@ -72,7 +72,7 @@ export function InheritedTracingSummary({
 
   const status = provider ? (
     <>
-      <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+      <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
       <span data-enabled={enabled || undefined} className="data-enabled:text-text-secondary">
         {t(
           ($) =>
@@ -119,7 +119,7 @@ export function InheritedTracingSummary({
             </span>
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               loading={statusQuery.isFetching}
               onClick={() => {
                 void statusQuery.refetch()
@@ -139,7 +139,7 @@ export function InheritedTracingSummary({
             rel="noopener noreferrer"
             aria-describedby={settingsHintId}
             className={cn(
-              buttonVariants({ variant: 'ghost', size: 'small' }),
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
               'shrink-0 gap-1.5 text-text-tertiary hover:text-text-secondary',
             )}
           >
