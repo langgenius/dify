@@ -12,6 +12,7 @@ from graphon.model_runtime.entities.provider_entities import CredentialFormSchem
     [
         ("langgenius/openai/openai", ("langgenius/openai/openai", "openai")),
         ("langgenius/gemini/google", ("langgenius/gemini/google", "google")),
+        ("langgenius/other/openai", ("langgenius/other/openai",)),
         ("vendor/openai/openai", ("vendor/openai/openai",)),
         ("openai", ("openai",)),
     ],

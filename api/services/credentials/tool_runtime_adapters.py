@@ -42,6 +42,20 @@ def _tool_encrypter(
     return encrypter
 
 
+def tool_snapshot_cache(provider: str, record: ToolRuntimeCredential) -> ToolProviderCredentialsCache:
+    """Bind OAuth cache hits to the persisted snapshot, retaining the existing API key cache key."""
+    return ToolProviderCredentialsCache(
+        tenant_id=record.workspace_id,
+        provider=provider,
+        credential_id=record.id,
+        fingerprint=(
+            sha256((record.encrypted_credentials or "{}").encode()).hexdigest()
+            if record.credential_type == "oauth2"
+            else None
+        ),
+    )
+
+
 def decrypt_tool_snapshot(
     controller: BuiltinToolProviderController, record: ToolRuntimeCredential, cache: ToolProviderCredentialsCache
 ) -> dict[str, object]:
@@ -88,28 +102,20 @@ class ProviderToolCredentialRuntime:
             check_existence=False,
         )
 
-    def _cache(self, record: ToolRuntimeCredential) -> ToolProviderCredentialsCache:
-        return ToolProviderCredentialsCache(
-            tenant_id=record.workspace_id,
-            provider=self._provider_id,
-            credential_id=record.id,
-            fingerprint=(
-                sha256((record.encrypted_credentials or "{}").encode()).hexdigest()
-                if record.credential_type == "oauth2"
-                else None
-            ),
-        )
-
     def decrypt(self, record: ToolRuntimeCredential) -> dict[str, object]:
         """Decrypt a stored tool snapshot with its runtime cache policy."""
-        return decrypt_tool_snapshot(self._controller, record, self._cache(record))
+        return decrypt_tool_snapshot(self._controller, record, tool_snapshot_cache(self._provider_id, record))
 
     def encrypt(self, record: ToolRuntimeCredential, credentials: Mapping[str, object]) -> str:
         """Encrypt refreshed tool values with the schema bound to this credential type."""
-        return json.dumps(_tool_encrypter(self._controller, record, self._cache(record)).encrypt(credentials))
+        return json.dumps(
+            _tool_encrypter(self._controller, record, tool_snapshot_cache(self._provider_id, record)).encrypt(
+                credentials
+            )
+        )
 
     def invalidate(self, record: ToolRuntimeCredential) -> None:
-        self._cache(record).delete()
+        tool_snapshot_cache(self._provider_id, record).delete()
 
     def refresh(self, record: ToolRuntimeCredential, credentials: Mapping[str, object]) -> RefreshedToolCredential:
         provider = ToolProviderID(self._provider_id)

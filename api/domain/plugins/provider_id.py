@@ -16,6 +16,14 @@ def normalize_provider_id(value: str) -> str:
     raise InvalidProviderIdError(f"Invalid plugin id {value}")
 
 
+def normalize_model_provider_id(value: str) -> str:
+    """Expand a model provider ID, preserving the first-party Google to Gemini mapping."""
+    organization, plugin, name = normalize_provider_id(value).split("/")
+    if organization == "langgenius" and name == "google":
+        plugin = "gemini"
+    return f"{organization}/{plugin}/{name}"
+
+
 def normalize_tool_provider_id(value: str) -> str:
     """Normalize a provider ID with tool aliases; reject invalid IDs without loading providers."""
     organization, plugin_name, provider_name = normalize_provider_id(value).split("/")

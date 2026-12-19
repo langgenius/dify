@@ -4,7 +4,7 @@ from typing import override
 
 from werkzeug.exceptions import NotFound
 
-from domain.plugins.provider_id import normalize_provider_id, normalize_tool_provider_id
+from domain.plugins.provider_id import normalize_model_provider_id, normalize_provider_id, normalize_tool_provider_id
 
 
 class GenericProviderID:
@@ -37,9 +37,9 @@ class GenericProviderID:
 
 class ModelProviderID(GenericProviderID):
     def __init__(self, value: str, is_hardcoded: bool = False) -> None:
+        """Resolve model aliases after preserving the shared provider ID validation and missing-ID error."""
         super().__init__(value, is_hardcoded)
-        if self.organization == "langgenius" and self.provider_name == "google":
-            self.plugin_name = "gemini"
+        self.organization, self.plugin_name, self.provider_name = normalize_model_provider_id(value).split("/")
 
 
 class ToolProviderID(GenericProviderID):

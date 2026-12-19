@@ -116,6 +116,8 @@ def test_resolves_in_order_with_one_lazy_catalog(
     [
         ({**MODEL, "kind": "secret"}, 400, "unsupported credential kind 'secret'"),
         ({**MODEL, "provider": "missing"}, 404, "provider 'missing' not found"),
+        ({**MODEL, "provider": "bad name"}, 404, "provider 'bad name' not found"),
+        ({**MODEL, "provider": ""}, 404, "provider '' not found"),
         (MODEL, 404, "credential 'model-id' not found"),
         (TOOL, 404, "credential 'tool-id' not found"),
     ],

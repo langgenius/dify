@@ -8,6 +8,7 @@ from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
+from domain.plugins.model_credentials import configured_provider_names
 from libs.datetime_utils import naive_utc_now
 from models.credential_permission import CredentialPermission, CredentialType
 from models.enums import PermissionEnum
@@ -88,6 +89,11 @@ class CredentialQueryRepository(CredentialQuery):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    @staticmethod
+    def _model_provider_names(provider: str) -> tuple[str, ...]:
+        """Resolve shorthand before applying the same owner scope as trusted runtime reads."""
+        return configured_provider_names(provider if "/" in provider else str(ModelProviderID(provider)))
+
     def model_credentials_visible(
         self,
         *,
@@ -97,10 +103,7 @@ class CredentialQueryRepository(CredentialQuery):
         provider_credential_ids: Sequence[str],
         model_credential_ids: Sequence[str],
     ) -> bool:
-        names = {provider}
-        provider_id = ModelProviderID(provider)
-        if provider_id.is_langgenius():
-            names.add(provider_id.provider_name if "/" in provider else str(provider_id))
+        names = self._model_provider_names(provider)
         provider_ids = set(provider_credential_ids)
         query = select(ProviderCredential.id).where(
             ProviderCredential.tenant_id == workspace_id,
@@ -307,10 +310,7 @@ class CredentialQueryRepository(CredentialQuery):
 
     @override
     def list_models(self, *, workspace_id: str, provider: str, actor_id: str | None) -> Sequence[ModelCredentialRecord]:
-        names = [provider]
-        provider_id = ModelProviderID(provider)
-        if provider_id.is_langgenius():
-            names.append(provider_id.provider_name if "/" in provider else str(provider_id))
+        names = self._model_provider_names(provider)
         query = (
             select(ProviderCredential)
             .where(ProviderCredential.tenant_id == workspace_id, ProviderCredential.provider_name.in_(names))

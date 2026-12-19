@@ -111,6 +111,7 @@ def test_model_aliases_preserve_visibility_and_tenant_scope(
     assert [record.name for record in records] == ["shared", "legacy", "mine", "team"]
     internal = repository.list_models(workspace_id=tenant, provider=provider, actor_id=None)
     assert {record.id for record in internal} == {row.id for row in rows}
+    assert not repository.list_models(workspace_id=tenant, provider="langgenius/other/openai", actor_id=actor)
 
 
 def test_datasource_hidden_default_and_complete_owner_scope(
@@ -582,6 +583,13 @@ def test_builder_actual_model_credential_id_cannot_borrow_visible_alternate(
         workspace_id=tenant,
         actor_id=actor,
         provider="langgenius/openai/openai",
+        provider_credential_ids=[visible.id],
+        model_credential_ids=[],
+    )
+    assert not repository.model_credentials_visible(
+        workspace_id=tenant,
+        actor_id=actor,
+        provider="langgenius/other/openai",
         provider_credential_ids=[visible.id],
         model_credential_ids=[],
     )

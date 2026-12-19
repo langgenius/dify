@@ -2,14 +2,14 @@
 
 from collections.abc import Sequence
 
-from domain.plugins.provider_id import normalize_provider_id
+from domain.plugins.provider_id import normalize_model_provider_id, normalize_provider_id
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema, FormType
 
 
 def configured_provider_names(provider: str) -> tuple[str, ...]:
-    """For a configured provider, accept its stored name and only the first-party legacy short name."""
-    organization, _, name = normalize_provider_id(provider).split("/")
-    return (provider, name) if organization == "langgenius" and name != provider else (provider,)
+    """Allow a legacy short name only if it resolves back to this exact configured plugin."""
+    name = normalize_provider_id(provider).rsplit("/", 1)[1]
+    return (provider, name) if normalize_model_provider_id(name) == provider else (provider,)
 
 
 def secret_variables(schemas: Sequence[CredentialFormSchema]) -> list[str]:
