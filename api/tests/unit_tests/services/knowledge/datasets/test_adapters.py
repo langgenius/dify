@@ -19,8 +19,12 @@ from controllers.console.datasets.datasets import (
 )
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
-from fields.service_api.dataset import DatasetCreatePayload as ServiceDatasetCreatePayload
-from fields.service_api.dataset import DatasetUpdatePayload as ServiceDatasetUpdatePayload
+from fields.service_api.dataset import (
+    DatasetCreatePayload as ServiceDatasetCreatePayload,
+)
+from fields.service_api.dataset import (
+    DatasetUpdatePayload as ServiceDatasetUpdatePayload,
+)
 from graphon.model_runtime.entities.model_entities import ModelType
 from machinery.context import RequestContext
 from models import Account, App, Dataset, Document
@@ -44,12 +48,17 @@ from models.enums import (
 )
 from models.model import ApiToken, AppMode, DatasetApiTokenBinding
 from models.provider import TenantDefaultModel
-from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
+from models.resource_access_token import (
+    ResourceAccessToken,
+    ResourceAccessTokenRelation,
+)
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import (
     SQLAlchemyDatasetRepository,
 )
-from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
+from services.dataset_knowledge_fs_upgrade_service import (
+    KnowledgeFSUpgradeModelPreferences,
+)
 from services.enterprise import rbac_service
 from services.enterprise.base import EnterpriseRequest
 from services.knowledge.dataset_access import (
@@ -59,18 +68,30 @@ from services.knowledge.dataset_access import (
     DatasetNotFoundError,
 )
 from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
-from services.knowledge.datasets.application import DatasetApplicationService, prepare_rag_pipeline_dataset_update
+from services.knowledge.datasets.application import (
+    DatasetApplicationService,
+    prepare_rag_pipeline_dataset_update,
+)
 from services.knowledge.datasets.contracts import (
     DatasetIndexAction,
     DatasetListFilter,
     RagPipelineDatasetSettings,
 )
-from services.knowledge.entities.datasets import DatasetCleanupRecord
+from services.knowledge.entities.datasets import (
+    DatasetAvailabilityFilter,
+    DatasetCleanupRecord,
+    DatasetPage,
+)
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
-from services.tag_application_service import CreateTagInput, TagApplicationService, TagBindingInput, TagKind
+from services.tag_application_service import (
+    CreateTagInput,
+    TagApplicationService,
+    TagBindingInput,
+    TagKind,
+)
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -1700,6 +1721,310 @@ def test_queries_and_related_apps_materialize_after_session_close(
     assert related["total"] == 1
     assert related["data"][0]["id"] == "app"
     assert related["data"][0]["mode"] == "chat"
+
+
+ACTIVE_EMBEDDING_MODELS = {"text-embedding-3-small:langgenius/openai/openai"}
+
+
+def high_quality_dataset(
+    dataset_id: str,
+    *,
+    model: str = "text-embedding-3-small",
+    provider: str = "openai",
+    **values: object,
+) -> Dataset:
+    return dataset(
+        id=dataset_id,
+        name=dataset_id,
+        indexing_technique="high_quality",
+        embedding_model=model,
+        embedding_model_provider=provider,
+        **values,
+    )
+
+
+def list_with_availability(
+    operations: SQLAlchemyDatasetOperations,
+    availability: DatasetAvailabilityFilter,
+    *,
+    embedding_models: set[str] = ACTIVE_EMBEDDING_MODELS,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str | None = None,
+    ids: list[str] | None = None,
+    tag_ids: list[str] | None = None,
+) -> DatasetPage:
+    return operations.list_datasets(
+        CONTEXT,
+        DatasetListFilter(
+            availability=availability,
+            page=page,
+            limit=limit,
+            keyword=keyword,
+            ids=tuple(ids or ()),
+            tag_ids=tuple(tag_ids or ()),
+        ),
+        None,
+        include_own=False,
+        embedding_models=embedding_models,
+    )
+
+
+def test_availability_filter_is_applied_before_pagination(
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        # The fixture seeds one economy dataset; these counts describe only
+        # the rows this test adds.
+        session.delete(session.get(Dataset, "dataset"))
+        session.add_all(
+            [
+                high_quality_dataset("available-1"),
+                high_quality_dataset("available-2"),
+                high_quality_dataset("available-3"),
+                high_quality_dataset("unavailable-1", model="removed-model"),
+                high_quality_dataset("unavailable-2", model="removed-model"),
+            ]
+        )
+
+    first_page = list_with_availability(operations, DatasetAvailabilityFilter.AVAILABLE, limit=2)
+    second_page = list_with_availability(operations, DatasetAvailabilityFilter.AVAILABLE, page=2, limit=2)
+
+    assert first_page["total"] == 3
+    assert first_page["has_more"] is True
+    assert len(first_page["data"]) == 2
+    assert second_page["has_more"] is False
+    assert {item["id"] for item in first_page["data"] + second_page["data"]} == {
+        "available-1",
+        "available-2",
+        "available-3",
+    }
+
+    unavailable_page = list_with_availability(operations, DatasetAvailabilityFilter.UNAVAILABLE)
+
+    assert unavailable_page["total"] == 2
+    assert {item["id"] for item in unavailable_page["data"]} == {
+        "unavailable-1",
+        "unavailable-2",
+    }
+
+    all_page = list_with_availability(operations, DatasetAvailabilityFilter.ALL)
+
+    assert all_page["total"] == 5
+
+
+def test_availability_combines_with_keyword_and_tag_filters(
+    operations: SQLAlchemyDatasetOperations,
+    application_tags: TagApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                high_quality_dataset("available-handbook"),
+                high_quality_dataset("available-other"),
+                high_quality_dataset("unavailable-handbook", model="removed-model"),
+            ]
+        )
+    tag = application_tags.create_tag(CONTEXT, CreateTagInput(name="Selected", type="knowledge"))
+    for target_id in ("available-handbook", "unavailable-handbook"):
+        application_tags.create_bindings(
+            CONTEXT,
+            TagBindingInput(tag_ids=(tag.id,), target_id=target_id, type="knowledge"),
+        )
+
+    result = list_with_availability(
+        operations,
+        DatasetAvailabilityFilter.AVAILABLE,
+        keyword="handbook",
+        tag_ids=[tag.id],
+    )
+
+    assert result["total"] == 1
+    assert [item["id"] for item in result["data"]] == ["available-handbook"]
+
+
+def test_availability_filter_preserves_permission_scope(
+    operations: SQLAlchemyDatasetOperations,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+    with sqlite_session_factory.begin() as session:
+        session.delete(session.get(Dataset, "dataset"))
+        session.add_all(
+            [
+                high_quality_dataset("visible"),
+                high_quality_dataset("hidden", maintainer="other"),
+            ]
+        )
+
+    result = operations.list_datasets(
+        CONTEXT,
+        DatasetListFilter(availability=DatasetAvailabilityFilter.AVAILABLE),
+        ["visible"],
+        include_own=False,
+        embedding_models=ACTIVE_EMBEDDING_MODELS,
+    )
+
+    assert result["total"] == 1
+    assert [item["id"] for item in result["data"]] == ["visible"]
+
+
+def test_availability_follows_active_model_configuration(
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    # A stored bare provider is normalized before the active model lookup.
+    with sqlite_session_factory.begin() as session:
+        row = session.get(Dataset, "dataset")
+        assert row is not None
+        row.indexing_technique = "high_quality"
+        row.embedding_model = "text-embedding-3-small"
+        row.embedding_model_provider = "openai"
+
+    available = list_with_availability(operations, DatasetAvailabilityFilter.AVAILABLE)
+    assert available["total"] == 1
+
+    without_models = list_with_availability(
+        operations,
+        DatasetAvailabilityFilter.AVAILABLE,
+        embedding_models=set(),
+    )
+    unavailable = list_with_availability(
+        operations,
+        DatasetAvailabilityFilter.UNAVAILABLE,
+        embedding_models=set(),
+    )
+
+    assert without_models["total"] == 0
+    assert unavailable["total"] == 1
+
+
+def test_availability_filter_applies_to_requested_ids(
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                high_quality_dataset("available"),
+                high_quality_dataset("unavailable", model="removed-model"),
+            ]
+        )
+
+    result = list_with_availability(
+        operations,
+        DatasetAvailabilityFilter.UNAVAILABLE,
+        ids=["available", "unavailable"],
+    )
+
+    assert result["total"] == 1
+    assert [item["id"] for item in result["data"]] == ["unavailable"]
+
+
+@pytest.mark.parametrize(
+    ("availability", "expected"),
+    [
+        (DatasetAvailabilityFilter.ALL, ["available-a", "available-b", "unavailable"]),
+        (DatasetAvailabilityFilter.AVAILABLE, ["available-a", "available-b"]),
+        (DatasetAvailabilityFilter.UNAVAILABLE, ["unavailable"]),
+    ],
+)
+def test_selection_combines_requested_ids_with_availability_before_pagination(
+    operations: SQLAlchemyDatasetOperations,
+    sqlite_session_factory: sessionmaker[Session],
+    availability: DatasetAvailabilityFilter,
+    expected: list[str],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                high_quality_dataset("available-b"),
+                high_quality_dataset("available-a"),
+                high_quality_dataset("unavailable", model="removed-model"),
+                high_quality_dataset("not-requested"),
+            ]
+        )
+
+    pages = [
+        operations.list_datasets(
+            CONTEXT,
+            DatasetListFilter(
+                ids=["unavailable", "available-b", "available-a", "foreign"],
+                for_selection=True,
+                availability=availability,
+                page=page,
+                limit=1,
+            ),
+            None,
+            include_own=False,
+            embedding_models=ACTIVE_EMBEDDING_MODELS,
+        )
+        for page in range(1, len(expected) + 1)
+    ]
+
+    assert [item["id"] for page in pages for item in page["data"]] == expected
+    assert all(page["total"] == len(expected) for page in pages)
+    assert [page["has_more"] for page in pages] == [True] * (len(expected) - 1) + [False]
+
+
+def test_availability_filter_agrees_with_card_availability(
+    service: DatasetApplicationService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    def active_embedding_models(_self: SQLAlchemyDatasetOperations, _workspace_id: str) -> set[str]:
+        return ACTIVE_EMBEDDING_MODELS
+
+    monkeypatch.setattr(SQLAlchemyDatasetOperations, "embedding_models", active_embedding_models)
+    with sqlite_session_factory.begin() as session:
+        session.delete(session.get(Dataset, "dataset"))
+        session.add_all(
+            [
+                high_quality_dataset("available"),
+                high_quality_dataset("unavailable", model="removed-model"),
+                dataset(id="economy", name="economy"),
+            ]
+        )
+
+    unavailable = service.list_accessible_datasets(
+        CONTEXT, DatasetListFilter(availability=DatasetAvailabilityFilter.UNAVAILABLE)
+    )
+    available = service.list_accessible_datasets(
+        CONTEXT, DatasetListFilter(availability=DatasetAvailabilityFilter.AVAILABLE)
+    )
+
+    assert unavailable["total"] == 1
+    assert [item["id"] for item in unavailable["data"]] == ["unavailable"]
+    assert all(item["embedding_available"] is False for item in unavailable["data"])
+    assert available["total"] == 2
+    assert {item["id"] for item in available["data"]} == {"available", "economy"}
+    assert all(item["embedding_available"] is True for item in available["data"])
+
+
+def test_availability_normalizes_legacy_embedding_provider_ids(
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.delete(session.get(Dataset, "dataset"))
+        session.add_all(
+            [
+                high_quality_dataset("bare", provider="openai"),
+                high_quality_dataset("legacy-google", provider="langgenius/google/google"),
+            ]
+        )
+
+    result = operations.list_datasets(
+        CONTEXT,
+        DatasetListFilter(availability=DatasetAvailabilityFilter.AVAILABLE),
+        None,
+        include_own=False,
+        embedding_models={
+            "text-embedding-3-small:langgenius/openai/openai",
+            "text-embedding-3-small:langgenius/gemini/google",
+        },
+    )
+
+    assert {item["id"] for item in result["data"]} == {"bare", "legacy-google"}
 
 
 def test_query_history_pagination_preserves_invalid_image_records(
