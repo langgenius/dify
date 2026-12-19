@@ -552,7 +552,7 @@ class TestRun:
 class TestInitReactState:
     def test_init_react_state_resets_state(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mocker.patch.object(runner, "_organize_historic_prompt_messages", return_value=["historic"])
-        runner._agent_scratchpad = ["old"]  # pyrefly: ignore[bad-assignment] - placeholder scratchpad.
+        runner._agent_scratchpad = [AgentScratchpadUnit(thought="old")]
         runner._query = "old"
 
         runner._init_react_state("new-query")
