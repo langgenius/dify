@@ -3,7 +3,7 @@
 import inspect
 import json
 from collections.abc import Mapping
-from unittest.mock import patch
+from typing import override
 
 import pytest
 from flask import Flask
@@ -12,6 +12,7 @@ from werkzeug.exceptions import UnprocessableEntity
 
 from controllers.inner_api.runtime_credentials import (
     EnterpriseRuntimeCredentialsResolve,
+    InnerRuntimeCredentialResolveItem,
     InnerRuntimeCredentialsResolvePayload,
 )
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
@@ -19,10 +20,14 @@ from core.entities.provider_entities import (
     BasicProviderConfig,
     CustomConfiguration,
     ProviderConfig,
+    ProviderConfigType,
     SystemConfiguration,
 )
-from core.helper.provider_encryption import ProviderConfigCache
-from enums.credentials import CredentialType
+from core.helper.provider_cache import NoOpProviderCredentialCache
+from core.helper.provider_encryption import ProviderConfigCache, ProviderConfigEncrypter
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.entities.common_entities import I18nObject as ToolI18nObject
+from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
@@ -31,29 +36,35 @@ from graphon.model_runtime.entities.provider_entities import (
     ProviderCredentialSchema,
     ProviderEntity,
 )
+from models.model import DifySetup
 from models.provider import ProviderCredential, ProviderType
 from models.tools import BuiltinToolProvider
 from tests.helpers.unit.config_override import config_overrides_context
 
 
-class _StubToolProviderController:
-    def __init__(self, schemas: list[ProviderConfig]) -> None:
-        self._schemas = schemas
-        self.requested_credential_types: list[CredentialType | str] = []
-
-    def get_credentials_schema_by_type(self, credential_type: CredentialType | str) -> list[ProviderConfig]:
-        self.requested_credential_types.append(credential_type)
-        return self._schemas
+class _ConcreteBuiltinToolProviderController(BuiltinToolProviderController):
+    @override
+    def _validate_credentials(self, user_id: str, credentials: Mapping[str, object]) -> None:
+        return None
 
 
-class _RecordingProviderEncrypter:
-    def __init__(self, decrypted: dict[str, str]) -> None:
-        self._decrypted = decrypted
-        self.received: list[dict[str, object]] = []
-
-    def decrypt(self, data: Mapping[str, object]) -> Mapping[str, str]:
-        self.received.append(dict(data))
-        return dict(self._decrypted)
+def _make_builtin_tool_provider_controller(
+    name: str,
+    *,
+    credentials_schema: list[ProviderConfig] | None = None,
+) -> _ConcreteBuiltinToolProviderController:
+    return _ConcreteBuiltinToolProviderController(
+        entity=ToolProviderEntity(
+            identity=ToolProviderIdentity(
+                author="Dify",
+                name=name,
+                label=ToolI18nObject(en_US=name),
+                description=ToolI18nObject(en_US=f"{name} description"),
+                icon="icon.svg",
+            ),
+            credentials_schema=credentials_schema or [],
+        )
+    )
 
 
 def _make_model_configurations(tenant_id: str, provider: str, secret_variable: str) -> ProviderConfigurations:
@@ -134,20 +145,18 @@ def test_runtime_model_credentials_resolve_returns_decrypted_values(
         decrypt_token=fake_decrypt_token,
     )
     unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [
-            {
-                "credential_id": "credential-1",
-                "provider": "langgenius/openai/openai",
-                "kind": "model",
-            }
+    payload = InnerRuntimeCredentialsResolvePayload(
+        tenant_id="tenant-1",
+        credentials=[
+            InnerRuntimeCredentialResolveItem(
+                credential_id="credential-1",
+                provider="langgenius/openai/openai",
+                kind="model",
+            )
         ],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(
-            handler, sqlite_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
-        )
+    )
+    with app.test_request_context(json=payload.model_dump()):
+        body, status_code = unwrapped(handler, sqlite_session, payload)
 
     assert status_code == 200
     assert body["credentials"][0]["kind"] == "model"
@@ -164,14 +173,18 @@ def test_runtime_model_credentials_resolve_rejects_unknown_provider(
         load_model_configurations=lambda tenant_id: ProviderConfigurations(tenant_id=tenant_id),
     )
     unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [{"credential_id": "credential-1", "provider": "missing", "kind": "model"}],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(
-            handler, unbound_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
-        )
+    payload = InnerRuntimeCredentialsResolvePayload(
+        tenant_id="tenant-1",
+        credentials=[
+            InnerRuntimeCredentialResolveItem(
+                credential_id="credential-1",
+                provider="missing",
+                kind="model",
+            )
+        ],
+    )
+    with app.test_request_context(json=payload.model_dump()):
+        body, status_code = unwrapped(handler, unbound_session, payload)
 
     assert status_code == 404
     assert "provider" in body["message"]
@@ -181,25 +194,43 @@ def test_runtime_tool_credentials_resolve_returns_decrypted_values(
     app: Flask,
     sqlite_session: Session,
 ) -> None:
-    provider_controller = _StubToolProviderController(schemas=[])
-    provider_encrypter = _RecordingProviderEncrypter({"tavily_api_key": "tvly-secret"})
+    provider_controller = _make_builtin_tool_provider_controller(
+        "langgenius/tavily/tavily",
+        credentials_schema=[
+            ProviderConfig(
+                name="tavily_api_key",
+                type=ProviderConfigType.TEXT_INPUT,
+                label=ToolI18nObject(en_US="API Key"),
+                required=True,
+            )
+        ],
+    )
     factory_calls: list[tuple[str, list[BasicProviderConfig]]] = []
 
-    def fake_encrypter_factory(
+    def real_noop_cache_encrypter_factory(
         *,
         tenant_id: str,
         config: list[BasicProviderConfig],
         cache: ProviderConfigCache,
-    ) -> tuple[_RecordingProviderEncrypter, ProviderConfigCache]:
+    ) -> tuple[ProviderConfigEncrypter, ProviderConfigCache]:
+        del cache
         factory_calls.append((tenant_id, config))
-        return provider_encrypter, cache
+        noop_cache = NoOpProviderCredentialCache()
+        return (
+            ProviderConfigEncrypter(
+                tenant_id=tenant_id,
+                config=config,
+                provider_config_cache=noop_cache,
+            ),
+            noop_cache,
+        )
 
     builtin_provider = BuiltinToolProvider(
         tenant_id="tenant-1",
         user_id="user-1",
         provider="langgenius/tavily/tavily",
         name="Tavily",
-        encrypted_credentials=json.dumps({"tavily_api_key": "encrypted"}),
+        encrypted_credentials=json.dumps({"tavily_api_key": "tvly-secret"}),
     )
     builtin_provider.id = "credential-1"
     sqlite_session.add(builtin_provider)
@@ -207,30 +238,29 @@ def test_runtime_tool_credentials_resolve_returns_decrypted_values(
 
     handler = EnterpriseRuntimeCredentialsResolve(
         load_builtin_tool_provider=lambda _provider, _tenant_id: provider_controller,
-        provider_encrypter_factory=fake_encrypter_factory,
+        provider_encrypter_factory=real_noop_cache_encrypter_factory,
     )
     unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [
-            {
-                "credential_id": "credential-1",
-                "provider": "langgenius/tavily/tavily",
-                "kind": "tool",
-            }
+    payload = InnerRuntimeCredentialsResolvePayload(
+        tenant_id="tenant-1",
+        credentials=[
+            InnerRuntimeCredentialResolveItem(
+                credential_id="credential-1",
+                provider="langgenius/tavily/tavily",
+                kind="tool",
+            )
         ],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(
-            handler, sqlite_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
-        )
+    )
+    with app.test_request_context(json=payload.model_dump()):
+        body, status_code = unwrapped(handler, sqlite_session, payload)
 
     assert status_code == 200
     assert body["credentials"][0]["kind"] == "tool"
     assert body["credentials"][0]["provider"] == "langgenius/tavily/tavily"
     assert body["credentials"][0]["values"]["tavily_api_key"] == "tvly-secret"
-    assert factory_calls == [("tenant-1", [])]
-    assert provider_encrypter.received == [{"tavily_api_key": "encrypted"}]
+    assert factory_calls == [
+        ("tenant-1", [BasicProviderConfig(name="tavily_api_key", type=ProviderConfigType.TEXT_INPUT)])
+    ]
 
 
 def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
@@ -251,17 +281,23 @@ def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
     sqlite_session.commit()
 
     handler = EnterpriseRuntimeCredentialsResolve(
-        load_builtin_tool_provider=lambda _provider, _tenant_id: _StubToolProviderController(schemas=[]),
+        load_builtin_tool_provider=lambda _provider, _tenant_id: _make_builtin_tool_provider_controller(
+            "langgenius/tavily/tavily"
+        ),
     )
     unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [{"credential_id": "missing", "provider": "langgenius/tavily/tavily", "kind": "tool"}],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(
-            handler, sqlite_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
-        )
+    payload = InnerRuntimeCredentialsResolvePayload(
+        tenant_id="tenant-1",
+        credentials=[
+            InnerRuntimeCredentialResolveItem(
+                credential_id="missing",
+                provider="langgenius/tavily/tavily",
+                kind="tool",
+            )
+        ],
+    )
+    with app.test_request_context(json=payload.model_dump()):
+        body, status_code = unwrapped(handler, sqlite_session, payload)
 
     assert status_code == 404
     assert "credential" in body["message"]
@@ -270,25 +306,31 @@ def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
 def test_runtime_credentials_resolve_rejects_unknown_kind(app: Flask, unbound_session: Session) -> None:
     handler = EnterpriseRuntimeCredentialsResolve()
     unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [{"credential_id": "credential-1", "provider": "x", "kind": "secret"}],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(
-            handler, unbound_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
-        )
+    payload = InnerRuntimeCredentialsResolvePayload(
+        tenant_id="tenant-1",
+        credentials=[
+            InnerRuntimeCredentialResolveItem(
+                credential_id="credential-1",
+                provider="x",
+                kind="secret",
+            )
+        ],
+    )
+    with app.test_request_context(json=payload.model_dump()):
+        body, status_code = unwrapped(handler, unbound_session, payload)
 
     assert status_code == 400
     assert "kind" in body["message"]
 
 
-def test_invalid_body_is_rejected_before_the_handler_runs(app: Flask) -> None:
+@pytest.mark.parametrize("sqlite_session", [(DifySetup,)], indirect=True)
+def test_invalid_body_is_rejected_before_the_handler_runs(app: Flask, sqlite_session: Session) -> None:
     """The tests above unwrap the view, so this is what covers the decorator."""
+    sqlite_session.add(DifySetup(version="1.0.0"))
+    sqlite_session.commit()
     handler = EnterpriseRuntimeCredentialsResolve()
 
     with (
-        patch("controllers.console.wraps._is_setup_completed", return_value=True),
         config_overrides_context(INNER_API=True, INNER_API_KEY="inner-api-key"),
         app.test_request_context(
             method="POST",

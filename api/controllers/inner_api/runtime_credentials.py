@@ -6,7 +6,7 @@ returns decrypted model and tool credentials for in-memory runtime use only.
 
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from json import JSONDecodeError
 from typing import Any, Protocol
 
@@ -25,13 +25,18 @@ from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
 from core.entities.provider_configuration import ProviderConfigurations
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfig
+from core.entities.provider_entities import BasicProviderConfig
 from core.helper import encrypter
 from core.helper.provider_cache import ToolProviderCredentialsCache
-from core.helper.provider_encryption import ProviderConfigCache, create_provider_encrypter
+from core.helper.provider_encryption import (
+    ProviderConfigCache,
+    ProviderConfigEncrypter,
+    create_provider_encrypter,
+)
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
-from enums.credentials import CredentialType
 from fields.base import ResponseModel
 from models.provider import ProviderCredential
 from models.tools import BuiltinToolProvider
@@ -44,17 +49,11 @@ _KIND_TOOL = "tool"
 # (body, status) pair returned by a resolver helper when resolution fails.
 ResolveError = tuple[dict[str, str], int]
 
+type BuiltinToolProviderResolver = Callable[[str, str], BuiltinToolProviderController | PluginToolProviderController]
+
 
 class _TokenDecryptor(Protocol):
     def __call__(self, *, tenant_id: str, token: str) -> str: ...
-
-
-class _ToolProviderController(Protocol):
-    def get_credentials_schema_by_type(self, credential_type: CredentialType | str) -> list[ProviderConfig]: ...
-
-
-class _ProviderEncrypter(Protocol):
-    def decrypt(self, data: Mapping[str, Any]) -> Mapping[str, Any]: ...
 
 
 class _ProviderEncrypterFactory(Protocol):
@@ -64,7 +63,7 @@ class _ProviderEncrypterFactory(Protocol):
         tenant_id: str,
         config: list[BasicProviderConfig],
         cache: ProviderConfigCache,
-    ) -> tuple[_ProviderEncrypter, ProviderConfigCache]: ...
+    ) -> tuple[ProviderConfigEncrypter, ProviderConfigCache]: ...
 
 
 class InnerRuntimeCredentialResolveItem(BaseModel):
@@ -105,7 +104,7 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
         *,
         load_model_configurations: Callable[[str], ProviderConfigurations] | None = None,
         decrypt_token: _TokenDecryptor | None = None,
-        load_builtin_tool_provider: Callable[[str, str], _ToolProviderController] | None = None,
+        load_builtin_tool_provider: BuiltinToolProviderResolver | None = None,
         provider_encrypter_factory: _ProviderEncrypterFactory | None = None,
     ) -> None:
         super().__init__(api=api)
@@ -237,7 +236,7 @@ def _resolve_tool(
     tenant_id: str,
     item: InnerRuntimeCredentialResolveItem,
     *,
-    load_builtin_tool_provider: Callable[[str, str], _ToolProviderController] | None = None,
+    load_builtin_tool_provider: BuiltinToolProviderResolver | None = None,
     provider_encrypter_factory: _ProviderEncrypterFactory | None = None,
 ) -> tuple[dict[str, Any] | None, ResolveError | None]:
     provider_loader = load_builtin_tool_provider or ToolManager.get_builtin_provider
