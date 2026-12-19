@@ -197,6 +197,19 @@ class TestParagraphIndexProcessor:
                     session=session,
                 )
 
+    def test_transform_keeps_markdown_at_chunk_boundaries(self, processor: ParagraphIndexProcessor) -> None:
+        """Given Markdown paragraphs, retain their markers while filtering separator-only chunks."""
+        paragraphs = ["**Warning**: do not delete", "```python\nprint(1)\n```", "`pip install dify` first"]
+        documents = processor.transform(
+            [Document(page_content="\n\n".join([*paragraphs, "..."]), metadata={})],
+            process_rule={"mode": "custom", "rules": {"segmentation": {"max_tokens": 256, "separator": "\n\n"}}},
+            tenant_id="tenant-1",
+            session=self.session,
+            on_upload_file_created=pytest.fail,
+        )
+
+        assert [document.page_content for document in documents] == paragraphs
+
     def test_transform_builds_split_documents(
         self, processor: ParagraphIndexProcessor, process_rule: dict[str, Any]
     ) -> None:

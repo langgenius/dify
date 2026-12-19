@@ -1,20 +1,24 @@
 import re
 
+_CONTENT_PREFIX = re.compile(
+    r"""
+      (?:\#{1,6}|[>*+])[ \t]+\S                # Markdown heading, quote or list item
+    | (?:`{3,}+|~{3,}+)\s*\S                   # A fence can close in another chunk
+    | (?P<marker>\*{1,3}+|_{1,3}+|`{1,2}+|~~)  # Paired inline markers
+      (?!\s|(?P=marker)).+?(?P=marker)
+    | \$\d | \.\w                              # Prices and identifiers such as .NET
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
 
 def remove_leading_symbols(text: str) -> str:
-    """
-    Remove leading punctuation or symbols from the given text.
-    Preserves markdown links like [text](url) at the start.
+    """Strip leading separator punctuation from a split knowledge chunk.
 
-    Args:
-        text (str): The input text to process.
-
-    Returns:
-        str: The text with leading punctuation or symbols removed.
+    Return the input unchanged when a recognized Markdown marker or value
+    starts the chunk. Brackets are outside the strip pattern, preserving links.
     """
-    # Check if text starts with a markdown link - preserve it
-    markdown_link_pattern = r"^\[([^\]]+)\]\((https?://[^)]+)\)"
-    if re.match(markdown_link_pattern, text):
+    if _CONTENT_PREFIX.match(text):
         return text
 
     # Match Unicode ranges for punctuation and symbols
