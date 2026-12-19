@@ -864,7 +864,7 @@ class Client:
                 self._url(f"/runs/{quote(run_id, safe='')}/events/sse"),
                 params={"after": after},
                 headers=self._merged_headers(),
-                timeout=self._stream_timeout,
+                timeout=_bounded_stream_timeout(self._stream_timeout, deadline),
             ) as response:
                 try:
                     if response.status_code >= 400:
@@ -935,7 +935,7 @@ class Client:
                 self._url(f"/runs/{quote(run_id, safe='')}/events/sse"),
                 params={"after": after},
                 headers=self._merged_headers(),
-                timeout=self._stream_timeout,
+                timeout=_bounded_stream_timeout(self._stream_timeout, deadline),
             ) as response:
                 try:
                     if response.status_code >= 400:
@@ -1151,6 +1151,40 @@ def _raise_if_stream_stopped(
         raise DifyAgentStreamError(f"SSE stream for run {run_id!r} was cancelled by the caller")
     if deadline is not None and time.monotonic() >= deadline:
         raise DifyAgentTimeoutError(f"SSE stream for run {run_id!r} exceeded its timeout")
+
+
+_MIN_DEADLINE_READ_TIMEOUT_SECONDS = 0.001
+
+
+def _bounded_stream_timeout(
+    stream_timeout: float | httpx.Timeout | None,
+    deadline: float | None,
+) -> float | httpx.Timeout | None:
+    """Keep a blocked SSE read inside the total stream deadline.
+
+    A read that outlasts the deadline would otherwise wait for the next chunk or
+    heartbeat before the deadline is checked again, so a caller's ``timeout_seconds``
+    would be the server's heartbeat interval instead of its own.
+    """
+    if deadline is None:
+        return stream_timeout
+    remaining = max(deadline - time.monotonic(), _MIN_DEADLINE_READ_TIMEOUT_SECONDS)
+    if stream_timeout is None:
+        return httpx.Timeout(connect=None, read=remaining, write=None, pool=None)
+    if isinstance(stream_timeout, httpx.Timeout):
+        read = remaining if stream_timeout.read is None else min(stream_timeout.read, remaining)
+        return httpx.Timeout(
+            connect=stream_timeout.connect,
+            read=read,
+            write=stream_timeout.write,
+            pool=stream_timeout.pool,
+        )
+    return httpx.Timeout(
+        connect=stream_timeout,
+        read=min(stream_timeout, remaining),
+        write=stream_timeout,
+        pool=stream_timeout,
+    )
 
 
 def _bounded_sleep_seconds(seconds: float, deadline: float | None) -> float:
