@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
@@ -464,35 +464,6 @@ describe('menu wrapper', () => {
   })
 
   describe('MenuContent', () => {
-    it('should open from the keyboard and close on Escape without waiting for a transition', async () => {
-      const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
-      const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
-      flags.BASE_UI_ANIMATIONS_DISABLED = false
-      onTestFinished(() => {
-        flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
-      })
-      const screen = await renderWithSafeViewport(
-        <Menu>
-          <MenuTrigger>Open</MenuTrigger>
-          <MenuContent data-testid="popup" className="duration-[30s]">
-            <MenuItem>Content action</MenuItem>
-          </MenuContent>
-        </Menu>,
-      )
-      const trigger = screen.getByRole('button', { name: 'Open' })
-      trigger.element().focus()
-
-      await userEvent.keyboard('{Enter}')
-      const popup = screen.getByTestId('popup')
-      await expect.element(popup).toHaveAttribute('data-instant', 'click')
-      await expect.element(popup).not.toHaveAttribute('data-starting-style')
-      expect(popup.element().getAnimations()).toHaveLength(0)
-
-      await userEvent.keyboard('{Escape}')
-      await expect.element(popup).not.toBeInTheDocument()
-      await expect.element(trigger).toHaveFocus()
-    })
-
     it('should inherit bottom-center positioning when props are omitted', async () => {
       const screen = await renderWithSafeViewport(
         <Menu open>

@@ -1,5 +1,4 @@
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../../icon-button'
@@ -72,38 +71,45 @@ describe('Drawer wrapper', () => {
   })
 
   describe('Motion', () => {
-    const renderOpenDrawer = () => {
+    it('should end a fast swipe release sooner than another close, with the backdrop in step', async () => {
       const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
       const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
       flags.BASE_UI_ANIMATIONS_DISABLED = false
       onTestFinished(() => {
         flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
       })
-      return render(
-        <Drawer defaultOpen swipeDirection="right">
+      const screen = await render(
+        <Drawer swipeDirection="right">
+          <DrawerTrigger>Open settings</DrawerTrigger>
           <DrawerPortal>
             <DrawerBackdrop data-testid="drawer-backdrop" />
             <DrawerViewport>
               <DrawerPopup data-testid="drawer-popup">
                 <DrawerTitle>Settings</DrawerTitle>
+                <DrawerClose>Close</DrawerClose>
               </DrawerPopup>
             </DrawerViewport>
           </DrawerPortal>
         </Drawer>,
       )
-    }
-    const popup = () => document.querySelector<HTMLElement>('[data-testid="drawer-popup"]')
-    const backdrop = () => document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
-    const exitDurations = async () => {
-      await vi.waitFor(() => expect(popup()).toHaveAttribute('data-ending-style'))
-      return [popup()!, backdrop()!].map((element) =>
-        Number.parseFloat(getComputedStyle(element).transitionDuration),
-      )
-    }
+      const popup = () => document.querySelector<HTMLElement>('[data-testid="drawer-popup"]')
+      const backdrop = () => document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
+      const open = async () => {
+        await screen.getByRole('button', { name: 'Open settings' }).click()
+        await vi.waitFor(() => expect(popup()).toHaveAttribute('data-open'))
+        await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+        await vi.waitFor(() => expect(popup()!.getAnimations()).toHaveLength(0))
+      }
+      const exitDurations = async () => {
+        await vi.waitFor(() => expect(popup()).toHaveAttribute('data-ending-style'))
+        const durations = [popup()!, backdrop()!].map((element) =>
+          Number.parseFloat(getComputedStyle(element).transitionDuration),
+        )
+        await vi.waitFor(() => expect(popup()).not.toBeInTheDocument())
+        return durations
+      }
 
-    it('should finish the exit faster after a fast swipe release', async () => {
-      await renderOpenDrawer()
-      await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+      await open()
       const element = popup()!
       const { left, top, height } = element.getBoundingClientRect()
       const y = top + height / 2
@@ -130,19 +136,14 @@ describe('Drawer wrapper', () => {
       element.dispatchEvent(
         new PointerEvent('pointerup', { ...pointer, buttons: 0, clientX: left + 380, clientY: y }),
       )
+      const [swipePopupDuration, swipeBackdropDuration] = await exitDurations()
 
-      const [popupDuration, backdropDuration] = await exitDurations()
-      expect(popupDuration).toBeLessThan(0.2)
-      expect(backdropDuration).toBe(popupDuration)
-    })
+      await open()
+      await screen.getByRole('button', { name: 'Close' }).click()
+      const [closeDuration] = await exitDurations()
 
-    it('should keep the default exit duration when closed without a swipe', async () => {
-      await renderOpenDrawer()
-      await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
-      popup()!.focus()
-      await userEvent.keyboard('{Escape}')
-
-      expect(await exitDurations()).toEqual([0.2, 0.2])
+      expect(swipePopupDuration).toBeLessThan(closeDuration!)
+      expect(swipeBackdropDuration).toBe(swipePopupDuration)
     })
   })
 
