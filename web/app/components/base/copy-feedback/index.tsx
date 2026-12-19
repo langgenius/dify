@@ -12,7 +12,7 @@ type CopyFeedbackState = {
   copied: boolean
 }
 
-type CopyFeedbackRenderProps = Omit<
+type CopyFeedbackButtonProps = Omit<
   useRender.ElementProps<'button'>,
   'aria-label' | 'aria-labelledby' | 'children'
 > & {
@@ -22,7 +22,7 @@ type CopyFeedbackRenderProps = Omit<
 }
 
 type CopyFeedbackProps = Omit<
-  useRender.ComponentProps<'button', CopyFeedbackState, CopyFeedbackRenderProps>,
+  useRender.ComponentProps<'button', CopyFeedbackState, CopyFeedbackButtonProps>,
   'aria-label' | 'aria-labelledby' | 'children'
 > & {
   content: string
@@ -31,36 +31,11 @@ type CopyFeedbackProps = Omit<
   onCopyError?: () => void
 }
 
-const defaultRender = (props: CopyFeedbackRenderProps) => <IconButton {...props} />
-
-function adaptRender(
-  render: CopyFeedbackProps['render'],
-  ariaLabel: string,
-  icon: ReactElement,
-): useRender.RenderProp<CopyFeedbackState> {
-  if (render !== undefined && typeof render !== 'function') return render
-
-  const renderFn = render ?? defaultRender
-  const adapted: useRender.RenderProp<CopyFeedbackState> = (buttonProps, state) => {
-    const {
-      'aria-label': _ariaLabel,
-      'aria-labelledby': _ariaLabelledBy,
-      children: _children,
-      ...rest
-    } = buttonProps
-    return renderFn({ ...rest, 'aria-label': ariaLabel, children: icon }, state)
-  }
-
-  // Preserve the caller's function name so Base UI's dev check still flags `render={Component}`.
-  if (process.env.NODE_ENV !== 'production' && renderFn.name)
-    Object.defineProperty(adapted, 'name', { value: renderFn.name })
-
-  return adapted
-}
+const defaultRender = (props: CopyFeedbackButtonProps) => <IconButton {...props} />
 
 export function CopyFeedback({
   ref,
-  render,
+  render = defaultRender,
   content,
   copiedLabel,
   copyLabel,
@@ -79,16 +54,12 @@ export function CopyFeedback({
   /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
   const safeText = tooltipText || ''
 
-  const icon = (
-    <span
-      aria-hidden="true"
-      className={cn('size-4', copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
-    />
-  )
-
   const button = useRender({
     defaultTagName: 'button',
-    render: adaptRender(render, safeText, icon),
+    // `useRender.ComponentProps` supports a narrowed `RenderFunctionProps` generic, but `useRender`
+    // types its `render` parameter against `HTMLAttributes<any>`. `props` below always supplies the
+    // required `aria-label` and icon `children`.
+    render: render as useRender.RenderProp<CopyFeedbackState>,
     ref,
     state: { copied },
     props: mergeProps<'button'>(
@@ -97,7 +68,12 @@ export function CopyFeedback({
         onClick: () => {
           void copy(content)
         },
-        children: icon,
+        children: (
+          <span
+            aria-hidden="true"
+            className={cn('size-4', copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
+          />
+        ),
       },
       otherProps,
     ),
