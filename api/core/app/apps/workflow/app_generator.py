@@ -5,8 +5,9 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
+from dify_trace_sdk.emitter import TraceScope
 from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -75,6 +76,20 @@ def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> 
     return extract_trace_session_id_from_args({"trace_session_id": getattr(args, "trace_session_id", None)})
 
 
+class _WorkflowTraceScopeFactory(Protocol):
+    """Create a trace scope from workflow execution metadata."""
+
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        extras: Mapping[str, Any],
+    ) -> TraceScope | None: ...
+
+
 class WorkflowAppGenerator(BaseAppGenerator):
     def __init__(
         self,
@@ -82,18 +97,20 @@ class WorkflowAppGenerator(BaseAppGenerator):
         execution_driver: WorkflowRunDriver,
         knowledge_retrieval: KnowledgeRetriever,
         repository_session_factory: sessionmaker[Session] | None = None,
+        trace_scope_factory: _WorkflowTraceScopeFactory = create_trace_scope,
     ) -> None:
-        """Initialize the workflow generator and its repository session source.
+        """Store the workflow repository and trace-scope dependencies.
 
-        An injected factory must be bound to the database containing the App and
-        Workflow rows. When omitted, each generation creates a factory from the
-        active Flask-SQLAlchemy engine. This constructor stores the dependency
-        without opening sessions; generation uses the selected factory for both
-        workflow repositories and the file service.
+        Preconditions: an injected session factory is bound to the database
+        containing the App and Workflow rows; a custom trace-scope factory accepts
+        the extension accessor's execution metadata.
+        Postconditions: both dependencies are retained without opening sessions
+        or creating scopes. Omitted dependencies preserve current defaults.
         """
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
         self._repository_session_factory = repository_session_factory
+        self._trace_scope_factory = trace_scope_factory
 
     @staticmethod
     def _ensure_snippet_start_node_in_worker(*, session: Session, workflow: Workflow) -> Workflow:
@@ -236,7 +253,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 **extract_trace_session_id_from_args(args),
                 "capture_agent_evaluation_trace": capture_agent_evaluation_trace,
             }
-            trace_scope = create_trace_scope(
+            trace_scope = self._trace_scope_factory(
                 tenant_id=app_model.tenant_id,
                 app_id=app_model.id,
                 app_tracing=app_model.tracing,
@@ -351,7 +368,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         if application_generate_entity.trace_scope is None:
             application_generate_entity = application_generate_entity.model_copy(
                 update={
-                    "trace_scope": create_trace_scope(
+                    "trace_scope": self._trace_scope_factory(
                         tenant_id=app_model.tenant_id,
                         app_id=app_model.id,
                         app_tracing=app_model.tracing,
