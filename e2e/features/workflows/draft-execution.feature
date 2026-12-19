@@ -1,5 +1,6 @@
 @workflows @authenticated @core
 Feature: Execute saved workflow edits
+  # spec: workflow-authoring/saved-draft-canvas-edits-survive-reload-and-control-draft-runs
   Scenario: A template edited in the workflow canvas survives reload and controls the run result
     Given a template workflow returning "E2EOriginalResult" has been created
     When I open the app from the app list
