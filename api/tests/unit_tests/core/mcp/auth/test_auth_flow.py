@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Callable
-from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -103,6 +102,57 @@ def _client_with_outcomes(
         if isinstance(outcome, httpx.RequestError):
             raise outcome
         return outcome
+
+    return _client_with_handler(_handler)
+
+
+def _router(
+    routes: list[tuple[str, str, httpx.Response | httpx.RequestError]],
+) -> tuple[httpx.Client, list[httpx.Request]]:
+    """Route requests by (method, URL) so metadata GETs and token POSTs share one client."""
+    pending = {(method, url): iter([outcome]) for method, url, outcome in routes}
+    unexpected: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        key = (request.method, str(request.url))
+        if key not in pending:
+            unexpected.append(f"{request.method} {request.url}")
+            raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+        outcome = next(pending[key])
+        if isinstance(outcome, httpx.RequestError):
+            raise outcome
+        return outcome
+
+    client, requests = _client_with_handler(_handler)
+    assert not unexpected
+    return client, requests
+
+
+def _oauth_metadata_client(
+    metadata: OAuthMetadata | None,
+    *,
+    token_response: httpx.Response | None = None,
+    registration_response: httpx.Response | None = None,
+    registration_error: httpx.RequestError | None = None,
+) -> tuple[httpx.Client, list[httpx.Request]]:
+    """Serve RFC 8414 discovery plus token/registration endpoints for auth() tests."""
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            if request.url.path == "/.well-known/oauth-protected-resource":
+                return httpx.Response(404)
+            if request.url.path == "/.well-known/oauth-authorization-server":
+                if metadata is None:
+                    return httpx.Response(404)
+                return httpx.Response(200, json=metadata.model_dump(exclude_none=True))
+            return httpx.Response(404)
+        if registration_error is not None and request.url.path == "/register":
+            raise registration_error
+        if registration_response is not None and request.url.path == "/register":
+            return registration_response
+        if token_response is not None:
+            return token_response
+        raise AssertionError(f"Unexpected request {request.method} {request.url}")
 
     return _client_with_handler(_handler)
 
@@ -726,85 +776,77 @@ class TestCallbackHandling:
 class TestAuthOrchestration:
     """Test the main auth orchestration function."""
 
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    @patch("core.mcp.auth.auth_flow.register_client")
-    @patch("core.mcp.auth.auth_flow.start_authorization")
-    def test_auth_new_registration(
-        self,
-        mock_start_auth: MagicMock,
-        mock_register: MagicMock,
-        mock_discover: MagicMock,
-        provider: MCPProviderEntity,
-    ) -> None:
-        """Test auth flow for new client registration."""
-        # Setup
-        mock_discover.return_value = (
-            OAuthMetadata(
-                authorization_endpoint="https://auth.example.com/authorize",
-                token_endpoint="https://auth.example.com/token",
-                response_types_supported=["code"],
-                grant_types_supported=["authorization_code"],
-            ),
-            None,
-            None,
+    def test_auth_new_registration(self, provider: MCPProviderEntity) -> None:
+        """Test auth flow for new client registration with injected HTTP and state stores."""
+        provider.server_url = "https://api.example.com"
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            registration_endpoint="https://auth.example.com/register",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code"],
         )
-        mock_register.return_value = OAuthClientInformationFull(
+        registered = OAuthClientInformationFull(
             client_id="new-client-id",
             client_name="Dify",
             redirect_uris=["https://redirect.example.com"],
         )
-        mock_start_auth.return_value = ("https://auth.example.com/authorize?...", "code-verifier")
+        client, requests = _router(
+            [
+                (
+                    "GET",
+                    "https://api.example.com/.well-known/oauth-protected-resource",
+                    httpx.Response(404),
+                ),
+                (
+                    "GET",
+                    "https://api.example.com/.well-known/oauth-authorization-server",
+                    httpx.Response(200, json=metadata.model_dump(exclude_none=True)),
+                ),
+                (
+                    "POST",
+                    "https://auth.example.com/register",
+                    httpx.Response(200, json=registered.model_dump(exclude_none=True)),
+                ),
+            ]
+        )
+        redis = FakeRedisStateClient()
 
-        result = auth(provider)
+        with client:
+            result = auth(provider, http_get=client.get, http_post=client.post, redis_state=redis)
 
-        # auth() now returns AuthResult
         assert isinstance(result, AuthResult)
-        assert result.response == {"authorization_url": "https://auth.example.com/authorize?..."}
+        auth_url = result.response["authorization_url"]
+        assert isinstance(auth_url, str)
+        assert auth_url.startswith("https://auth.example.com/authorize?")
 
-        # Verify that the result contains the correct actions
         assert len(result.actions) == 2
-        # Check for SAVE_CLIENT_INFO action
         client_info_action = next(a for a in result.actions if a.action_type == AuthActionType.SAVE_CLIENT_INFO)
-        assert client_info_action.data == {"client_information": mock_register.return_value.model_dump()}
+        assert client_info_action.data == {"client_information": registered.model_dump()}
         assert client_info_action.provider_id == "provider-id"
         assert client_info_action.tenant_id == "tenant-id"
 
-        # Check for SAVE_CODE_VERIFIER action
         verifier_action = next(a for a in result.actions if a.action_type == AuthActionType.SAVE_CODE_VERIFIER)
-        assert verifier_action.data == {"code_verifier": "code-verifier"}
-        assert verifier_action.provider_id == "provider-id"
-        assert verifier_action.tenant_id == "tenant-id"
+        code_verifier = verifier_action.data["code_verifier"]
+        assert isinstance(code_verifier, str)
+        assert len(code_verifier) > 40
+        assert len(redis.setex_calls) == 1
 
-        # Verify calls
-        mock_register.assert_called_once()
+        assert requests[-1].method == "POST"
+        assert str(requests[-1].url) == "https://auth.example.com/register"
+        assert b'"client_name":"Dify"' in requests[-1].read()
 
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
-    @patch("core.mcp.auth.auth_flow.exchange_authorization")
-    def test_auth_exchange_code(
-        self,
-        mock_exchange: MagicMock,
-        mock_retrieve_state: MagicMock,
-        mock_discover: MagicMock,
-        provider: MCPProviderEntity,
-    ) -> None:
-        """Test auth flow for exchanging authorization code."""
-        # Setup metadata discovery
-        mock_discover.return_value = (
-            OAuthMetadata(
-                authorization_endpoint="https://auth.example.com/authorize",
-                token_endpoint="https://auth.example.com/token",
-                response_types_supported=["code"],
-                grant_types_supported=["authorization_code"],
-            ),
-            None,
-            None,
+    def test_auth_exchange_code(self, provider: MCPProviderEntity) -> None:
+        """Test auth flow for exchanging authorization code with injected HTTP and state stores."""
+        provider.server_url = "https://api.example.com"
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code"],
         )
-
-        # Setup existing client
         provider.credentials["client_information"] = {"client_id": "existing-client"}
 
-        # Setup state retrieval
         state_data = OAuthCallbackState(
             provider_id="provider-id",
             tenant_id="tenant-id",
@@ -814,53 +856,81 @@ class TestAuthOrchestration:
             code_verifier="test-verifier",
             redirect_uri="https://redirect.example.com",
         )
-        mock_retrieve_state.return_value = state_data
-
-        # Setup token exchange
+        redis = FakeRedisStateClient()
+        state_key = _create_secure_redis_state(state_data, redis)
         tokens = OAuthTokens(access_token="new-token", token_type="Bearer", expires_in=3600)
-        mock_exchange.return_value = tokens
+        client, requests = _router(
+            [
+                (
+                    "GET",
+                    "https://api.example.com/.well-known/oauth-protected-resource",
+                    httpx.Response(404),
+                ),
+                (
+                    "GET",
+                    "https://api.example.com/.well-known/oauth-authorization-server",
+                    httpx.Response(200, json=metadata.model_dump(exclude_none=True)),
+                ),
+                (
+                    "POST",
+                    "https://auth.example.com/token",
+                    httpx.Response(200, json=tokens.model_dump(exclude_none=True)),
+                ),
+            ]
+        )
 
-        result = auth(provider, authorization_code="auth-code", state_param="state-key")
+        with client:
+            result = auth(
+                provider,
+                authorization_code="auth-code",
+                state_param=state_key,
+                http_get=client.get,
+                http_post=client.post,
+                redis_state=redis,
+            )
 
-        # auth() now returns AuthResult, not a dict
         assert isinstance(result, AuthResult)
         assert result.response == {"result": "success"}
-
-        # Verify that the result contains the correct action
         assert len(result.actions) == 1
         assert result.actions[0].action_type == AuthActionType.SAVE_TOKENS
         assert result.actions[0].data == tokens.model_dump()
         assert result.actions[0].provider_id == "provider-id"
         assert result.actions[0].tenant_id == "tenant-id"
+        assert redis.delete_calls == [f"{OAUTH_STATE_REDIS_KEY_PREFIX}{state_key}"]
+        assert requests[-1].method == "POST"
+        assert str(requests[-1].url) == "https://auth.example.com/token"
+        assert b"code=auth-code" in requests[-1].read()
 
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_exchange_code_without_state(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
+    def test_auth_exchange_code_without_state(self, provider: MCPProviderEntity) -> None:
         """Test auth flow fails when exchanging code without state."""
-        # Setup metadata discovery
-        mock_discover.return_value = (
-            OAuthMetadata(
-                authorization_endpoint="https://auth.example.com/authorize",
-                token_endpoint="https://auth.example.com/token",
-                response_types_supported=["code"],
-                grant_types_supported=["authorization_code"],
-            ),
-            None,
-            None,
+        provider.server_url = "https://api.example.com"
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code"],
+        )
+        provider.credentials["client_information"] = {"client_id": "existing-client"}
+        client, _requests = _client_with_outcomes(
+            [
+                httpx.Response(404),
+                httpx.Response(200, json=metadata.model_dump(exclude_none=True)),
+            ]
         )
 
-        provider.credentials["client_information"] = {"client_id": "existing-client"}
-
-        with pytest.raises(
-            ValueError, match="State parameter is required when exchanging authorization code"
-        ) as exc_info:
-            auth(provider, authorization_code="auth-code")
+        with (
+            client,
+            pytest.raises(
+                ValueError, match="State parameter is required when exchanging authorization code"
+            ) as exc_info,
+        ):
+            auth(provider, authorization_code="auth-code", http_get=client.get)
 
         assert "State parameter is required" in str(exc_info.value)
 
-    @patch("core.mcp.auth.auth_flow.refresh_authorization")
-    def test_auth_refresh_token(self, mock_refresh: MagicMock, provider: MCPProviderEntity) -> None:
-        """Test auth flow for refreshing tokens."""
-        # Setup existing client and tokens
+    def test_auth_refresh_token(self, provider: MCPProviderEntity) -> None:
+        """Test auth flow for refreshing tokens with injected HTTP dependencies."""
+        provider.server_url = "https://api.example.com"
         provider.credentials["client_information"] = {"client_id": "existing-client"}
         provider.credentials.update(
             access_token="old-token",
@@ -868,65 +938,77 @@ class TestAuthOrchestration:
             expires_in=0,
             refresh_token="refresh-token",
         )
-
-        # Setup refresh
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code", "refresh_token"],
+        )
         new_tokens = OAuthTokens(
             access_token="refreshed-token",
             token_type="Bearer",
             expires_in=3600,
             refresh_token="new-refresh-token",
         )
-        mock_refresh.return_value = new_tokens
-
-        with patch("core.mcp.auth.auth_flow.discover_oauth_metadata") as mock_discover:
-            mock_discover.return_value = (
-                OAuthMetadata(
-                    authorization_endpoint="https://auth.example.com/authorize",
-                    token_endpoint="https://auth.example.com/token",
-                    response_types_supported=["code"],
-                    grant_types_supported=["authorization_code"],
+        client, requests = _router(
+            [
+                (
+                    "GET",
+                    "https://api.example.com/.well-known/oauth-protected-resource",
+                    httpx.Response(404),
                 ),
-                None,
-                None,
-            )
-
-            result = auth(provider)
-
-            # auth() now returns AuthResult
-            assert isinstance(result, AuthResult)
-            assert result.response == {"result": "success"}
-
-            # Verify that the result contains the correct action
-            assert len(result.actions) == 1
-            assert result.actions[0].action_type == AuthActionType.SAVE_TOKENS
-            assert result.actions[0].data == new_tokens.model_dump()
-            assert result.actions[0].provider_id == "provider-id"
-            assert result.actions[0].tenant_id == "tenant-id"
-
-            # Verify refresh was called
-            mock_refresh.assert_called_once()
-
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_registration_fails_with_code(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
-        """Test auth fails when no client info exists but code is provided."""
-        # Setup metadata discovery
-        mock_discover.return_value = (
-            OAuthMetadata(
-                authorization_endpoint="https://auth.example.com/authorize",
-                token_endpoint="https://auth.example.com/token",
-                response_types_supported=["code"],
-                grant_types_supported=["authorization_code"],
-            ),
-            None,
-            None,
+                (
+                    "GET",
+                    "https://api.example.com/.well-known/oauth-authorization-server",
+                    httpx.Response(200, json=metadata.model_dump(exclude_none=True)),
+                ),
+                (
+                    "POST",
+                    "https://auth.example.com/token",
+                    httpx.Response(200, json=new_tokens.model_dump(exclude_none=True)),
+                ),
+            ]
         )
 
-        provider.credentials.pop("client_information", None)
+        with client:
+            result = auth(provider, http_get=client.get, http_post=client.post)
 
-        with pytest.raises(
-            ValueError, match=("Existing OAuth client information is required when exchanging an authorization code")
-        ) as exc_info:
-            auth(provider, authorization_code="auth-code")
+        assert isinstance(result, AuthResult)
+        assert result.response == {"result": "success"}
+        assert len(result.actions) == 1
+        assert result.actions[0].action_type == AuthActionType.SAVE_TOKENS
+        assert result.actions[0].data == new_tokens.model_dump()
+        assert result.actions[0].provider_id == "provider-id"
+        assert result.actions[0].tenant_id == "tenant-id"
+        assert len(requests) == 3
+        assert requests[-1].method == "POST"
+        assert b"grant_type=refresh_token" in requests[-1].read()
+
+    def test_auth_registration_fails_with_code(self, provider: MCPProviderEntity) -> None:
+        """Test auth fails when no client info exists but code is provided."""
+        provider.server_url = "https://api.example.com"
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code"],
+        )
+        provider.credentials.pop("client_information", None)
+        client, _requests = _client_with_outcomes(
+            [
+                httpx.Response(404),
+                httpx.Response(200, json=metadata.model_dump(exclude_none=True)),
+            ]
+        )
+
+        with (
+            client,
+            pytest.raises(
+                ValueError,
+                match=("Existing OAuth client information is required when exchanging an authorization code"),
+            ) as exc_info,
+        ):
+            auth(provider, authorization_code="auth-code", http_get=client.get)
 
         assert "Existing OAuth client information is required" in str(exc_info.value)
 
@@ -1121,9 +1203,7 @@ class TestAuthOrchestration:
         with pytest.raises(ValueError, match="Invalid state parameter"):
             _retrieve_redis_state("invalid", redis)
 
-    @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
-    @patch("core.mcp.auth.auth_flow.exchange_authorization")
-    def test_handle_callback(self, mock_exchange: MagicMock, mock_retrieve: MagicMock) -> None:
+    def test_handle_callback(self) -> None:
         state = OAuthCallbackState(
             provider_id="provider-id",
             tenant_id="tenant-id",
@@ -1132,12 +1212,13 @@ class TestAuthOrchestration:
             code_verifier="cv",
             redirect_uri="https://re",
         )
-        mock_retrieve.return_value = state
-
+        redis = FakeRedisStateClient()
+        state_key = _create_secure_redis_state(state, redis)
         tokens = OAuthTokens(access_token="at", token_type="Bearer")
-        mock_exchange.return_value = tokens
+        client, _requests = _client_with_outcomes([httpx.Response(200, json=tokens.model_dump(exclude_none=True))])
 
-        s, t = handle_callback("key", "code")
+        with client:
+            s, t = handle_callback(state_key, "code", redis_state=redis, http_post=client.post)
         assert s == state
         assert t == tokens
 
@@ -1281,8 +1362,7 @@ class TestAuthOrchestration:
         tokens = _parse_token_response(res)
         assert tokens.access_token == "at5"
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_exchange_authorization(self, mock_post: MagicMock) -> None:
+    def test_exchange_authorization(self) -> None:
         client_info = OAuthClientInformation(client_id="c1", client_secret="s1")
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth/authorize",
@@ -1290,96 +1370,100 @@ class TestAuthOrchestration:
             response_types_supported=["code"],
             grant_types_supported=["authorization_code"],
         )
+        client, requests = _client_with_outcomes(
+            [
+                httpx.Response(200, json={"access_token": "at", "token_type": "Bearer"}),
+                httpx.Response(400),
+            ]
+        )
 
-        # Success
-        res = httpx.Response(200, json={"access_token": "at", "token_type": "Bearer"})
-        mock_post.return_value = res
+        with client:
+            tokens = exchange_authorization(
+                "https://api", metadata, client_info, "code", "verifier", "https://re", http_post=client.post
+            )
+            assert tokens.access_token == "at"
 
-        tokens = exchange_authorization("https://api", metadata, client_info, "code", "verifier", "https://re")
-        assert tokens.access_token == "at"
+            metadata.grant_types_supported = ["client_credentials"]
+            with pytest.raises(ValueError, match="Incompatible auth server"):
+                exchange_authorization(
+                    "https://api", metadata, client_info, "code", "verifier", "https://re", http_post=client.post
+                )
 
-        # Failure: Unsupported grant type
-        metadata.grant_types_supported = ["client_credentials"]
-        with pytest.raises(ValueError, match="Incompatible auth server"):
-            exchange_authorization("https://api", metadata, client_info, "code", "verifier", "https://re")
+            metadata.grant_types_supported = ["authorization_code"]
+            with pytest.raises(ValueError, match="Token exchange failed"):
+                exchange_authorization(
+                    "https://api", metadata, client_info, "code", "verifier", "https://re", http_post=client.post
+                )
 
-        # Failure: HTTP error
-        metadata.grant_types_supported = ["authorization_code"]
-        mock_post.return_value = httpx.Response(400)
-        with pytest.raises(ValueError, match="Token exchange failed"):
-            exchange_authorization("https://api", metadata, client_info, "code", "verifier", "https://re")
+        assert len(requests) == 2
+        assert requests[0].method == "POST"
+        assert b"client_secret=s1" in requests[0].read()
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_refresh_authorization(self, mock_post: MagicMock) -> None:
+    def test_refresh_authorization(self) -> None:
         # Case 1: with client_secret
         client_info = OAuthClientInformation(client_id="c1", client_secret="s1")
-
-        # Success
-        res = httpx.Response(200, json={"access_token": "at_new", "token_type": "Bearer"})
-        mock_post.return_value = res
-
-        tokens = refresh_authorization("https://api", None, client_info, "rt")
-        assert tokens.access_token == "at_new"
-        assert mock_post.call_args[1]["data"]["client_secret"] == "s1"
-
-        # Failure: MaxRetriesExceededError
-        mock_post.side_effect = ssrf_proxy.MaxRetriesExceededError("Too many retries")
-        with pytest.raises(MCPRefreshTokenError):
-            refresh_authorization("https://api", None, client_info, "rt")
-
-        # Failure: HTTP error
-        mock_post.side_effect = None
-        mock_post.return_value = httpx.Response(400, text="error_msg")
-        with pytest.raises(MCPRefreshTokenError, match="error_msg"):
-            refresh_authorization("https://api", None, client_info, "rt")
-
-        # Failure: Incompatible metadata
-        metadata = OAuthMetadata(
-            authorization_endpoint="https://auth/auth",
-            token_endpoint="https://auth/token",
-            response_types_supported=["code"],
-            grant_types_supported=["authorization_code"],
+        client, requests = _client_with_outcomes(
+            [
+                httpx.Response(200, json={"access_token": "at_new", "token_type": "Bearer"}),
+                httpx.Response(400, text="error_msg"),
+            ]
         )
-        with pytest.raises(ValueError, match="Incompatible auth server"):
-            refresh_authorization("https://api", metadata, client_info, "rt")
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_client_credentials_flow(self, mock_post: MagicMock) -> None:
+        with client:
+            tokens = refresh_authorization("https://api", None, client_info, "rt", http_post=client.post)
+            assert tokens.access_token == "at_new"
+
+            with pytest.raises(MCPRefreshTokenError, match="error_msg"):
+                refresh_authorization("https://api", None, client_info, "rt", http_post=client.post)
+
+            metadata = OAuthMetadata(
+                authorization_endpoint="https://auth/auth",
+                token_endpoint="https://auth/token",
+                response_types_supported=["code"],
+                grant_types_supported=["authorization_code"],
+            )
+            with pytest.raises(ValueError, match="Incompatible auth server"):
+                refresh_authorization("https://api", metadata, client_info, "rt", http_post=client.post)
+
+        assert len(requests) == 2
+        assert requests[0].method == "POST"
+        assert b"client_secret=s1" in requests[0].read()
+
+    def test_client_credentials_flow(self) -> None:
         client_info = OAuthClientInformation(client_id="c1", client_secret="s1")
-
-        # Success with secret
-        res = httpx.Response(200, json={"access_token": "at_cc", "token_type": "Bearer"})
-        mock_post.return_value = res
-
-        tokens = client_credentials_flow("https://api", None, client_info, "read")
-        assert tokens.access_token == "at_cc"
-        args, kwargs = mock_post.call_args
-        assert "Authorization" in kwargs["headers"]
-
-        # Success without secret
-        client_info_no_secret = OAuthClientInformation(client_id="c2")
-        tokens = client_credentials_flow("https://api", None, client_info_no_secret)
-        args, kwargs = mock_post.call_args
-        assert kwargs["data"]["client_id"] == "c2"
-
-        # Failure: Incompatible metadata
-        metadata = OAuthMetadata(
-            authorization_endpoint="https://auth/auth",
-            token_endpoint="https://auth/token",
-            response_types_supported=["code"],
-            grant_types_supported=["authorization_code"],
+        client, requests = _client_with_outcomes(
+            [
+                httpx.Response(200, json={"access_token": "at_cc", "token_type": "Bearer"}),
+                httpx.Response(200, json={"access_token": "at_cc2", "token_type": "Bearer"}),
+                httpx.Response(401, text="Unauthorized"),
+            ]
         )
-        with pytest.raises(ValueError, match="Incompatible auth server"):
-            client_credentials_flow("https://api", metadata, client_info)
 
-        # Failure: HTTP error
-        mock_post.return_value = httpx.Response(401, text="Unauthorized")
-        with pytest.raises(ValueError, match="Client credentials token request failed"):
-            client_credentials_flow("https://api", None, client_info)
+        with client:
+            tokens = client_credentials_flow("https://api", None, client_info, "read", http_post=client.post)
+            assert tokens.access_token == "at_cc"
 
-    @patch("core.helper.ssrf_proxy.post")
-    def test_register_client(self, mock_post: MagicMock) -> None:
-        # Case 1: Success with metadata
+            client_info_no_secret = OAuthClientInformation(client_id="c2")
+            tokens = client_credentials_flow("https://api", None, client_info_no_secret, http_post=client.post)
+            assert tokens.access_token == "at_cc2"
+
+            metadata = OAuthMetadata(
+                authorization_endpoint="https://auth/auth",
+                token_endpoint="https://auth/token",
+                response_types_supported=["code"],
+                grant_types_supported=["authorization_code"],
+            )
+            with pytest.raises(ValueError, match="Incompatible auth server"):
+                client_credentials_flow("https://api", metadata, client_info, http_post=client.post)
+
+            with pytest.raises(ValueError, match="Client credentials token request failed"):
+                client_credentials_flow("https://api", None, client_info, http_post=client.post)
+
+        assert len(requests) == 3
+        assert requests[0].headers["Authorization"].startswith("Basic ")
+        assert b"client_id=c2" in requests[1].read()
+
+    def test_register_client(self) -> None:
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth/auth",
             token_endpoint="https://auth/token",
@@ -1387,8 +1471,7 @@ class TestAuthOrchestration:
             response_types_supported=["code"],
         )
         client_metadata = OAuthClientMetadata(client_name="Dify", redirect_uris=["https://re"])
-
-        res = httpx.Response(
+        success = httpx.Response(
             200,
             json={
                 "client_id": "c_new",
@@ -1397,145 +1480,173 @@ class TestAuthOrchestration:
                 "redirect_uris": ["https://re"],
             },
         )
-        mock_post.return_value = res
+        client, requests = _client_with_outcomes(
+            [success, success, httpx.Response(400, text='{"error":"invalid_redirect_uri"}')]
+        )
 
-        info = register_client("https://api", metadata, client_metadata)
-        assert info.client_id == "c_new"
+        with client:
+            # Case 1: Success with metadata
+            info = register_client("https://api", metadata, client_metadata, http_post=client.post)
+            assert info.client_id == "c_new"
 
-        # Case 2: Success without metadata
-        info = register_client("https://api", None, client_metadata)
-        assert mock_post.call_args[0][0] == "https://api/register"
+            # Case 2: Success without metadata
+            info = register_client("https://api", None, client_metadata, http_post=client.post)
+            assert info.client_id == "c_new"
 
-        # Case 3: Metadata provided but no endpoint
-        metadata.registration_endpoint = None
-        with pytest.raises(ValueError, match="does not support dynamic client registration"):
-            register_client("https://api", metadata, client_metadata)
+            # Case 3: Metadata provided but no endpoint
+            metadata.registration_endpoint = None
+            with pytest.raises(ValueError, match="does not support dynamic client registration"):
+                register_client("https://api", metadata, client_metadata, http_post=client.post)
 
-        # Failure: HTTP. A rejected registration must be reported as a ValueError so
-        # callers can turn it into a user-facing error instead of a bare 500.
-        mock_post.return_value = httpx.Response(400, text='{"error":"invalid_redirect_uri"}')
-        with pytest.raises(ValueError, match="Client registration failed: HTTP 400"):
-            register_client("https://api", None, client_metadata)
+            # Failure: HTTP. A rejected registration must be reported as a ValueError so
+            # callers can turn it into a user-facing error instead of a bare 500.
+            with pytest.raises(ValueError, match="Client registration failed: HTTP 400"):
+                register_client("https://api", None, client_metadata, http_post=client.post)
 
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_failures(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
+        assert [str(r.url) for r in requests] == [
+            "https://auth/register",
+            "https://api/register",
+            "https://api/register",
+        ]
+
+    def test_auth_orchestration_failures(self, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
 
         # Case 1: No server metadata
-        mock_discover.return_value = (None, None, None)
-        with pytest.raises(ValueError, match="Failed to discover OAuth metadata"):
-            auth(provider)
+        client, _requests = _oauth_metadata_client(None)
+        with client, pytest.raises(ValueError, match="Failed to discover OAuth metadata"):
+            auth(provider, http_get=client.get)
 
-        # Case 2: No client info, exchange code provided
         asm = OAuthMetadata(
             authorization_endpoint="https://auth/auth",
             token_endpoint="https://auth/token",
+            registration_endpoint="https://auth/register",
             response_types_supported=["code"],
         )
-        mock_discover.return_value = (asm, None, None)
+        # Case 2: No client info, exchange code provided
+        client, _requests = _oauth_metadata_client(asm)
         provider.credentials.pop("client_information", None)
-        with pytest.raises(ValueError, match="Existing OAuth client information is required"):
-            auth(provider, authorization_code="code")
+        with client, pytest.raises(ValueError, match="Existing OAuth client information is required"):
+            auth(provider, authorization_code="code", http_get=client.get)
 
         # Case 3: CLIENT_CREDENTIALS but client must provide info
         asm.grant_types_supported = ["client_credentials"]
-        with pytest.raises(ValueError, match="requires client_id and client_secret"):
-            auth(provider)
+        client, _requests = _oauth_metadata_client(asm)
+        with client, pytest.raises(ValueError, match="requires client_id and client_secret"):
+            auth(provider, http_get=client.get)
 
         # Case 4: Client registration fails
         asm.grant_types_supported = ["authorization_code"]
-        with patch("core.mcp.auth.auth_flow.register_client") as mock_reg:
-            mock_reg.side_effect = httpx.RequestError("Reg failed")
-            with pytest.raises(ValueError, match="Could not register OAuth client"):
-                auth(provider)
+        client, _requests = _oauth_metadata_client(asm, registration_error=httpx.RequestError("Reg failed"))
+        with client, pytest.raises(ValueError, match="Could not register OAuth client"):
+            auth(provider, http_get=client.get, http_post=client.post)
 
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_client_credentials(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
+    def test_auth_orchestration_client_credentials(self, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
         provider.credentials = {"client_information": {"client_id": "c1", "client_secret": "s1"}, "scope": "read"}
-
         asm = OAuthMetadata(
             authorization_endpoint="https://auth/auth",
             token_endpoint="https://auth/token",
             response_types_supported=["code"],
             grant_types_supported=["client_credentials"],
         )
-        mock_discover.return_value = (asm, None, None)
+        client, requests = _oauth_metadata_client(
+            asm,
+            token_response=httpx.Response(200, json={"access_token": "at_cc", "token_type": "Bearer"}),
+        )
 
-        with patch("core.mcp.auth.auth_flow.client_credentials_flow") as mock_cc:
-            mock_cc.return_value = OAuthTokens(access_token="at_cc", token_type="Bearer")
-
-            result = auth(provider)
+        with client:
+            result = auth(provider, http_get=client.get, http_post=client.post)
             assert result.response == {"result": "success"}
             assert result.actions[0].action_type == AuthActionType.SAVE_TOKENS
             assert result.actions[0].data["grant_type"] == "client_credentials"
 
-            # Failure in CC flow
-            mock_cc.side_effect = ValueError("CC Failed")
-            with pytest.raises(ValueError, match="Client credentials flow failed"):
-                auth(provider)
+        assert len(requests) == 3
+        assert requests[-1].method == "POST"
+        assert b"scope=read" in requests[-1].read()
 
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_authorization_code(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
+        failing_client, _requests = _oauth_metadata_client(
+            asm,
+            token_response=httpx.Response(401, text="Unauthorized"),
+        )
+        with failing_client, pytest.raises(ValueError, match="Client credentials flow failed"):
+            auth(provider, http_get=failing_client.get, http_post=failing_client.post)
+
+    def test_auth_orchestration_authorization_code(self, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
         provider.credentials = {"client_information": {"client_id": "c1"}}
-
         asm = OAuthMetadata(
             authorization_endpoint="https://auth/auth",
             token_endpoint="https://auth/token",
             response_types_supported=["code"],
             grant_types_supported=["authorization_code"],
         )
-        mock_discover.return_value = (asm, None, None)
+        client, _requests = _oauth_metadata_client(
+            asm,
+            token_response=httpx.Response(200, json={"access_token": "at_code", "token_type": "Bearer"}),
+        )
+        redis = FakeRedisStateClient()
 
-        # Case 1: Exchange code
-        with patch("core.mcp.auth.auth_flow._retrieve_redis_state") as mock_retrieve:
+        def _state(*, code_verifier: str) -> str:
             state = OAuthCallbackState(
                 provider_id=provider.id,
                 tenant_id=provider.tenant_id,
                 server_url=provider.server_url,
                 client_information=OAuthClientInformation(client_id="c1"),
-                code_verifier="cv",
+                code_verifier=code_verifier,
                 redirect_uri="https://re",
             )
-            mock_retrieve.return_value = state
+            return _create_secure_redis_state(state, redis)
 
-            with patch("core.mcp.auth.auth_flow.exchange_authorization") as mock_exchange:
-                mock_exchange.return_value = OAuthTokens(access_token="at_code", token_type="Bearer")
+        with client:
+            # Success
+            result = auth(
+                provider,
+                authorization_code="code",
+                state_param=_state(code_verifier="cv"),
+                http_get=client.get,
+                http_post=client.post,
+                redis_state=redis,
+            )
+            assert result.response == {"result": "success"}
 
-                # Success
-                result = auth(provider, authorization_code="code", state_param="sp")
-                assert result.response == {"result": "success"}
+            # Missing state_param
+            with pytest.raises(ValueError, match="State parameter is required"):
+                auth(provider, authorization_code="code", http_get=client.get, http_post=client.post)
 
-                # Missing state_param
-                with pytest.raises(ValueError, match="State parameter is required"):
-                    auth(provider, authorization_code="code")
+            # Missing verifier in state
+            with pytest.raises(ValueError, match="Missing code_verifier"):
+                auth(
+                    provider,
+                    authorization_code="code",
+                    state_param=_state(code_verifier=""),
+                    http_get=client.get,
+                    http_post=client.post,
+                    redis_state=redis,
+                )
 
-                # Missing verifier in state
-                state.code_verifier = ""
-                with pytest.raises(ValueError, match="Missing code_verifier"):
-                    auth(provider, authorization_code="code", state_param="sp")
+            # Invalid state
+            with pytest.raises(ValueError, match="Invalid state parameter"):
+                auth(
+                    provider,
+                    authorization_code="code",
+                    state_param="absent",
+                    http_get=client.get,
+                    http_post=client.post,
+                    redis_state=redis,
+                )
 
-                # Invalid state
-                mock_retrieve.side_effect = ValueError("Invalid")
-                with pytest.raises(ValueError, match="Invalid state parameter"):
-                    auth(provider, authorization_code="code", state_param="sp")
-
-    @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_refresh_failure(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
+    def test_auth_orchestration_refresh_failure(self, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
         provider.credentials = {"client_information": {"client_id": "c1"}}
         provider.credentials.update(access_token="at", token_type="Bearer", refresh_token="rt")
-
         asm = OAuthMetadata(
             authorization_endpoint="https://auth/auth",
             token_endpoint="https://auth/token",
             response_types_supported=["code"],
             grant_types_supported=["authorization_code"],
         )
-        mock_discover.return_value = (asm, None, None)
+        client, _requests = _oauth_metadata_client(asm)
 
-        with patch("core.mcp.auth.auth_flow.refresh_authorization") as mock_refresh:
-            mock_refresh.side_effect = ValueError("Refresh Failed")
-            with pytest.raises(ValueError, match="Could not refresh OAuth tokens"):
-                auth(provider)
+        with client, pytest.raises(ValueError, match="Could not refresh OAuth tokens"):
+            auth(provider, http_get=client.get, http_post=client.post)

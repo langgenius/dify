@@ -589,8 +589,16 @@ def client_credentials_flow(
     metadata: OAuthMetadata | None,
     client_information: OAuthClientInformation,
     scope: str | None = None,
+    *,
+    http_post: _HttpPost | None = None,
 ) -> OAuthTokens:
-    """Execute Client Credentials Flow to get access token."""
+    """Execute Client Credentials Flow to get access token.
+
+    Precondition: metadata, when supplied, advertises the client_credentials grant.
+    Postcondition: a successful token response is parsed as OAuthTokens. http_post
+    defaults to the SSRF-safe ssrf_proxy.post. Raises ValueError for unsupported
+    grants or unsuccessful responses.
+    """
     grant_type = MCPSupportGrantType.CLIENT_CREDENTIALS.value
 
     if metadata:
@@ -618,7 +626,8 @@ def client_credentials_flow(
         if client_information.client_secret:
             data["client_secret"] = client_information.client_secret
 
-    response = ssrf_proxy.post(token_url, headers=headers, data=data)
+    post = ssrf_proxy.post if http_post is None else http_post
+    response = post(token_url, headers=headers, data=data)
     if not response.is_success:
         raise ValueError(
             f"Client credentials token request failed: HTTP {response.status_code}, Response: {response.text}"
@@ -670,6 +679,10 @@ def auth(
     state_param: str | None = None,
     resource_metadata_url: str | None = None,
     scope_hint: str | None = None,
+    *,
+    http_get: _HttpGet | None = None,
+    http_post: _HttpPost | None = None,
+    redis_state: _RedisStateClient | None = None,
 ) -> AuthResult:
     """
     Orchestrates the full auth flow with a server using secure Redis state storage.
@@ -683,6 +696,12 @@ def auth(
         state_param: Optional state parameter from OAuth callback
         resource_metadata_url: Optional Protected Resource Metadata URL from WWW-Authenticate
         scope_hint: Optional scope hint from WWW-Authenticate header
+        http_get: Optional HTTP GET dependency for metadata discovery; omitted
+            selects the SSRF-safe proxy.
+        http_post: Optional HTTP POST dependency for token and registration
+            requests; omitted selects the SSRF-safe proxy.
+        redis_state: Optional OAuth state store; omitted selects the application
+            Redis client.
 
     Returns:
         AuthResult containing actions to be performed and response data
@@ -692,7 +711,7 @@ def auth(
 
     # Discover OAuth metadata using RFC 8414/9470 standards
     server_metadata, prm, scope_from_www_auth = discover_oauth_metadata(
-        server_url, resource_metadata_url, scope_hint, LATEST_PROTOCOL_VERSION
+        server_url, resource_metadata_url, scope_hint, LATEST_PROTOCOL_VERSION, http_get=http_get
     )
 
     client_metadata = provider.client_metadata
@@ -731,7 +750,7 @@ def auth(
             raise ValueError("Client credentials flow requires client_id and client_secret to be provided")
 
         try:
-            full_information = register_client(server_url, server_metadata, client_metadata)
+            full_information = register_client(server_url, server_metadata, client_metadata, http_post=http_post)
         except RequestError as e:
             raise ValueError(f"Could not register OAuth client: {e}") from e
 
@@ -756,6 +775,7 @@ def auth(
                 server_metadata,
                 client_information,
                 effective_scope,
+                http_post=http_post,
             )
 
             # Return action to save tokens and grant type
@@ -785,7 +805,7 @@ def auth(
 
         try:
             # Retrieve state data from Redis using state key
-            full_state_data = _retrieve_redis_state(state_param)
+            full_state_data = _retrieve_redis_state(state_param, redis=redis_state)
 
             code_verifier = full_state_data.code_verifier
             redirect_uri = full_state_data.redirect_uri
@@ -803,6 +823,7 @@ def auth(
             authorization_code,
             code_verifier,
             redirect_uri,
+            http_post=http_post,
         )
 
         # Return action to save tokens
@@ -823,7 +844,11 @@ def auth(
     if provider_tokens and provider_tokens.refresh_token:
         try:
             new_tokens = refresh_authorization(
-                server_url, server_metadata, client_information, provider_tokens.refresh_token
+                server_url,
+                server_metadata,
+                client_information,
+                provider_tokens.refresh_token,
+                http_post=http_post,
             )
 
             # Return action to save new tokens
@@ -852,6 +877,7 @@ def auth(
         provider_id,
         tenant_id,
         effective_scope,
+        redis_state=redis_state,
     )
 
     # Return action to save code verifier
