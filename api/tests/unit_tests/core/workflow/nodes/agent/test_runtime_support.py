@@ -10,11 +10,20 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
+from core.prompt.entities.advanced_prompt_entities import MemoryConfig
 from core.tools.entities.common_entities import I18nObject as ToolI18nObject
 from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolParameter
 from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
 from graphon.model_runtime.entities.common_entities import I18nObject
+from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
+    DocumentPromptMessageContent,
+    ImagePromptMessageContent,
+    PromptMessage,
+    TextPromptMessageContent,
+    UserPromptMessage,
+)
 from graphon.model_runtime.entities.model_entities import (
     AIModelEntity,
     FetchFrom,
@@ -25,7 +34,7 @@ from graphon.model_runtime.entities.model_entities import (
     ParameterType,
 )
 from graphon.runtime import VariablePool
-from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance, make_token_buffer_memory
 
 
 def test_fetch_model_reuses_single_model_assembly() -> None:
@@ -493,3 +502,180 @@ def test_build_parameters_keeps_top_level_string_lookup_behaviour() -> None:
     )
 
     assert result["query"] == "the user question"
+
+
+def _build_model_selector_parameters_with_history(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    features: list[ModelFeature],
+    history_messages: Sequence[PromptMessage],
+    memory_config: MemoryConfig | None = None,
+    recorded_limits: list[int | None] | None = None,
+) -> dict[str, object]:
+    config = make_model_config(provider="openai", model="deepseek-chat", mode="chat")
+    config.model_schema.features = list(features)
+    model_instance = make_model_instance(provider="openai", model="deepseek-chat")
+    memory = make_token_buffer_memory(config)
+
+    def get_history_prompt_messages(
+        *,
+        max_token_limit: int = 2000,
+        message_limit: int | None = None,
+    ) -> Sequence[PromptMessage]:
+        _ = max_token_limit
+        if recorded_limits is not None:
+            recorded_limits.append(message_limit)
+        return history_messages
+
+    support = AgentRuntimeSupport()
+    monkeypatch.setattr(memory, "get_history_prompt_messages", get_history_prompt_messages)
+    monkeypatch.setattr(support, "fetch_model", lambda **_kwargs: (model_instance, config.model_schema))
+    monkeypatch.setattr(support, "fetch_memory", lambda **_kwargs: memory)
+
+    node_data = AgentNodeData.model_validate(
+        {
+            "type": "agent",
+            "title": "Agent",
+            "memory": (
+                memory_config or MemoryConfig(window=MemoryConfig.WindowConfig(enabled=False, size=50))
+            ).model_dump(mode="json"),
+            "agent_parameters": {
+                "model": {
+                    "type": "constant",
+                    "value": {"provider": "openai", "model": "deepseek-chat", "model_type": "llm", "mode": "chat"},
+                }
+            },
+        }
+    )
+    return support.build_parameters(
+        agent_parameters=[_declared_parameter("model", _ParameterType.MODEL_SELECTOR)],
+        variable_pool=VariablePool(),
+        node_data=node_data,
+        strategy=_resolved_strategy(),
+        tenant_id="tenant-1",
+        user_id="user-1",
+        app_id="app-1",
+        invoke_from=InvokeFrom.SERVICE_API,
+    )
+
+
+def test_build_parameters_strips_unsupported_document_from_history_prompt_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Turn-1 document uploads must not replay unsupported document blocks in Turn-2 agent history."""
+    document_part = DocumentPromptMessageContent(
+        format="txt",
+        mime_type="text/plain",
+        filename="notes.txt",
+        url="https://example.com/notes.txt",
+    )
+    text_part = TextPromptMessageContent(data="Summarize this file")
+    first_turn_user = UserPromptMessage(content=[document_part, text_part])
+    first_turn_assistant = AssistantPromptMessage(content="Here is the summary.")
+
+    result = _build_model_selector_parameters_with_history(
+        monkeypatch=monkeypatch,
+        features=[ModelFeature.TOOL_CALL, ModelFeature.AGENT_THOUGHT],
+        history_messages=[first_turn_user, first_turn_assistant],
+    )
+
+    model_param = result["model"]
+    assert isinstance(model_param, dict)
+    assert model_param["history_prompt_messages"] == [
+        UserPromptMessage(content="Summarize this file").model_dump(mode="json"),
+        first_turn_assistant.model_dump(mode="json"),
+    ]
+    # Original message in memory must not be mutated in place.
+    assert first_turn_user.content == [document_part, text_part]
+
+
+def test_build_parameters_preserves_supported_multimodal_items_in_history_prompt_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document_part = DocumentPromptMessageContent(
+        format="txt",
+        mime_type="text/plain",
+        filename="notes.txt",
+        url="https://example.com/notes.txt",
+    )
+    image_part = ImagePromptMessageContent(
+        format="png",
+        mime_type="image/png",
+        filename="diagram.png",
+        url="https://example.com/diagram.png",
+    )
+    text_part = TextPromptMessageContent(data="Compare the diagram and notes")
+    multimodal_user = UserPromptMessage(content=[document_part, image_part, text_part])
+
+    vision_only_result = _build_model_selector_parameters_with_history(
+        monkeypatch=monkeypatch,
+        features=[ModelFeature.TOOL_CALL, ModelFeature.VISION],
+        history_messages=[multimodal_user],
+    )
+    vision_model_param = vision_only_result["model"]
+    assert isinstance(vision_model_param, dict)
+    assert vision_model_param["history_prompt_messages"] == [
+        UserPromptMessage(content=[image_part, text_part]).model_dump(mode="json")
+    ]
+
+    doc_and_vision_result = _build_model_selector_parameters_with_history(
+        monkeypatch=monkeypatch,
+        features=[ModelFeature.TOOL_CALL, ModelFeature.VISION, ModelFeature.DOCUMENT],
+        history_messages=[multimodal_user],
+    )
+    full_model_param = doc_and_vision_result["model"]
+    assert isinstance(full_model_param, dict)
+    assert full_model_param["history_prompt_messages"] == [multimodal_user.model_dump(mode="json")]
+
+
+def test_build_parameters_omits_history_message_left_empty_after_filtering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    file_only_user = UserPromptMessage(
+        content=[
+            DocumentPromptMessageContent(
+                format="txt",
+                mime_type="text/plain",
+                filename="only.txt",
+                url="https://example.com/only.txt",
+            ),
+            TextPromptMessageContent(data=""),
+        ]
+    )
+    follow_up_user = UserPromptMessage(content="What stood out?")
+
+    result = _build_model_selector_parameters_with_history(
+        monkeypatch=monkeypatch,
+        features=[ModelFeature.TOOL_CALL],
+        history_messages=[file_only_user, follow_up_user],
+    )
+
+    model_param = result["model"]
+    assert isinstance(model_param, dict)
+    assert model_param["history_prompt_messages"] == [follow_up_user.model_dump(mode="json")]
+
+
+@pytest.mark.parametrize(
+    ("window_enabled", "window_size", "expected_limit"),
+    [
+        pytest.param(False, 10, None, id="disabled-window-ignores-size"),
+        pytest.param(True, 10, 10, id="enabled-window-applies-size"),
+        pytest.param(True, 0, None, id="zero-window-size-treated-as-unbounded"),
+    ],
+)
+def test_build_parameters_respects_memory_window_enabled_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    window_enabled: bool,
+    window_size: int,
+    expected_limit: int | None,
+) -> None:
+    recorded_limits: list[int | None] = []
+    _build_model_selector_parameters_with_history(
+        monkeypatch=monkeypatch,
+        features=[ModelFeature.TOOL_CALL],
+        history_messages=[UserPromptMessage(content="hello")],
+        memory_config=MemoryConfig(window=MemoryConfig.WindowConfig(enabled=window_enabled, size=window_size)),
+        recorded_limits=recorded_limits,
+    )
+
+    assert recorded_limits == [expected_limit]

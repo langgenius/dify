@@ -20,6 +20,11 @@ from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolPara
 from core.tools.tool_manager import ToolManager
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from extensions.ext_database import db
+from graphon.model_runtime.entities.message_entities import (
+    PromptMessage,
+    PromptMessageContentUnionTypes,
+    TextPromptMessageContent,
+)
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
@@ -179,6 +184,8 @@ class AgentRuntimeSupport:
                         user_id=user_id,
                         value=value,
                     )
+                    if model_schema:
+                        model_schema = self._remove_unsupported_model_features_for_old_version(model_schema)
                     history_prompt_messages = []
                     if node_data.memory:
                         memory = self.fetch_memory(
@@ -187,15 +194,28 @@ class AgentRuntimeSupport:
                             model_instance=model_instance,
                         )
                         if memory:
-                            prompt_messages = memory.get_history_prompt_messages(
-                                message_limit=node_data.memory.window.size or None
+                            message_limit = (
+                                node_data.memory.window.size
+                                if (
+                                    node_data.memory.window.enabled
+                                    and node_data.memory.window.size is not None
+                                    and node_data.memory.window.size > 0
+                                )
+                                else None
                             )
+                            prompt_messages = memory.get_history_prompt_messages(
+                                message_limit=message_limit,
+                            )
+                            if model_schema is not None:
+                                prompt_messages = self._filter_history_prompt_messages(
+                                    prompt_messages=prompt_messages,
+                                    model_schema=model_schema,
+                                )
                             history_prompt_messages = [
                                 prompt_message.model_dump(mode="json") for prompt_message in prompt_messages
                             ]
                     value["history_prompt_messages"] = history_prompt_messages
                     if model_schema:
-                        model_schema = self._remove_unsupported_model_features_for_old_version(model_schema)
                         value["entity"] = model_schema.model_dump(mode="json")
                         # The model selector value from the workflow frontend only
                         # carries provider/model/mode — it does NOT include
@@ -416,6 +436,68 @@ class AgentRuntimeSupport:
         if isinstance(value, list):
             return [cls._resolve_nested_templates(item, variable_pool, for_log=for_log) for item in value]
         return value
+
+    @classmethod
+    def _filter_history_prompt_messages(
+        cls,
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        model_schema: AIModelEntity,
+    ) -> list[PromptMessage]:
+        """Remove content items unsupported by the target model schema from historical messages.
+
+        Preconditions:
+        - ``prompt_messages`` is a sequence of validated ``PromptMessage`` instances loaded from conversation memory.
+        - ``model_schema`` is the resolved ``AIModelEntity`` for the configured agent model.
+
+        Postconditions:
+        - Every list-valued message ``content`` in the returned sequence retains only items accepted by
+          ``model_schema.supports_prompt_content_type``.
+        - A single remaining plain ``TextPromptMessageContent`` without ``opaque_body`` is collapsed to ``str``
+          so text-only historical turns preserve their canonical representation.
+        - Messages that become empty after filtering are omitted without raising ``NoPromptFoundError``,
+          because an empty history list is valid for agent turns.
+        - Input ``PromptMessage`` instances are never mutated in place.
+        """
+        return [
+            sanitized
+            for prompt_message in prompt_messages
+            if (sanitized := cls._sanitize_history_prompt_message(prompt_message, model_schema)) is not None
+        ]
+
+    @staticmethod
+    def _sanitize_history_prompt_message(
+        prompt_message: PromptMessage,
+        model_schema: AIModelEntity,
+    ) -> PromptMessage | None:
+        """Return a non-empty copy of ``prompt_message`` compatible with ``model_schema``, or ``None``.
+
+        Preconditions:
+        - ``prompt_message`` is a ``PromptMessage`` whose ``content`` is ``str``, ``list``, or ``None``.
+        - ``model_schema`` declares the model's supported ``ModelFeature`` capabilities.
+
+        Postconditions:
+        - Returns ``None`` when the resulting message satisfies ``is_empty()``.
+        - Otherwise returns a ``PromptMessage`` whose content items are all supported by ``model_schema``,
+          leaving ``prompt_message`` unmodified.
+        """
+        if not isinstance(prompt_message.content, list):
+            return None if prompt_message.is_empty() else prompt_message
+
+        supported_items: list[PromptMessageContentUnionTypes] = [
+            content_item
+            for content_item in prompt_message.content
+            if model_schema.supports_prompt_content_type(content_item.type)
+        ]
+        first_item = supported_items[0] if len(supported_items) == 1 else None
+        sanitized_content: str | list[PromptMessageContentUnionTypes]
+        if isinstance(first_item, TextPromptMessageContent) and first_item.opaque_body is None:
+            sanitized_content = first_item.data
+        else:
+            sanitized_content = supported_items
+
+        candidate = prompt_message.model_copy(update={"content": sanitized_content})
+        return None if candidate.is_empty() else candidate
 
     @staticmethod
     def _remove_unsupported_model_features_for_old_version(model_schema: AIModelEntity) -> AIModelEntity:
