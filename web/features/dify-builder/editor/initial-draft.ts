@@ -85,7 +85,7 @@ export const isInitialChatflow = ({ nodes, edges, isChatflow }: DifyBuilderCanva
     }) &&
     isEqual(llmData, {
       type: BlockEnum.LLM,
-      model: { mode: 'chat', completion_params: { temperature: 0.7 } },
+      model: { mode: 'chat', completion_params: {} },
       prompt_template: [{ role: 'system', text: '' }],
       context: { enabled: false, variable_selector: [] },
       vision: { enabled: false },
