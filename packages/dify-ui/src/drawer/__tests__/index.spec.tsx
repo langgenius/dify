@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../../icon-button'
@@ -67,6 +68,81 @@ describe('Drawer wrapper', () => {
       await vi.waitFor(() => {
         expect(document.body.querySelector('[role="dialog"]')).not.toBeInTheDocument()
       })
+    })
+  })
+
+  describe('Motion', () => {
+    const renderOpenDrawer = () => {
+      const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
+      const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
+      flags.BASE_UI_ANIMATIONS_DISABLED = false
+      onTestFinished(() => {
+        flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+      })
+      return render(
+        <Drawer defaultOpen swipeDirection="right">
+          <DrawerPortal>
+            <DrawerBackdrop data-testid="drawer-backdrop" />
+            <DrawerViewport>
+              <DrawerPopup data-testid="drawer-popup">
+                <DrawerTitle>Settings</DrawerTitle>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+    }
+    const popup = () => document.querySelector<HTMLElement>('[data-testid="drawer-popup"]')
+    const backdrop = () => document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
+    const exitDurations = async () => {
+      await vi.waitFor(() => expect(popup()).toHaveAttribute('data-ending-style'))
+      return [popup()!, backdrop()!].map((element) =>
+        Number.parseFloat(getComputedStyle(element).transitionDuration),
+      )
+    }
+
+    it('should finish the exit faster after a fast swipe release', async () => {
+      await renderOpenDrawer()
+      await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+      const element = popup()!
+      const { left, top, height } = element.getBoundingClientRect()
+      const y = top + height / 2
+      const pointer = {
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        button: 0,
+      }
+      element.dispatchEvent(
+        new PointerEvent('pointerdown', { ...pointer, buttons: 1, clientX: left + 20, clientY: y }),
+      )
+      for (let step = 1; step <= 6; step++) {
+        element.dispatchEvent(
+          new PointerEvent('pointermove', {
+            ...pointer,
+            buttons: 1,
+            clientX: left + 20 + step * 60,
+            clientY: y,
+          }),
+        )
+      }
+      element.dispatchEvent(
+        new PointerEvent('pointerup', { ...pointer, buttons: 0, clientX: left + 380, clientY: y }),
+      )
+
+      const [popupDuration, backdropDuration] = await exitDurations()
+      expect(popupDuration).toBeLessThan(0.2)
+      expect(backdropDuration).toBe(popupDuration)
+    })
+
+    it('should keep the default exit duration when closed without a swipe', async () => {
+      await renderOpenDrawer()
+      await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+      popup()!.focus()
+      await userEvent.keyboard('{Escape}')
+
+      expect(await exitDurations()).toEqual([0.2, 0.2])
     })
   })
 

@@ -4,7 +4,7 @@ import type {
   SelectTriggerProps,
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
@@ -289,6 +289,42 @@ describe('Select wrappers', () => {
   })
 
   describe('SelectContent', () => {
+    it('should open from the keyboard and close on Escape without waiting for a transition', async () => {
+      const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
+      const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
+      flags.BASE_UI_ANIMATIONS_DISABLED = false
+      onTestFinished(() => {
+        flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+      })
+      const screen = await renderWithSafeViewport(
+        <Select defaultValue="seattle">
+          <SelectTrigger aria-label="city select">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent data-testid="popup" className="duration-[30s]">
+            <SelectItem value="seattle">
+              <SelectItemText>Seattle</SelectItemText>
+            </SelectItem>
+            <SelectItem value="new-york">
+              <SelectItemText>New York</SelectItemText>
+            </SelectItem>
+          </SelectContent>
+        </Select>,
+      )
+      const trigger = screen.getByRole('combobox', { name: 'city select' })
+      trigger.element().focus()
+
+      await userEvent.keyboard('{Enter}')
+      const popup = screen.getByTestId('popup')
+      await expect.element(popup).toHaveAttribute('data-instant', 'click')
+      await expect.element(popup).not.toHaveAttribute('data-starting-style')
+      expect(popup.element().getAnimations()).toHaveLength(0)
+
+      await userEvent.keyboard('{Escape}')
+      await expect.element(popup).not.toBeVisible()
+      await expect.element(trigger).toHaveFocus()
+    })
+
     it('should keep long options inside a narrow viewport', async () => {
       const popupRef = React.createRef<HTMLDivElement>()
       const originalViewport = {
