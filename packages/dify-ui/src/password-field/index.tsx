@@ -120,21 +120,21 @@ type PasswordFieldToggleProps = Omit<
 > &
   AccessibleName
 
-const passwordFieldToggleVariants = cva(
-  'absolute top-1/2 grid -translate-y-1/2 place-items-center *:[grid-area:1/1]',
-  {
-    variants: {
-      size: {
-        sm: [iconButtonVariants({ size: 'sm' }), 'end-0.5 *:size-3.5'],
-        md: [iconButtonVariants({ size: 'md' }), 'end-0.75 *:size-3.5'],
-        lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 *:size-4'],
-      } satisfies Record<PasswordFieldSize, string[]>,
-    },
-    defaultVariants: {
-      size: 'md',
-    },
+const passwordFieldToggleVariants = cva('absolute top-1/2 -translate-y-1/2 *:[grid-area:1/1]', {
+  variants: {
+    size: {
+      sm: [
+        iconButtonVariants({ size: 'sm' }),
+        'end-0.5 grid place-items-center -outline-offset-2 *:size-3.5',
+      ],
+      md: [iconButtonVariants({ size: 'md' }), 'end-0.75 grid place-items-center *:size-3.5'],
+      lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 grid place-items-center *:size-4'],
+    } satisfies Record<PasswordFieldSize, string[]>,
   },
-)
+  defaultVariants: {
+    size: 'md',
+  },
+})
 
 const indicatorClassName =
   'transition-[opacity,scale,filter] duration-150 ease-out data-starting-style:scale-50 data-starting-style:opacity-0 data-starting-style:blur-[2px] data-ending-style:scale-50 data-ending-style:opacity-0 data-ending-style:blur-[2px] motion-reduce:transition-none'

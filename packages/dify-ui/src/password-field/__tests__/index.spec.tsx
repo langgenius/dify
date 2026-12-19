@@ -64,6 +64,40 @@ describe('PasswordField', () => {
     expect(textEnd).toBeLessThanOrEqual(toggleRect.left)
   })
 
+  it('should stack the outgoing and incoming eye icons while they swap', async () => {
+    const animationSettings = globalThis as typeof globalThis & {
+      BASE_UI_ANIMATIONS_DISABLED: boolean
+    }
+    const animationsDisabled = animationSettings.BASE_UI_ANIMATIONS_DISABLED
+    animationSettings.BASE_UI_ANIMATIONS_DISABLED = false
+
+    try {
+      const screen = await render(
+        <PasswordField>
+          <PasswordFieldGroup>
+            <PasswordFieldInput aria-label="Password" autoComplete="current-password" />
+            <PasswordFieldToggle aria-label="Show password" />
+          </PasswordFieldGroup>
+        </PasswordField>,
+      )
+      const toggle = screen.getByRole('button', { name: 'Show password' }).element()
+
+      const iconCenters = () =>
+        [...toggle.querySelectorAll('[aria-hidden="true"]')].map((icon) => {
+          const rect = icon.getBoundingClientRect()
+          return rect.left + rect.width / 2
+        })
+
+      ;(toggle as HTMLButtonElement).click()
+
+      await expect.poll(() => iconCenters().length, { interval: 5 }).toBe(2)
+      const [outgoing, incoming] = iconCenters()
+      expect(outgoing).toBe(incoming)
+    } finally {
+      animationSettings.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+    }
+  })
+
   it.each([{ size: 'sm' as const }, { size: 'md' as const }, { size: 'lg' as const }])(
     'should line up with a standalone Input and an InputGroup end icon of size $size',
     async ({ size }) => {
