@@ -70,6 +70,83 @@ describe('Drawer wrapper', () => {
     })
   })
 
+  describe('Motion', () => {
+    it('should end a fast swipe release sooner than another close, with the backdrop in step', async () => {
+      const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
+      const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
+      flags.BASE_UI_ANIMATIONS_DISABLED = false
+      onTestFinished(() => {
+        flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+      })
+      const screen = await render(
+        <Drawer swipeDirection="right">
+          <DrawerTrigger>Open settings</DrawerTrigger>
+          <DrawerPortal>
+            <DrawerBackdrop data-testid="drawer-backdrop" />
+            <DrawerViewport>
+              <DrawerPopup data-testid="drawer-popup">
+                <DrawerTitle>Settings</DrawerTitle>
+                <DrawerClose>Close</DrawerClose>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+      const popup = () => document.querySelector<HTMLElement>('[data-testid="drawer-popup"]')
+      const backdrop = () => document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
+      const open = async () => {
+        await screen.getByRole('button', { name: 'Open settings' }).click()
+        await vi.waitFor(() => expect(popup()).toHaveAttribute('data-open'))
+        await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+        await vi.waitFor(() => expect(popup()!.getAnimations()).toHaveLength(0))
+      }
+      const exitDurations = async () => {
+        await vi.waitFor(() => expect(popup()).toHaveAttribute('data-ending-style'))
+        const durations = [popup()!, backdrop()!].map((element) =>
+          Number.parseFloat(getComputedStyle(element).transitionDuration),
+        )
+        await vi.waitFor(() => expect(popup()).not.toBeInTheDocument())
+        return durations
+      }
+
+      await open()
+      const element = popup()!
+      const { left, top, height } = element.getBoundingClientRect()
+      const y = top + height / 2
+      const pointer = {
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        button: 0,
+      }
+      element.dispatchEvent(
+        new PointerEvent('pointerdown', { ...pointer, buttons: 1, clientX: left + 20, clientY: y }),
+      )
+      for (let step = 1; step <= 6; step++) {
+        element.dispatchEvent(
+          new PointerEvent('pointermove', {
+            ...pointer,
+            buttons: 1,
+            clientX: left + 20 + step * 60,
+            clientY: y,
+          }),
+        )
+      }
+      element.dispatchEvent(
+        new PointerEvent('pointerup', { ...pointer, buttons: 0, clientX: left + 380, clientY: y }),
+      )
+      const [swipePopupDuration, swipeBackdropDuration] = await exitDurations()
+
+      await open()
+      await screen.getByRole('button', { name: 'Close' }).click()
+      const [closeDuration] = await exitDurations()
+
+      expect(swipePopupDuration).toBeLessThan(closeDuration!)
+      expect(swipeBackdropDuration).toBe(swipePopupDuration)
+    })
+  })
+
   describe('Rendering', () => {
     it('should render the backdrop of a modal drawer opened from a non-modal drawer', async () => {
       const screen = await render(
