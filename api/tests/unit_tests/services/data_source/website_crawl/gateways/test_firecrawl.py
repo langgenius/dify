@@ -10,7 +10,6 @@ from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
-    WebsiteCrawlInputError,
     WebsiteCrawlJobError,
     WebsiteCrawlProviderAnswerError,
     WebsiteCrawlProviderError,
@@ -76,8 +75,7 @@ def test_a_single_page_crawl_ignores_paths_and_limit() -> None:
         bodies.append(json.loads(request.content))
         return httpx.Response(200, json={"id": "job-1"})
 
-    # A single-page crawl never reads the path filters, so even ones that are not text are ignored.
-    options = CrawlOptions(limit=5, includes=["blog/*"], excludes=7)
+    options = CrawlOptions(limit=5, includes="blog/*", excludes="admin/*")
 
     _gateway(handler).start_crawl(_credential(), "https://example.com", options)
 
@@ -90,18 +88,6 @@ def test_a_single_page_crawl_ignores_paths_and_limit() -> None:
             "scrapeOptions": {"onlyMainContent": False},
         }
     ]
-
-
-@pytest.mark.parametrize("field", ["includes", "excludes"])
-@pytest.mark.parametrize("value", [["blog/*"], [], 0, False])
-def test_a_sub_page_crawl_refuses_a_path_filter_that_is_not_text(field: str, value: object) -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        raise AssertionError("no request expected")
-
-    with pytest.raises(WebsiteCrawlInputError, match=f"{field} must be a comma-separated string"):
-        _gateway(handler).start_crawl(
-            _credential(), "https://example.com", CrawlOptions(crawl_sub_pages=True, **{field: value})
-        )
 
 
 def test_requests_are_bounded_and_retried_only_by_the_gateway() -> None:
@@ -135,16 +121,6 @@ def test_the_hosted_endpoint_requires_an_api_key() -> None:
 
     with pytest.raises(WebsiteCrawlCredentialError, match="No API key provided"):
         _gateway(handler).start_crawl(_credential(api_key=None), "https://example.com", CrawlOptions())
-
-
-def test_the_api_key_is_checked_before_the_path_filters() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        raise AssertionError("no request expected")
-
-    with pytest.raises(WebsiteCrawlCredentialError, match="No API key provided"):
-        _gateway(handler).start_crawl(
-            _credential(api_key=None), "https://example.com", CrawlOptions(crawl_sub_pages=True, includes=["a"])
-        )
 
 
 def test_a_self_hosted_endpoint_needs_no_api_key() -> None:

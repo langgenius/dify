@@ -41,6 +41,7 @@ export const passthroughRequestErrorCodes = [
   'conversation_log_export_file_not_found',
   'conversation_log_export_task_not_found',
   'conversation_log_export_task_not_ready',
+  'crawl_credential_invalid',
   'crawl_failed',
   'credential_check_unavailable',
   'data_source_api_key_auth_credentials_rejected',

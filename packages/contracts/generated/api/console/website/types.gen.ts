@@ -5,14 +5,17 @@ export type ClientOptions = {
 }
 
 export type WebsiteCrawlPayload = {
-  options: {
-    [key: string]: unknown
-  }
+  options: CrawlOptions
   provider: WebsiteCrawlProvider
   url: string
 }
 
 export type WebsiteCrawlResponse = WebsiteCrawlStartedResponse | WebsitePageCrawledResponse
+
+export type CrawlCredentialInvalidError = ErrorResponse & {
+  code: 'crawl_credential_invalid'
+  status: 400
+}
 
 export type ErrorResponse = {
   code: string
@@ -36,6 +39,17 @@ export type WebsiteCrawlProgressResponse = {
   status: string
   time_consuming?: string | number | null
   total: number
+}
+
+export type CrawlOptions = {
+  crawl_sub_pages?: boolean
+  excludes?: string | null
+  includes?: string | null
+  limit?: number
+  max_depth?: number | null
+  only_main_content?: boolean
+  prompt?: string | null
+  use_sitemap?: boolean
 }
 
 export type WebsiteCrawlProvider = 'firecrawl' | 'jinareader' | 'watercrawl'
@@ -73,6 +87,7 @@ export type PostWebsiteCrawlData = {
 }
 
 export type PostWebsiteCrawlErrors = {
+  400: CrawlCredentialInvalidError | ErrorResponse
   422: ErrorResponse
   500: CrawlFailedError | ErrorResponse
   default: ErrorResponse
@@ -98,6 +113,7 @@ export type GetWebsiteCrawlStatusByJobIdData = {
 }
 
 export type GetWebsiteCrawlStatusByJobIdErrors = {
+  400: CrawlCredentialInvalidError | ErrorResponse
   422: ErrorResponse
   500: CrawlFailedError | ErrorResponse
   default: ErrorResponse

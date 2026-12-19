@@ -16807,6 +16807,7 @@ Crawl website content
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Website crawl initiated successfully | **application/json**: [WebsiteCrawlResponse](#websitecrawlresponse)<br> |
+| 400 | Bad Request | **application/json**: [CrawlCredentialInvalidError](#crawlcredentialinvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 422 | Invalid crawl parameters | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [CrawlFailedError](#crawlfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -16826,6 +16827,7 @@ Get website crawl status
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Crawl status retrieved successfully | **application/json**: [WebsiteCrawlProgressResponse](#websitecrawlprogressresponse)<br> |
+| 400 | Bad Request | **application/json**: [CrawlCredentialInvalidError](#crawlcredentialinvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 422 | Invalid provider | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [CrawlFailedError](#crawlfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -28095,6 +28097,14 @@ The conversation was not found for this user and app.
 | ---- | ---- | ----------- | -------- |
 | copy_member | boolean, <br>**Default:** true |  | No |
 
+#### CrawlCredentialInvalidError
+
+{message}
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CrawlCredentialInvalidError |  | {message} |  |
+
 #### CrawlFailedError
 
 {message}
@@ -28102,6 +28112,19 @@ The conversation was not found for this user and app.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | CrawlFailedError |  | {message} |  |
+
+#### CrawlOptions
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| crawl_sub_pages | boolean |  | No |
+| excludes | string |  | No |
+| includes | string |  | No |
+| limit | integer, <br>**Default:** 1 |  | No |
+| max_depth | integer |  | No |
+| only_main_content | boolean |  | No |
+| prompt | string |  | No |
+| use_sitemap | boolean, <br>**Default:** true |  | No |
 
 #### CrawledPage
 
@@ -44813,9 +44836,9 @@ Webhook trigger not found for this node.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| options | object |  | Yes |
+| options | [CrawlOptions](#crawloptions) |  | Yes |
 | provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
-| url | string |  | Yes |
+| url | string (uri) |  | Yes |
 
 #### WebsiteCrawlProgressResponse
 

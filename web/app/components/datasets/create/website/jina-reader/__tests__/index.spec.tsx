@@ -313,7 +313,7 @@ describe('JinaReader', () => {
         expect(mockCreateTask).toHaveBeenCalledWith({
           body: {
             url: 'https://api-test.com',
-            options: crawlOptions,
+            options: { ...crawlOptions, max_depth: undefined },
             provider: 'jinareader',
           },
         })
@@ -920,7 +920,7 @@ describe('JinaReader', () => {
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
         body: {
           url: 'https://full-workflow.com',
-          options: props.crawlOptions,
+          options: { ...props.crawlOptions, max_depth: undefined },
           provider: 'jinareader',
         },
       })
