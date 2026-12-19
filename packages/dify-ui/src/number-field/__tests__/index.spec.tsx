@@ -167,10 +167,10 @@ describe('NumberField wrapper', () => {
           <span id="decrement-label">Decrement from label</span>
           <NumberField defaultValue={8}>
             <NumberFieldGroup size="md">
-              <NumberFieldInput aria-label="Amount" size="md" />
+              <NumberFieldInput aria-label="Amount" />
               <NumberFieldControls>
-                <NumberFieldIncrement aria-labelledby="increment-label" size="md" />
-                <NumberFieldDecrement aria-labelledby="decrement-label" size="md" />
+                <NumberFieldIncrement aria-labelledby="increment-label" />
+                <NumberFieldDecrement aria-labelledby="decrement-label" />
               </NumberFieldControls>
             </NumberFieldGroup>
           </NumberField>
@@ -183,6 +183,55 @@ describe('NumberField wrapper', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Decrement from label' }))
         .not.toHaveAttribute('aria-label')
+    })
+  })
+
+  describe('Group size propagation', () => {
+    it('should size the input, unit, and stepper buttons from a lg group', async () => {
+      const screen = await render(
+        <React.Fragment>
+          <NumberField defaultValue={8}>
+            <NumberFieldGroup data-testid="md-group">
+              <NumberFieldInput aria-label="Medium amount" />
+              <NumberFieldUnit data-testid="md-unit">ms</NumberFieldUnit>
+              <NumberFieldControls>
+                <NumberFieldIncrement aria-label="Increment medium" />
+                <NumberFieldDecrement aria-label="Decrement medium" />
+              </NumberFieldControls>
+            </NumberFieldGroup>
+          </NumberField>
+          <NumberField defaultValue={8}>
+            <NumberFieldGroup size="lg" data-testid="lg-group">
+              <NumberFieldInput aria-label="Large amount" />
+              <NumberFieldUnit data-testid="lg-unit">ms</NumberFieldUnit>
+              <NumberFieldControls>
+                <NumberFieldIncrement aria-label="Increment large" />
+                <NumberFieldDecrement aria-label="Decrement large" />
+              </NumberFieldControls>
+            </NumberFieldGroup>
+          </NumberField>
+        </React.Fragment>,
+      )
+      const styleOf = (element: Element) => getComputedStyle(element)
+      const px = (value: string) => Number.parseFloat(value)
+      const textbox = (name: string) => screen.getByRole('textbox', { name }).element()
+      const button = (name: string) => screen.getByRole('button', { name }).element()
+
+      expect(
+        screen.getByTestId('lg-group').element().getBoundingClientRect().height,
+      ).toBeGreaterThan(screen.getByTestId('md-group').element().getBoundingClientRect().height)
+      expect(px(styleOf(textbox('Large amount')).fontSize)).toBeGreaterThan(
+        px(styleOf(textbox('Medium amount')).fontSize),
+      )
+      expect(px(styleOf(screen.getByTestId('lg-unit').element()).paddingRight)).toBeGreaterThan(
+        px(styleOf(screen.getByTestId('md-unit').element()).paddingRight),
+      )
+      expect(px(styleOf(button('Increment large')).paddingTop)).toBeGreaterThan(
+        px(styleOf(button('Increment medium')).paddingTop),
+      )
+      expect(px(styleOf(button('Decrement large')).paddingBottom)).toBeGreaterThan(
+        px(styleOf(button('Decrement medium')).paddingBottom),
+      )
     })
   })
 })
@@ -260,11 +309,11 @@ describe('accessibility', () => {
             <FieldLabel>Max tokens</FieldLabel>
             <NumberField defaultValue={512} min={1} max={4000} step={32}>
               <NumberFieldGroup size="lg">
-                <NumberFieldInput size="lg" />
-                <NumberFieldUnit size="lg">tokens</NumberFieldUnit>
+                <NumberFieldInput />
+                <NumberFieldUnit>tokens</NumberFieldUnit>
                 <NumberFieldControls>
-                  <NumberFieldIncrement size="lg" />
-                  <NumberFieldDecrement size="lg" />
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
                 </NumberFieldControls>
               </NumberFieldGroup>
             </NumberField>
