@@ -334,16 +334,25 @@ class TestOrganizeUserQuery:
         assert len(result) == 1
 
     def test_with_files_uses_image_detail_config(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
-        file_content = TextPromptMessageContent(data="file-content")
-        mock_to_prompt = mocker.patch(
+        def _to_prompt_message_content(
+            file: File, *, image_detail_config: ImagePromptMessageContent.DETAIL
+        ) -> ImagePromptMessageContent:
+            return ImagePromptMessageContent(
+                url=f"https://example.test/files/{file.id}",
+                format="url",
+                mime_type="image/png",
+                detail=image_detail_config,
+            )
+
+        mocker.patch(
             "core.agent.fc_agent_runner.file_manager.to_prompt_message_content",
-            return_value=file_content,
+            side_effect=_to_prompt_message_content,
         )
 
         image_config = MagicMock(detail=ImagePromptMessageContent.DETAIL.HIGH)
         runner.application_generate_entity.file_upload_config = MagicMock(image_config=image_config)
         file = File(
-            file_id="file1",
+            id="file1",
             file_type=FileType.IMAGE,
             transfer_method=FileTransferMethod.LOCAL_FILE,
             reference="file1",
@@ -353,8 +362,13 @@ class TestOrganizeUserQuery:
         result = runner._organize_user_query("query", [])
 
         assert len(result) == 1
-        assert isinstance(result[0].content, list)
-        mock_to_prompt.assert_called_once_with(file, image_detail_config=ImagePromptMessageContent.DETAIL.HIGH)
+        content = result[0].content
+        assert isinstance(content, list)
+        assert len(content) == 2
+        image_content = content[0]
+        assert isinstance(image_content, ImagePromptMessageContent)
+        assert image_content.detail == ImagePromptMessageContent.DETAIL.HIGH
+        assert content[1] == TextPromptMessageContent(data="query")
 
 
 # ==============================
