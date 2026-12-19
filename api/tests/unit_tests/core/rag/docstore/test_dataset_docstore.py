@@ -576,8 +576,11 @@ class TestDatasetDocumentStoreMultimodelBinding(_UsesSQLiteSession):
 class TestDatasetDocumentStoreAddDocumentsUpdateChild(_UsesSQLiteSession):
     """Tests for add_documents when updating existing documents with children."""
 
-    def test_add_documents_update_existing_with_children(self, sqlite_session: Session) -> None:
-        """Test updating existing document with save_child=True and children."""
+    @pytest.mark.parametrize(("save_child", "has_children"), [(True, True), (True, False), (False, True)])
+    def test_add_documents_update_existing_with_children(
+        self, sqlite_session: Session, save_child: bool, has_children: bool
+    ) -> None:
+        """Replace children only when explicitly requested with a nonempty list."""
 
         segment = _persist_segment(sqlite_session)
         sqlite_session.add(
@@ -603,7 +606,9 @@ class TestDatasetDocumentStoreAddDocumentsUpdateChild(_UsesSQLiteSession):
                     page_content="Updated child content",
                     metadata={"doc_id": "child-1", "doc_hash": "new-child-hash"},
                 )
-            ],
+            ]
+            if has_children
+            else [],
         )
         store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
 
@@ -611,14 +616,21 @@ class TestDatasetDocumentStoreAddDocumentsUpdateChild(_UsesSQLiteSession):
             session=sqlite_session,
             docs=[document],
             token_counts=[0],
-            save_child=True,
+            save_child=save_child,
         )
         sqlite_session.expire_all()
 
         children = sqlite_session.scalars(select(ChildChunk).order_by(ChildChunk.position)).all()
         assert len(children) == 1
-        assert children[0].content == "Updated child content"
-        assert children[0].index_node_id == "child-1"
+        child = children[0]
+        assert child.segment_id == segment.id
+        assert child.position == 1
+        if save_child and has_children:
+            assert child.content == "Updated child content"
+            assert child.index_node_id == "child-1"
+            assert child.index_node_hash == "new-child-hash"
+        else:
+            assert child.index_node_id == "old-child"
 
 
 class TestDatasetDocumentStoreAddDocumentsUpdateAnswer(_UsesSQLiteSession):
