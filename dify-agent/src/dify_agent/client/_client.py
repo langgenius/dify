@@ -5,7 +5,7 @@ response parsing across run-management and working-environment endpoints. It
 intentionally does not retry non-idempotent ``POST`` requests such as
 ``/runs``. SSE streams are the only operation with reconnect logic: transient
 stream, connect, or read failures, stream timeouts, and HTTP 5xx stream
-responses reconnect with the latest observed event id, while HTTP 4xx
+responses reconnect with the latest observed event id, while HTTP 3xx/4xx
 responses, DTO validation failures, and malformed SSE frames fail immediately.
 """
 
@@ -62,7 +62,7 @@ class DifyAgentClientError(RuntimeError):
 
 
 class DifyAgentHTTPError(DifyAgentClientError):
-    """Raised for HTTP 4xx/5xx responses not covered by a narrower subclass."""
+    """Raised for non-2xx responses not covered by a narrower subclass."""
 
     status_code: int
     detail: object
@@ -643,7 +643,7 @@ class Client:
 
         The initial cursor is ``after`` or ``"0-0"``. After every yielded event
         with an id, reconnects resume from that id using the ``after`` query
-        parameter. HTTP 5xx stream responses are retried, but HTTP 4xx responses,
+        parameter. HTTP 5xx stream responses are retried, but HTTP 3xx/4xx responses,
         DTO validation failures, and malformed SSE frames are not retried.
         ``max_reconnects`` limits consecutive reconnects that deliver no event; the
         count resets whenever an event arrives, so a run that keeps progressing is
@@ -867,7 +867,7 @@ class Client:
                 timeout=self._stream_timeout,
             ) as response:
                 try:
-                    if response.status_code >= 400:
+                    if not response.is_success:
                         _ = await response.aread()
                     _raise_for_stream_status(response)
                     decoder = _SSEDecoder()
@@ -938,7 +938,7 @@ class Client:
                 timeout=self._stream_timeout,
             ) as response:
                 try:
-                    if response.status_code >= 400:
+                    if not response.is_success:
                         _ = response.read()
                     _raise_for_stream_status(response)
                     decoder = _SSEDecoder()
@@ -1080,8 +1080,8 @@ def _parse_model_response(response: httpx.Response, model_type: type[_ResponseMo
 
 
 def _raise_for_status(response: httpx.Response) -> None:
-    """Raise the configured client exception for HTTP 4xx/5xx responses."""
-    if response.status_code < 400:
+    """Raise the configured client exception for non-2xx responses."""
+    if response.is_success:
         return
     detail = _extract_error_detail(response)
     if response.status_code == 404:
@@ -1092,7 +1092,7 @@ def _raise_for_status(response: httpx.Response) -> None:
 
 
 def _raise_for_stream_status(response: httpx.Response) -> None:
-    """Raise terminal 4xx errors or wrap retryable SSE 5xx responses."""
+    """Raise terminal HTTP errors or wrap retryable SSE 5xx responses."""
     try:
         _raise_for_status(response)
     except DifyAgentHTTPError as exc:
