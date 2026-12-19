@@ -619,8 +619,14 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(
     assert result == []
 
 
-def test_workflow_instruction_suggestions_route_returns_list(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 1c (iii): the route wraps the generator output in {"suggestions": [...]}."""
+def test_workflow_instruction_suggestions_route_returns_list(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    """A real injected Session reaches the generator unchanged.
+    Preconditions: sqlite_session is an open SQLite-backed SQLAlchemy Session.
+    Postconditions: the route preserves the response schema and forwards the same
+    Session object to the generator.
+    """
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
@@ -637,9 +643,15 @@ def test_workflow_instruction_suggestions_route_returns_list(app: Flask, monkeyp
         method="POST",
         json={"mode": "workflow", "language": "French", "count": 3},
     ):
-        response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
+        response = method(
+            api,
+            WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()),
+            "t1",
+            session=sqlite_session,
+        )
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
+    assert captured["session"] is sqlite_session
     assert captured["mode"] == "workflow"
     assert captured["language"] == "French"
     assert captured["count"] == 3
