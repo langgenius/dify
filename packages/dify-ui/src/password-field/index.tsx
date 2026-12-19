@@ -7,7 +7,12 @@ import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
 import { iconButtonVariants } from '../icon-button'
-import { textControlGroupClassName, textControlGroupInputClassName } from '../internal/form-control'
+import {
+  textControlGroupClassName,
+  textControlGroupInputClassName,
+  textControlRadiusBySize,
+  textControlTypeBySize,
+} from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
@@ -21,7 +26,6 @@ type PasswordFieldProps = BasePasswordField.Root.Props
 type PasswordFieldChangeEventReason = BasePasswordField.Root.ChangeEventReason
 type PasswordFieldChangeEventDetails = BasePasswordField.Root.ChangeEventDetails
 
-// Same size scale as `InputGroup`; keep them aligned.
 const passwordFieldGroupVariants = cva(
   [
     textControlGroupClassName,
@@ -34,11 +38,7 @@ const passwordFieldGroupVariants = cva(
        * The size of the group and the input and toggle inside it.
        * @default 'md'
        */
-      size: {
-        sm: 'rounded-md',
-        md: 'rounded-lg',
-        lg: 'rounded-[10px]',
-      },
+      size: textControlRadiusBySize,
     },
     defaultVariants: {
       size: 'md',
@@ -88,10 +88,10 @@ type PasswordFieldInputProps = Omit<
 const passwordFieldInputVariants = cva(textControlGroupInputClassName, {
   variants: {
     size: {
-      sm: 'py-0.75 ps-2 pe-6 system-xs-regular',
-      md: 'py-1.75 ps-3 pe-7 system-sm-regular',
-      lg: 'py-1.75 ps-4 pe-8.5 system-md-regular',
-    } satisfies Record<PasswordFieldSize, string>,
+      sm: [textControlTypeBySize.sm, 'ps-2 pe-6'],
+      md: [textControlTypeBySize.md, 'ps-3 pe-7'],
+      lg: [textControlTypeBySize.lg, 'ps-4 pe-8.5'],
+    } satisfies Record<PasswordFieldSize, string[]>,
   },
   defaultVariants: {
     size: 'md',
@@ -123,12 +123,9 @@ type PasswordFieldToggleProps = Omit<
 const passwordFieldToggleVariants = cva('absolute top-1/2 -translate-y-1/2 *:[grid-area:1/1]', {
   variants: {
     size: {
-      sm: [
-        iconButtonVariants({ size: 'sm' }),
-        'end-0.5 grid place-items-center -outline-offset-2 *:size-3.5',
-      ],
-      md: [iconButtonVariants({ size: 'md' }), 'end-0.75 grid place-items-center *:size-3.5'],
-      lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 grid place-items-center *:size-4'],
+      sm: [iconButtonVariants({ size: 'sm' }), 'end-0.5 -outline-offset-2 *:size-3.5'],
+      md: [iconButtonVariants({ size: 'md' }), 'end-0.75 *:size-3.5'],
+      lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 *:size-4'],
     } satisfies Record<PasswordFieldSize, string[]>,
   },
   defaultVariants: {
@@ -150,7 +147,11 @@ function PasswordFieldToggle({ className, ...props }: PasswordFieldToggleProps) 
     <BasePasswordField.Toggle
       {...props}
       className={(state) =>
-        cn(passwordFieldToggleVariants({ size }), resolveClassName(className, state))
+        cn(
+          passwordFieldToggleVariants({ size }),
+          'grid place-items-center',
+          resolveClassName(className, state),
+        )
       }
     >
       <BasePasswordField.ToggleIndicator

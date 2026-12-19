@@ -5,13 +5,16 @@ import { Input as BaseInput } from '@base-ui/react/input'
 import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
-import { textControlGroupInputClassName } from '../internal/form-control'
+import {
+  textControlGroupInputClassName,
+  textControlRadiusBySize,
+  textControlTypeBySize,
+} from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const interactiveElementSelector =
   'button,a[href],[role="button"],[role="link"],select,[tabindex]:not([tabindex="-1"]),input:not([type="hidden"]):not([disabled]),[contenteditable]:not([contenteditable="false"]),textarea:not([disabled])'
 
-// Same size scale as `Input`; keep them aligned.
 const inputGroupVariants = cva(
   [
     'flex w-full min-w-0 items-center gap-0.5 overflow-hidden border border-transparent bg-components-input-bg-normal outline-offset-0 outline-state-accent-solid',
@@ -29,9 +32,9 @@ const inputGroupVariants = cva(
        * @default 'md'
        */
       size: {
-        sm: 'min-h-6 rounded-md px-1.25',
-        md: 'min-h-8 rounded-lg px-2',
-        lg: 'min-h-9 rounded-[10px] px-2.5',
+        sm: [textControlRadiusBySize.sm, 'min-h-6 px-1.25'],
+        md: [textControlRadiusBySize.md, 'min-h-8 px-2'],
+        lg: [textControlRadiusBySize.lg, 'min-h-9 px-2.5'],
       },
     },
     defaultVariants: {
@@ -89,10 +92,10 @@ function InputGroup({ className, onMouseDown, size = 'md', ...props }: InputGrou
 const inputGroupInputVariants = cva(textControlGroupInputClassName, {
   variants: {
     size: {
-      sm: 'px-0.75 py-0.75 system-xs-regular',
-      md: 'px-1 py-1.75 system-sm-regular',
-      lg: 'px-1.5 py-1.75 system-md-regular',
-    } satisfies Record<InputGroupSize, string>,
+      sm: [textControlTypeBySize.sm, 'px-0.75'],
+      md: [textControlTypeBySize.md, 'px-1'],
+      lg: [textControlTypeBySize.lg, 'px-1.5'],
+    } satisfies Record<InputGroupSize, string[]>,
   },
   defaultVariants: {
     size: 'md',

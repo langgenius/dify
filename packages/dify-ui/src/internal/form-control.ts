@@ -30,6 +30,18 @@ export const textControlGroupClassName = [
   'data-disabled:hover:border-transparent data-disabled:hover:bg-components-input-bg-disabled',
 ]
 
+export const textControlRadiusBySize = {
+  sm: 'rounded-md',
+  md: 'rounded-lg',
+  lg: 'rounded-[10px]',
+} as const
+
+export const textControlTypeBySize = {
+  sm: 'py-0.75 system-xs-regular',
+  md: 'py-1.75 system-sm-regular',
+  lg: 'py-1.75 system-md-regular',
+} as const
+
 // The input inside `textControlGroupClassName`: the group owns the surface, so the input is bare.
 // Its padding and type scale belong to the size of the layout around it.
 export const textControlGroupInputClassName = [

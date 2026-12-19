@@ -361,7 +361,8 @@ describe('prop: size', () => {
     const width = (testId: string) =>
       screen.getByTestId(testId).element().getBoundingClientRect().width
 
-    expect(width('small-icon')).toBeLessThan(width('medium-icon'))
+    expect(width('small-icon')).toBe(14)
+    expect(width('medium-icon')).toBe(16)
   })
 })
 

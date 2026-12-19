@@ -4,10 +4,13 @@ import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Input as BaseInput } from '@base-ui/react/input'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
-import { textControlClassName } from '../internal/form-control'
+import {
+  textControlClassName,
+  textControlRadiusBySize,
+  textControlTypeBySize,
+} from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
-// Same size scale as `InputGroup` and `Textarea`; keep them aligned.
 const inputVariants = cva(textControlClassName, {
   variants: {
     /**
@@ -15,9 +18,9 @@ const inputVariants = cva(textControlClassName, {
      * @default 'md'
      */
     size: {
-      sm: 'rounded-md px-2 py-0.75 system-xs-regular',
-      md: 'rounded-lg px-3 py-1.75 system-sm-regular',
-      lg: 'rounded-[10px] px-4 py-1.75 system-md-regular',
+      sm: [textControlRadiusBySize.sm, textControlTypeBySize.sm, 'px-2'],
+      md: [textControlRadiusBySize.md, textControlTypeBySize.md, 'px-3'],
+      lg: [textControlRadiusBySize.lg, textControlTypeBySize.lg, 'px-4'],
     },
   },
   defaultVariants: {
