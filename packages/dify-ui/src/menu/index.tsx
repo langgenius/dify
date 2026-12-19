@@ -72,7 +72,7 @@ type MenuFilterProviderProps = BaseMenu.FilterProvider.Props
 type MenuFilterProviderChangeEventReason = BaseMenu.FilterProvider.ChangeEventReason
 type MenuFilterProviderChangeEventDetails = BaseMenu.FilterProvider.ChangeEventDetails
 
-type MenuInputGroupProps = InputGroupProps
+type MenuInputGroupProps = Omit<InputGroupProps, 'size'>
 
 // A dify-ui composition over `InputGroup` with the menu's input and clear parts; it carries no Base
 // UI state attributes. Laid out like the Combobox popup search, with a minimum width because the
