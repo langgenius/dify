@@ -22,7 +22,7 @@ from models.model import (
     MessageFile,
 )
 from models.web import SavedMessage
-from models.workflow import ConversationVariable, WorkflowRun
+from models.workflow import ConversationVariable, WorkflowRun, WorkflowType
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 
@@ -40,6 +40,24 @@ def _get_specific_workflow_ids() -> list[str]:
     return [wid.strip() for wid in workflow_ids_str.split(",") if wid.strip()]
 
 
+def _get_run_types() -> list[WorkflowType] | None:
+    run_types_str = dify_config.WORKFLOW_LOG_CLEANUP_RUN_TYPES.strip()
+    if not run_types_str:
+        return None
+    run_types: list[WorkflowType] = []
+    for raw in run_types_str.split(","):
+        value = raw.strip()
+        if not value:
+            continue
+        try:
+            run_types.append(WorkflowType(value))
+        except ValueError as exc:
+            valid = ", ".join(t.value for t in WorkflowType)
+            msg = f"Invalid WORKFLOW_LOG_CLEANUP_RUN_TYPES value {value!r}; expected one of: {valid}"
+            raise ValueError(msg) from exc
+    return run_types or None
+
+
 @app.celery.task(queue="retention")
 def clean_workflow_runlogs_precise() -> None:
     """Clean expired workflow run logs with retry mechanism and complete message cascade"""
@@ -53,6 +71,7 @@ def clean_workflow_runlogs_precise() -> None:
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
     workflow_ids = _get_specific_workflow_ids()
     workflow_ids_filter = workflow_ids or None
+    run_types_filter = _get_run_types()
 
     try:
         total_deleted = 0
@@ -66,6 +85,7 @@ def clean_workflow_runlogs_precise() -> None:
                 last_seen=last_seen,
                 batch_size=BATCH_SIZE,
                 workflow_ids=workflow_ids_filter,
+                run_types=run_types_filter,
             )
 
             if not run_rows:
