@@ -49,9 +49,8 @@ export function marketplaceCollectionPluginsQueryOptions({
   })
 }
 
-// Untranslated labels fall back to en_US, matching renderI18nObject. Dynamic options have no
-// display conditions.
-const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOption => ({
+// Untranslated labels fall back to en_US, matching renderI18nObject.
+const toDynamicOption = ({ value, label, icon, show_on }: PluginParameterOption): FormOption => ({
   value,
   label: {
     en_US: label.en_US,
@@ -60,7 +59,7 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
     ...(label.pt_BR != null && { pt_BR: label.pt_BR }),
   },
   icon: icon ?? undefined,
-  show_on: [],
+  show_on: show_on ?? [],
 })
 
 type PluginDynamicParameterInput = {

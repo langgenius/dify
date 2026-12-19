@@ -297,6 +297,11 @@ it('loads nested tool choices with sibling values and preserves a multi-selectio
         children: [
           { value: 'first', label: { en_US: 'First' } },
           { value: 'second', label: { en_US: 'Second' } },
+          {
+            value: 'restricted',
+            label: { en_US: 'Restricted' },
+            show_on: [{ variable: 'region', value: 'eu' }],
+          },
         ],
       },
     ],
@@ -328,7 +333,9 @@ it('loads nested tool choices with sibling values and preserves a multi-selectio
     },
   })
   await user.click(screen.getByRole('button', { name: 'First' }))
-  await user.click(await screen.findByRole('option', { name: 'Second' }))
+  const second = await screen.findByRole('option', { name: 'Second' })
+  expect(screen.queryByRole('option', { name: 'Restricted' })).not.toBeInTheDocument()
+  await user.click(second)
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({ field: { type: VarKindType.constant, value: ['first', 'second'] } }),
   )

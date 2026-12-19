@@ -25,6 +25,7 @@ import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
@@ -95,11 +96,7 @@ const filterVisibleTreeOptions = (
   values: ResourceVarInputs,
 ): FormOption[] => {
   return options.reduce<FormOption[]>((acc, option) => {
-    const isVisible =
-      !option.show_on?.length ||
-      option.show_on.every((showOnItem) => values[showOnItem.variable]?.value === showOnItem.value)
-
-    if (!isVisible) return acc
+    if (!isToolSettingShowOnSatisfied(option.show_on, values)) return acc
 
     const children = option.children?.length
       ? filterVisibleTreeOptions(option.children, values)
