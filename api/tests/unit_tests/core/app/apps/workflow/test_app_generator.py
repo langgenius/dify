@@ -78,7 +78,20 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 
 
 type WorkflowGeneratorWorker = Callable[
-    [Flask, WorkflowAppGenerateEntity, AppQueueManager, contextvars.Context, VariableLoader, WorkflowExecutionRepository, WorkflowNodeExecutionRepository, str | None, Sequence[Layer], RuntimeState | None, ResponseStreamFilter | None, PauseStateLayerConfig | None],
+    [
+        Flask,
+        WorkflowAppGenerateEntity,
+        AppQueueManager,
+        contextvars.Context,
+        VariableLoader,
+        WorkflowExecutionRepository,
+        WorkflowNodeExecutionRepository,
+        str | None,
+        Sequence[Layer],
+        RuntimeState | None,
+        ResponseStreamFilter | None,
+        PauseStateLayerConfig | None,
+    ],
     None,
 ]
 
@@ -1481,7 +1494,6 @@ class TestAppGeneratorExtraCases:
 
         @pytest.mark.usefixtures("sqlite_generator_session")
         def test_single_iteration_generate_includes_trace_session_id_in_extras(
-
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
