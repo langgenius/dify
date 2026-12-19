@@ -5,6 +5,7 @@ import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { useSubscribe } from '@/hooks/use-mitt'
 import { ArrayType, Type } from '../../../types'
 import { findPropertyWithPath } from '../../../utils'
 import { useMittContext } from './mitt-context'
@@ -32,16 +33,17 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
   const setAdvancedEditing = useVisualEditorStore((state) => state.setAdvancedEditing)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)
-  const { emit, useSubscribe } = useMittContext()
+  const mitt = useMittContext()
+  const { emit } = mitt
 
-  useSubscribe('restoreSchema', () => {
+  useSubscribe(mitt, 'restoreSchema', () => {
     if (backupSchema) {
       onChange(backupSchema)
       setBackupSchema(null)
     }
   })
 
-  useSubscribe('quitEditing', (params) => {
+  useSubscribe(mitt, 'quitEditing', (params) => {
     const { callback } = params as any
     callback?.(backupSchema)
     if (backupSchema) {
@@ -53,7 +55,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     setHoveringProperty(null)
   })
 
-  useSubscribe('propertyNameChange', (params) => {
+  useSubscribe(mitt, 'propertyNameChange', (params) => {
     const { parentPath, oldFields, fields } = params as ChangeEventParams
     const { name: oldName } = oldFields
     const { name: newName } = fields
@@ -119,7 +121,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyTypeChange', (params) => {
+  useSubscribe(mitt, 'propertyTypeChange', (params) => {
     const { path, oldFields, fields } = params as ChangeEventParams
     const { type: oldType } = oldFields
     const { type: newType } = fields
@@ -173,7 +175,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyRequiredToggle', (params) => {
+  useSubscribe(mitt, 'propertyRequiredToggle', (params) => {
     const { parentPath, fields } = params as ChangeEventParams
     const { name } = fields
     const newSchema = produce(jsonSchema, (draft) => {
@@ -197,7 +199,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyOptionsChange', (params) => {
+  useSubscribe(mitt, 'propertyOptionsChange', (params) => {
     const { path, fields } = params as ChangeEventParams
     const newSchema = produce(jsonSchema, (draft) => {
       const schema = findPropertyWithPath(draft, path) as Field
@@ -207,7 +209,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyDelete', (params) => {
+  useSubscribe(mitt, 'propertyDelete', (params) => {
     const { parentPath, fields } = params as ChangeEventParams
     const { name } = fields
     const newSchema = produce(jsonSchema, (draft) => {
@@ -228,7 +230,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('addField', (params) => {
+  useSubscribe(mitt, 'addField', (params) => {
     if (advancedEditing) setAdvancedEditing(false)
     setBackupSchema(jsonSchema)
     const { path } = params as AddEventParams
@@ -257,7 +259,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('fieldChange', (params) => {
+  useSubscribe(mitt, 'fieldChange', (params) => {
     let samePropertyNameError = false
     const { parentPath, oldFields, fields } = params as ChangeEventParams
     const newSchema = produce(jsonSchema, (draft) => {
