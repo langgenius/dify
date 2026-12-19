@@ -149,7 +149,7 @@ function EnvEditorCell({
   return (
     <Cell
       scope={header ? 'col' : undefined}
-      className="h-7 min-w-0 border-e border-divider-subtle p-0 text-start align-middle font-normal last:border-e-0"
+      className="h-7 min-w-0 border-e border-divider-subtle p-0 text-start align-middle font-normal last:border-e-0 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid"
     >
       <div className={cn('flex h-full min-h-7 min-w-0 items-center', className)}>{children}</div>
     </Cell>
@@ -181,7 +181,7 @@ function EnvEditorInput({
       type="text"
       aria-label={ariaLabel}
       autoComplete="off"
-      className="h-full w-full appearance-none border border-transparent bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-hidden -outline-offset-2 outline-state-accent-solid placeholder:text-components-input-text-placeholder hover:border-components-input-border-hover hover:bg-state-base-hover focus:border-transparent focus:bg-components-input-bg-active focus:outline-2 focus:outline-solid focus-visible:bg-state-base-hover"
+      className="h-full w-full min-w-0 appearance-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-none placeholder:text-components-input-text-placeholder"
       placeholder={placeholder}
       value={value}
       onChange={(event) => onValueChange?.(event.target.value)}
@@ -229,6 +229,7 @@ function EnvEditorRow({
       className={cn(
         'border-t border-divider-subtle',
         isHighlighted && 'bg-background-default-hover',
+        editable && 'hover:bg-state-base-hover',
       )}
     >
       <EnvEditorCell>

@@ -305,7 +305,7 @@ const GenericTable = ({
               <div
                 key={rowKey}
                 className={cn(
-                  'group relative flex border-t border-divider-regular',
+                  'group relative flex border-t border-divider-regular last:rounded-b-[7px]',
                   hasContent ? 'hover:bg-state-destructive-hover' : 'hover:bg-state-base-hover',
                 )}
                 style={{ minHeight: '28px' }}
