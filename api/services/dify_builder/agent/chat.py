@@ -64,6 +64,13 @@ def respond(
         "publication. When an explicit UI action is required, explain which available action the user should use."
     )
     system += llm.LANGUAGE_INSTRUCTION
+    # The persisted session language resolves short or ambiguous messages when
+    # detection falls back; an explicit message language still takes precedence.
+    if context.reply_language:
+        system += (
+            " If the language of the latest user message is unclear, for example because it is short, "
+            f"reply in the session reply language (BCP-47: {context.reply_language})."
+        )
     context_payload = {
         "state": str(state),
         "entry_goal": context.goal_text,
