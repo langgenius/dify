@@ -8,6 +8,7 @@ from services.data_source.website_crawl.access import WebsiteProviderAccess
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
     CrawlStatus,
+    JinaReader,
     ProviderCredential,
     WebsiteCrawlGateway,
     WebsiteCrawlJobStore,
@@ -15,6 +16,7 @@ from services.data_source.website_crawl.contracts import (
     WebsiteSourceMode,
 )
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError
+from services.data_source.website_crawl.jina_crawl import require_local_jina_job
 
 JOB_NOT_COMPLETED = "Crawl job is not completed"
 
@@ -25,11 +27,13 @@ class WebsitePageService:
         *,
         access: WebsiteProviderAccess,
         gateways: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway],
+        jina: JinaReader,
         job_page_readers: Mapping[WebsiteCrawlProvider, WebsiteJobPageReader],
         jobs: WebsiteCrawlJobStore,
     ) -> None:
         self._access = access
         self._gateways = gateways
+        self._jina = jina
         self._job_page_readers = job_page_readers
         self._jobs = jobs
 
@@ -44,6 +48,14 @@ class WebsitePageService:
         """
         credential = self._access.usable_credential(job_ref)
         provider = job_ref.provider
+        if provider is WebsiteCrawlProvider.JINA_READER:
+            if mode is WebsiteSourceMode.SCRAPE or not job_ref.job_id:
+                return self._jina.scrape(credential, url, only_main_content=only_main_content)
+            require_local_jina_job(job_ref)
+            result = self._jobs.load_jina_progress(job_ref)
+            if result is None or result.status != CrawlStatus.COMPLETED:
+                raise WebsiteCrawlJobError(JOB_NOT_COMPLETED)
+            return next((page for page in result.data if page.source_url == url), None)
         if mode is WebsiteSourceMode.SCRAPE or not job_ref.job_id:
             return self._gateways[provider].scrape(credential, url, only_main_content=only_main_content)
         if provider.traits.retains_completed_results:

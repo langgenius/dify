@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "すべて選択",
   "stepOne.website.totalPageScraped": "スクレイピングされた総ページ数：",
   "stepOne.website.unknownError": "不明なエラー",
-  "stepOne.website.useSitemap": "sitemap(サイトマップ) を使用する",
-  "stepOne.website.useSitemapTooltip": "サイトマップに沿ってサイトをクロールします。そうでない場合、Jina Reader はページの関連性に基づいて繰り返しクロールし、ページ数は少なくなりますが、高品質のページが得られます。",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl は設定されていません",
   "stepOne.website.waterCrawlNotConfiguredDescription": "API キーを使って Watercrawl を設定します。",
   "stepOne.website.watercrawlDoc": "ウォータークローリングの文書",

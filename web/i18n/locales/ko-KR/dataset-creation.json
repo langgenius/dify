@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "모두 선택",
   "stepOne.website.totalPageScraped": "스크랩한 총 페이지 수:",
   "stepOne.website.unknownError": "알 수 없는 오류",
-  "stepOne.website.useSitemap": "사이트맵 사용",
-  "stepOne.website.useSitemapTooltip": "사이트맵을 따라 사이트를 크롤링합니다. 그렇지 않은 경우 Jina Reader 는 페이지 관련성에 따라 반복적으로 크롤링하여 더 적지만 더 높은 품질의 페이지를 생성합니다.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl 이 설정되어 있지 않습니다.",
   "stepOne.website.waterCrawlNotConfiguredDescription": "API 키로 Watercrawl 을 구성하여 사용하십시오.",
   "stepOne.website.watercrawlDoc": "워터크롤 문서",

@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "全選",
   "stepOne.website.totalPageScraped": "抓取的總頁數：",
   "stepOne.website.unknownError": "未知錯誤",
-  "stepOne.website.useSitemap": "使用網站地圖",
-  "stepOne.website.useSitemapTooltip": "按照網站地圖對網站進行爬網。否則，Jina Reader 將根據頁面相關性反覆運算抓取，從而生成更少但品質更高的頁面。",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl 尚未配置",
   "stepOne.website.waterCrawlNotConfiguredDescription": "配置 Watercrawl 並使用 API 金鑰來使用它。",
   "stepOne.website.watercrawlDoc": "Watercrawl 文件",

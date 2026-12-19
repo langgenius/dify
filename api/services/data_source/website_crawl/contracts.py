@@ -7,6 +7,7 @@ here: crawl domain types are imported from ``domain.website_crawl``.
 
 import datetime
 from collections.abc import Mapping, Sequence, Set
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -22,6 +23,7 @@ __all__ = [
     "CrawlStarted",
     "CrawlStatus",
     "CrawledPage",
+    "JinaReader",
     "PageCrawled",
     "ProviderCrawlProgress",
     "ProviderCrawlStart",
@@ -51,6 +53,7 @@ class CrawlStatus(StrEnum):
     ACTIVE = "active"
     COMPLETED = "completed"
     ERROR = "error"
+    FAILED = "failed"
 
 
 class WebsiteSourceMode(StrEnum):
@@ -64,10 +67,9 @@ class WebsiteSourceMode(StrEnum):
 class CrawlOptions:
     """How far a crawl reaches. Providers ignore the options they do not support.
 
-    Callers send these options as loosely typed JSON and each value is forwarded to the provider as sent,
-    so it is typed as what it is: an unvalidated value. ``includes`` and ``excludes`` are comma-separated
-    path patterns; a provider that filters by path reads them through ``include_paths`` and
-    ``exclude_paths``.
+    Callers send these options as loosely typed JSON, so values remain unvalidated until the use case or
+    provider gateway that supports them reads them. ``includes`` and ``excludes`` are comma-separated path
+    patterns; a provider that filters by path reads them through ``include_paths`` and ``exclude_paths``.
     """
 
     limit: object = 1
@@ -207,7 +209,7 @@ class WebsiteCrawlCredentialReader(Protocol):
 
 
 class WebsiteCrawlGateway(Protocol):
-    """What every crawl provider offers: crawls, their progress, and a fresh read of one page.
+    """What a provider with remotely managed crawl jobs offers: start, progress, and a fresh page read.
 
     Every method raises ``WebsiteCrawlProviderError`` when the provider or the network fails or refuses
     the request, and ``WebsiteCrawlProviderAnswerError`` when the provider's answer cannot be used.
@@ -222,6 +224,27 @@ class WebsiteCrawlGateway(Protocol):
     def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
         """Read one page afresh, without a job. A provider with no main-content switch ignores it."""
         ...
+
+
+class JinaReader(Protocol):
+    """The fixed Reader endpoint reads pages; the application owns multi-page jobs.
+
+    Raises ``WebsiteCrawlInputError`` for an unusable seed and provider errors for failed page exchanges.
+    """
+
+    def read_single_page(self, credential: ProviderCredential, url: str) -> PageCrawled: ...
+
+    def normalize_site_url(self, url: str) -> str:
+        """Return an absolute HTTP(S) seed URL without credentials or a fragment."""
+        ...
+
+    def crawl_site(
+        self, credential: ProviderCredential, url: str, limit: int, deadline: datetime.datetime
+    ) -> tuple[int, tuple[CrawledPage, ...]]:
+        """Attempt at most the validated positive limit of same-origin pages before the deadline."""
+        ...
+
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage: ...
 
 
 class WebsiteJobPageReader(Protocol):
@@ -254,7 +277,8 @@ class WebsiteCrawlJobStore(Protocol):
 
     Receipts are the durable ownership record. The start marker is short-lived and only tolerated to be
     missing: checking and writing it never raise. Retained results exist only for providers that retain
-    them, and only the use cases decide when they are consulted.
+    them, and only the use cases decide when they are consulted. Jina's local jobs store a full terminal
+    progress snapshot instead of a list of pages fetched from a remote crawl job.
 
     The methods a crawl request calls raise ``WebsiteCrawlStorageError`` when object storage fails, and
     ``WebsiteCrawlJobError`` for a reference that cannot be turned into a storage key. Listing and
@@ -266,6 +290,10 @@ class WebsiteCrawlJobStore(Protocol):
 
         Raises ``WebsiteCrawlJobError`` when the stored receipt is corrupt or names another job.
         """
+        ...
+
+    def receipt_created_at(self, ref: WebsiteJobRef) -> datetime.datetime | None:
+        """The exact job's validated receipt timestamp, or None when the receipt is missing."""
         ...
 
     def has_start_marker(self, ref: WebsiteJobRef) -> bool: ...
@@ -293,6 +321,18 @@ class WebsiteCrawlJobStore(Protocol):
         Raises ``WebsiteCrawlStorageError`` when the stored results are corrupt; a failing storage raises
         its own error.
         """
+        ...
+
+    def load_jina_progress(self, ref: WebsiteJobRef) -> CrawlProgress | None:
+        """Return the scoped local Jina job's terminal snapshot, or None if absent or still being written."""
+        ...
+
+    def save_jina_progress(self, ref: WebsiteJobRef, progress: CrawlProgress) -> None:
+        """Publish a terminal snapshot for the scoped local Jina job while holding its worker lock."""
+        ...
+
+    def hold_jina_worker_lock(self, ref: WebsiteJobRef, *, timeout: float) -> AbstractContextManager[bool]:
+        """Yield whether the worker acquired this job's mutex without waiting; release it on exit."""
         ...
 
     def claim_cleanup_turn(

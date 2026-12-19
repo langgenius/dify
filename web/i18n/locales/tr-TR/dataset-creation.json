@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Hepsini Seç",
   "stepOne.website.totalPageScraped": "Toplam kazınan sayfa:",
   "stepOne.website.unknownError": "Bilinmeyen hata",
-  "stepOne.website.useSitemap": "Site haritasını kullan",
-  "stepOne.website.useSitemapTooltip": "Siteyi taramak için site haritasını takip edin. Aksi takdirde, Jina Reader sayfa alaka düzeyine göre yinelemeli olarak tarar ve daha az ancak daha yüksek kaliteli sayfalar verir.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl yapılandırılmamış",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Watercrawl'ı kullanmak için API anahtarı ile yapılandırın.",
   "stepOne.website.watercrawlDoc": "Watercrawl belgeleri",

@@ -7,13 +7,16 @@ from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from domain.website_crawl.errors import InvalidCrawlProviderError, InvalidProviderEndpointError
 
+# Existing Jina knowledge sources and crawl records use this identity, even after the endpoint changes.
+_JINA_READER_INSTANCE_ID = "b1f29bbf5f0f7bb49859bf04c53bdda5d53d0d17624c79c2f20f20c9f89785cb"
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class WebsiteCrawlProviderTraits:
     """The facts that differ between crawl providers.
 
-    ``default_base_url`` is the endpoint a workspace uses when it configures none; it is hashed into the
-    provider instance identity that knowledge sources store.
+    ``default_base_url`` is the endpoint a workspace uses when it configures none; configurable providers
+    hash this into the provider instance identity that knowledge sources store.
     ``retains_completed_results``: completed crawl pages are kept, so a later import does not depend on the
     provider.
     ``proves_job_ownership_remotely``: a job lookup is authenticated per account, so access through a
@@ -69,8 +72,8 @@ class WebsiteCrawlProvider(StrEnum):
     JINA_READER = (
         "jinareader",
         WebsiteCrawlProviderTraits(
-            default_base_url="https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
-            retains_completed_results=False,
+            default_base_url="https://r.jina.ai",
+            retains_completed_results=True,
             proves_job_ownership_remotely=False,
             reads_single_page_without_job=True,
             has_fixed_endpoint=True,
@@ -83,6 +86,8 @@ class WebsiteCrawlProvider(StrEnum):
 
         Raises ``InvalidProviderEndpointError`` for an unusable URL.
         """
+        if self is WebsiteCrawlProvider.JINA_READER:
+            return _JINA_READER_INSTANCE_ID
         traits = self.traits
         effective_url = traits.default_base_url
         if not traits.has_fixed_endpoint and base_url:

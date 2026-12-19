@@ -60,7 +60,10 @@ def test_instance_id_rejects_an_unusable_endpoint(base_url: str) -> None:
 
 
 def test_provider_capabilities() -> None:
-    assert [p for p in WebsiteCrawlProvider if p.traits.retains_completed_results] == [WebsiteCrawlProvider.FIRECRAWL]
+    assert [p for p in WebsiteCrawlProvider if p.traits.retains_completed_results] == [
+        WebsiteCrawlProvider.FIRECRAWL,
+        WebsiteCrawlProvider.JINA_READER,
+    ]
     assert [p for p in WebsiteCrawlProvider if p.traits.reads_single_page_without_job] == [
         WebsiteCrawlProvider.JINA_READER
     ]
