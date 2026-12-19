@@ -231,7 +231,7 @@ function ComboboxInput({ className, autoComplete = 'off', ...props }: ComboboxIn
 const comboboxControlVariants = cva(
   [
     'flex shrink-0 touch-manipulation items-center justify-center rounded-md text-text-tertiary',
-    'hover:bg-components-input-bg-hover hover:text-text-secondary focus-visible:bg-components-input-bg-hover focus-visible:text-text-secondary',
+    'hover:bg-state-base-hover hover:text-text-secondary focus-visible:bg-state-base-hover focus-visible:text-text-secondary',
     insetFocusRingClassName,
     'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary disabled:focus-visible:bg-transparent',
     'group-data-disabled/combobox:cursor-not-allowed group-data-disabled/combobox:hover:bg-transparent group-data-disabled/combobox:focus-visible:bg-transparent',
@@ -240,9 +240,9 @@ const comboboxControlVariants = cva(
   {
     variants: {
       size: {
-        sm: 'size-4',
+        sm: 'size-5',
         md: 'size-5',
-        lg: 'size-5',
+        lg: 'size-6',
       } satisfies Record<ComboboxInputGroupSize, string>,
     },
     defaultVariants: {
