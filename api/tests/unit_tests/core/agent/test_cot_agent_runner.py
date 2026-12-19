@@ -490,7 +490,7 @@ class TestRun:
             return_value=[],
         )
 
-        runner.model_instance.invoke_llm = MagicMock(return_value=[])  # pyrefly: ignore[method-assign] - test double.
+        mocker.patch.object(runner.model_instance, "invoke_llm", return_value=[])
 
         list(runner.run(runner.session, message, "query", {}))
 
@@ -517,16 +517,13 @@ class TestRun:
         assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 5
 
-        fake_prompt_tool = MagicMock()
-        fake_prompt_tool.name = "tool"
-
-        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))  # pyrefly: ignore[method-assign] - test double.
-
-        runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+        prompt_tool = PromptMessageTool(name="tool", description="A test tool", parameters={})
+        mocker.patch.object(runner, "_init_prompt_tools", return_value=({"tool": MagicMock()}, [prompt_tool]))
+        update_prompt_message_tool = mocker.patch.object(runner, "update_prompt_message_tool")
 
         list(runner.run(runner.session, message, "query", {}))
 
-        runner.update_prompt_message_tool.assert_called_once()
+        update_prompt_message_tool.assert_called_once()
         assert agent_invoke.call_args.kwargs["trace_scope"] is trace_scope
 
     def test_historic_with_assistant_and_tool_calls(self, runner: DummyRunner) -> None:
