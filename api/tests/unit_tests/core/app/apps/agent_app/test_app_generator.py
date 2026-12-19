@@ -39,6 +39,7 @@ from core.app.entities.queue_entities import (
     QueueMessageEndEvent,
 )
 from core.moderation.base import ModerationError
+from graphon.file import File, FileUploadConfig
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from models import Account as _app_generator_Account
 from models import AppModelConfig
@@ -456,8 +457,8 @@ class TestAppGeneratorCases:
             *,
             query: str = "query",
             session_scope_config_version_id: str | None = "s",
-            files: Sequence[object] = (),
-            file_upload_config: object = None,
+            files: Sequence[File | MagicMock] = (),
+            file_upload_config: FileUploadConfig | None = None,
         ) -> None:
             generator._generate_worker(
                 flask_app=mocker.MagicMock(),
