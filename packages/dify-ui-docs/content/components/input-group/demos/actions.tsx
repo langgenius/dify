@@ -1,7 +1,11 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
@@ -80,12 +84,12 @@ export function InputGroupActionsDemo() {
             <Menu>
               <MenuTrigger
                 render={
-                  <IconButton
+                  <InputGroupButton
                     aria-label="Output variable actions"
                     className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                   >
                     <span aria-hidden="true" className="i-ri-more-fill size-4" />
-                  </IconButton>
+                  </InputGroupButton>
                 }
               />
               <MenuContent align="end">

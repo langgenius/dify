@@ -7,7 +7,7 @@ import { Button } from '../../button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Input } from '../../input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../index'
 
 export function InputGroupInputTypeExamples() {
   // @ts-expect-error InputGroupInput requires a native input host
@@ -307,6 +307,27 @@ describe('InputGroup interactive flows', () => {
 })
 
 describe('prop: size', () => {
+  it.each([
+    { size: 'sm' as const, buttonSize: 20 },
+    { size: 'md' as const, buttonSize: 20 },
+    { size: 'lg' as const, buttonSize: 24 },
+  ])('should size InputGroupButton from a $size group', async ({ size, buttonSize }) => {
+    const screen = await render(
+      <InputGroup size={size}>
+        <InputGroupInput aria-label="Query" />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton aria-label="Clear">
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>,
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Clear' }).element().getBoundingClientRect().height,
+    ).toBe(buttonSize)
+  })
+
   it.each([{ size: 'sm' as const }, { size: 'md' as const }, { size: 'lg' as const }])(
     'should match a standalone Input of size $size in height and text position',
     async ({ size }) => {
