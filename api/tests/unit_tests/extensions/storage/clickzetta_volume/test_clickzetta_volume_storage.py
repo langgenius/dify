@@ -1,17 +1,25 @@
-"""Unit coverage for ClickZetta configuration and path generation."""
+"""Unit coverage for ClickZetta initialization wiring, configuration, and path generation."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import clickzetta
 import pytest
 
 from extensions.storage.clickzetta_volume.clickzetta_volume_storage import (
     ClickZettaVolumeConfig,
     ClickZettaVolumeStorage,
 )
+from extensions.storage.clickzetta_volume.volume_permissions import VolumePermissionManager
 
 
-def _table_storage() -> ClickZettaVolumeStorage:
-    config = ClickZettaVolumeConfig(
+def _table_config() -> ClickZettaVolumeConfig:
+    """Build a table-volume config with placeholder credentials.
+
+    Returns:
+        A config whose values are test fakes; no real ClickZetta credential
+        is ever used or echoed by the tests.
+    """
+    return ClickZettaVolumeConfig(
         username="test_user",
         password="test_pass",
         instance="test_instance",
@@ -22,9 +30,80 @@ def _table_storage() -> ClickZettaVolumeStorage:
         volume_type="table",
         table_prefix="test_dataset_",
     )
-    storage = ClickZettaVolumeStorage.__new__(ClickZettaVolumeStorage)
-    storage._config = config
-    return storage
+
+
+def _table_storage() -> ClickZettaVolumeStorage:
+    """Build a table storage through the real constructor.
+
+    Only the external ClickZetta connection boundary (``clickzetta.connect``)
+    is replaced, because opening a connection performs network I/O. The
+    internal ``VolumePermissionManager`` is constructed for real: its
+    initializer does no I/O when given a connection object, so every test
+    exercises the genuine config -> connection -> manager wiring.
+
+    Returns:
+        A storage whose connection is a MagicMock standing in for the
+        ClickZetta connection.
+    """
+    with patch.object(clickzetta, "connect", return_value=MagicMock(name="clickzetta_connection")):
+        return ClickZettaVolumeStorage(_table_config())
+
+
+@pytest.mark.parametrize(
+    ("volume_type", "volume_name"),
+    [
+        pytest.param("table", None, id="table"),
+        pytest.param("user", None, id="user"),
+        pytest.param("external", "my_external_volume", id="external"),
+    ],
+)
+def test_constructor_wires_config_connection_and_manager(volume_type: str, volume_name: str | None) -> None:
+    """The constructor must wire config, connection, and permission manager together.
+
+    Preconditions: the ClickZetta connection boundary is patched out.
+    Postconditions: the boundary is opened exactly once with every field
+    sourced from the config; the storage keeps the passed config and the
+    connection the boundary returned; the permission manager is the real
+    class, holding that connection and the config's volume identity.
+    """
+    config = ClickZettaVolumeConfig(
+        username="test_user",
+        password="test_pass",
+        instance="test_instance",
+        volume_type=volume_type,
+        volume_name=volume_name,
+    )
+    connection = MagicMock(name="clickzetta_connection")
+    with patch.object(clickzetta, "connect", return_value=connection) as connect:
+        storage = ClickZettaVolumeStorage(config)
+
+    # The expected connect() keyword values are taken from the config object's
+    # attributes rather than restated as separate literals.
+    connect.assert_called_once_with(
+        username=config.username,
+        password=config.password,
+        instance=config.instance,
+        service=config.service,
+        workspace=config.workspace,
+        vcluster=config.vcluster,
+        schema=config.schema_name,
+    )
+    assert storage._config is config
+    assert storage._connection is connection
+
+    manager = storage._permission_manager
+    assert isinstance(manager, VolumePermissionManager)
+    assert manager.volume_type == volume_type
+    assert manager._volume_name == volume_name
+    assert manager._connection is connection
+
+
+def test_constructor_propagates_connection_failure() -> None:
+    """A failure at the connection boundary must fail construction, not pass silently."""
+    config = _table_config()
+    with patch.object(clickzetta, "connect", side_effect=RuntimeError("connection refused")):
+        with pytest.raises(RuntimeError, match="connection refused"):
+            ClickZettaVolumeStorage(config)
 
 
 def test_config_validation() -> None:
