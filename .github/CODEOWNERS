@@ -9,7 +9,7 @@
 * @crazywoola @laipz8200
 
 # >>> generated: written by a script, do not edit down to the line that closes it
-# From who wrote the code on main at acbaeb20c731 (2026-12-18): half the lines that are there today,
+# From who wrote the code on main at 2e1b82b85a15 (2026-12-18): half the lines that are there today,
 # half the lines added in the last two years (halved every year). Squashed pull requests with several
 # people are split by the commits on their branches; formatting and codemod commits are left out.
 # One to three owners per folder, all of whom wrote code there. A folder with the owners of the one
@@ -126,7 +126,6 @@
 /api/services/knowledge/datasets/ @41tair @FFXN
 /api/services/knowledge/entities/ @41tair @hyoban @BeautyyuYanli
 /api/services/knowledge/retrieval/ @41tair @JohnJyong
-/api/services/knowledge/segments/ @41tair @JohnJyong
 /api/services/knowledge/summaries/ @41tair @FFXN
 /api/services/knowledge_agent/ @JohnJyong @GareArc
 /api/services/knowledge_fs/ @JohnJyong @GareArc
