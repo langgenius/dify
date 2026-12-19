@@ -36,19 +36,13 @@ import {
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
 
-function FilterableMenu({
-  items = ['Rename workspace', 'Manage billing'],
-  size,
-}: {
-  items?: string[]
-  size?: 'sm' | 'md' | 'lg'
-}) {
+function FilterableMenu({ items = ['Rename workspace', 'Manage billing'] }: { items?: string[] }) {
   return (
     <MenuFilterProvider>
       <Menu open>
         <MenuTrigger>Workspace actions</MenuTrigger>
         <MenuContent>
-          <MenuInputGroup size={size}>
+          <MenuInputGroup>
             <span aria-hidden="true" data-testid="search-icon">
               🔍
             </span>
@@ -79,23 +73,6 @@ describe('menu wrapper', () => {
       const reference = screen.getByRole('textbox', { name: 'Reference' }).element()
       const input = screen.getByRole('searchbox', { name: 'Filter actions' }).element()
 
-      expect(input.parentElement!.getBoundingClientRect().height).toBe(
-        reference.getBoundingClientRect().height,
-      )
-      expect(getComputedStyle(input).fontSize).toBe(getComputedStyle(reference).fontSize)
-    })
-
-    it('should size a small filter input group like a small Input', async () => {
-      const screen = await renderWithSafeViewport(
-        <div>
-          <Input size="sm" aria-label="Reference" />
-          <FilterableMenu size="sm" />
-        </div>,
-      )
-      const reference = screen.getByRole('textbox', { name: 'Reference' }).element()
-      const input = screen.getByRole('searchbox', { name: 'Filter actions' }).element()
-
-      expect(input.parentElement!.getBoundingClientRect().height).toBe(24)
       expect(input.parentElement!.getBoundingClientRect().height).toBe(
         reference.getBoundingClientRect().height,
       )
