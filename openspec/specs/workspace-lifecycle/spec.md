@@ -138,18 +138,11 @@ Switching workspaces SHALL require membership in an active target workspace, mar
 
 Workspace members SHALL be able to rename the active workspace. Custom branding updates and logo uploads SHALL require the workspace customization entitlement, preserve unspecified settings on partial updates, verify workspace ownership of referenced logo files, and accept only a single in-size `.svg` or `.png` file (case-insensitive).
 
-#### Executable Scenario
+#### Scenario: Renaming the active workspace persists the updated name
 
-```gherkin
-@workspace @authenticated @core
-Feature: Rename active workspace
-
-  Scenario: Rename the active workspace and verify persistence
-    Given I am signed in as the default E2E admin
-    When I open workspace members settings
-    And I rename the active workspace to a new disposable E2E name
-    Then the active workspace name should persist after reopening workspace members settings
-```
+- **GIVEN** an authenticated member in an active workspace
+- **WHEN** the member renames the active workspace
+- **THEN** the updated workspace name is persisted and shown when workspace settings are reopened
 
 #### Scenario: Partial branding update preserves existing settings and checks logo ownership
 

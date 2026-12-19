@@ -72,6 +72,7 @@ from models.evaluation import (
 from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
+from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
 from services.app_generate_service import AppGenerateService
@@ -652,7 +653,7 @@ class EvaluationService:
                 raise ValueError("External knowledge bases are not supported by evaluation.")
         elif normalized_target_type == EvaluationTargetType.AGENTS:
             target_agent = AgentEvaluationTargetService.resolve_active_snapshot(
-                session=session,
+                store=AgentEvaluationTargetRepository(session=session),
                 tenant_id=tenant_id,
                 agent_id=target_id,
             )
@@ -1077,7 +1078,7 @@ class EvaluationService:
     ) -> tuple[str, list[Mapping[str, Any]]]:
         """Resolve the immutable published Agent configuration used by a run."""
         target = AgentEvaluationTargetService.resolve_active_snapshot(
-            session=session,
+            store=AgentEvaluationTargetRepository(session=session),
             tenant_id=tenant_id,
             agent_id=target_id,
         )

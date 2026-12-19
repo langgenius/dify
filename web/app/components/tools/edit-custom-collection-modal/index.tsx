@@ -404,7 +404,7 @@ function EditCustomCollectionModalContent({
                         </td>
                         <td className="w-15.5 p-2 ps-3">
                           <Button
-                            size="small"
+                            size="sm"
                             onClick={() => {
                               setCurrTool(item)
                               setIsShowTestApi(true)

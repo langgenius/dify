@@ -59,7 +59,7 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
           onChange(nextValue)
         }}
       >
-        <SelectTrigger size="large" aria-label={label ?? field.output_variable_name}>
+        <SelectTrigger size="lg" aria-label={label ?? field.output_variable_name}>
           <SelectValue />
           <SelectIcon />
         </SelectTrigger>

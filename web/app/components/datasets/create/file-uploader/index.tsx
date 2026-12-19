@@ -31,6 +31,7 @@ const FileUploader = ({
 
   const { batch_count_limit } = useFileUploadConfig(supportBatchUpload)
   const { addFiles, removeFile } = useFileItemsUpload({
+    source: 'datasets',
     fileList,
     batchCountLimit: batch_count_limit,
     prepareFileList,

@@ -41,7 +41,7 @@ export function SchemaDialog({ schema, rootName, compact = false }: SchemaDialog
     <Button
       aria-label={`JSON Schema: ${rootName}`}
       variant="ghost"
-      size="small"
+      size="sm"
       className="px-1 system-xs-regular text-text-tertiary"
       disabled={!schema}
     >

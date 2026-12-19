@@ -362,7 +362,6 @@ function PaginationPrevious({
   return (
     <BaseButton
       {...props}
-      type="button"
       aria-label={ariaLabel ?? pagination.labels.previous}
       className={(state) => cn(paginationArrowButtonClassName, resolveClassName(className, state))}
       disabled={disabled}
@@ -401,7 +400,6 @@ function PaginationNext({
   return (
     <BaseButton
       {...props}
-      type="button"
       aria-label={ariaLabel ?? pagination.labels.next}
       className={(state) => cn(paginationArrowButtonClassName, resolveClassName(className, state))}
       disabled={disabled}
@@ -571,7 +569,6 @@ function PaginationPageJump({
     <BaseButton
       {...props}
       ref={mergedSummaryRef}
-      type="button"
       aria-label={
         ariaLabel ?? pagination.labels.editPageNumber(pagination.page, pagination.totalPages)
       }
@@ -666,7 +663,6 @@ function PaginationPage({
   return (
     <BaseButton
       {...props}
-      type="button"
       aria-current={current ? 'page' : undefined}
       aria-label={
         ariaLabel ??

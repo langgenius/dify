@@ -124,16 +124,16 @@ const autocompleteInputGroupVariants = cva(
       /**
        * The height, padding, and corner radius of the group.
        * Pass the same size to the input and controls inside it.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        small: 'min-h-6 rounded-md px-1',
-        medium: 'min-h-8 rounded-lg px-2',
-        large: 'min-h-9 rounded-[10px] px-3',
+        sm: 'min-h-6 rounded-md px-1',
+        md: 'min-h-8 rounded-lg px-2',
+        lg: 'min-h-9 rounded-[10px] px-3',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -141,11 +141,7 @@ const autocompleteInputGroupVariants = cva(
 type AutocompleteInputGroupProps = BaseAutocomplete.InputGroup.Props &
   NonNullableVariantProps<typeof autocompleteInputGroupVariants>
 
-function AutocompleteInputGroup({
-  className,
-  size = 'medium',
-  ...props
-}: AutocompleteInputGroupProps) {
+function AutocompleteInputGroup({ className, size = 'md', ...props }: AutocompleteInputGroupProps) {
   return (
     <BaseAutocomplete.InputGroup
       className={(state) =>
@@ -169,16 +165,16 @@ const autocompleteInputVariants = cva(
       /**
        * The vertical padding and type scale of the input.
        * Match the size of the surrounding input group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        small: 'py-0.75 system-xs-regular',
-        medium: 'py-1.75 system-sm-regular',
-        large: 'py-1.75 system-md-regular',
+        sm: 'py-0.75 system-xs-regular',
+        md: 'py-1.75 system-sm-regular',
+        lg: 'py-1.75 system-md-regular',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -188,7 +184,7 @@ type AutocompleteInputProps = Omit<BaseAutocomplete.Input.Props, 'size'> &
 
 function AutocompleteInput({
   className,
-  size = 'medium',
+  size = 'md',
   autoComplete = 'off',
   ...props
 }: AutocompleteInputProps) {
@@ -217,16 +213,16 @@ const autocompleteControlVariants = cva(
       /**
        * The size of the button.
        * Match the size of the surrounding input group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        small: 'size-4',
-        medium: 'size-5',
-        large: 'size-5',
+        sm: 'size-4',
+        md: 'size-5',
+        lg: 'size-5',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -237,13 +233,11 @@ type AutocompleteTriggerProps = BaseAutocomplete.Trigger.Props &
 function AutocompleteTrigger({
   className,
   children,
-  size = 'medium',
-  type = 'button',
+  size = 'md',
   ...props
 }: AutocompleteTriggerProps) {
   return (
     <BaseAutocomplete.Trigger
-      type={type}
       aria-label={
         props['aria-label'] ??
         (props['aria-labelledby'] ? undefined : 'Open autocomplete suggestions')
@@ -265,16 +259,9 @@ function AutocompleteTrigger({
 type AutocompleteClearProps = BaseAutocomplete.Clear.Props &
   NonNullableVariantProps<typeof autocompleteControlVariants>
 
-function AutocompleteClear({
-  className,
-  children,
-  size = 'medium',
-  type = 'button',
-  ...props
-}: AutocompleteClearProps) {
+function AutocompleteClear({ className, children, size = 'md', ...props }: AutocompleteClearProps) {
   return (
     <BaseAutocomplete.Clear
-      type={type}
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Clear autocomplete')
       }

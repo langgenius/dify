@@ -96,7 +96,7 @@ export function PairGroupCard({
               {group.documentIds.map((id) => (
                 <Button
                   key={id}
-                  size="small"
+                  size="sm"
                   className="w-full"
                   disabled={busy}
                   onClick={() => disable(id)}
@@ -138,14 +138,14 @@ export function PairGroupCard({
                 {editable && (
                   <div className="flex shrink-0 gap-2">
                     <Button
-                      size="small"
+                      size="sm"
                       disabled={busy}
                       onClick={() => onRun([{ finding, action: 'review' }])}
                     >
                       {t(($) => $['tidy.markHandled'])}
                     </Button>
                     <Button
-                      size="small"
+                      size="sm"
                       disabled={busy}
                       onClick={() => onRun([{ finding, action: 'dismiss' }])}
                     >
@@ -169,7 +169,7 @@ export function PairGroupCard({
                     <Passage evidence={evidenceOf(finding, id)} />
                     {editable && (
                       <Button
-                        size="small"
+                        size="sm"
                         variant="primary"
                         className="self-start"
                         // The statement is kept; the passage in the other document is rewritten.

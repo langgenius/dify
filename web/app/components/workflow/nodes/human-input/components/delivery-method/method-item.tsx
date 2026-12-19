@@ -176,7 +176,7 @@ const DeliveryMethodItem = ({
           {method.type === DeliveryMethodType.Email && !method.config && (
             <Button
               className="-me-1"
-              size="small"
+              size="sm"
               onClick={() => setShowEmailModal(true)}
               disabled={readonly}
             >

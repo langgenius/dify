@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "설명 입력 필요",
   "auth.appUser.enterDescription": "연결 설명을 입력하세요.",
   "auth.appUser.oauth": "OAuth로 인증",
-  "auth.appUser.oauthClientDescription": "최종 사용자 인증에는 별도의 클라이언트를 사용합니다.",
   "auth.appUser.oauthDescription": "앱 사용자가 자신의 계정을 연결합니다.",
   "auth.appUser.selectMethod": "인증 방법을 하나 이상 선택하세요.",
   "auth.appUser.setupClient": "OAuth 클라이언트를 설정하세요.",

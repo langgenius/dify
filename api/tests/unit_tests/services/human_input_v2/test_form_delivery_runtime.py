@@ -2503,7 +2503,12 @@ def test_im_card_updates_do_not_depend_on_attempt_history(context: Context, crea
         attempts = session.scalars(
             sa.select(HumanInputDeliveryAttempt).where(HumanInputDeliveryAttempt.delivery_id.in_(deliveries))
         ).all()
-        assert {attempt.response.root["message_locator"] for attempt in attempts} == {
+        response_locators: set[str] = set()
+        for attempt in attempts:
+            locator = attempt.response.root["message_locator"]
+            assert isinstance(locator, str)
+            response_locators.add(locator)
+        assert response_locators == {
             "opaque-card-one",
             "opaque-card-two",
         }

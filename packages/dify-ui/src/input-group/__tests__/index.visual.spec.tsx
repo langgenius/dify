@@ -37,7 +37,7 @@ describeVisual('input-group', {
           <InputGroup>
             <InputGroupInput readOnly defaultValue="sk-prod-9f8e7d6c5b" />
             <InputGroupAddon align="inline-end">
-              <Button size="small" variant="tertiary">
+              <Button size="sm" variant="tertiary">
                 Copy
               </Button>
             </InputGroupAddon>

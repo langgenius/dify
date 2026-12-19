@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "توضیحات الزامی است",
   "auth.appUser.enterDescription": "توضیحات اتصال را وارد کنید.",
   "auth.appUser.oauth": "مجوزدهی با OAuth",
-  "auth.appUser.oauthClientDescription": "برای مجوزدهی به کاربران نهایی از یک کلاینت مجزا استفاده می‌شود.",
   "auth.appUser.oauthDescription": "کاربران برنامه حساب خود را متصل می‌کنند.",
   "auth.appUser.selectMethod": "حداقل یک روش را انتخاب کنید.",
   "auth.appUser.setupClient": "یک کلاینت OAuth راه‌اندازی کنید.",

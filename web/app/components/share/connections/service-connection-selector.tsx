@@ -283,7 +283,7 @@ export default function ServiceConnectionSelector({
                       </div>
                       {invalidApiKey ? (
                         <PopoverClose
-                          render={<Button size="small" variant="secondary-accent" />}
+                          render={<Button size="sm" variant="secondary-accent" />}
                           disabled={disabled || !onReplace}
                           aria-describedby={accountLabelId}
                           onClick={() => requestReplacement(connection)}
@@ -292,7 +292,7 @@ export default function ServiceConnectionSelector({
                         </PopoverClose>
                       ) : expired || invalid ? (
                         <Button
-                          size="small"
+                          size="sm"
                           variant="secondary-accent"
                           disabled={disabled || !onReconnect}
                           aria-describedby={accountLabelId}

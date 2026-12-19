@@ -4,7 +4,8 @@ import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
 import { checkKeys } from '@/utils/var'
-import { isSpecialVar, structFieldToVarType } from './utils'
+import { structFieldToVarType } from './utils'
+import { isSpecialVar } from './var-prefix'
 
 export const getVariableDisplayName = (
   variable: string,

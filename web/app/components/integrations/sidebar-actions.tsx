@@ -137,7 +137,7 @@ export function IntegrationSidebarUtilityActions({
   const permissionsLabel = t(($) => $['privilege.permissions'], { ns: 'plugin' })
 
   return (
-    <div className="flex w-46 shrink-0 flex-col gap-px pt-2 pb-2.5">
+    <div className="flex w-46 shrink-0 flex-col gap-px pt-2 pb-2.5 empty:hidden">
       {canDebugger && (
         <DebugInfo
           triggerVariant="ghost"
@@ -147,7 +147,9 @@ export function IntegrationSidebarUtilityActions({
               <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
                 <span className="i-ri-bug-line size-4" />
               </span>
-              <span className="min-w-0 truncate">{debugLabel}</span>
+              <span className="min-w-0 flex-1 truncate text-start" title={debugLabel}>
+                {debugLabel}
+              </span>
             </>
           }
         />

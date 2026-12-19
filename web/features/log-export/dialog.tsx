@@ -143,7 +143,7 @@ function LastLogExport({
       {status === 'ready' && fileUrl && (
         <a
           href={fileUrl}
-          className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
+          className={cn(buttonVariants({ size: 'sm', variant: 'secondary' }), 'shrink-0')}
         >
           <span className="i-ri-download-line size-3.5" aria-hidden />
           {t(($) => $['operation.download'], { ns: 'common' })}
@@ -152,7 +152,7 @@ function LastLogExport({
       {onViewProgress && (
         <Button
           type="button"
-          size="small"
+          size="sm"
           variant="secondary"
           className="shrink-0"
           onClick={onViewProgress}

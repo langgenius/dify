@@ -58,7 +58,7 @@ const Item = ({
             onClick={(e) => e.stopPropagation()}
           />
           <Button
-            size="small"
+            size="sm"
             variant="primary"
             onClick={(e) => {
               e.stopPropagation()
@@ -72,7 +72,7 @@ const Item = ({
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
               exitRename()

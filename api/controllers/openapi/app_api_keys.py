@@ -108,6 +108,7 @@ class AppApiKeysApi(Resource):
         context="workspace",
         op="get.app_api_key",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        grant_scope=Scope.OPENAPI_WRITE,
         kind=Kind.OBJECT,
         summary="List an app's API keys",
         examples=(Example(title="List keys", input={"app_id": "<app_id>"}),),

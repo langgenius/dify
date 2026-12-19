@@ -166,7 +166,31 @@ describe('Combobox wrappers', () => {
       await expect.element(screen.getByText('Resource type')).toBeInTheDocument()
       await expect
         .element(screen.getByRole('combobox', { name: 'Resource type' }))
-        .toBeInTheDocument()
+        .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type on a non-native trigger render', async () => {
+      const screen = await render(
+        <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
+          <ComboboxTrigger aria-label="Resource type" nativeButton={false} render={<div />}>
+            <ComboboxValue />
+          </ComboboxTrigger>
+          <ComboboxPortal>
+            <ComboboxPositioner>
+              <ComboboxPopup aria-label="Resource type">
+                <ComboboxInput aria-label="Filter resources" />
+                <ComboboxList>
+                  <ComboboxItem value="workflow">Workflow</ComboboxItem>
+                </ComboboxList>
+              </ComboboxPopup>
+            </ComboboxPositioner>
+          </ComboboxPortal>
+        </Combobox>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Resource type' })
+      expect(trigger.element().tagName).toBe('DIV')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
 
     it('should expose readonly styling state while allowing options to be inspected', async () => {
@@ -336,6 +360,33 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Trigger from label' }))
         .not.toHaveAttribute('aria-label')
+    })
+
+    it('should omit type when clear and input trigger render as non-native buttons', async () => {
+      const screen = await renderInputCombobox({
+        children: (
+          <ComboboxInputGroup>
+            <ComboboxInput aria-label="Search resources" />
+            <ComboboxClear nativeButton={false} render={<span />} />
+            <ComboboxInputTrigger
+              data-testid="input-trigger"
+              nativeButton={false}
+              render={<span />}
+            />
+          </ComboboxInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear combobox' })
+      const trigger = screen.getByTestId('input-trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open combobox options')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
   })
 
@@ -664,6 +715,35 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Remove selected item' }))
         .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type when chip remove renders as a non-native button', async () => {
+      const screen = await renderWithSafeViewport(
+        <Combobox multiple defaultValue={['maya']} items={['maya', 'nora']}>
+          <ComboboxInputGroup>
+            <ComboboxChips>
+              <ComboboxValue<string, true>>
+                {(selectedValue) => (
+                  <React.Fragment>
+                    {selectedValue?.map((item) => (
+                      <ComboboxChip key={item}>
+                        <span>{item}</span>
+                        <ComboboxChipRemove nativeButton={false} render={<span />} />
+                      </ComboboxChip>
+                    ))}
+                    <ComboboxInput aria-label="Reviewers" />
+                  </React.Fragment>
+                )}
+              </ComboboxValue>
+            </ComboboxChips>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+
+      const removeButton = screen.getByRole('button', { name: 'Remove selected item' })
+      expect(removeButton.element().tagName).toBe('SPAN')
+      await expect.element(removeButton).toHaveAttribute('role', 'button')
+      await expect.element(removeButton).not.toHaveAttribute('type')
     })
 
     it('should preserve chip remove aria-labelledby over fallback label', async () => {

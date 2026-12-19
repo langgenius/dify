@@ -1,4 +1,9 @@
-import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type {
+  PopoverActions,
+  PopoverChangeEventDetails,
+  PopoverContentProps,
+  PopoverProps,
+} from '@langgenius/dify-ui/popover'
 import type { ComponentProps, ReactElement } from 'react'
 import type { Credential, PluginPayload } from '../types'
 import {
@@ -28,24 +33,24 @@ import {
 import { CredentialTypeEnum } from '../types'
 import Item from './item'
 
-type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
-  pluginPayload: PluginPayload
-  credentials: Credential[]
-  canOAuth?: boolean
-  canApiKey?: boolean
-  renderTrigger?: (open: boolean, props: ComponentProps<'button'>) => ReactElement
-  isOpen?: boolean
-  onOpenChange?: (open: boolean) => void
-  triggerPopupSameWidth?: boolean
-  popupClassName?: string
-  disableSetDefault?: boolean
-  onItemClick?: (id: string) => void
-  extraAuthorizationItems?: Credential[]
-  showItemSelectedIcon?: boolean
-  selectedCredentialId?: string
-  onUpdate?: () => void
-  notAllowCustomCredential?: boolean
-}
+type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> &
+  Pick<PopoverProps, 'onOpenChange'> & {
+    pluginPayload: PluginPayload
+    credentials: Credential[]
+    canOAuth?: boolean
+    canApiKey?: boolean
+    renderTrigger?: (open: boolean, props: ComponentProps<'button'>) => ReactElement
+    isOpen?: boolean
+    triggerPopupSameWidth?: boolean
+    popupClassName?: string
+    disableSetDefault?: boolean
+    onItemClick?: (id: string) => void
+    extraAuthorizationItems?: Credential[]
+    showItemSelectedIcon?: boolean
+    selectedCredentialId?: string
+    onUpdate?: () => void
+    notAllowCustomCredential?: boolean
+  }
 const Authorized = ({
   pluginPayload,
   credentials,
@@ -70,11 +75,11 @@ const Authorized = ({
   const { t } = useTranslation(['common', 'datasetDocuments', 'plugin'])
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const [isLocalOpen, setIsLocalOpen] = useState(false)
+  const popoverActionsRef = useRef<PopoverActions>(null)
   const mergedIsOpen = isOpen ?? isLocalOpen
-  const setMergedIsOpen = useCallback(
-    (open: boolean) => {
-      if (onOpenChange) onOpenChange(open)
-
+  const handlePopoverOpenChange = useCallback(
+    (open: boolean, details: PopoverChangeEventDetails) => {
+      onOpenChange?.(open, details)
       setIsLocalOpen(open)
     },
     [onOpenChange],
@@ -92,12 +97,12 @@ const Authorized = ({
     (credentialId?: string) => {
       if (!canManageCredential) return
 
-      setMergedIsOpen(false)
+      popoverActionsRef.current?.close()
       if (credentialId) pendingOperationCredentialIdRef.current = credentialId
 
       setDeleteCredentialId(pendingOperationCredentialIdRef.current)
     },
-    [canManageCredential, setMergedIsOpen],
+    [canManageCredential],
   )
   const closeConfirm = useCallback(() => {
     setDeleteCredentialId(null)
@@ -132,12 +137,12 @@ const Authorized = ({
     (id: string, values: Record<string, unknown>) => {
       if (!canManageCredential) return
 
-      setMergedIsOpen(false)
+      popoverActionsRef.current?.close()
       pendingOperationCredentialIdRef.current = id
       setEditValues(values)
       setIsApiKeyModalOpen(true)
     },
-    [canManageCredential, setMergedIsOpen],
+    [canManageCredential],
   )
   const handleApiKeyModalOpenChange = useCallback((open: boolean) => {
     setIsApiKeyModalOpen(open)
@@ -146,12 +151,12 @@ const Authorized = ({
   // Lifted state for the "+ Add API Key" modal so it isn't unmounted when the
   // popover closes due to outside-click detection on the modal's portal.
   const [isAddApiKeyOpen, setIsAddApiKeyOpen] = useState(false)
-  const handleAddApiKeyClick = useCallback(() => {
+  const handleAddApiKeyClick = () => {
     if (!canCreateCredential) return
 
-    setMergedIsOpen(false)
+    popoverActionsRef.current?.close()
     setIsAddApiKeyOpen(true)
-  }, [canCreateCredential, setMergedIsOpen])
+  }
   const handleRemove = useCallback(() => {
     if (!canManageCredential) return
 
@@ -195,7 +200,11 @@ const Authorized = ({
 
   return (
     <>
-      <Popover open={mergedIsOpen} onOpenChange={setMergedIsOpen}>
+      <Popover
+        open={mergedIsOpen}
+        actionsRef={popoverActionsRef}
+        onOpenChange={handlePopoverOpenChange}
+      >
         <PopoverTrigger
           className={triggerPopupSameWidth ? 'w-full' : undefined}
           render={(props, state) =>

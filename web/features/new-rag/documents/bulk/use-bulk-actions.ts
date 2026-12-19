@@ -271,7 +271,7 @@ export function useBulkRemoveAction() {
     }),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (
       !canWrite ||
       selectionDisabled ||
@@ -313,20 +313,7 @@ export function useBulkRemoveAction() {
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canWrite,
-    finish,
-    knowledgeSpaceId,
-    onWriteDenied,
-    removeDocuments,
-    replaceSelection,
-    selectedDocumentIds,
-    selectedDocuments,
-    selectionDisabled,
-    selectionLimitExceeded,
-    t,
-  ])
+  }
 
   return { busy, pending, run }
 }

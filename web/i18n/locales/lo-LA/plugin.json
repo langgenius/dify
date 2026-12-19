@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "ຕ້ອງມີຄຳອະທິບາຍ",
   "auth.appUser.enterDescription": "ກະລຸນາປ້ອນຄຳອະທິບາຍການເຊື່ອມຕໍ່.",
   "auth.appUser.oauth": "ອະນຸຍາດດ້ວຍ OAuth",
-  "auth.appUser.oauthClientDescription": "ໃຊ້ໄຄລເອັນແຍກຕ່າງຫາກເພື່ອອະນຸຍາດສິດໃຫ້ຜູ້ໃຊ້ປາຍທາງ.",
   "auth.appUser.oauthDescription": "ຜູ້ໃຊ້ແອັບເຊື່ອມຕໍ່ບັນຊີຂອງຕົນເອງ.",
   "auth.appUser.selectMethod": "ກະລຸນາເລືອກຢ່າງໜ້ອຍໜຶ່ງວິທີ.",
   "auth.appUser.setupClient": "ກະລຸນາຕັ້ງຄ່າໄຄລເອັນ OAuth.",

@@ -78,7 +78,6 @@ it.each(['webapp', 'workflow'] as const)(
         <AgentLogDetailPanel
           agentId="agent-1"
           log={{ ...log, source: { ...log.source!, type: sourceType, app_id: 'caller-app' } }}
-          onClose={() => {}}
         />
       </Drawer>,
       { wrapper },

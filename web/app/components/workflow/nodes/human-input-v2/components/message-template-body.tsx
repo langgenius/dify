@@ -77,7 +77,7 @@ const InsertRequestURL = ({
   return createPortal(
     <Button
       variant="ghost-accent"
-      size="small"
+      size="sm"
       disabled={readOnly || hasRequestURL}
       onMouseDown={(event) => event.preventDefault()}
       onClick={insert}

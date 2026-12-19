@@ -126,7 +126,7 @@ export const TagSearchContentView = ({
           <div className="p-1">
             <Button
               variant="ghost"
-              size="medium"
+              size="md"
               className="w-full justify-start gap-x-1 px-2 py-1.5 text-start"
               onClick={() => {
                 onOpenTagManagement?.()
