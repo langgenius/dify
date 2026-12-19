@@ -83,7 +83,7 @@ TABLE_MODELS = {
     "workflow_trigger_logs": WorkflowTriggerLog,
 }
 
-SchemaMapper = Callable[[dict[str, Any]], dict[str, Any]]
+SchemaMapper = Callable[[ArchiveTableRecord], ArchiveTableRecord]
 
 SCHEMA_MAPPERS: dict[str, dict[str, SchemaMapper]] = {
     "1.0": {},
@@ -406,12 +406,12 @@ class WorkflowRunRestore:
         self,
         table_name: str,
         schema_version: str,
-        record: dict[str, Any],
-    ) -> dict[str, Any]:
+        record: ArchiveTableRecord,
+    ) -> ArchiveTableRecord:
         # Keep hook for forward/backward compatibility when schema evolves.
         mapper = SCHEMA_MAPPERS.get(schema_version, {}).get(table_name)
         if mapper is None:
-            return dict(record)
+            return record
         return mapper(record)
 
     def _get_model_column_info(

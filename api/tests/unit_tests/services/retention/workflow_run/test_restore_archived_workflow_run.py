@@ -413,7 +413,7 @@ class TestApplySchemaMapping:
         """Should apply mapping when it exists."""
         restore = WorkflowRunRestore()
 
-        def test_mapper(record: dict[str, object]) -> dict[str, object]:
+        def test_mapper(record: ArchiveTableRecord) -> ArchiveTableRecord:
             return {**record, "mapped": True}
 
         # Add test mapper to SCHEMA_MAPPERS
@@ -421,7 +421,7 @@ class TestApplySchemaMapping:
         SCHEMA_MAPPERS["1.0"]["test_table"] = test_mapper
 
         try:
-            record = {"id": "test"}
+            record: ArchiveTableRecord = {"id": "test"}
             result = restore._apply_schema_mapping("test_table", "1.0", record)
             assert result == {"id": "test", "mapped": True}
         finally:
