@@ -103,7 +103,7 @@ from graphon.engine_events import (
 )
 from graphon.entities import WorkflowStartReason
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
-from graphon.file import File, FileTransferMethod, FileType
+from graphon.file import File, FileType
 from graphon.graph import Graph
 from graphon.node_events import PauseRequestedEvent
 from graphon.node_events.node import StreamCompletedEvent
@@ -111,6 +111,7 @@ from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.answer.entities import AnswerNodeData
 from graphon.nodes.end.end_node import EndNode
 from graphon.nodes.end.entities import EndNodeData
+from graphon.nodes.human_input.entities import HumanInputNodeData as GraphonHumanInputNodeData
 from graphon.nodes.human_input.human_input_node import HumanInputNode
 from graphon.nodes.protocols import FileReferenceFactoryProtocol
 from graphon.nodes.start.entities import StartNodeData
@@ -343,17 +344,7 @@ class _EntitiesTestfilereferencefactory(FileReferenceFactoryProtocol):
     """Build graph-layer file objects without touching Dify persistence in unit tests."""
 
     def build_from_mapping(self, *, mapping: Mapping[str, Any]) -> File:
-        return File(
-            file_id=mapping.get("id"),
-            file_type=FileType(mapping["type"]),
-            transfer_method=FileTransferMethod(mapping["transfer_method"]),
-            remote_url=mapping.get("remote_url") or mapping.get("url"),
-            related_id=mapping.get("related_id") or mapping.get("upload_file_id"),
-            filename=mapping.get("filename"),
-            extension=mapping.get("extension"),
-            mime_type=mapping.get("mime_type"),
-            size=mapping.get("size", -1),
-        )
+        return File.model_validate(mapping)
 
 
 def _build_human_input_node(
@@ -377,7 +368,7 @@ def _build_human_input_node(
     )
     return HumanInputNode(
         node_id=node_id,
-        data=typed_node_data,  # pyrefly: ignore[bad-argument-type]
+        data=GraphonHumanInputNodeData(title=typed_node_data.title),
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
@@ -1184,7 +1175,8 @@ class _FakeFormRepository:
         del node_id, form_id
         return self._form
 
-    def mark_timeout(self, _node_id: str, *, form_id: str) -> HumanInputFormEntity:
+    def mark_timeout(self, node_id: str, *, form_id: str) -> HumanInputFormEntity:
+        del node_id
         assert form_id == self._form.id
         self._form.status = HumanInputFormStatus.TIMEOUT  # pyrefly: ignore[read-only]
         return self._form
@@ -1192,17 +1184,7 @@ class _FakeFormRepository:
 
 class _HumanInputFormFilledEventTestfilereferencefactory(FileReferenceFactoryProtocol):
     def build_from_mapping(self, *, mapping: Mapping[str, Any]) -> File:
-        return File(
-            file_id=mapping.get("id"),
-            file_type=FileType(mapping["type"]),
-            transfer_method=FileTransferMethod(mapping["transfer_method"]),
-            remote_url=mapping.get("remote_url") or mapping.get("url"),
-            related_id=mapping.get("related_id") or mapping.get("upload_file_id"),
-            filename=mapping.get("filename"),
-            extension=mapping.get("extension"),
-            mime_type=mapping.get("mime_type"),
-            size=mapping.get("size", -1),
-        )
+        return File.model_validate(mapping)
 
 
 def _create_human_input_node(
@@ -1224,7 +1206,7 @@ def _create_human_input_node(
     )
     node = HumanInputNode(
         node_id=config["id"],
-        data=node_data,  # pyrefly: ignore[bad-argument-type]
+        data=GraphonHumanInputNodeData(title=node_data.title),
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
