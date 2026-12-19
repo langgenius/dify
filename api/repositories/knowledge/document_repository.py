@@ -379,8 +379,8 @@ def update_prepared_document(
     dataset: Dataset,
     document_data: DocumentWriteConfig,
     account: Account,
-    dataset_process_rule: DatasetProcessRule | None = None,
-    created_from: DocumentCreatedFrom = DocumentCreatedFrom.WEB,
+    dataset_process_rule: DatasetProcessRule | None,
+    created_from: DocumentCreatedFrom,
     *,
     session: Session,
 ):
@@ -553,6 +553,8 @@ def save_prepared_documents(
             dataset,
             knowledge_config,
             account,
+            dataset_process_rule=dataset_process_rule,
+            created_from=created_from,
             session=session,
         )
         documents.append(document)
