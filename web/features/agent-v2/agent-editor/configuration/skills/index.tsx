@@ -278,7 +278,7 @@ function WorkspaceSkillSelector({
                 aria-hidden="true"
               />
             </InputGroupAddon>
-            <InputGroupAddon align="inline-end">
+            <InputGroupAddon align="inline-end" className="gap-1">
               {canClearSearch && (
                 <SearchInputClear
                   {...searchClearProps}

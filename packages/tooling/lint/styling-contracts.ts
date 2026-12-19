@@ -174,6 +174,9 @@ const textFieldSpacingAndTypeOverrides = [
   'font-size',
   'leading',
   'system-*',
+  'body-*',
+  'code-*',
+  'title-*',
   '[padding*]',
   '[font-size*]',
   '[line-height*]',
@@ -183,6 +186,7 @@ const textFieldSpacingAndTypeOverrides = [
 const textFieldSizeOverrides = [
   'h',
   'min-h',
+  'size',
   '[height*]',
   '[min-height*]',
   ...textFieldSpacingAndTypeOverrides,
@@ -399,7 +403,7 @@ export const stylingContractRules = {
         {
           pattern: '^InputGroupAddon$',
           allow: ['*'],
-          deny: textFieldSpacingAndTypeOverrides,
+          deny: [...textFieldSpacingAndTypeOverrides, '*:size-*'],
           message:
             '"{{className}}" is outside the InputGroupAddon styling contract. The group spaces its addons and sets their type scale and icon size from its size prop.',
         },
