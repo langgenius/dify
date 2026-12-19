@@ -55,3 +55,7 @@ Stellen Sie Dify mit einem Klick in AKS bereit, indem Sie [Azure Devops Pipeline
 ### Bereitstellung mit Sealos
 
 Stellen Sie Dify mit einem Klick über den [Sealos App Store](https://sealos.io/products/app-store/dify/) bereit
+
+### Bereitstellung mit Control Plane
+
+Stellen Sie Dify mithilfe der [Einrichtungsanleitung für Control Plane](https://docs.controlplane.com/template-catalog/templates/dify) bereit ([Quellcode des Charts](https://github.com/controlplane-com/templates/tree/main/dify)).

@@ -55,3 +55,7 @@ Grafanaにダッシュボードをインポートし、DifyのPostgreSQLデー�
 ### Sealosを使用したデプロイ
 
 [Sealos App Store](https://sealos.io/products/app-store/dify/)を使用してDifyをワンクリックでデプロイできます
+
+### Control Planeを使用したデプロイ
+
+[Control Plane のセットアップガイド](https://docs.controlplane.com/template-catalog/templates/dify)に従って Dify をデプロイできます（[チャートのソースコード](https://github.com/controlplane-com/templates/tree/main/dify)）。

@@ -55,3 +55,7 @@ Déployez Dify sur AKS en un clic en utilisant [Azure Devops Pipeline Helm Chart
 ### Déploiement avec Sealos
 
 Déployez Dify en un clic depuis le [Sealos App Store](https://sealos.io/products/app-store/dify/)
+
+### Déploiement avec Control Plane
+
+Déployez Dify en suivant le [guide de configuration de Control Plane](https://docs.controlplane.com/template-catalog/templates/dify) ([code source du chart](https://github.com/controlplane-com/templates/tree/main/dify)).

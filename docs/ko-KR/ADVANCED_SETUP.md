@@ -55,3 +55,7 @@ Dify를 Kubernetes에 배포하고 프리미엄 스케일링 설정을 구성했
 ### Sealos를 사용한 배포
 
 [Sealos App Store](https://sealos.io/products/app-store/dify/)를 사용하여 Dify를 원클릭으로 배포할 수 있습니다
+
+### Control Plane를 사용한 배포
+
+[Control Plane 설정 가이드](https://docs.controlplane.com/template-catalog/templates/dify)에 따라 Dify를 배포할 수 있습니다([차트 소스 코드](https://github.com/controlplane-com/templates/tree/main/dify)).
