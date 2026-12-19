@@ -32,6 +32,7 @@ from dify_agent.runtime_backend.protocols import (
 )
 from dify_agent.runtime_backend.shellctl import (
     ShellctlRuntimeLease,
+    control_command_succeeded,
     create_shellctl_lease,
     run_shellctl_control_command,
 )
@@ -77,7 +78,7 @@ class LocalHomeSnapshotBackend:
         )
         try:
             result = await run_shellctl_control_command(lease.commands, script)
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise HomeSnapshotCreateError(result.output)
             return snapshot_ref
         except BaseException as exc:
@@ -98,7 +99,7 @@ class LocalHomeSnapshotBackend:
                 lease.commands,
                 f"rm -rf -- {shlex.quote(self._snapshot_dir(normalized))}",
             )
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise BindingDestroyError(result.output)
         except BaseException:
             await _close_best_effort(lease, resource_ref=normalized)
@@ -161,7 +162,7 @@ class LocalExecutionBindingBackend:
         lease = self._control_lease(binding_ref)
         try:
             result = await run_shellctl_control_command(lease.commands, script)
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise BindingCreateError(result.output)
             if snapshot_dir is not None and result.output.strip() == "home_snapshot_missing":
                 logger.warning("Local Home Snapshot %r is missing; starting with an empty Home", spec.home_snapshot_ref)
@@ -198,7 +199,7 @@ class LocalExecutionBindingBackend:
                 ),
                 timeout=10.0,
             )
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise BindingLostError(f"Local Binding {binding_ref!r} no longer exists")
             return lease
         except BaseException as exc:
@@ -232,7 +233,7 @@ class LocalExecutionBindingBackend:
                 lease.commands,
                 "rm -rf -- " + " ".join(shlex.quote(target) for target in targets),
             )
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise BindingDestroyError(result.output)
         except BaseException:
             await _close_best_effort(lease, resource_ref=spec.binding_ref)
@@ -317,7 +318,7 @@ async def _remove_partial(
     try:
         target_words = target if target_is_shell_words else shlex.quote(target)
         result = await run_shellctl_control_command(commands, f"rm -rf -- {target_words}")
-        if result.exit_code != 0:
+        if not control_command_succeeded(result):
             logger.warning("failed to remove partial local resource", extra={"resource_ref": resource_ref})
     except BaseException:
         logger.warning("failed to remove partial local resource", exc_info=True, extra={"resource_ref": resource_ref})

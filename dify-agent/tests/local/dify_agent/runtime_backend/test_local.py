@@ -13,8 +13,10 @@ from shellctl.shared import DeleteJobResponse, JobMode, JobResult, JobStatusName
 from dify_agent.runtime_backend import (
     BindingCreateError,
     BindingDestroyError,
+    BindingLostError,
     ExecutionBindingCreateSpec,
     ExecutionBindingDestroySpec,
+    HomeSnapshotCreateError,
     HomeSnapshotCreateSpec,
 )
 from dify_agent.runtime_backend.local import LocalExecutionBindingBackend, LocalHomeSnapshotBackend
@@ -32,6 +34,7 @@ class _RunCall:
 class _Client:
     runs: list[_RunCall]
     closed: bool = False
+    status: JobStatusName = JobStatusName.EXITED
     exit_code: int = 0
     output: str = ""
     close_error: Exception | None = None
@@ -67,7 +70,7 @@ class _Client:
             output = completed.stdout.decode()
         return JobResult(
             job_id=f"job-{len(self.runs)}",
-            status=JobStatusName.EXITED,
+            status=self.status,
             done=True,
             exit_code=exit_code,
             output_path="/tmp/output.log",
@@ -451,3 +454,67 @@ async def test_local_binding_destroy_preserves_shellctl_error_when_close_fails()
         )
 
     assert factory.clients and all(client.closed for client in factory.clients)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [JobStatusName.TERMINATED, JobStatusName.FAILED, JobStatusName.LOST])
+async def test_local_control_commands_reject_non_exited_status_even_with_exit_code_zero(
+    status: JobStatusName,
+) -> None:
+    def make_factory() -> _Factory:
+        class _StatusFactory(_Factory):
+            def __call__(self) -> _Client:
+                client = _Client(runs=self.runs, status=status, exit_code=0)
+                self.clients.append(client)
+                return client
+
+        return _StatusFactory()
+
+    snapshot_factory = make_factory()
+    snapshots = LocalHomeSnapshotBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        snapshot_root="/snapshots",
+        client_factory=snapshot_factory,  # pyright: ignore[reportArgumentType]
+    )
+    source = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        client_factory=snapshot_factory,  # pyright: ignore[reportArgumentType]
+    )._lease("binding-1:workspace-1")
+    with pytest.raises(HomeSnapshotCreateError):
+        await snapshots.create_from_runtime(
+            spec=HomeSnapshotCreateSpec(tenant_id="t1", agent_id="a1", home_snapshot_id="home-1"),
+            source=source,
+        )
+
+    with pytest.raises(BindingDestroyError):
+        await snapshots.delete("home-home-1")
+
+    binding_factory = make_factory()
+    bindings = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        client_factory=binding_factory,  # pyright: ignore[reportArgumentType]
+    )
+    with pytest.raises(BindingCreateError):
+        await bindings.create_binding(
+            ExecutionBindingCreateSpec(
+                tenant_id="t1",
+                agent_id="a1",
+                binding_id="binding-1",
+                workspace_id="workspace-1",
+                existing_workspace_ref=None,
+            )
+        )
+
+    with pytest.raises(BindingLostError):
+        await bindings.acquire("binding-1:workspace-1")
+
+    with pytest.raises(BindingDestroyError):
+        await bindings.destroy_binding(
+            ExecutionBindingDestroySpec(
+                binding_ref="binding-1:workspace-1",
+                destroy_workspace=False,
+            )
+        )
