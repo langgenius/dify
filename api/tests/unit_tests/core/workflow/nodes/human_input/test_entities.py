@@ -12,7 +12,6 @@ from datetime import UTC, timedelta
 from datetime import datetime as _dify_owned_contracts_datetime
 from datetime import datetime as _entities_datetime
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import MagicMock
 
@@ -502,7 +501,7 @@ class TestHumanInputNodeData:
 
         user_actions = [UserActionConfig(id="submit", title="Submit", button_style=ButtonStyle.PRIMARY)]
 
-        node_data = HumanInputNodeData(
+        node_data = HumanInputNodeDataFull(
             title="Human Input Test",
             desc="Test node description",
             delivery_methods=delivery_methods,
@@ -515,7 +514,7 @@ class TestHumanInputNodeData:
 
         assert node_data.title == "Human Input Test"
         assert node_data.desc == "Test node description"
-        assert len(node_data.delivery_methods) == 1  # pyrefly: ignore[missing-attribute]
+        assert len(node_data.delivery_methods) == 1
         assert node_data.form_content.startswith("# Test Form")
         assert len(node_data.inputs) == 1
         assert len(node_data.user_actions) == 1
@@ -534,11 +533,11 @@ class TestHumanInputNodeData:
             ),
         ]
 
-        node_data = HumanInputNodeData(
+        node_data = HumanInputNodeDataFull(
             title="Test Node", delivery_methods=delivery_methods, timeout=1, timeout_unit=TimeoutUnit.DAY
         )
 
-        assert len(node_data.delivery_methods) == 2  # pyrefly: ignore[missing-attribute]
+        assert len(node_data.delivery_methods) == 2
         assert node_data.timeout == 1
         assert node_data.timeout_unit == TimeoutUnit.DAY
 
@@ -1164,7 +1163,7 @@ def _persist_form(
 
 
 class _FakeFormRepository:
-    def __init__(self, form: HumanInputFormEntity) -> None:
+    def __init__(self, form: _InMemoryFormEntity) -> None:
         self._form = form
 
     def create_form(self, params: FormCreateParams) -> HumanInputFormEntity:
@@ -1178,7 +1177,7 @@ class _FakeFormRepository:
     def mark_timeout(self, node_id: str, *, form_id: str) -> HumanInputFormEntity:
         del node_id
         assert form_id == self._form.id
-        self._form.status = HumanInputFormStatus.TIMEOUT  # pyrefly: ignore[read-only]
+        self._form.status_value = HumanInputFormStatus.TIMEOUT
         return self._form
 
 
@@ -1270,12 +1269,12 @@ def _build_node(
         },
     }
 
-    fake_form = SimpleNamespace(
-        id="form-1",
-        rendered_content=form_content,
-        submitted=True,
-        selected_action_id="Accept",
-        submitted_data={
+    fake_form = _InMemoryFormEntity(
+        form_id="form-1",
+        rendered=form_content,
+        is_submitted=True,
+        action_id="Accept",
+        data={
             "name": "Alice",
             "decision": "approve",
             "attachment": {
@@ -1297,13 +1296,13 @@ def _build_node(
                 }
             ],
         },
-        status=HumanInputFormStatus.SUBMITTED,
-        expiration_time=naive_utc_now() + _human_input_form_filled_event_datetime.timedelta(days=1),
+        status_value=HumanInputFormStatus.SUBMITTED,
+        expiration=naive_utc_now() + _human_input_form_filled_event_datetime.timedelta(days=1),
     )
 
     if not with_inputs:
         config["data"]["inputs"] = []
-        fake_form.submitted_data = {}
+        fake_form.data = {}
 
     repo = _FakeFormRepository(fake_form)
     return _create_human_input_node(
@@ -1356,16 +1355,15 @@ def _build_timeout_node(
         },
     }
 
-    fake_form = SimpleNamespace(
-        id="form-1",
-        rendered_content="content",
-        submitted=False,
-        selected_action_id=None,
-        submitted_data=None,
-        status=status,
-        created_at=naive_utc_now(),
-        expiration_time=expiration_time
-        or naive_utc_now() - _human_input_form_filled_event_datetime.timedelta(minutes=1),
+    fake_form = _InMemoryFormEntity(
+        form_id="form-1",
+        rendered="content",
+        is_submitted=False,
+        action_id=None,
+        data=None,
+        status_value=status,
+        created=naive_utc_now(),
+        expiration=expiration_time or naive_utc_now() - _human_input_form_filled_event_datetime.timedelta(minutes=1),
     )
 
     repo = _FakeFormRepository(fake_form)
