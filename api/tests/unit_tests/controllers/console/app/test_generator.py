@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from dataclasses import dataclass
 from inspect import unwrap as _generator_api_unwrap
 from unittest.mock import MagicMock
 
@@ -868,6 +870,51 @@ def _read_sse_frames(response) -> list[dict]:
         if chunk.startswith("data: "):
             frames.append(json.loads(chunk[len("data: ") :]))
     return frames
+
+
+# spec: workflow-touch-and-talk/stream-edits-before-completion
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        ValueError("private input"),
+        InvokeError("model unavailable"),
+        generator_module.FragmentError("invalid edit"),
+    ],
+)
+def test_fragment_stream_only_commits_completed_edits(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, failure: ValueError | None
+) -> None:
+    @dataclass
+    class Model:
+        provider: str = "plugin"
+        model_name: str = "demo"
+
+    def stream(
+        instance: Model, tenant_id: str, instruction: str, canvas: str, *, is_chatflow: bool
+    ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool]]:
+        assert instance.provider == "plugin"
+        assert tenant_id == "tenant"
+        assert instruction == "move here"
+        assert is_chatflow
+        assert "instruction" not in json.loads(canvas)
+        plan = generator_module.ResolvedFragmentPlan.model_validate({"operations": [{"kind": "move", "id": "a"}]})
+        yield plan, False
+        if failure:
+            raise failure
+        yield plan, True
+
+    monkeypatch.setattr(generator_module, "fragment_model", lambda *_args, **_kwargs: Model())
+    monkeypatch.setattr(generator_module, "generate_fragment", stream)
+    api = generator_module.WorkflowFragmentApi()
+    payload = generator_module.FragmentPayload.model_validate(
+        {"instruction": "move here", "nodes": [], "links": [], "origin": {"x": 0, "y": 0}}
+    )
+    with app.test_request_context("/", method="POST"):
+        response = _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT))
+        frames = _read_sse_frames(response)
+    assert [frame["event"] for frame in frames] == ["plan", "error" if failure else "result"]
+    assert "private input" not in str(frames)
 
 
 def test_workflow_generate_stream_emits_plan_then_result(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

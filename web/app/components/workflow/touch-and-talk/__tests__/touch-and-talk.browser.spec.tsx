@@ -11,8 +11,8 @@ import { WorkflowCanvas } from '../../shortcuts/workflow-canvas'
 import TouchAndTalk from '../index'
 import 'reactflow/dist/style.css'
 
-// boundary: device access and MP3 encoding are tested in the shared recorder suite.
 const microphone = vi.hoisted(() => ({ level: 0 }))
+// boundary: device access and MP3 encoding are tested in the shared recorder suite.
 vi.mock('@/app/components/base/voice-input/recorder', () => ({
   startVoiceRecorder: async () => ({
     analyser: {

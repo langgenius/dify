@@ -6,6 +6,7 @@ import operator
 import re
 from collections.abc import Callable, Generator
 from contextlib import closing
+from typing import Literal, Protocol
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -22,6 +23,7 @@ from core.workflow.generator.tool_catalogue import (
     score_tool_relevance,
 )
 from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.message_entities import (
     PromptMessage,
     PromptMessageTool,
@@ -340,8 +342,24 @@ class TaskFiles:
         self._files.clear()
 
 
+class StreamingModel(Protocol):
+    @property
+    def model_name(self) -> str: ...
+
+    def invoke_llm(
+        self,
+        messages: list[PromptMessage],
+        parameters: dict[str, object],
+        tools: list[PromptMessageTool],
+        stop: None,
+        /,
+        *,
+        stream: Literal[True],
+    ) -> Generator[LLMResultChunk]: ...
+
+
 def generate_fragment(
-    instance: ModelInstance, tenant_id: str, instruction: str, canvas: str, *, is_chatflow: bool = False
+    instance: StreamingModel, tenant_id: str, instruction: str, canvas: str, *, is_chatflow: bool = False
 ) -> Generator[tuple[ResolvedFragmentPlan, bool]]:
     """Stream cumulative batches for one snapshot. Only a validated final output permits a draft edit.
 

@@ -1,10 +1,11 @@
 import json
-from collections.abc import Iterator
-from unittest.mock import Mock
+from collections.abc import Callable, Generator, Iterator
+from dataclasses import dataclass
 
 import gevent
 import pytest
 
+from core.helper.marketplace import MarketplaceSearchItem, MarketplaceSearchPage
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
@@ -15,7 +16,17 @@ from graphon.model_runtime.entities.message_entities import (
 from services.workflow_generation import fragment
 
 
-def generate(instance: Mock, instruction: str, canvas: str) -> fragment.ResolvedFragmentPlan:
+@dataclass
+class ScriptedModel:
+    invoke: Callable[..., Iterator[LLMResultChunk]]
+    model_name: str = "demo"
+    provider: str = "plugin"
+
+    def invoke_llm(self, *args: object, **kwargs: object) -> Generator[LLMResultChunk]:
+        yield from self.invoke(*args, **kwargs)
+
+
+def generate(instance: ScriptedModel, instruction: str, canvas: str) -> fragment.ResolvedFragmentPlan:
     events = list(fragment.generate_fragment(instance, "tenant", instruction, canvas, is_chatflow=False))
     assert [done for _, done in events] == [False] * (len(events) - 1) + [True]
     return events[-1][0]
@@ -23,19 +34,62 @@ def generate(instance: Mock, instruction: str, canvas: str) -> fragment.Resolved
 
 # spec: workflow-touch-and-talk/resolve-nearby-references
 def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
-    instance = Mock(model_name="demo", provider="plugin")
     nodes = [{"id": str(i), "distance": i, "outputs": ["long" * 200]} for i in range(7)]
-    instance.invoke_llm.side_effect = RuntimeError("stop after prompt")
+    captured: list[PromptMessage] = []
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        captured.extend(messages)
+        raise RuntimeError("stop after prompt")
+
     with pytest.raises(RuntimeError, match="stop after prompt"):
-        generate(instance, "edit nearby", json.dumps({"nodes": nodes, "focused_id": "0"}))
-    prompt = json.loads(instance.invoke_llm.call_args.args[0][1].content)
+        generate(ScriptedModel(invoke), "edit nearby", json.dumps({"nodes": nodes, "focused_id": "0"}))
+    assert isinstance(captured[1].content, str)
+    prompt = json.loads(captured[1].content)
     assert prompt["focused_id"] == "0"
     assert prompt["nearby"] == [{"id": str(i), "distance": i} for i in range(5)]
 
 
+# spec: workflow-touch-and-talk/reject-invalid-edits
+@pytest.mark.parametrize(
+    ("operation", "reason"),
+    [
+        ({"kind": "node", "node_type": "iteration-start"}, "available editor"),
+        ({"kind": "node", "node_type": "tool"}, "kind=tool"),
+        ({"kind": "update", "node_type": "code", "config": {"code": "x" * 24001}}, "too large"),
+        ({"kind": "move", "config": {"x": 10}}, "native configuration"),
+        ({"kind": "input"}, "start variables"),
+        ({"kind": "code", "code": "def main("}, "invalid Python"),
+        ({"kind": "code", "code": "pass"}, "requires def main"),
+    ],
+)
+def test_reject_invalid_edits_before_commit(operation: dict[str, object], reason: str) -> None:
+    plan = fragment.FragmentPlan.model_validate({"operations": [{"id": "a", **operation}]})
+    with pytest.raises(fragment.FragmentError, match=reason):
+        fragment._resolve_plan(plan, {})
+
+
+# spec: workflow-touch-and-talk/reject-invalid-edits
+@pytest.mark.parametrize(("finish", "turns"), [(None, 1), ("length", 1), ("stop", 3)])
+def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turns: int) -> None:
+    count = 0
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal count
+        count += 1
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="unfinished"), finish_reason=finish
+            ),
+        )
+
+    with pytest.raises(fragment.FragmentError, match="stream ended|did not call"):
+        next(fragment.generate_fragment(ScriptedModel(invoke), "tenant", "edit", "{}"))
+    assert count == turns
+
+
 # spec: workflow-touch-and-talk/stream-edits-before-completion
 def test_stream_batches_before_model_finishes() -> None:
-    instance = Mock(model_name="demo", provider="plugin")
     operations = [{"kind": "llm", "id": "a"}, {"kind": "llm", "id": "b"}, {"kind": "link", "id": "a", "target": "b"}]
     first, last = json.dumps({"operations": operations}).split('{"kind": "link"')
     resumed = False
@@ -58,7 +112,7 @@ def test_stream_batches_before_model_finishes() -> None:
             )
             resumed = True
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke)
     stream = fragment.generate_fragment(instance, "tenant", "connect two LLMs", "{}", is_chatflow=False)
     batch, done = next(stream)
     assert not done
@@ -74,7 +128,6 @@ def test_interleaved_greenlets_keep_independent_model_streams() -> None:
     started: list[str] = []
 
     def run(node_id: str) -> str:
-        instance = Mock(model_name="demo", provider="plugin")
 
         def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
             started.append(node_id)
@@ -94,7 +147,7 @@ def test_interleaved_greenlets_keep_independent_model_streams() -> None:
                 ),
             )
 
-        instance.invoke_llm = invoke
+        instance = ScriptedModel(invoke)
         result = generate(instance, "move here", "{}")
         assert len(started) == 2
         return result.operations[0].id
@@ -107,43 +160,46 @@ def test_interleaved_greenlets_keep_independent_model_streams() -> None:
 def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: pytest.MonkeyPatch) -> None:
     package = "vendor/tavily:1.0.0@digest"
     monkeypatch.setattr(fragment.dify_config, "MARKETPLACE_ENABLED", True)
-    search = Mock(
-        return_value=Mock(
+    searches: list[dict[str, object]] = []
+
+    def search(**kwargs: object) -> MarketplaceSearchPage:
+        searches.append(kwargs)
+        return MarketplaceSearchPage(
+            total=1,
             plugins=[
-                Mock(
+                MarketplaceSearchItem(
+                    latest_version="1.0.0",
+                    brief={},
                     category="tool",
                     plugin_id="vendor/tavily",
                     latest_package_identifier=package,
                     label={},
                     install_count=5,
                 )
-            ]
+            ],
         )
-    )
+
     monkeypatch.setattr(fragment, "search_plugins", search)
     monkeypatch.setattr(
         fragment,
         "batch_fetch_plugin_by_ids",
-        Mock(
-            return_value=[
-                {
-                    "plugin_id": "vendor/tavily",
-                    "latest_package_identifier": package,
-                    "tool": {
-                        "identity": {"name": "tavily"},
-                        "tools": [
-                            {
-                                "identity": {"name": "search"},
-                                "parameters": [{"name": "query", "type": "string", "form": "llm"}],
-                            }
-                        ],
-                    },
-                }
-            ]
-        ),
+        lambda _ids: [
+            {
+                "plugin_id": "vendor/tavily",
+                "latest_package_identifier": package,
+                "tool": {
+                    "identity": {"name": "tavily"},
+                    "tools": [
+                        {
+                            "identity": {"name": "search"},
+                            "parameters": [{"name": "query", "type": "string", "form": "llm"}],
+                        }
+                    ],
+                },
+            }
+        ],
     )
-    monkeypatch.setattr(fragment.PluginService, "list", Mock(return_value=[]))
-    instance = Mock(model_name="demo", provider="plugin")
+    monkeypatch.setattr(fragment.PluginService, "list", lambda _tenant: [])
     install = {"kind": "install", "id": "vendor/tavily", "provider": "untrusted"}
     tool = {"kind": "tool", "id": "s", "provider": "vendor/tavily/tavily", "tool": "search"}
     calls = iter(
@@ -170,9 +226,9 @@ def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: py
             ),
         )
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke)
     result = generate(instance, "install tavily and continue", "{}")
-    search.assert_called_once_with(query="tavily", category="tool", page=1, page_size=5)
+    assert searches == [{"query": "tavily", "category": "tool", "page": 1, "page_size": 5}]
     assert [op.kind for op in result.operations] == ["tool"]
     assert result.dependencies[0].identifier == package
     assert result.dependencies[0].tools[0].parameters[0].name == "query"
@@ -226,7 +282,6 @@ def test_validate_native_decision_settings() -> None:
 
 # spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
 def test_repair_invalid_streamed_call_and_normalize_start_variables() -> None:
-    instance = Mock(model_name="demo", provider="plugin")
     calls = iter(
         [
             {"kind": "input", "id": "123", "fields": [{"name": "query", "type": "paragraph"}]},
@@ -250,7 +305,7 @@ def test_repair_invalid_streamed_call_and_normalize_start_variables() -> None:
             ),
         )
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke)
     result = generate(instance, "add query", "{}")
     assert result.operations[0].fields == [fragment.FragmentField(name="query", type="string")]
     assert result.operations[0].inputs == []
@@ -277,8 +332,11 @@ def test_code_uses_runtime_schema_and_checks_bindings_without_execution() -> Non
 
 # spec: workflow-touch-and-talk/add-a-fragment
 def test_plugin_agent_searches_installed_tools_before_returning_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    catalog = Mock(
-        return_value=[
+    requests: list[tuple[str, bool]] = []
+
+    def catalog(tenant: str, *, complete_plugins: bool) -> list[dict[str, object]]:
+        requests.append((tenant, complete_plugins))
+        return [
             {
                 "provider_name": "vendor/tavily/tavily",
                 "provider_type": "builtin",
@@ -289,16 +347,15 @@ def test_plugin_agent_searches_installed_tools_before_returning_operations(monke
                 "needs_credentials": True,
             }
         ]
-    )
+
     monkeypatch.setattr(fragment, "build_tool_catalogue", catalog)
-    instance = Mock(model_name="demo", provider="plugin")
     operations = [{"kind": "tool", "id": "s", "provider": "vendor/tavily/tavily", "tool": "search"}]
 
     def invoke(
         messages: list[PromptMessage], _parameters: object, tools: list[PromptMessageTool], _stop: object, stream: bool
     ) -> Iterator[LLMResultChunk]:
         assert stream
-        if not catalog.called:
+        if not requests:
             name, args = "search_tools", {"query": "tavily"}
         else:
             assert "vendor/tavily/tavily" in str(messages)
@@ -318,16 +375,15 @@ def test_plugin_agent_searches_installed_tools_before_returning_operations(monke
             ),
         )
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke)
     result = generate(instance, "add Tavily search", "{}")
-    catalog.assert_called_once_with("tenant", complete_plugins=True)
+    assert requests == [("tenant", True)]
     assert result.operations[0].tool == "search"
 
 
 # spec: workflow-touch-and-talk/reject-invalid-edits
 def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(fragment, "build_tool_catalogue", Mock(return_value=[]))
-    instance = Mock(model_name="deepseek-v4-flash", provider="langgenius/deepseek/deepseek")
+    monkeypatch.setattr(fragment, "build_tool_catalogue", lambda *_args, **_kwargs: [])
     calls = iter(
         [
             ("read_file", {"path": "/canvas.json"}),
@@ -362,7 +418,7 @@ def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: p
             ),
         )
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke, model_name="deepseek-v4-flash", provider="langgenius/deepseek/deepseek")
     result = generate(instance, "add missing tool", "{}")
     assert result.operations == []
     assert result.clarification == "Tool not installed"
@@ -386,7 +442,6 @@ def test_task_files_are_bounded_and_isolated() -> None:
 
 # spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
 def test_agent_rounds_share_notes_only_within_one_request() -> None:
-    instance = Mock(model_name="demo", provider="plugin")
     calls = iter(
         [
             ("write_file", {"path": "/scratch/plan", "content": "previous-task-only"}),
@@ -418,7 +473,7 @@ def test_agent_rounds_share_notes_only_within_one_request() -> None:
             ),
         )
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke)
     generate(instance, "first-instruction", "{}")
     generate(instance, "second-instruction", '{"nodes":["new-node"]}')
     assert "previous-task-only" in history[2]
@@ -433,8 +488,7 @@ def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyP
     files = fragment.TaskFiles('{"nodes":["private"]}')
     files.write_file("/scratch/note", "discard me")
     monkeypatch.setattr(fragment, "TaskFiles", lambda _canvas: files)
-    instance = Mock(model_name="demo", provider="plugin")
-    closed = Mock()
+    closed = False
 
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
         try:
@@ -450,11 +504,12 @@ def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyP
                 delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="", tool_calls=[call])),
             )
         finally:
-            closed()
+            nonlocal closed
+            closed = True
 
-    instance.invoke_llm = invoke
+    instance = ScriptedModel(invoke)
     stream = fragment.generate_fragment(instance, "tenant", "move Search here", "{}", is_chatflow=False)
     assert not next(stream)[1]
     stream.close()
-    closed.assert_called_once()
+    assert closed
     assert files.list_files() == []
