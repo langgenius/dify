@@ -79,7 +79,7 @@ it('adds both methods with their defaults and reflects additions before another 
   await expect.element(page.getByText('Added')).toHaveLength(2)
   const output = page.getByRole('status', { name: 'Delivery methods' })
   await expect.element(output).toBeVisible()
-  const methods: DeliveryMethod[] = JSON.parse(output.element().textContent!)
+  const methods: DeliveryMethod[] = JSON.parse(output.element().textContent)
   expect(methods).toEqual([
     { id: expect.any(String), type: DeliveryMethodType.WebApp, enabled: true },
     { id: expect.any(String), type: DeliveryMethodType.Email, enabled: false },

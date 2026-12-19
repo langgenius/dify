@@ -1,3 +1,4 @@
+import axe from 'axe-core'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { installFakeApi, route } from '@/test/fake-api'
 import { AudioBtn } from '../index'
@@ -26,24 +27,9 @@ beforeEach(async () => {
       api.stream(url.pathname.replace(/^.*\/api/, ''), source, await request.json())
   onTestFinished(
     installFakeApi({
-      console: {
-        agent: {
-          byAgentId: {
-            textToAudio: {
-              post: async ({ params, body }) => {
-                const audio = await api.stream(
-                  `/agent/${params.agent_id}/text-to-audio`,
-                  'installedApp',
-                  body,
-                )
-                return audio.blob()
-              },
-            },
-          },
-        },
-      },
       routes: [
         route('POST', 'public', '/text-to-audio', respond('webApp')),
+        route('POST', 'console', '/agent/:agentId/text-to-audio', respond('installedApp')),
         route('POST', 'console', '/apps/:appId/text-to-audio', respond('installedApp')),
         route('POST', 'console', '/installed-apps/:appId/text-to-audio', respond('installedApp')),
       ],
@@ -51,10 +37,28 @@ beforeEach(async () => {
   )
 })
 
+it('previews an Agent voice using only audition text and voice settings', async () => {
+  api.stream.mockResolvedValue(audioResponse())
+  onTestFinished(() => destroyPlayer())
+  const screen = await renderAudio(<AudioBtn value="Try this voice" voice="alloy" isAudition />, {
+    params: { agentId },
+    pathname: `/agents/${agentId}/configure`,
+  })
+  await screen.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.element(screen.getByRole('button', { name: 'Playing', exact: true })).toBeEnabled()
+  await expect
+    .poll(() => api.stream)
+    .toHaveBeenCalledExactlyOnceWith(`/agent/${agentId}/text-to-audio`, 'installedApp', {
+      streaming: true,
+      voice: 'alloy',
+      text: 'Try this voice',
+    })
+})
+
 it.each([
   ...audioRoutes,
   {
-    route: 'agent audition',
+    route: 'agent',
     params: { agentId },
     pathname: `/agents/${agentId}/configure`,
     url: `/agent/${agentId}/text-to-audio`,
@@ -62,19 +66,14 @@ it.each([
   },
 ])(
   'plays the selected voice through the $route HTTP endpoint',
-  async ({ params, pathname, url, source, route }) => {
+  async ({ params, pathname, url, source }) => {
     api.stream.mockResolvedValue(audioResponse())
-    const id = `route-${route}`
+    const id = crypto.randomUUID()
     onTestFinished(() => destroyPlayer(id))
-    const screen = await renderAudio(
-      <AudioBtn
-        id={id}
-        value="Read this answer"
-        voice="alloy"
-        isAudition={route === 'agent audition'}
-      />,
-      { params, pathname },
-    )
+    const screen = await renderAudio(<AudioBtn id={id} value="Read this answer" voice="alloy" />, {
+      params,
+      pathname,
+    })
     await screen.getByRole('button', { name: 'Play', exact: true }).click()
     await expect.element(screen.getByRole('button', { name: 'Playing', exact: true })).toBeEnabled()
     await expect
@@ -89,7 +88,7 @@ it.each([
 )
 
 it('plays and pauses native audio, then reuses the cached recording through its end', async () => {
-  const id = 'playback'
+  const id = crypto.randomUUID()
   const player = createNativePlayer(id)
   onTestFinished(() => player.destroy())
   api.stream.mockResolvedValue(audioResponse())
@@ -112,8 +111,26 @@ it('plays and pauses native audio, then reuses the cached recording through its 
   await expect.element(screen.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
 })
 
+it('lets the listener retry a missing reply and plays the next audio response', async () => {
+  const id = crypto.randomUUID()
+  const player = createNativePlayer(id)
+  onTestFinished(() => player.destroy())
+  api.stream.mockResolvedValueOnce(Response.json(null)).mockResolvedValueOnce(audioResponse())
+  const screen = await renderAudio(<AudioBtn id={id} value="Read this answer" />)
+  const play = screen.getByRole('button', { name: 'Play', exact: true })
+  await play.click()
+  await expect.poll(() => api.stream).toHaveBeenCalledTimes(1)
+  await expect.element(play).toBeEnabled()
+  await expect.poll(() => player.audio.hasAttribute('src')).toBe(false)
+  expect(player.audio.paused).toBe(true)
+  expect(player.audio.currentTime).toBe(0)
+  await play.click()
+  await expect.poll(() => player.audio.currentTime).toBeGreaterThan(0)
+  expect(api.stream).toHaveBeenCalledTimes(2)
+})
+
 it('returns from a failed HTTP load to an operable Play action and retries', async () => {
-  const id = 'failed-load'
+  const id = crypto.randomUUID()
   onTestFinished(() => destroyPlayer(id))
   api.stream
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -127,7 +144,7 @@ it('returns from a failed HTTP load to an operable Play action and retries', asy
 })
 
 it('keeps a synchronous cached-play notification when another control takes over the same message', async () => {
-  const id = 'shared-playback'
+  const id = crypto.randomUUID()
   const player = createNativePlayer(id)
   onTestFinished(() => player.destroy())
   api.stream.mockResolvedValue(audioResponse())
@@ -166,4 +183,31 @@ it('keeps a synchronous cached-play notification when another control takes over
     .toBeEnabled()
   expect(player.audio.paused).toBe(false)
   expect(api.stream).toHaveBeenCalledTimes(1)
+})
+
+it('renders dark-mode semantic panel surfaces and accessible icon contrast', async () => {
+  onTestFinished(() => {
+    document.documentElement.dataset.theme = 'light'
+  })
+  document.documentElement.dataset.theme = 'dark'
+
+  const screen = await renderAudio(
+    <div className="bg-background-body p-4">
+      <AudioBtn id="dark-audio-btn" value="Read aloud in dark mode" />
+    </div>,
+  )
+
+  const playButton = screen.getByRole('button', { name: 'Play', exact: true })
+  await expect.element(playButton).toBeVisible()
+
+  const buttonStyle = getComputedStyle(playButton.element())
+  const iconEl = playButton.element().querySelector('span')!
+  const iconColor = getComputedStyle(iconEl).color
+  expect(buttonStyle.backgroundColor).not.toBe('rgb(255, 255, 255)')
+  expect(iconColor).not.toBe('rgb(0, 0, 0)')
+
+  const contrastResults = await axe.run(screen.container, {
+    runOnly: { type: 'rule', values: ['color-contrast'] },
+  })
+  expect(contrastResults.violations).toEqual([])
 })

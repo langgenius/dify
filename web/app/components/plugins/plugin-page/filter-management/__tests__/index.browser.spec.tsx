@@ -1,7 +1,8 @@
 import type { FilterState } from '../index'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PluginPageContext } from '../../context'
 import FilterManagement from '../index'
 
@@ -11,12 +12,10 @@ function FilterExample() {
     tags: ['agent'],
     searchQuery: 'test query',
   })
-  const containerRef = useRef<HTMLDivElement>(null)
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
-        containerRef,
         selectedItem: undefined,
         setSelectedItem: () => {},
         filters,
@@ -28,7 +27,7 @@ function FilterExample() {
     >
       <FilterManagement onFilterChange={setFilters} />
       <output aria-label="Saved filters">{JSON.stringify(filters)}</output>
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

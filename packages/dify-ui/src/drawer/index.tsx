@@ -3,9 +3,10 @@
 import { Drawer as BaseDrawer } from '@base-ui/react/drawer'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
+import { backdropPositionClassName } from '../internal/overlay'
+import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
-const Drawer = BaseDrawer.Root
 const DrawerProvider = BaseDrawer.Provider
 const DrawerIndent = BaseDrawer.Indent
 const DrawerIndentBackground = BaseDrawer.IndentBackground
@@ -13,6 +14,11 @@ const DrawerSwipeArea = BaseDrawer.SwipeArea
 const DrawerPortal = BaseDrawer.Portal
 const DrawerTitle = BaseDrawer.Title
 const DrawerDescription = BaseDrawer.Description
+/**
+ * Closes the drawer when activated; unstyled so it can be composed via `render` with `Button` or
+ * `IconButton`.
+ * Renders a `<button>` element.
+ */
 const DrawerClose = BaseDrawer.Close
 const DrawerVirtualKeyboardProvider = BaseDrawer.VirtualKeyboardProvider
 const createDrawerHandle = BaseDrawer.createHandle
@@ -25,6 +31,20 @@ type DrawerSnapPointChangeEventReason = BaseDrawer.Root.SnapPointChangeEventReas
 type DrawerSnapPointChangeEventDetails = BaseDrawer.Root.SnapPointChangeEventDetails
 
 type DrawerProps<Payload = unknown> = BaseDrawer.Root.Props<Payload>
+
+/**
+ * Groups all parts of a swipeable drawer or bottom sheet.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Drawer](https://base-ui.com/react/components/drawer)
+ */
+function Drawer<Payload = unknown>(props: DrawerProps<Payload>) {
+  return (
+    <OverlayModalityProvider modal={props.modal}>
+      <BaseDrawer.Root {...props} />
+    </OverlayModalityProvider>
+  )
+}
 type DrawerHandle<Payload = unknown> = BaseDrawer.Handle<Payload>
 type DrawerProviderProps = BaseDrawer.Provider.Props
 type DrawerIndentProps = BaseDrawer.Indent.Props
@@ -48,12 +68,16 @@ type DrawerVirtualKeyboardProviderProps = BaseDrawer.VirtualKeyboardProvider.Pro
 
 type DrawerBackdropProps = BaseDrawer.Backdrop.Props
 
-function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {
+function DrawerBackdrop({ className, forceRender, ...props }: DrawerBackdropProps) {
+  const { modal, nestedInNonModal } = useOverlayModality()
+
   return (
     <BaseDrawer.Backdrop
+      forceRender={forceRender ?? (modal && nestedInNonModal)}
       className={(state) =>
         cn(
-          'absolute inset-0 bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
+          backdropPositionClassName,
+          'bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
           'transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none',
           resolveClassName(className, state),
         )

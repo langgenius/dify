@@ -1,5 +1,5 @@
 import DataSourceProvider from '@/app/components/datasets/documents/create-from-pipeline/data-source/store/provider'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import Header from './header'
 import Preparation from './preparation'
 import Result from './result'

@@ -50,7 +50,7 @@ describe('ToolPicker', () => {
   it('shows the empty installed-plugin state', async () => {
     render(
       <ToolPicker
-        trigger={<button>trigger</button>}
+        trigger={<button type="button">trigger</button>}
         value={[]}
         onChange={vi.fn()}
         isShow

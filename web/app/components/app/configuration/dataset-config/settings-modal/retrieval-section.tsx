@@ -1,16 +1,16 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import RetrievalSettings from '@/app/components/datasets/external-knowledge-base/create/RetrievalSettings'
+import { IndexingType } from '@/models/datasets'
 
 type RetrievalTranslate = TFunction<['datasetSettings']>
 
@@ -32,7 +32,7 @@ type ExternalRetrievalSectionProps = CommonSectionProps & {
   currentDataset: DatasetDetailWithPartialMembersResponse
 }
 
-const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
+const ExternalRetrievalSection = ({
   rowClass,
   labelClass,
   t,
@@ -41,7 +41,7 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
   scoreThresholdEnabled,
   onExternalSettingChange,
   currentDataset,
-}) => (
+}: ExternalRetrievalSectionProps) => (
   <>
     <div className={rowClass}>
       <Separator className="my-2 h-[0.5px]" />
@@ -114,7 +114,7 @@ type InternalRetrievalSectionProps = CommonSectionProps & {
   docLink: (path?: DocPathWithoutLang) => string
 }
 
-const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
+const InternalRetrievalSection = ({
   rowClass,
   labelClass,
   t,
@@ -123,7 +123,7 @@ const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
   showMultiModalTip,
   onRetrievalConfigChange,
   docLink,
-}) => (
+}: InternalRetrievalSectionProps) => (
   <div className={rowClass}>
     <div className={cn(labelClass, 'w-auto min-w-42')}>
       <div>
@@ -131,14 +131,12 @@ const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
           {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
         </div>
         <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-          <a
+          <TextLink
             target="_blank"
-            rel="noopener noreferrer"
             href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-            className="text-text-accent"
           >
             {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-          </a>
+          </TextLink>
           {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
         </div>
       </div>
@@ -164,7 +162,7 @@ type RetrievalSectionProps =
   | (ExternalRetrievalSectionProps & { isExternal: true })
   | (InternalRetrievalSectionProps & { isExternal: false })
 
-export const RetrievalSection: FC<RetrievalSectionProps> = (props) => {
+export const RetrievalSection = (props: RetrievalSectionProps) => {
   if (props.isExternal) {
     const {
       rowClass,
@@ -222,11 +220,7 @@ type RetrievalChangeTipProps = {
   onDismiss: () => void
 }
 
-export const RetrievalChangeTip: FC<RetrievalChangeTipProps> = ({
-  visible,
-  message,
-  onDismiss,
-}) => {
+export const RetrievalChangeTip = ({ visible, message, onDismiss }: RetrievalChangeTipProps) => {
   const { t } = useTranslation(['common'])
 
   if (!visible) return null

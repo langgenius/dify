@@ -13,9 +13,10 @@ import type {
 } from '@/features/agent-v2/agent-composer/form-state'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refresh'
 import { consoleQuery } from '@/service/console'
@@ -160,9 +161,10 @@ export function useAgentConfigureBuildDraftData({
     input: {
       params: { agent_id: agentId },
     },
-    context: {
-      silent: true,
-    },
+    // The editor keeps the draft current: writes store their response, a build chat refetches it,
+    // and leaving Build mode removes it. Another agent write, such as the conversation reset
+    // that follows a discard, must not read the removed draft again.
+    meta: { errorToast: false, invalidateAfterWrites: false },
   })
   const buildDraftQuery = useQuery(
     queryOptions({
@@ -172,15 +174,6 @@ export function useAgentConfigureBuildDraftData({
         !isViewingVersion &&
         soulSourceOverride !== 'draft' &&
         soulSourceOverride !== 'view-version',
-      queryFn: async (context) => {
-        try {
-          return await buildDraftQueryOptions.queryFn(context)
-        } catch (error) {
-          if (isNotFoundError(error)) setSoulSourceOverride('draft')
-          else toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
-          throw error
-        }
-      },
       retry: false,
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
@@ -194,6 +187,17 @@ export function useAgentConfigureBuildDraftData({
     refetch: refetchBuildDraft,
   } = buildDraftQuery
   const buildDraftNotFound = isNotFoundError(buildDraftError)
+  // Handled here rather than in a `queryFn`, which also sees cancelled requests: those never
+  // become the query's error. A missing draft is expected and returns to the normal draft.
+  useEffect(() => {
+    if (!buildDraftError) return
+    if (buildDraftNotFound) setSoulSourceOverride('draft')
+    else
+      reportRequestError(
+        buildDraftError,
+        t(($) => $['api.actionFailed']),
+      )
+  }, [buildDraftError, buildDraftNotFound, setSoulSourceOverride, t])
   const resolvedSoulSource: AgentConfigureSoulSource = isViewingVersion
     ? 'view-version'
     : (soulSourceOverride ?? (!buildDraftNotFound && !!buildDraftData ? 'build-draft' : 'draft'))
@@ -289,9 +293,6 @@ export function useAgentConfigureBuildDraftActions({
       },
     },
   })
-  const agentDetailQueryKey = consoleQuery.agent.byAgentId.get.queryKey({
-    input: { params: { agent_id: agentId } },
-  })
   const finalizeBuildChatMutation = useMutation(
     consoleQuery.agent.byAgentId.buildChat.finalize.post.mutationOptions(),
   )
@@ -299,7 +300,9 @@ export function useAgentConfigureBuildDraftActions({
     consoleQuery.agent.byAgentId.buildDraft.apply.post.mutationOptions(),
   )
   const discardBuildDraftMutation = useMutation(
-    consoleQuery.agent.byAgentId.buildDraft.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.agent.byAgentId.buildDraft.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: finalizeBuildChatRequest } = finalizeBuildChatMutation
   const { mutateAsync: applyBuildDraftRequest } = applyBuildDraftMutation
@@ -393,15 +396,9 @@ export function useAgentConfigureBuildDraftActions({
           agent_id: agentId,
         },
       })
-      await queryClient.invalidateQueries({
-        queryKey: agentDetailQueryKey,
-      })
-      await queryClient.invalidateQueries({
-        queryKey: consoleQuery.agent.get.key(),
-      })
       if (await exitBuildDraftMode(true)) toast.success(tCommon(($) => $['api.actionSuccess']))
     } catch {
-      // Each failed request already surfaces its backend error through the console client.
+      // Each failed request already reports its backend error.
     } finally {
       setIsApplyingBuildDraftWorkflow(false)
     }

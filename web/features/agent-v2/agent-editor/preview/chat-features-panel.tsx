@@ -8,7 +8,7 @@ import type {
 import type { Features } from '@/app/components/base/features/types'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
 import {
@@ -106,7 +106,7 @@ function toPanelFeatures(appFeatures?: AgentSoulAppFeaturesConfig): Features {
     moderation:
       (appFeatures?.sensitive_word_avoidance as Features['moderation'] | undefined) ??
       defaultFeatureState.moderation,
-    file: (appFeatures?.file_upload as Features['file'] | undefined) ?? defaultFeatureState.file,
+    file: appFeatures?.file_upload ?? defaultFeatureState.file,
     annotationReply:
       (appFeatures?.annotation_reply as Features['annotationReply'] | undefined) ??
       defaultFeatureState.annotationReply,
@@ -125,7 +125,7 @@ function toAppFeatures(
       : [],
     suggested_questions_after_answer:
       features.suggested as AgentSoulAppFeaturesConfig['suggested_questions_after_answer'],
-    text_to_speech: features.text2speech as AgentSoulAppFeaturesConfig['text_to_speech'],
+    text_to_speech: features.text2speech,
     speech_to_text: features.speech2text,
     retriever_resource: features.citation,
     show_thoughts: features.showThoughts,

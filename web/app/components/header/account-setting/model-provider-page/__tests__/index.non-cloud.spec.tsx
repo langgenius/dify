@@ -68,12 +68,7 @@ vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({
     data: { plugins: [] },
   }),
-  useInvalidateInstalledPluginList: () => vi.fn(),
   useInvalidateCheckInstalled: () => vi.fn(),
-  useMutationPluginAutoUpgradeSettings: () => ({
-    mutate: vi.fn(),
-    isPending: false,
-  }),
 }))
 
 vi.mock('@/app/components/plugins/reference-setting-modal', () => ({
@@ -109,7 +104,11 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
     data: [{ ...providerSummaryFixture } satisfies ModelProviderSummaryResponse],
     plugins: {},
   })
-  return renderWithConsoleQuery(ui, { ...options, queryClient })
+  return renderWithConsoleQuery(ui, {
+    workspacePermissionKeys: ['plugin.model_config'],
+    ...options,
+    queryClient,
+  })
 }
 
 describe('ModelProviderPage non-cloud branch', () => {

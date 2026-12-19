@@ -97,6 +97,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.tools.api.get': api.custom,
       'workspaces.current.tools.workflow.get': api.workflow,
+      'workspaces.current.toolProvider.api.add.post': api.createCustom,
       'workspaces.current.toolProvider.mcp.delete': api.deleteMCP,
       'workspaces.current.toolProvider.mcp.post': api.createMCP,
       'workspaces.current.toolProvider.mcp.auth.post': api.authorizeMCP,
@@ -120,7 +121,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
-      'workspaces.current.toolProvider.api.add.post': api.createCustom,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.toolProvider.api.schema.post': api.parseSchema,
     }),

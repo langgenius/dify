@@ -3,8 +3,8 @@ import type {
   AgentAppDetailWithSite,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppDetail } from '@dify/contracts/api/console/apps/types.gen'
-import type React from 'react'
-import { QueryClient, useQuery } from '@tanstack/react-query'
+import type { ReactElement, ReactNode } from 'react'
+import { MutationCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -12,6 +12,7 @@ import { toast } from '@/app/notifications'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { createQueryClientWrapper } from '@/test/console/query-client'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
@@ -21,8 +22,8 @@ import { ServiceApiAccessCard } from '../service-api-access-card'
 import { WebAppAccessCard } from '../web-app-access-card'
 
 const mocks = vi.hoisted(() => ({
-  getUserCanAccess:
-    vi.fn<(appId: string, isInstalledApp: boolean) => Promise<{ result: boolean }>>(),
+  isUserAllowedToAccessWebApp:
+    vi.fn<(input: { query: { appId: string } }) => Promise<{ result: boolean }>>(),
   agentDetailQueryFn: vi.fn(),
   apiAccessQueryFn: vi.fn(),
   apiKeysQueryFn: vi.fn(),
@@ -34,10 +35,6 @@ const mocks = vi.hoisted(() => ({
   deleteApiKeyMutation: vi.fn(),
   updateAccessMutation: vi.fn(),
   accessSubjectsQueryFn: vi.fn(),
-}))
-
-vi.mock('@/service/share', () => ({
-  getUserCanAccess: mocks.getUserCanAccess,
 }))
 
 vi.mock('@/context/i18n', () => ({
@@ -94,6 +91,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'enterprise.webAppAuth.getWebAppWhitelistSubjects': mocks.accessSubjectsQueryFn,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
       'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccessMutation,
       'apps.byAppId.siteEnable.post': mocks.siteEnableMutation,
       'apps.byAppId.site.post': mocks.siteMutation,
@@ -168,7 +166,7 @@ function createAgentApiAccessResponse(
 
 function createAccessCardWrapper(queryClient: QueryClient) {
   const QueryWrapper = createQueryClientWrapper(queryClient)
-  return function AccessCardWrapper({ children }: { children: React.ReactNode }) {
+  return function AccessCardWrapper({ children }: { children: ReactNode }) {
     return (
       <NuqsTestingAdapter>
         <QueryWrapper>{children}</QueryWrapper>
@@ -178,11 +176,11 @@ function createAccessCardWrapper(queryClient: QueryClient) {
 }
 
 function renderWithQueryClient(
-  ui: React.ReactElement,
+  ui: ReactElement,
   {
     webAppAuthEnabled = true,
     agent,
-  }: { webAppAuthEnabled?: boolean; agent?: AgentAppDetailWithSite } = {},
+  }: { webAppAuthEnabled?: boolean; agent?: ReturnType<typeof createAgent> } = {},
 ) {
   const queryClient = createConsoleQueryClient(webAppAuthEnabled, agent)
 
@@ -193,9 +191,14 @@ function renderWithQueryClient(
 
 function createConsoleQueryClient(
   webAppAuthEnabled = true,
-  agent: AgentAppDetailWithSite = createAgent(),
+  agent: ReturnType<typeof createAgent> = createAgent(),
 ) {
+  // Like the app's client: a site write refreshes the agent behind the app in the background.
+  const invalidation = createMutationInvalidation()
   const queryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onSuccess: (_data, _variables, _result, mutation) => invalidation.onMutationSuccess(mutation),
+    }),
     defaultOptions: {
       queries: {
         retry: false,
@@ -206,13 +209,14 @@ function createConsoleQueryClient(
       },
     },
   })
+  invalidation.attach(queryClient)
   seedSystemFeatures(queryClient, {
     webapp_auth: {
       enabled: webAppAuthEnabled,
     },
   })
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
-  queryClient.setQueryData<AgentAppDetailWithSite>(
+  queryClient.setQueryData(
     consoleQuery.agent.byAgentId.get.queryOptions({ input: { params: { agent_id: 'agent-1' } } })
       .queryKey,
     agent,
@@ -248,7 +252,7 @@ describe('Agent access surface cards', () => {
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(32)
     mocks.agentDetailQueryFn.mockResolvedValue(createAgent())
-    mocks.getUserCanAccess.mockResolvedValue({ result: true })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: true })
     mocks.accessSubjectsQueryFn.mockResolvedValue({ groups: [], members: [] })
     mocks.updateAccessMutation.mockResolvedValue({ result: 'success' })
   })
@@ -258,7 +262,7 @@ describe('Agent access surface cards', () => {
   describe('Web app access', () => {
     it('disables Open when the user cannot access the backing Web App', async () => {
       const user = userEvent.setup()
-      mocks.getUserCanAccess.mockResolvedValue({ result: false })
+      mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
       renderWithQueryClient(
         <WebAppAccessCard
           agent={createAgent({
@@ -279,12 +283,14 @@ describe('Agent access surface cards', () => {
       expect(await screen.findByText('app.noAccessPermission')).toBeVisible()
       expect(openButton).toHaveAttribute('aria-disabled', 'true')
       expect(screen.queryByRole('link', { name: /webApp\.actions\.open/ })).not.toBeInTheDocument()
-      expect(mocks.getUserCanAccess).toHaveBeenCalledWith('backing-app-1', true)
+      expect(mocks.isUserAllowedToAccessWebApp).toHaveBeenCalledWith({
+        query: { appId: 'backing-app-1' },
+      })
     })
 
     it('keeps Open disabled until Web App access is confirmed', async () => {
       const permission = createDeferredPromise<{ result: boolean }>()
-      mocks.getUserCanAccess.mockReturnValueOnce(permission.promise)
+      mocks.isUserAllowedToAccessWebApp.mockReturnValueOnce(permission.promise)
       renderWithQueryClient(
         <WebAppAccessCard
           agent={createAgent({ access_mode: AccessMode.ORGANIZATION })}
@@ -307,7 +313,7 @@ describe('Agent access surface cards', () => {
     })
 
     it('allows external-member Web Apps without platform access', () => {
-      mocks.getUserCanAccess.mockResolvedValue({ result: false })
+      mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
       renderWithQueryClient(
         <WebAppAccessCard
           agent={createAgent({ access_mode: AccessMode.EXTERNAL_MEMBERS })}
@@ -336,12 +342,12 @@ describe('Agent access surface cards', () => {
         'href',
         'https://chat.example.test/agent/site-token',
       )
-      expect(mocks.getUserCanAccess).not.toHaveBeenCalled()
+      expect(mocks.isUserAllowedToAccessWebApp).not.toHaveBeenCalled()
     })
 
     it('refreshes Open after saving Web App access permissions', async () => {
       const user = userEvent.setup()
-      mocks.getUserCanAccess.mockResolvedValue({ result: false })
+      mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
       renderWithQueryClient(
         <WebAppAccessCard
           agent={createAgent({ access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS })}
@@ -363,7 +369,7 @@ describe('Agent access surface cards', () => {
           name: 'app.accessControlDialog.accessItems.organization',
         }),
       )
-      mocks.getUserCanAccess.mockResolvedValue({ result: true })
+      mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: true })
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
       await waitFor(() =>
@@ -544,7 +550,7 @@ describe('Agent access surface cards', () => {
       })
       await waitFor(() => {
         expect(
-          queryClient.getQueryData<AgentAppDetailWithSite>(
+          queryClient.getQueryData(
             consoleQuery.agent.byAgentId.get.queryKey({
               input: { params: { agent_id: 'agent-1' } },
             }),
@@ -617,7 +623,7 @@ describe('Agent access surface cards', () => {
 
     it('should save settings through the backing app id and invalidate agent detail', async () => {
       const user = userEvent.setup()
-      mocks.getUserCanAccess.mockResolvedValue({ result: false })
+      mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
       const agent = createAgent({
         access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
         site: {
@@ -647,8 +653,6 @@ describe('Agent access surface cards', () => {
         <WebAppAccessCard agent={agent} agentId="agent-1" isLoading={false} />,
         { agent },
       )
-      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
       await user.click(
         screen.getByRole('button', { name: 'agentV2.agentDetail.access.webApp.actions.settings' }),
       )
@@ -690,11 +694,13 @@ describe('Agent access surface cards', () => {
       })
       expect(mocks.siteMutation.mock.calls[0]?.[0].body).not.toHaveProperty('enable_sso')
       await waitFor(() => {
-        expect(invalidateSpy).toHaveBeenCalledWith({
-          queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-            input: { params: { agent_id: 'agent-1' } },
-          }),
-        })
+        expect(
+          queryClient.getQueryState(
+            consoleQuery.agent.byAgentId.get.queryKey({
+              input: { params: { agent_id: 'agent-1' } },
+            }),
+          )?.isInvalidated,
+        ).toBe(true)
       })
     })
 

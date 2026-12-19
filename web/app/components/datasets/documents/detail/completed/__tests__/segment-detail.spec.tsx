@@ -1,24 +1,31 @@
 import type { ComponentProps } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as render,
 } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { CompletedDrawer } from '../common/drawer'
 import { SegmentDetail } from '../segment-detail'
 
-type Upload = (options: { data: FormData }) => Promise<{ id: string; [key: string]: unknown }>
-const upload = vi.hoisted(() => vi.fn<Upload>())
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload,
-}))
+const upload = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
+)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': upload,
+    }),
+  }
+})
 
 // Mock dataset detail context
 let mockIndexingTechnique: IndexingType = IndexingType.QUALIFIED
@@ -50,7 +57,7 @@ vi.mock('../../context', () => ({
 
 // Mock segment list context
 let mockFullScreen = false
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (
     selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
   ) => {
@@ -93,7 +100,9 @@ function setup(overrides: Partial<ComponentProps<typeof SegmentDetail>> = {}) {
   const rendered = render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <SegmentDetail {...props} {...overrides} />
+      <CompletedDrawer open onClose={vi.fn()}>
+        <SegmentDetail {...props} {...overrides} />
+      </CompletedDrawer>
     </EventEmitterContextProvider>,
     { queryClient },
   )
@@ -107,6 +116,14 @@ beforeEach(() => {
   mockDocForm = ChunkingMode.text
   mockCanEdit = true
   upload.mockReset()
+})
+
+it.each([
+  { isEditMode: true, title: 'datasetDocuments.segment.editChunk' },
+  { isEditMode: false, title: 'datasetDocuments.segment.chunkDetail' },
+])('names the drawer $title', ({ isEditMode, title }) => {
+  setup({ isEditMode })
+  expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument()
 })
 
 it('saves edited content with its segment identity and blocks duplicate saves during updates', async () => {
@@ -159,8 +176,8 @@ it('saves QA edits and updated economy keywords together', async () => {
 
 it('preserves loaded attachments and forwards uploaded attachment changes on save', async () => {
   const user = userEvent.setup()
-  upload.mockImplementation(({ data }) => {
-    const file = data.get('file') as File
+  upload.mockImplementation(({ body }) => {
+    const file = body.file as File
     return Promise.resolve({
       id: 'att-2',
       name: file.name,
@@ -173,7 +190,7 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
       created_by: 'test-user',
     })
   })
-  const { container } = setup({
+  const { baseElement } = setup({
     segInfo: {
       ...segment,
       attachments: [
@@ -192,7 +209,7 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
   expect(loadedImage).toHaveAttribute('src', '/photo.jpg')
 
   const file = new File(['new image'], 'new.png', { type: 'image/png' })
-  await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
+  await user.upload(baseElement.querySelector('input[type="file"]') as HTMLInputElement, file)
   await waitFor(() => expect(upload).toHaveBeenCalledOnce())
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Preview' })).toHaveLength(2))
   await waitFor(() =>
@@ -218,9 +235,9 @@ it.each([
   ['readonly access', true, false],
 ])('withholds editing for %s', (_label, isEditMode, canEdit) => {
   mockCanEdit = canEdit
-  const { container } = setup({ isEditMode })
+  const { baseElement } = setup({ isEditMode })
   expect(screen.queryByRole('button', { name: /common.operation.save/ })).not.toBeInTheDocument()
-  expect(container.querySelector('input[type="file"]')).not.toBeInTheDocument()
+  expect(baseElement.querySelector('input[type="file"]')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.remove' })).not.toBeInTheDocument()
 })
 

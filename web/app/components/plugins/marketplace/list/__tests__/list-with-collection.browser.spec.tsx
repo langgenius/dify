@@ -130,7 +130,9 @@ it('offers the partner application link only from the partner collection', async
       featured: [createPlugin('Featured Plugin')],
     },
   })
-  const link = screen.getByRole('link', { name: 'plugin.marketplace.becomePartner' })
+  const link = screen.getByRole('link', {
+    name: /^plugin\.marketplace\.becomePartner\b/,
+  })
   await expect
     .element(link)
     .toHaveAttribute('href', 'https://share-na2.hsforms.com/1NiS4r9lsSqGcuNBB77DeEQ40s9fk')

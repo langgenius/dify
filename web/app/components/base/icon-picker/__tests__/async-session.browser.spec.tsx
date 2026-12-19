@@ -6,6 +6,7 @@ import { hold, route, setupFakeApi } from '@/test/fake-api'
 import { basePath } from '@/utils/var'
 import { emojiCatalogOptions } from '../emoji-data'
 import { IconPickerDialog } from './harness'
+import { uploadImage } from './upload-image'
 
 // The contract requires UUID file ids; derive a stable one from each readable key.
 const fileId = (key: string) =>
@@ -47,7 +48,7 @@ async function openImageSession() {
   const dialog = screen.getByRole('dialog', { name: 'app.iconPicker.title' })
   await dialog.getByRole('tab', { name: 'app.iconPicker.image' }).click()
   const file = await createImageFile()
-  await dialog.getByTestId('image-input').upload(file)
+  await uploadImage(file, dialog)
   await expect.element(dialog.getByRole('group', { name: 'app.iconPicker.crop' })).toBeVisible()
   const save = dialog.getByRole('button', { name: 'app.iconPicker.ok' })
   await expect.element(save).toBeEnabled()

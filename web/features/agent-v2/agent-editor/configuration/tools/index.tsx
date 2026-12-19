@@ -1,6 +1,10 @@
 'use client'
 
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import type { PopoverActions } from '@langgenius/dify-ui/popover'
+import type { Ref } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
+import type { RemoveProviderToolPayload } from './provider-tool/item'
 import type { ToolSettingTarget } from './types'
 import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
@@ -10,7 +14,20 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
@@ -30,7 +47,7 @@ import {
 } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
 import { consoleQuery } from '@/service/console'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import {
   createAgentToolProviderCatalog,
   getAgentProviderPluginId,
@@ -48,7 +65,7 @@ import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
 import { AgentConfigureTipContent } from '../common/tip-content'
 import { useAgentOrchestrateReadOnly } from '../read-only-context'
-import { CliToolDialog } from './cli-tool/dialog'
+import { CliToolDialogContent } from './cli-tool/dialog'
 import { AgentCliToolItem } from './cli-tool/item'
 import {
   useCliToolDialogSurface,
@@ -69,7 +86,7 @@ const AgentToolItem = memo(
     tool,
     onConfigureAction,
     onDeleteCliTool,
-    onDeleteProviderTool,
+    removeProviderDialog,
     onDeleteProviderToolAction,
     onEditCliTool,
     onCredentialChange,
@@ -79,7 +96,7 @@ const AgentToolItem = memo(
     tool: DisplayAgentTool
     onConfigureAction: (target: ToolSettingTarget) => void
     onDeleteCliTool: (toolId: string) => void
-    onDeleteProviderTool: (toolId: string) => void
+    removeProviderDialog?: AlertDialogHandle<RemoveProviderToolPayload>
     onDeleteProviderToolAction: (toolId: string, actionId: string) => void
     onEditCliTool: (tool: AgentCliTool) => void
     onCredentialChange: (
@@ -91,10 +108,6 @@ const AgentToolItem = memo(
     defaultExpanded?: boolean
   }) => {
     const [isExpanded, setIsExpanded] = useState(defaultExpanded)
-
-    const handleRemoveProvider = useCallback(() => {
-      onDeleteProviderTool(tool.id)
-    }, [onDeleteProviderTool, tool.id])
 
     const handleRemoveProviderAction = useCallback(
       (actionId: string) => {
@@ -127,7 +140,7 @@ const AgentToolItem = memo(
           onOpenChange={setIsExpanded}
           onConfigureAction={onConfigureAction}
           onRemoveAction={handleRemoveProviderAction}
-          onRemoveProvider={handleRemoveProvider}
+          removeProviderDialog={removeProviderDialog}
           onCredentialChange={handleCredentialChange}
           onInstall={onPluginInstalled}
         />
@@ -243,7 +256,7 @@ function AddToolMenuItem({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-start gap-2 rounded-lg py-2 ps-2 pe-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex w-full items-start gap-2 rounded-lg py-2 ps-2 pe-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
     >
       <span
         aria-hidden
@@ -254,11 +267,7 @@ function AddToolMenuItem({
           <span className="truncate system-sm-semibold text-text-secondary" title={label}>
             {label}
           </span>
-          {badge && (
-            <span className="shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-              {badge}
-            </span>
-          )}
+          {badge && <Badge>{badge}</Badge>}
         </span>
         <span className="system-xs-regular text-text-tertiary">{description}</span>
       </span>
@@ -272,17 +281,18 @@ type AddToolMenuView = 'menu' | 'tool-picker'
 // Switch this back to 'menu' when the CLI tool entry returns.
 const addToolDefaultView = 'tool-picker' satisfies AddToolMenuView
 
-function AddToolMenu({
+function AddToolMenuPanel({
   onAddCliTool,
   onAddTools,
+  onClose,
   selectedTools,
 }: {
   onAddCliTool: () => void
   onAddTools: (tools: AgentProviderToolDefaultValue[]) => void
+  onClose: () => void
   selectedTools: ToolValue[]
 }) {
   const { t } = useTranslation(['agentV2'])
-  const [open, setOpen] = useState(false)
   const [view, setView] = useState<AddToolMenuView>(addToolDefaultView)
   const { providerById } = useAgentToolProviderCatalog()
 
@@ -291,15 +301,9 @@ function AddToolMenu({
   }, [])
 
   const openCliToolDialog = useCallback(() => {
-    setOpen(false)
+    onClose()
     onAddCliTool()
-  }, [onAddCliTool])
-
-  const handleOpenChange = useCallback((nextOpen: boolean) => {
-    setOpen(nextOpen)
-
-    if (nextOpen) setView(addToolDefaultView)
-  }, [])
+  }, [onAddCliTool, onClose])
 
   const toAgentToolDefaultValue = useCallback(
     (tool: ToolDefaultValue): AgentProviderToolDefaultValue => ({
@@ -338,11 +342,65 @@ function AddToolMenu({
     [onAddTools, toAgentToolDefaultValue],
   )
 
+  if (view === 'menu') {
+    return (
+      <div className="w-70 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg backdrop-blur-[5px]">
+        <AddToolMenuItem
+          iconClassName="i-ri-box-3-line"
+          label={t(($) => $['agentDetail.configure.tools.addMenu.tool.label'])}
+          description={t(($) => $['agentDetail.configure.tools.addMenu.tool.description'])}
+          onClick={openToolPicker}
+        />
+        {ENABLE_AGENT_CLI_TOOLS && (
+          <AddToolMenuItem
+            iconClassName="i-ri-terminal-box-line"
+            label={t(($) => $['agentDetail.configure.tools.addMenu.cliTool.label'])}
+            badge={t(($) => $['agentDetail.configure.tools.addMenu.cliTool.badge'])}
+            description={t(($) => $['agentDetail.configure.tools.addMenu.cliTool.description'])}
+            onClick={openCliToolDialog}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <div className="w-100 overflow-hidden">
+      <ToolPickerContent
+        focusSearchOnMount
+        panelClassName="w-full overflow-hidden"
+        supportAddCustomTool
+        selectedTools={selectedTools}
+        onSelect={handleSelectTool}
+        onSelectMultiple={handleSelectMultipleTools}
+      />
+    </div>
+  )
+}
+
+function AddToolMenu({
+  triggerRef,
+  onAddCliTool,
+  onAddTools,
+  selectedTools,
+}: {
+  triggerRef?: Ref<HTMLButtonElement>
+  onAddCliTool: () => void
+  onAddTools: (tools: AgentProviderToolDefaultValue[]) => void
+  selectedTools: ToolValue[]
+}) {
+  const { t } = useTranslation(['agentV2'])
+  const actionsRef = useRef<PopoverActions>(null)
+  const handleClose = useCallback(() => {
+    actionsRef.current?.close()
+  }, [])
+
+  return (
+    <Popover actionsRef={actionsRef}>
       <PopoverTrigger
         render={
           <ConfigureSectionAddButton
+            ref={triggerRef}
             ariaLabel={t(($) => $['agentDetail.configure.tools.add'])}
             className="data-popup-open:bg-state-base-hover"
           />
@@ -352,55 +410,33 @@ function AddToolMenu({
         side="top"
         align="end"
         sideOffset={4}
-        className={
-          view === 'menu'
-            ? 'w-70 bg-components-panel-bg-blur p-1 shadow-lg backdrop-blur-[5px]'
-            : 'w-100 overflow-hidden border-none bg-transparent p-0 shadow-none'
-        }
+        className="border-none bg-transparent p-0 shadow-none"
       >
-        {view === 'menu' ? (
-          <>
-            <AddToolMenuItem
-              iconClassName="i-ri-box-3-line"
-              label={t(($) => $['agentDetail.configure.tools.addMenu.tool.label'])}
-              description={t(($) => $['agentDetail.configure.tools.addMenu.tool.description'])}
-              onClick={openToolPicker}
-            />
-            {ENABLE_AGENT_CLI_TOOLS && (
-              <AddToolMenuItem
-                iconClassName="i-ri-terminal-box-line"
-                label={t(($) => $['agentDetail.configure.tools.addMenu.cliTool.label'])}
-                badge={t(($) => $['agentDetail.configure.tools.addMenu.cliTool.badge'])}
-                description={t(($) => $['agentDetail.configure.tools.addMenu.cliTool.description'])}
-                onClick={openCliToolDialog}
-              />
-            )}
-          </>
-        ) : (
-          <ToolPickerContent
-            focusSearchOnMount
-            panelClassName="w-full overflow-hidden"
-            supportAddCustomTool
-            selectedTools={selectedTools}
-            onSelect={handleSelectTool}
-            onSelectMultiple={handleSelectMultipleTools}
-          />
-        )}
+        <AddToolMenuPanel
+          onAddCliTool={onAddCliTool}
+          onAddTools={onAddTools}
+          onClose={handleClose}
+          selectedTools={selectedTools}
+        />
       </PopoverContent>
     </Popover>
   )
 }
 
 export function AgentTools() {
+  const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const { t } = useTranslation(['agentV2'])
+  const { t: tCommon } = useTranslation(['common'])
   const readOnly = useAgentOrchestrateReadOnly()
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
   const queryClient = useQueryClient()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
   const tools = useAtomValue(agentComposerToolsAtom)
   const selectedTools = useSelectedProviderTools()
   const addTools = useSetAtom(addProviderToolsAtom)
+  const [removeProviderDialog] = useState(() =>
+    createAlertDialogHandle<RemoveProviderToolPayload>(),
+  )
   const {
     settingTarget,
     setSettingTarget,
@@ -408,15 +444,8 @@ export function AgentTools() {
     deleteProviderToolAction,
     closeProviderSettingsDialog,
   } = useProviderToolSettingsSurface()
-  const {
-    isCliToolDialogOpen,
-    editingCliTool,
-    deleteCliTool,
-    openCliToolDialog,
-    editCliTool,
-    handleCliDialogSave,
-    handleCliDialogOpenChange,
-  } = useCliToolDialogSurface()
+  const { cliToolDialog, deleteCliTool, openCliToolDialog, editCliTool, handleCliDialogSave } =
+    useCliToolDialogSurface()
   const handleProviderCredentialChange = useCallback(
     (
       toolId: string,
@@ -428,13 +457,8 @@ export function AgentTools() {
     [setProviderToolCredential],
   )
   const handlePluginInstalled = useCallback(() => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-      }),
-      invalidateInstalledPluginList(PluginCategoryEnum.tool),
-    ])
-  }, [invalidateInstalledPluginList, queryClient])
+    void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
+  }, [queryClient])
   const visibleTools = useMemo(
     () => (ENABLE_AGENT_CLI_TOOLS ? tools : tools.filter((tool) => tool.kind !== 'cli')),
     [tools],
@@ -503,23 +527,6 @@ export function AgentTools() {
     },
     [openCliToolDialog],
   )
-  const handleCliDialogSaveWithPromptInsert = useCallback(
-    (tool: AgentCliTool) => {
-      handleCliDialogSave(tool)
-      if (!editingCliTool) {
-        promptAddCallbackRef.current?.([tool])
-        promptAddCallbackRef.current = undefined
-      }
-    },
-    [editingCliTool, handleCliDialogSave],
-  )
-  const handleCliDialogOpenChangeWithPromptInsert = useCallback(
-    (open: boolean) => {
-      if (!open) promptAddCallbackRef.current = undefined
-      handleCliDialogOpenChange(open)
-    },
-    [handleCliDialogOpenChange],
-  )
   useRegisterAgentOrchestrateAddAction(
     'cli',
     ENABLE_AGENT_CLI_TOOLS ? openCliToolDialogFromPrompt : () => {},
@@ -545,6 +552,7 @@ export function AgentTools() {
         actions={
           !readOnly ? (
             <AddToolMenu
+              triggerRef={addToolButtonRef}
               onAddCliTool={openCliToolDialog}
               onAddTools={addTools}
               selectedTools={selectedTools}
@@ -564,7 +572,7 @@ export function AgentTools() {
               tool={tool}
               onConfigureAction={setSettingTarget}
               onDeleteCliTool={deleteCliTool}
-              onDeleteProviderTool={deleteProviderTool}
+              removeProviderDialog={removeProviderDialog}
               onDeleteProviderToolAction={deleteProviderToolAction}
               onEditCliTool={editCliTool}
               onCredentialChange={handleProviderCredentialChange}
@@ -573,21 +581,62 @@ export function AgentTools() {
           ))
         )}
       </ConfigureSection>
+      <AlertDialog handle={removeProviderDialog}>
+        {({ payload }) => (
+          <AlertDialogContent finalFocus={addToolButtonRef}>
+            {payload && (
+              <>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {t(($) => $['agentDetail.configure.tools.removeProvider'])}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>{payload.displayName}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancelButton>
+                    {tCommon(($) => $['operation.cancel'])}
+                  </AlertDialogCancelButton>
+                  <AlertDialogConfirmButton
+                    onClick={() => {
+                      deleteProviderTool(payload.toolId)
+                      removeProviderDialog.close()
+                    }}
+                  >
+                    {tCommon(($) => $['operation.remove'])}
+                  </AlertDialogConfirmButton>
+                </AlertDialogFooter>
+              </>
+            )}
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
       <ProviderToolSettingsDialog
         settingTarget={settingTarget}
         collection={settingTargetCollection}
         onClose={closeProviderSettingsDialog}
       />
       {ENABLE_AGENT_CLI_TOOLS && (
-        <CliToolDialog
-          key={`${editingCliTool?.id ?? 'add'}:${isCliToolDialogOpen ? 'open' : 'closed'}`}
-          mode={editingCliTool ? 'edit' : 'add'}
-          tool={editingCliTool}
-          onDeleteCliTool={deleteCliTool}
-          onSaveCliTool={handleCliDialogSaveWithPromptInsert}
-          open={isCliToolDialogOpen}
-          onOpenChange={handleCliDialogOpenChangeWithPromptInsert}
-        />
+        <Dialog
+          handle={cliToolDialog}
+          disablePointerDismissal
+          onOpenChange={(open) => {
+            if (!open) promptAddCallbackRef.current = undefined
+          }}
+        >
+          {({ payload }) => (
+            <CliToolDialogContent
+              mode={payload ? 'edit' : 'add'}
+              tool={payload ?? null}
+              onDeleteCliTool={deleteCliTool}
+              onSaveCliTool={(tool) => {
+                const onAdded = !payload ? promptAddCallbackRef.current : undefined
+                promptAddCallbackRef.current = undefined
+                handleCliDialogSave(tool)
+                onAdded?.([tool])
+              }}
+            />
+          )}
+        </Dialog>
       )}
     </>
   )
@@ -657,7 +706,6 @@ export function AgentTemplateTools() {
             defaultExpanded={index === 0}
             onConfigureAction={noop}
             onDeleteCliTool={noop}
-            onDeleteProviderTool={noop}
             onDeleteProviderToolAction={noop}
             onEditCliTool={noop}
             onCredentialChange={noop}

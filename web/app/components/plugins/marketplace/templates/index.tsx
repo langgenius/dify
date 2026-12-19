@@ -1,6 +1,6 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { TemplateCategory } from './categories'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
 import { getTranslation } from '@/i18n/server'
 import { redirect } from '@/next/navigation'

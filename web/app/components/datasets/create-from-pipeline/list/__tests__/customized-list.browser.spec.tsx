@@ -87,6 +87,12 @@ async function openDeletion(screen: Awaited<ReturnType<typeof render>>) {
     .element(screen.getByRole('link', { name: 'datasetPipeline.creation.backToKnowledge' }))
     .toHaveFocus()
   await userEvent.tab()
+  await expect
+    .element(
+      screen.getByRole('button', { name: /datasetPipeline\.creation\.createFromScratch\.title/ }),
+    )
+    .toHaveFocus()
+  await userEvent.tab()
   await userEvent.tab()
   await userEvent.tab()
   await expect.element(more).toHaveFocus()

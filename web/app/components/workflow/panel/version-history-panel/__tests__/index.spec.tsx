@@ -231,10 +231,9 @@ describe('VersionHistoryPanel', () => {
 
     await waitFor(() => {
       expect(renderedStore.getState().currentVersion?.id).toBe('published-version-id')
-      expect(mockRestoreWorkflow).toHaveBeenCalledWith(
-        { params: { app_id: 'app-1', workflow_id: 'published-version-id' } },
-        { context: { silent: true } },
-      )
+      expect(mockRestoreWorkflow).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', workflow_id: 'published-version-id' },
+      })
       expect(renderedStore.getState().isRestoring).toBe(false)
       expect(renderedStore.getState().backupDraft).toBeUndefined()
       expect(mockHandleRefreshWorkflowDraft).toHaveBeenCalled()
@@ -297,14 +296,12 @@ describe('VersionHistoryPanel', () => {
     expect(mockToast.error).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])('handles version deletion (failed: %s)', async (failed) => {
+  async function confirmVersionDeletion(beforeConfirm?: () => void) {
     const user = userEvent.setup()
-    if (failed) mockDeleteWorkflow.mockRejectedValueOnce(new Error('Delete failed'))
     const { VersionHistoryPanel } = await import('../index')
     render(<VersionHistoryPanel latestVersionId="newer-version-id" />)
     await selectAction(/operation\.delete/)
-    // The list refresh after a delete never settles, so the dialog must not wait for it.
-    if (!failed) mockFetchVersions.mockImplementationOnce(() => new Promise(() => {}))
+    beforeConfirm?.()
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     await waitFor(() =>
       expect(mockDeleteWorkflow).toHaveBeenCalledWith({
@@ -312,14 +309,23 @@ describe('VersionHistoryPanel', () => {
       }),
     )
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    if (failed) {
-      expect(mockToast.error).toHaveBeenCalledWith('Delete failed')
-      expect(mockFetchVersions).toHaveBeenCalledOnce()
-    } else {
-      expect(mockToast.error).not.toHaveBeenCalled()
-      // A successful delete refreshes the loaded page once, without a second reset fetch.
-      expect(mockFetchVersions).toHaveBeenCalledTimes(2)
-    }
+  }
+
+  it('handles version deletion (failed: false)', async () => {
+    // The list refresh after a delete never settles, so the dialog must not wait for it.
+    await confirmVersionDeletion(() =>
+      mockFetchVersions.mockImplementationOnce(() => new Promise(() => {})),
+    )
+    expect(mockToast.error).not.toHaveBeenCalled()
+    // A successful delete refreshes the loaded page once, without a second reset fetch.
+    expect(mockFetchVersions).toHaveBeenCalledTimes(2)
+  })
+
+  it('handles version deletion (failed: true)', async () => {
+    mockDeleteWorkflow.mockRejectedValueOnce(new Error('Delete failed'))
+    await confirmVersionDeletion()
+    expect(mockToast.error).toHaveBeenCalledWith('Delete failed')
+    expect(mockFetchVersions).toHaveBeenCalledOnce()
   })
 
   it('returns to the draft and drops the version when the previewed version is deleted', async () => {

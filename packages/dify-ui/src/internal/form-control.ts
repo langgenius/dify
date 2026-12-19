@@ -8,10 +8,10 @@ export const formLabelClassName =
 // either, so that state uses the pseudo-class, limited to enabled controls because `:read-only` also
 // matches a disabled one.
 export const textControlClassName = [
-  'w-full appearance-none border border-transparent bg-components-input-bg-normal text-components-input-text-filled caret-primary-600 outline-hidden',
+  'w-full appearance-none border border-transparent bg-components-input-bg-normal text-components-input-text-filled caret-primary-600 outline-hidden outline-offset-0 outline-state-accent-solid',
   'placeholder:text-components-input-text-placeholder',
   'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
-  'focus:border-transparent focus:bg-components-input-bg-active focus:ring-2 focus:ring-state-accent-solid',
+  'focus:border-transparent focus:bg-components-input-bg-active focus:outline-2 focus:outline-solid',
   'enabled:data-invalid:border-components-input-border-destructive enabled:data-invalid:bg-components-input-bg-destructive',
   'read-only:cursor-default enabled:read-only:not-data-invalid:hover:border-transparent enabled:read-only:not-data-invalid:hover:bg-components-input-bg-normal enabled:read-only:not-data-invalid:focus:bg-components-input-bg-normal',
   'disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled',
@@ -21,9 +21,9 @@ export const textControlClassName = [
 // The same surface on a Base UI group part that wraps the control (NumberField, Combobox, Autocomplete).
 // The group reads focus from its input, so buttons inside it keep their own indicator.
 export const textControlGroupClassName = [
-  'flex w-full min-w-0 border border-transparent bg-components-input-bg-normal text-components-input-text-filled',
+  'flex w-full min-w-0 border border-transparent bg-components-input-bg-normal text-components-input-text-filled outline-offset-0 outline-state-accent-solid',
   'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
-  'has-[input:focus]:border-transparent has-[input:focus]:bg-components-input-bg-active has-[input:focus]:ring-2 has-[input:focus]:ring-state-accent-solid',
+  'has-[input:focus]:border-transparent has-[input:focus]:bg-components-input-bg-active has-[input:focus]:outline-2 has-[input:focus]:outline-solid',
   'data-invalid:not-data-disabled:border-components-input-border-destructive data-invalid:not-data-disabled:bg-components-input-bg-destructive',
   'data-readonly:not-data-disabled:not-data-invalid:hover:border-transparent data-readonly:not-data-disabled:not-data-invalid:hover:bg-components-input-bg-normal data-readonly:not-data-disabled:not-data-invalid:has-[input:focus]:bg-components-input-bg-normal',
   'data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled data-disabled:text-components-input-text-filled-disabled',

@@ -4,11 +4,19 @@ import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { DeleteTokenParams, DialogState } from './types'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { SearchInput } from '@/app/components/base/search-input'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -25,7 +33,7 @@ export default function ResourceAccessTokenPage() {
   const { t } = useTranslation(['common', 'accountSettings'])
   const [page, setPage] = useState(1)
   const [searchText, setSearchText] = useState('')
-  const debouncedSearchText = useDebounce(searchText.trim(), { wait: 300 })
+  const debouncedSearchText = useDebouncedValue(searchText.trim(), 300)
   const [dialogState, setDialogState] = useState<DialogState | null>(null)
   const queryClient = useQueryClient()
   const createButtonRef = useRef<HTMLButtonElement>(null)
@@ -53,7 +61,7 @@ export default function ResourceAccessTokenPage() {
     getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })
   const deletion = useMutation(
     deleteToken.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       onError: (error) => {
         if (!deleteDialogActionsRef.current) toast.error(deleteErrorMessage(error))
       },
@@ -204,11 +212,17 @@ export default function ResourceAccessTokenPage() {
             labels={{
               previous: t(($) => $['resourceAccessToken.previous'], { ns: 'accountSettings' }),
               next: t(($) => $['resourceAccessToken.next'], { ns: 'accountSettings' }),
-              editPageNumber: (page, totalPages) =>
-                t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-              pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
             }}
-          />
+          >
+            <PaginationContent>
+              <PaginationNavigation>
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList />
+            </PaginationContent>
+          </Pagination>
         </div>
       )}
 

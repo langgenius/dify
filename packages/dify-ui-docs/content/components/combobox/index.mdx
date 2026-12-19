@@ -1,0 +1,127 @@
+---
+title: Combobox
+description: A searchable input that selects and remembers one or more values.
+---
+
+import { ComboboxGroupsDemo } from './demos/groups'
+import { ComboboxHeroDemo } from './demos/hero'
+import { ComboboxItemIdsDemo } from './demos/item-ids'
+import { ComboboxMultipleChipsDemo } from './demos/multiple-chips'
+
+<Demo preview={<ComboboxHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Combobox` to select and remember one or more values from a searchable collection. Use `Select` to choose from a closed, scannable list without text entry, and `Autocomplete` for free-form text with optional suggestions, where the value is the typed text.
+- Give the input an accessible name. An input-based combobox inside a `Field` takes `FieldLabel`; a trigger-based combobox takes `ComboboxLabel`, and a popup that holds its own search input is named with `aria-label`.
+- Pass `items` to the root so filtering, typeahead and `ComboboxValue` share one source of truth. Keep the caller's value type with `Combobox<Value, Multiple, Item>`; in multiple mode the second generic is the literal `true` and matches `multiple`.
+- Use `ComboboxClear` to clear the selected value, in the input group outside the popup. When the search input sits inside the popup, do not add a control that clears the typed query: the popup resets the query itself, and a second clear button adds a tab stop that means something other than clearing the selection.
+- Render chips through `ComboboxValue` around `ComboboxChips`, and label the chips container only while it has chips and the `toolbar` role. Localize the chip's Backspace/Delete description, each `ComboboxChipRemove` name, and the input's selection count and Left Arrow hint.
+- The popup follows the anchor width and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
+
+## Anatomy
+
+```tsx
+import {
+  Combobox,
+  ComboboxChip,
+  ComboboxChipRemove,
+  ComboboxChips,
+  ComboboxClear,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxGroupLabel,
+  ComboboxInput,
+  ComboboxInputGroup,
+  ComboboxInputTrigger,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxItemText,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxPortal,
+  ComboboxPositioner,
+  ComboboxStatus,
+  ComboboxValue,
+} from '@langgenius/dify-ui/combobox'
+```
+
+```tsx
+<Combobox>
+  <ComboboxInputGroup>
+    <ComboboxValue>
+      <ComboboxChips>
+        <ComboboxChip>
+          <ComboboxChipRemove />
+        </ComboboxChip>
+        <ComboboxInput />
+      </ComboboxChips>
+    </ComboboxValue>
+    <ComboboxClear />
+    <ComboboxInputTrigger />
+  </ComboboxInputGroup>
+  <ComboboxPortal>
+    <ComboboxPositioner>
+      <ComboboxPopup>
+        <ComboboxStatus />
+        <ComboboxEmpty />
+        <ComboboxList>
+          <ComboboxGroup>
+            <ComboboxGroupLabel />
+            <ComboboxItem>
+              <ComboboxItemText />
+              <ComboboxItemIndicator />
+            </ComboboxItem>
+          </ComboboxGroup>
+        </ComboboxList>
+      </ComboboxPopup>
+    </ComboboxPositioner>
+  </ComboboxPortal>
+</Combobox>
+```
+
+Chips are for multiple selection only; a single combobox puts `ComboboxInput` directly in the input group. For a select-like field, render `ComboboxLabel` and a `ComboboxTrigger` with `ComboboxValue` and `ComboboxIcon`, and move the input group into `ComboboxPopup`.
+
+## Examples
+
+### Multiple selection with chips
+
+Selected values render as chips that wrap inside the input group, and `ArrowLeft` from the start of the input moves focus onto them. The chip description, the remove button names and the selection hint in `FieldDescription` are your strings to localize.
+
+<Demo preview={<ComboboxMultipleChipsDemo />}>
+  <include meta='title="multiple-chips.tsx"'>./demos/multiple-chips.tsx</include>
+</Demo>
+
+### Grouped options with live status
+
+Pass grouped `{ label, items }` objects to `items` and render them with `ComboboxGroup`, `ComboboxGroupLabel`, `ComboboxSeparator` and `ComboboxCollection`. `ComboboxStatus` announces the filtered result count as the user types.
+
+<Demo preview={<ComboboxGroupsDemo />}>
+  <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
+</Demo>
+
+### ID values with a popup search input
+
+`createComboboxItems` keeps full records for the list while the value stays a stable ID. `getLabel` drives filtering and the trigger text. An unpublished app is a disabled item: it stays visible but cannot be chosen. `ComboboxClear` sits beside the trigger to clear the selected value, while the search input inside the popup has no clear button of its own.
+
+<Demo preview={<ComboboxItemIdsDemo />}>
+  <include meta='title="item-ids.tsx"'>./demos/item-ids.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `ArrowDown`, `ArrowUp` | Opens the popup from the input and moves the highlight between items.                      |
+| `Enter`, `ArrowDown`   | Opens the popup from a `ComboboxTrigger` and moves focus to its search input.              |
+| `Enter`                | Selects the highlighted item. In single mode it fills the input and closes the popup.      |
+| `Escape`               | Closes the popup and restores the input. With the popup closed, clears the selected value. |
+| `ArrowLeft`            | Moves focus from the start of the input to the last chip, then to the previous chip.       |
+| `ArrowRight`           | Moves focus to the next chip, then back to the input.                                      |
+| `Backspace`, `Delete`  | Removes the focused chip. `Backspace` in an empty input removes the last chip.             |
+
+## API reference
+
+<ApiReference module="combobox" />

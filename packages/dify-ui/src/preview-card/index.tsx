@@ -7,16 +7,14 @@ import { floatingPopupAnimationClassName, positionerClassName } from '../interna
 import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
- * PreviewCard follows Base UI's canonical semantics: a hover/focus-triggered
- * visual enhancement for a link that previews its destination.
+ * Groups all parts of a hover- and focus-triggered preview card for a link.
+ * Doesn't render its own HTML element.
  *
- * Contract:
- * - Prefer the canonical anchor trigger and keep the popup non-interactive.
- * - Do not place unique or essential information or actions in the popup unless
- *   they are also available at the linked destination.
- * - Touch and screen reader users cannot access the preview. Use Popover when
- *   opening the popup is itself the trigger's purpose or its content must be
- *   accessible across input modes.
+ * Keep the preview non-interactive and duplicate any essential content at the linked destination,
+ * since touch and screen-reader users cannot reach it. Use `Popover` when opening the popup is
+ * the trigger's purpose or when its content must be accessible across input modes.
+ *
+ * Upstream: [Base UI Preview Card](https://base-ui.com/react/components/preview-card)
  */
 const PreviewCard = BasePreviewCard.Root
 const PreviewCardPortal = BasePreviewCard.Portal
@@ -34,7 +32,14 @@ type PreviewCardTriggerProps<Payload = unknown> = BasePreviewCard.Trigger.Props<
 type PreviewCardPortalProps = BasePreviewCard.Portal.Props
 type PreviewCardViewportProps = BasePreviewCard.Viewport.Props
 
-type PreviewCardPositionerProps = BasePreviewCard.Positioner.Props
+type PreviewCardPositionerProps = Omit<BasePreviewCard.Positioner.Props, 'sideOffset'> & {
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 8
+   */
+  sideOffset?: BasePreviewCard.Positioner.Props['sideOffset']
+}
 
 function PreviewCardPositioner({
   className,
@@ -63,9 +68,16 @@ function PreviewCardPopup({ className, ...props }: PreviewCardPopupProps) {
 
 type PreviewCardContentProps = Omit<PreviewCardPopupProps, 'children'> &
   Pick<PreviewCardPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The preview card content.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled preview card surface bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function PreviewCardContent({
   children,
   side,

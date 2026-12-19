@@ -96,24 +96,23 @@ describe('Configure page loading and access', () => {
     expect(view.onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('source')).toBe('shared-link')
   })
 
-  it.each([false, true])(
-    'gates Preview on the agent preview capability (enabled: %s)',
-    async (previewEnabled) => {
-      createEnvironment({ previewEnabled }).render('?mode=preview')
-      await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
-      if (!previewEnabled) {
-        expect(modeButton('preview')).toBeDisabled()
-        expect(modeButton('build')).toBeChecked()
-        expect(
-          await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
-        ).toBeVisible()
-      } else {
-        expect(modeButton('preview')).toBeEnabled()
-        expect(modeButton('preview')).toBeChecked()
-        expect(chatInput('preview')).toBeVisible()
-      }
-    },
-  )
+  it('falls back to Build when the agent preview capability is disabled', async () => {
+    createEnvironment({ previewEnabled: false }).render('?mode=preview')
+    await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
+    expect(modeButton('preview')).toBeDisabled()
+    expect(modeButton('build')).toBeChecked()
+    expect(
+      await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
+    ).toBeVisible()
+  })
+
+  it('opens Preview when the agent preview capability is enabled', async () => {
+    createEnvironment({ previewEnabled: true }).render('?mode=preview')
+    await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
+    expect(modeButton('preview')).toBeEnabled()
+    expect(modeButton('preview')).toBeChecked()
+    expect(chatInput('preview')).toBeVisible()
+  })
 
   it.each([
     [AgentPermission.Edit, true, false, false],
@@ -209,12 +208,12 @@ describe('Configure chat sessions', () => {
     expect(api.refresh).toHaveBeenLastCalledWith({ params: { agent_id: 'agent-1' } })
   })
 
-  // Skipped: flaky in CI. The earlier Preview answer is sometimes not rendered yet when the test
-  // looks for it after clearing Build. Re-enable once the test waits for that answer.
-  it.skip('clears Build through confirmation and leaves later Preview messages intact', async () => {
+  it('clears Build through confirmation and leaves later Preview messages intact', async () => {
     const user = userEvent.setup()
     createEnvironment().render()
-    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    // The answer renders through the lazily imported Markdown renderer, whose first import can
+    // take longer than the default lookup timeout when this test runs on its own.
+    expect(await screen.findByText('Earlier answer', {}, { timeout: 5000 })).toBeVisible()
     await user.click(restartButton())
     expect(api.refresh).not.toHaveBeenCalled()
     await confirm(user)

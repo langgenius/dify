@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Memory } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -15,11 +14,10 @@ import {
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { MemoryRole } from '../../../types'
+import Field from './field'
 
 const i18nPrefix = 'nodes.common.memory'
 const WINDOW_SIZE_MIN = 1
@@ -31,7 +29,7 @@ type RoleItemProps = {
   value: string
   onChange: (value: string) => void
 }
-const RoleItem: FC<RoleItemProps> = ({ readonly, title, value, onChange }) => {
+const RoleItem = ({ readonly, title, value, onChange }: RoleItemProps) => {
   const inputId = useId()
   return (
     <div className="flex items-center justify-between">
@@ -52,28 +50,28 @@ const RoleItem: FC<RoleItemProps> = ({ readonly, title, value, onChange }) => {
   )
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   config: { data?: Memory }
   onChange: (memory?: Memory) => void
   canSetRoleName?: boolean
   defaultMemory?: Memory
-}>
+}
 
 const MEMORY_DEFAULT: Memory = {
   window: { enabled: false, size: WINDOW_SIZE_DEFAULT },
   query_prompt_template: '{{#sys.query#}}\n\n{{#sys.files#}}',
 }
 
-const MemoryConfig: FC<Props> = ({
+const MemoryConfig = ({
   className,
   readonly,
   config = { data: MEMORY_DEFAULT },
   onChange,
   canSetRoleName = false,
   defaultMemory = MEMORY_DEFAULT,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const payload = config.data
   const windowInputId = useId()
@@ -131,7 +129,7 @@ const MemoryConfig: FC<Props> = ({
     <div className={cn(className)}>
       <Field
         title={t(($) => $[`${i18nPrefix}.memory`], { ns: 'workflow' })}
-        tooltip={t(($) => $[`${i18nPrefix}.memoryTip`], { ns: 'workflow' })!}
+        tooltip={t(($) => $[`${i18nPrefix}.memoryTip`], { ns: 'workflow' })}
         operations={
           <Switch
             checked={!!payload}
@@ -222,4 +220,4 @@ const MemoryConfig: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(MemoryConfig)
+export default memo(MemoryConfig)

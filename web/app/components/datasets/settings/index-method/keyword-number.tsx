@@ -15,8 +15,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const MIN_KEYWORD_NUMBER = 0
@@ -81,4 +80,4 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
   )
 }
 
-export default React.memo(KeyWordNumber)
+export default memo(KeyWordNumber)

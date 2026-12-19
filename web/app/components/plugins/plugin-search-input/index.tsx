@@ -30,7 +30,12 @@ export function PluginSearchInput({
   autoFocus,
 }: PluginSearchInputProps) {
   const { t } = useTranslation(['plugin'])
-  const { inputProps, canClear, clearProps } = useSearchInput({ value, onValueChange, ref })
+  const { inputProps, canClear, clearProps } = useSearchInput({
+    value,
+    onValueChange,
+    ref,
+    autoFocus,
+  })
 
   return (
     <InputGroup className={className}>
@@ -41,8 +46,6 @@ export function PluginSearchInput({
         enterKeyHint="search"
         aria-label={placeholder}
         placeholder={placeholder}
-        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Picker owners request focus when replacing an already-focused menu.
-        autoFocus={autoFocus}
       />
       <InputGroupAddon className="ps-1.75 pe-1.25">
         <span

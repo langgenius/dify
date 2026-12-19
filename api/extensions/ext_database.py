@@ -50,8 +50,12 @@ def _setup_gevent_compatibility():
     _gevent_compatibility_setup = True
 
 
-def init_app(app: DifyApp):
+def init_app(app: DifyApp) -> None:
+    """Configure the database and register post-commit effects for the selected services."""
+    from extensions.tidb_binding_invalidation import install
+
     db.init_app(app)
+    install()
     _setup_gevent_compatibility()
 
     # Eagerly build the engine so pool_size/max_overflow/etc. come from config

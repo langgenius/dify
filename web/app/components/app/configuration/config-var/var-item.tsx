@@ -1,14 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import type { IInputTypeIconProps } from './input-type-icon'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine, RiDraggable, RiEditLine } from '@remixicon/react'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import IconTypeIcon from './input-type-icon'
 
 type ItemProps = {
@@ -24,7 +21,7 @@ type ItemProps = {
   dragHandleProps?: ReturnType<ReturnType<typeof useKeyboardSortable>['getHandleProps']>
 }
 
-const VarItem: FC<ItemProps> = ({
+const VarItem = ({
   className,
   readonly,
   name,
@@ -35,7 +32,7 @@ const VarItem: FC<ItemProps> = ({
   onRemove,
   canDrag,
   dragHandleProps,
-}) => {
+}: ItemProps) => {
   const { t } = useTranslation(['common'])
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -64,7 +61,7 @@ const VarItem: FC<ItemProps> = ({
           aria-label={dragHandleProps?.['aria-label'] ?? name}
           className="handle pointer-events-none absolute inset-s-1.5 cursor-grab opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 aria-pressed:bg-state-accent-hover"
         >
-          <RiDraggable aria-hidden="true" className="size-4 text-text-tertiary" />
+          <span aria-hidden="true" className="i-ri-draggable size-4 text-text-tertiary" />
         </IconButton>
       )}
       <div className="flex w-0 grow items-center">
@@ -76,7 +73,7 @@ const VarItem: FC<ItemProps> = ({
       </div>
       <div className="flex shrink-0 items-center">
         <div className="flex items-center">
-          {required && <Badge text="required" />}
+          {required && <Badge>REQUIRED</Badge>}
           <span className="ps-2 pe-1 system-xs-regular text-text-tertiary">{type}</span>
           <IconTypeIcon type={type as IInputTypeIconProps['type']} className="text-text-tertiary" />
         </div>
@@ -85,20 +82,22 @@ const VarItem: FC<ItemProps> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-              className="me-1 flex size-6 cursor-pointer items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="me-1 flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-black/5 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
               onClick={onEdit}
             >
-              <RiEditLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-edit-line size-4 text-text-tertiary" />
             </button>
             <button
               type="button"
               aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-              className="flex size-6 cursor-pointer items-center justify-center border-none bg-transparent p-0 text-text-tertiary hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
+              className="flex size-6 items-center justify-center border-none bg-transparent p-0 text-text-tertiary hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-destructive-border focus-visible:outline-solid"
               onClick={onRemove}
               onMouseOver={() => setIsDeleting(true)}
+              onFocus={() => setIsDeleting(true)}
               onMouseLeave={() => setIsDeleting(false)}
+              onBlur={() => setIsDeleting(false)}
             >
-              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             </button>
           </div>
         )}

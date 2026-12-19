@@ -28,7 +28,7 @@ async function setup(permissions = ['snippets.create_and_modify']) {
 
 async function openCreate() {
   await page.getByRole('button', { name: 'snippet.create', exact: true }).click()
-  await page.getByRole('button', { name: 'snippet.createFromBlank' }).click()
+  await page.getByRole('menuitem', { name: 'snippet.createFromBlank' }).click()
   const dialog = page.getByRole('dialog', { name: 'workflow.snippet.createDialogTitle' })
   await expect.element(dialog).toBeVisible()
   return dialog

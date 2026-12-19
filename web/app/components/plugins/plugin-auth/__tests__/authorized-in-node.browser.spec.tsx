@@ -76,40 +76,49 @@ it('waits for credential info before reporting a removed selection and lets the 
     .toHaveFocus()
 })
 
-it.each([
-  {
-    label: 'selected key',
-    initialId: 'unavailable',
-    credential: { id: 'unavailable', is_default: false, not_allowed_to_use: true },
-  },
-  { label: 'workspace default', initialId: undefined, credential: { not_allowed_to_use: true } },
-])(
-  'keeps an unavailable $label from being selected while allowing a replacement',
-  async ({ initialId, credential }) => {
-    await setup(
-      initialId,
-      credentialInfo([
-        createCredential({ name: 'Restricted key', ...credential }),
-        createCredential({ id: 'replacement', name: 'Available key', is_default: false }),
-      ]),
-    )
-    const trigger = page.getByRole('button', { name: /plugin.auth.unavailable/ })
-    await trigger.click()
-    const popup = page.getByRole('dialog', { name: 'plugin.auth.authorizations' })
-    await popup.getByText('Restricted key', { exact: true }).click()
-    await expect.element(popup).toBeVisible()
-    await expect.element(trigger).toBeVisible()
-    if (!initialId) {
-      await popup.getByText('plugin.auth.workspaceDefault', { exact: true }).click()
-      await expect.element(popup).toBeVisible()
-    }
-    await popup.getByText('Available key', { exact: true }).click()
-    await expect.element(popup).not.toBeInTheDocument()
-    await expect
-      .element(page.getByRole('button', { name: 'Available key', exact: true }))
-      .toHaveFocus()
-  },
-)
+async function openUnavailableSelection(
+  initialId: string | undefined,
+  credential: Parameters<typeof createCredential>[0],
+) {
+  await setup(
+    initialId,
+    credentialInfo([
+      createCredential({ name: 'Restricted key', ...credential }),
+      createCredential({ id: 'replacement', name: 'Available key', is_default: false }),
+    ]),
+  )
+  const trigger = page.getByRole('button', { name: /plugin.auth.unavailable/ })
+  await trigger.click()
+  const popup = page.getByRole('dialog', { name: 'plugin.auth.authorizations' })
+  await popup.getByText('Restricted key', { exact: true }).click()
+  await expect.element(popup).toBeVisible()
+  await expect.element(trigger).toBeVisible()
+  return popup
+}
+
+it('keeps an unavailable selected key from being selected while allowing a replacement', async () => {
+  const popup = await openUnavailableSelection('unavailable', {
+    id: 'unavailable',
+    is_default: false,
+    not_allowed_to_use: true,
+  })
+  await popup.getByText('Available key', { exact: true }).click()
+  await expect.element(popup).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: 'Available key', exact: true }))
+    .toHaveFocus()
+})
+
+it('keeps an unavailable workspace default from being selected while allowing a replacement', async () => {
+  const popup = await openUnavailableSelection(undefined, { not_allowed_to_use: true })
+  await popup.getByText('plugin.auth.workspaceDefault', { exact: true }).click()
+  await expect.element(popup).toBeVisible()
+  await popup.getByText('Available key', { exact: true }).click()
+  await expect.element(popup).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: 'Available key', exact: true }))
+    .toHaveFocus()
+})
 
 it('shows the missing workspace default as unavailable without hiding usable named credentials', async () => {
   await setup(undefined, credentialInfo([createCredential({ is_default: false })]))

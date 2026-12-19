@@ -48,7 +48,7 @@
   "modelProvider.card.noApiKeysTitle": "API キーはまだ設定されていません",
   "modelProvider.card.noAvailableUsage": "利用可能な使用量なし",
   "modelProvider.card.quotaExhausted": "クレジット切れ",
-  "modelProvider.card.tip": "AI クレジットは {{modelNames}} のモデルで利用できます。無料枠は有料枠の消費後に使用されます。",
+  "modelProvider.card.tip": "AI クレジットは {{modelNames}} の対応モデルで利用できます。消費クレジット数はモデルによって異なります。クレジットを使い切った後でも、ご自身の API キーをプロバイダー料金で利用できます。",
   "modelProvider.card.unavailable": "利用不可",
   "modelProvider.card.usageLabel": "使用量",
   "modelProvider.card.usagePriority": "使用優先順位",

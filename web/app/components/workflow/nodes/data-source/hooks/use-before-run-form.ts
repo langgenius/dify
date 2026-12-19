@@ -9,8 +9,10 @@ import {
   useDataSourceStoreWithSelector,
 } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { selectDatasourceSingleRun } from '@/app/components/rag-pipeline/utils/query-select'
+import { reportRequestError } from '@/app/query-error-toast'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
@@ -86,7 +88,7 @@ const useBeforeRunForm = ({
   const queryClient = useQueryClient()
 
   const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, nodeId) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, nodeId)]),
     [queryClient, nodeId, resource],
   )
 
@@ -103,7 +105,13 @@ const useBeforeRunForm = ({
     }
 
     // run fail may also update the inspect vars when the node set the error default output.
-    const vars = await fetchNodeInspectVars(resource, nodeId)
+    let vars: Awaited<ReturnType<typeof fetchNodeInspectVars>>
+    try {
+      vars = await fetchNodeInspectVars(resource, nodeId)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     const { getNodes } = store.getState()
     const nodes = getNodes()
     appendNodeInspectVars(nodeId, vars, nodes)

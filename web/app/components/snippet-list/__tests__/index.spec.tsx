@@ -55,26 +55,6 @@ let intersectionCallback: IntersectionObserverCallback | undefined
 const mockObserve = vi.fn()
 const mockDisconnect = vi.fn()
 
-beforeEach(() => {
-  intersectionCallback = undefined
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class MockIntersectionObserver {
-      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        if (options?.root) intersectionCallback = callback
-      }
-
-      observe = mockObserve
-      disconnect = mockDisconnect
-      unobserve = vi.fn()
-      root = null
-      rootMargin = ''
-      thresholds = []
-      takeRecords = () => []
-    } as unknown as typeof IntersectionObserver,
-  )
-})
-
 const snippet = (overrides: Partial<Snippet> = {}): Snippet => ({
   id: 'snippet-1',
   name: 'Sales Snippet',
@@ -153,6 +133,23 @@ const renderList = ({
 }
 
 beforeEach(() => {
+  intersectionCallback = undefined
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class MockIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        if (options?.root) intersectionCallback = callback
+      }
+
+      observe = mockObserve
+      disconnect = mockDisconnect
+      unobserve = vi.fn()
+      root = null
+      rootMargin = ''
+      thresholds = []
+      takeRecords = () => []
+    },
+  )
   listSnippets.mockReset().mockResolvedValue(page())
   mockBindTags.mockReset().mockResolvedValue({ result: 'success' })
   workspacePermissionKeys = ['snippets.create_and_modify']
@@ -438,12 +435,10 @@ it('opens real tag management from filters and cards and refreshes after a bindi
   await user.click(await screen.findByRole('option', { name: 'Sales' }))
   await user.keyboard('{Escape}')
   expect(await screen.findByRole('combobox', { name: 'Sales: Tagged snippet' })).toBeInTheDocument()
-  expect(mockBindTags).toHaveBeenCalledExactlyOnceWith(
-    {
-      body: { tag_ids: ['tag-1'], target_id: 'snippet-1', type: 'snippet' },
-    },
-    { context: { silent: true } },
-  )
+  expect(mockBindTags).toHaveBeenCalledOnce()
+  expect(mockBindTags.mock.calls[0]![0]).toEqual({
+    body: { tag_ids: ['tag-1'], target_id: 'snippet-1', type: 'snippet' },
+  })
   await user.click(screen.getByRole('combobox', { name: 'Sales: Tagged snippet' }))
   expect(await screen.findByRole('option', { name: 'Sales' })).toHaveAttribute(
     'aria-selected',

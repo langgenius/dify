@@ -13,18 +13,17 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
-type Props = Readonly<
-  {
-    iconClassName?: string
-    title: string
-    description: string
-    extraInfo?: ReactNode
-    loc?: string
-  } & (
-    | { show: boolean; onClose: () => void; dialogHandle?: never }
-    | { dialogHandle: DialogHandle; show?: never; onClose?: never }
-  )
->
+type Props = {
+  iconClassName?: string
+  title: string
+  description: string
+  extraInfo?: ReactNode
+  loc?: string
+  onUpgrade?: () => void
+} & (
+  | { show: boolean; onClose: () => void; dialogHandle?: never }
+  | { dialogHandle: DialogHandle; show?: never; onClose?: never }
+)
 
 export function PlanUpgradeModal({
   iconClassName = 'i-custom-vender-other-square-checklist',
@@ -32,6 +31,7 @@ export function PlanUpgradeModal({
   description,
   extraInfo,
   loc = 'trigger-events-limit-modal',
+  onUpgrade,
   show,
   dialogHandle,
   onClose,
@@ -40,6 +40,7 @@ export function PlanUpgradeModal({
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   const handleUpgrade = () => {
+    onUpgrade?.()
     if (dialogHandle) dialogHandle.close()
     else onClose()
     void setPricing('open')

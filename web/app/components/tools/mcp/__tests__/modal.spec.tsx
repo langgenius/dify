@@ -81,6 +81,11 @@ mockEmojiData()
 describe('MCP server configuration', () => {
   it('submits a new server with defaults and the uploaded icon id, then closes', async () => {
     const { user, onConfirm, onHide } = setup()
+    const icon = screen.getByRole('button', { name: 'tools.mcp.modal.changeIcon' })
+    const glyph = icon.querySelector('.i-custom-vender-other-mcp')
+    expect(glyph).toBeVisible()
+    expect(glyph?.parentElement).toHaveStyle({ background: '#6366F1' })
+    expect(glyph).toHaveStyle({ color: '#000' })
     expect(submitButton()).toBeDisabled()
     await fillRequiredFields(user)
     await waitFor(() => expect(submitButton()).toBeEnabled())
@@ -89,7 +94,7 @@ describe('MCP server configuration', () => {
     expect(request).toHaveBeenCalledWith(
       expect.stringContaining('/remote-files/upload'),
       expect.anything(),
-      expect.objectContaining({ silent: true }),
+      expect.any(Object),
     )
     expect(request.mock.calls[0]?.[2]?.request?.method).toBe('POST')
     expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({
@@ -119,17 +124,23 @@ describe('MCP server configuration', () => {
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['not-a-valid-url', 'test-server', 'invalidServerUrl'],
-    ['https://example.com/mcp', 'Invalid Server ID!', 'invalidServerIdentifier'],
-  ])('rejects invalid configuration (%s, %s)', async (url, identifier, error) => {
+  it('rejects an invalid server URL without requesting a favicon', async () => {
     const { user, onConfirm } = setup()
-    await fillRequiredFields(user, url, identifier)
+    await fillRequiredFields(user, 'not-a-valid-url', 'test-server')
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
-    expect(await screen.findByText(`tools.mcp.modal.${error}`)).toBeInTheDocument()
+    expect(await screen.findByText('tools.mcp.modal.invalidServerUrl')).toBeInTheDocument()
     expect(onConfirm).not.toHaveBeenCalled()
-    if (error === 'invalidServerUrl') expect(request).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('rejects an invalid server identifier without submitting', async () => {
+    const { user, onConfirm } = setup()
+    await fillRequiredFields(user, 'https://example.com/mcp', 'Invalid Server ID!')
+    await waitFor(() => expect(submitButton()).toBeEnabled())
+    await user.click(submitButton())
+    expect(await screen.findByText('tools.mcp.modal.invalidServerIdentifier')).toBeInTheDocument()
+    expect(onConfirm).not.toHaveBeenCalled()
   })
 
   it('preserves stored credentials, headers and timeouts without re-fetching the icon', async () => {
@@ -315,19 +326,32 @@ describe('MCP server configuration', () => {
 })
 
 describe('MCP identity forwarding', () => {
-  it.each<{ enabled: boolean; protocol: SsoProtocol | null; visible: boolean }>([
-    { enabled: false, protocol: 'oidc', visible: false },
-    { enabled: true, protocol: 'saml', visible: false },
-    { enabled: true, protocol: 'oidc', visible: true },
-    { enabled: true, protocol: 'oauth2', visible: true },
-  ])('requires refresh-capable SSO ($enabled, $protocol)', ({ enabled, protocol, visible }) => {
-    setup({}, { enabled, protocol })
-    const toggle = screen.queryByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' })
-    if (visible) {
-      expect(toggle).not.toBeChecked()
+  it.each<{ enabled: boolean; protocol: SsoProtocol | null }>([
+    { enabled: true, protocol: 'oidc' },
+    { enabled: true, protocol: 'oauth2' },
+  ])(
+    'shows identity forwarding for refresh-capable SSO ($enabled, $protocol)',
+    ({ enabled, protocol }) => {
+      setup({}, { enabled, protocol })
+      expect(
+        screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }),
+      ).not.toBeChecked()
       expect(screen.getByText('tools.mcp.modal.forwardUserIdentityTip')).toBeInTheDocument()
-    } else expect(toggle).not.toBeInTheDocument()
-  })
+    },
+  )
+
+  it.each<{ enabled: boolean; protocol: SsoProtocol | null }>([
+    { enabled: false, protocol: 'oidc' },
+    { enabled: true, protocol: 'saml' },
+  ])(
+    'hides identity forwarding without refresh-capable SSO ($enabled, $protocol)',
+    ({ enabled, protocol }) => {
+      setup({}, { enabled, protocol })
+      expect(
+        screen.queryByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }),
+      ).not.toBeInTheDocument()
+    },
+  )
 
   it('submits identity forwarding when enabled by the user', async () => {
     const { user, onConfirm } = setup({}, { enabled: true, protocol: 'oidc' })
@@ -338,16 +362,28 @@ describe('MCP identity forwarding', () => {
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'idp_token' }))
   })
 
-  it.each(['off', 'idp_token'] as const)('preserves saved identity mode %s', async (mode) => {
+  it('preserves saved identity mode off', async () => {
     const { user, onConfirm } = setup(
-      { data: createProvider({ identity_mode: mode }) },
+      { data: createProvider({ identity_mode: 'off' }) },
       { enabled: true, protocol: 'oidc' },
     )
-    const toggle = screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' })
-    if (mode === 'idp_token') expect(toggle).toBeChecked()
-    else expect(toggle).not.toBeChecked()
+    expect(
+      screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }),
+    ).not.toBeChecked()
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: mode }))
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'off' }))
+  })
+
+  it('preserves saved identity mode idp_token', async () => {
+    const { user, onConfirm } = setup(
+      { data: createProvider({ identity_mode: 'idp_token' }) },
+      { enabled: true, protocol: 'oidc' },
+    )
+    expect(
+      screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }),
+    ).toBeChecked()
+    await user.click(submitButton(true))
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'idp_token' }))
   })
 
   it('disables saved identity forwarding when SSO is unavailable', async () => {

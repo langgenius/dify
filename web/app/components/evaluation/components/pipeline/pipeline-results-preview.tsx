@@ -1,10 +1,18 @@
 'use client'
 
 import type { EvaluationResourceProps } from '../../types'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { downloadUrl } from '@/utils/download'
 import { getEvaluationFile, useEvaluationRunDetailQuery } from '../../queries'
 import { useEvaluationResource } from '../../store'
@@ -79,7 +87,7 @@ const PipelineResultsPreview = ({
         </div>
         <button
           type="button"
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 system-xs-medium text-components-button-secondary-text shadow-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-accent disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 system-xs-medium text-components-button-secondary-text shadow-xs outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
           disabled={!runDetail?.run.result_file_id || resultFileDownloadMutation.isPending}
           onClick={() => {
             if (runDetail?.run.result_file_id)
@@ -105,7 +113,16 @@ const PipelineResultsPreview = ({
           page={page}
           totalPages={totalPages}
           onPageChange={setPage}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
     </div>
   )

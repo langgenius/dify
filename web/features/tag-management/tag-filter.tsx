@@ -11,12 +11,13 @@ import {
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Popover } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { CompactTagFilterTrigger } from './compact-tag-filter-trigger'
-import { TagFilterPopover } from './tag-filter-popover'
+import { TagFilterPopoverContent } from './tag-filter-popover'
 import { TagSearchContent } from './tag-search-content'
 
 const tagFilterComboboxFilter: NonNullable<ComboboxProps<Tag['id'], true, Tag>['filter']> = (
@@ -68,15 +69,7 @@ export function CompactTagFilter({
       ? t(($) => $['dynamicSelect.selected'], { ns: 'common', count: value.length })
       : selectedLabels.join(', ') || placeholder
   return (
-    <TagFilterPopover
-      options={options}
-      value={value}
-      onValueChange={onChange}
-      label={placeholder}
-      searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
-      emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
-      container={container}
-    >
+    <Popover>
       <CompactTagFilterTrigger
         selectedLabels={selectedLabels}
         selectedCount={value.length}
@@ -84,7 +77,19 @@ export function CompactTagFilter({
         clearLabel={t(($) => $['operation.clear'], { ns: 'common' })}
         onClear={() => onChange([])}
       />
-    </TagFilterPopover>
+      <TagFilterPopoverContent
+        align="start"
+        sideOffset={4}
+        alignOffset={-6}
+        container={container}
+        options={options}
+        value={value}
+        onValueChange={onChange}
+        label={placeholder}
+        searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
+        emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
+      />
+    </Popover>
   )
 }
 
@@ -151,7 +156,7 @@ export const TagFilter = ({
         <ComboboxTrigger
           aria-label={triggerLabel}
           className={cn(
-            'flex h-8 w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
+            'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
             iconOnly
               ? 'h-6! w-6! max-w-6! min-w-6! shrink-0 justify-center px-0! py-0!'
               : 'max-w-60 min-w-28 px-2',

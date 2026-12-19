@@ -1,4 +1,5 @@
 'use client'
+import type { MenuProps } from '@langgenius/dify-ui/menu'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuLinkItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -9,14 +10,12 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { marketplaceQuery } from '@/service/marketplace'
 import { downloadBlob } from '@/utils/download'
 
-type Props = Readonly<{
+type Props = Required<Pick<MenuProps, 'open' | 'onOpenChange'>> & {
   marketplace: MarketplaceLinks
-  open: boolean
-  onOpenChange: (v: boolean) => void
   author: string
   name: string
   version: string
-}>
+}
 
 function OperationMenu({ marketplace, open, onOpenChange, author, name, version }: Props) {
   const { t } = useTranslation(['common'])
@@ -33,7 +32,6 @@ function OperationMenu({ marketplace, open, onOpenChange, author, name, version 
   const handleDownload = () => {
     if (downloadMutation.isPending) return
 
-    onOpenChange(false)
     downloadMutation.mutate({
       params: {
         organization: author,
@@ -50,7 +48,7 @@ function OperationMenu({ marketplace, open, onOpenChange, author, name, version 
           <IconButton
             variant="ghost"
             size="md"
-            className="rounded-lg focus-visible:ring-inset data-popup-open:bg-state-base-hover"
+            className="rounded-lg focus-visible:-outline-offset-2 data-popup-open:bg-state-base-hover"
             aria-label={t(($) => $['operation.more'], { ns: 'common' })}
           >
             <span

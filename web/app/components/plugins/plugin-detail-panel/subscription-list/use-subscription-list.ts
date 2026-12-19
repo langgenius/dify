@@ -9,7 +9,7 @@ export const useSubscriptionList = () => {
     data: subscriptions,
     isLoading,
     refetch,
-  } = useQuery(triggerSubscriptionsQueryOptions(detail?.provider || ''))
+  } = useQuery(triggerSubscriptionsQueryOptions(detail?.provider))
 
   return {
     detail,

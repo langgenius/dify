@@ -1,15 +1,24 @@
 import type { ModelAndParameter } from './types'
 import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
+import type { EventEmitterValue } from '@/context/event-emitter'
 import { cloneDeep } from 'es-toolkit/object'
 import { useCallback, useState } from 'react'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { EventEmitter, useEventEmitterContextContext } from '@/context/event-emitter'
 import { AgentStrategy } from '@/types/app'
 import { promptVariablesToUserInputsForm } from '@/utils/model-config'
 import { useDebugModelConfigsStorage } from './storage'
 import { ORCHESTRATE_CHANGED } from './types'
+
+const inactiveEventEmitter = new EventEmitter<EventEmitterValue>()
+
+export const useDebugEventSubscription = (onEvent: (event: EventEmitterValue) => void) => {
+  const { eventEmitter } = useEventEmitterContextContext()
+  const emitter = eventEmitter ?? inactiveEventEmitter
+  emitter.useSubscription(onEvent)
+}
 
 export const useDebugWithSingleOrMultipleModel = (appId: string) => {
   const [debugWithSingleOrMultipleModelConfigs, setDebugWithSingleOrMultipleModelConfigs] =
@@ -125,16 +134,15 @@ export const useFormattingChangedDispatcher = () => {
   const dispatcher = useCallback(() => {
     eventEmitter?.emit({
       type: ORCHESTRATE_CHANGED,
-    } as any)
+    })
   }, [eventEmitter])
 
   return dispatcher
 }
 export const useFormattingChangedSubscription = (chatList: ChatItem[]) => {
   const { formattingChanged, setFormattingChanged } = useDebugConfigurationContext()
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === ORCHESTRATE_CHANGED) {
+  useDebugEventSubscription((v) => {
+    if (typeof v !== 'string' && v.type === ORCHESTRATE_CHANGED) {
       if (chatList.some((item) => item.isAnswer) && !formattingChanged) setFormattingChanged(true)
     }
   })

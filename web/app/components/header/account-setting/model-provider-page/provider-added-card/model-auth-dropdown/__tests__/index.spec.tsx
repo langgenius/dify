@@ -13,7 +13,7 @@ import ModelAuthDropdown from '../index'
 
 const render = (ui: React.ReactElement) => renderWithConsoleQuery(ui)
 
-vi.mock('../../../model-auth/hooks', () => ({
+vi.mock('../../../model-auth/hooks/use-auth', () => ({
   useAuth: () => ({
     openConfirmDelete: vi.fn(),
     closeConfirmDelete: vi.fn(),

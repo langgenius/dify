@@ -1,25 +1,26 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useEffect } from 'react'
-import { DELETE_LAST_RUN_COMMAND, LastRunBlockNode } from '.'
 import { useSelectOrDelete } from '../../hooks'
+import { hasRegisteredNodeType } from '../../utils'
+import { DELETE_LAST_RUN_COMMAND, LAST_RUN_BLOCK_NODE_TYPE } from './commands'
 
-type Props = Readonly<{
+type Props = {
   nodeKey: string
-}>
+}
 
-const LastRunBlockComponent: FC<Props> = ({ nodeKey }) => {
+const LastRunBlockComponent = ({ nodeKey }: Props) => {
   const [editor] = useLexicalComposerContext()
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_LAST_RUN_COMMAND)
 
   useEffect(() => {
-    if (!editor.hasNodes([LastRunBlockNode]))
+    if (!hasRegisteredNodeType(editor, LAST_RUN_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
   }, [editor])
 
   return (
     <div
+      role="presentation"
       className={cn(
         'group/wrap relative mx-0.5 flex h-4.5 items-center rounded-[5px] border ps-0.5 pe-0.75 text-text-accent select-none hover:border-state-accent-solid hover:bg-state-accent-hover',
         isSelected

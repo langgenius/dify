@@ -25,7 +25,7 @@ vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => 
   useMarketplacePlugins: marketplaceQuery,
 }))
 vi.mock('@/context/i18n', () => ({ useGetLanguage: () => language.value }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent }))
 
 const render = (ui: ReactElement, enableMarketplace = false) =>
   renderWithConsoleQuery(ui, { systemFeatures: { enable_marketplace: enableMarketplace } })

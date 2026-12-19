@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.repositories.celery_workflow_execution_repository import CeleryWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from core.workflow.file_reference import build_file_reference
+from enums.creator import CreatorUserRole as _sqlalchemy_workflow_execution_repository_CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
     LogstoreAPIWorkflowNodeExecutionRepository,
@@ -25,9 +27,9 @@ from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from libs.datetime_utils import naive_utc_now
 from models import Account, EndUser, Tenant, WorkflowRun
-from models import CreatorUserRole as _sqlalchemy_workflow_execution_repository_CreatorUserRole
 from models.enums import CreatorUserRole as _workflow_control_persistence_CreatorUserRole
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
+from models.tools import ToolFile
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
@@ -36,6 +38,7 @@ from repositories.entities.workflow_execution import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow_run_control import apply_workflow_stop_to_node
+from services.file_adapters import build_file_service
 from tasks.workflow_execution_tasks import _update_workflow_run_from_execution
 
 TABLES = (WorkflowRun,)
@@ -54,6 +57,44 @@ def _make_account(*, tenant_id: str | None = None) -> Account:
 
 
 class TestSqlalchemyWorkflowExecutionRepositoryCases:
+    @staticmethod
+    def test_save_terminal_workflow_result_with_tool_reference_in_text(
+        sqlite_session_factory: sessionmaker[Session],
+        account: Account,
+        sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+    ) -> None:
+        repository = SQLAlchemyWorkflowExecutionRepository(
+            session_factory=sqlite_session_factory,
+            tenant_id=RESOURCE_TENANT_ID,
+            user=account,
+            app_id="app-1",
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        )
+        repository.save_synchronously(
+            sample_workflow_execution.model_copy(
+                update={"status": WorkflowExecutionStatus.RUNNING, "finished_at": None, "outputs": {}}
+            )
+        )
+        tool_file = ToolFile(
+            tenant_id=RESOURCE_TENANT_ID,
+            user_id=account.id,
+            conversation_id=None,
+            file_key="tools/report.png",
+            mimetype="image/png",
+            name="report.png",
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add(tool_file)
+        output = {"text": f"Generated report: {build_file_reference(record_id=tool_file.id)}"}
+
+        repository.save_synchronously(sample_workflow_execution.model_copy(update={"outputs": output}))
+
+        with sqlite_session_factory() as session:
+            stored = session.get(WorkflowRun, sample_workflow_execution.id_)
+            assert stored is not None
+            assert stored.status == WorkflowExecutionStatus.SUCCEEDED
+            assert stored.outputs_dict == output
+
     @staticmethod
     def test_save_preserves_accumulated_duration_without_double_counting(
         sqlite_session_factory: sessionmaker[Session],
@@ -703,6 +744,7 @@ class TestWorkflowControlPersistenceCases:
             user=user,
             app_id="app-1",
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=sqlite_session_factory),
         ).save_synchronously(node)
         records: list[dict[str, str]] = []
         interrupted = False
@@ -753,6 +795,7 @@ class TestWorkflowControlPersistenceCases:
             user=user,
             app_id="app-1",
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         run_writer._enable_dual_write = node_writer._enable_dual_write = False
         if record_type == "workflow":

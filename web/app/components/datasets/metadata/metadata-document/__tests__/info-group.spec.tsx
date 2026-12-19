@@ -3,7 +3,8 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { DataType, isShowManageMetadataLocalStorageKey } from '../../types'
+import { consumeManageMetadataOpen } from '../../manage-metadata-intent'
+import { DataType } from '../../types'
 import InfoGroup from '../info-group'
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
@@ -25,7 +26,9 @@ const list: MetadataItemWithValue[] = [
   { id: '2', name: 'rating', type: DataType.number, value: 0 },
 ]
 
-afterEach(() => localStorage.removeItem(isShowManageMetadataLocalStorageKey))
+afterEach(() => {
+  consumeManageMetadataOpen('ds-1')
+})
 
 it('shows values including zero while withholding editing controls in read-only mode', () => {
   render(<InfoGroup dataSetId="ds-1" list={list} />)
@@ -80,6 +83,6 @@ it('opens metadata management on the documents page', async () => {
   await user.click(
     await screen.findByRole('button', { name: 'dataset.metadata.selectMetadata.manageAction' }),
   )
-  expect(localStorage.getItem(isShowManageMetadataLocalStorageKey)).toBe('true')
+  expect(consumeManageMetadataOpen('ds-1')).toBe(true)
   expect(push).toHaveBeenCalledWith('/datasets/ds-1/documents')
 })

@@ -1,9 +1,9 @@
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
-import { RiCloseLine } from '@remixicon/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import Chat from '@/app/components/base/chat/chat'
 import { buildChatItemTree, getThreadMessages } from '@/app/components/base/chat/utils'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
@@ -11,8 +11,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { consoleQuery } from '@/service/console'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
-import { formatWorkflowRunIdentifier } from '../../utils'
+import { useStore, useWorkflowStore } from '../../store/workflow'
+import { formatWorkflowRunIdentifier } from '../../utils/common'
 import UserInput from './user-input'
 
 function getFormattedChatList(messages: any[]) {
@@ -50,6 +50,7 @@ function getFormattedChatList(messages: any[]) {
 }
 
 const ChatRecord = () => {
+  const { t } = useTranslation(['common'])
   const { appId } = useAtomValue(workflowAppIdentityAtom)
   const [selectedMessage, setSelectedMessage] = useState<{
     appId: string
@@ -95,8 +96,10 @@ const ChatRecord = () => {
         <>
           <div className="flex shrink-0 items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
             {`TEST CHAT${formatWorkflowRunIdentifier(historyWorkflowData?.finished_at, historyWorkflowData?.status)}`}
-            <div
-              className="flex size-6 cursor-pointer items-center justify-center"
+            <button
+              type="button"
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => {
                 handleLoadBackupDraft()
                 workflowStore.setState({
@@ -105,8 +108,8 @@ const ChatRecord = () => {
                 })
               }}
             >
-              <RiCloseLine className="size-4 text-text-tertiary" />
-            </div>
+              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
+            </button>
           </div>
           <div className="h-0 grow">
             <Chat

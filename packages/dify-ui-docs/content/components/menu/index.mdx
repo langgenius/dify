@@ -1,0 +1,130 @@
+---
+title: Menu
+description: A button-triggered list of actions, with groups, submenus and filtering.
+---
+
+import { MenuCheckboxRadioDemo } from './demos/checkbox-radio'
+import { MenuFilterDemo } from './demos/filter'
+import { MenuHeroDemo } from './demos/hero'
+import { MenuOpenDialogDemo } from './demos/open-dialog'
+import { MenuSubmenuDemo } from './demos/submenu'
+
+<Demo preview={<MenuHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Menu` for a list of commands that a button opens. Use `ContextMenu` for the same actions on right-click, and `Select` or `Combobox` when the user picks a value for a form or a filter.
+- Open the menu with a `MenuTrigger` under its `Menu`. An icon-only trigger needs its own `aria-label`; a tooltip on it is not its name. Add the target to the name, such as "More actions for Customer support bot", when a list repeats the same trigger.
+- Keep a dialog that a menu item opens as a sibling of the `Menu`, not inside `MenuContent`. The item opens it through the dialog's handle: `open(null)` when the dialog already knows its target, `openWithPayload` when the item supplies it. Do not keep an open flag in state for this.
+- Use `variant="destructive"` for an item that deletes or removes, and set it apart with a `MenuSeparator`.
+- Use `MenuCheckboxItem` and `MenuRadioGroup` for view settings that apply as soon as they change, such as sorting a list. Keep the selection visible with the item indicators.
+- Wrap a long action list in `MenuFilterProvider` and give the `MenuInput` a name. Put the items in `MenuList`, and place the separator between groups at the start of the later `MenuGroup` so it hides with the groups that filtering removes.
+
+## Anatomy
+
+```tsx
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuCheckboxItemIndicator,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuLinkItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSeparator,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+```
+
+```tsx
+<Menu>
+  <MenuTrigger />
+  <MenuContent>
+    <MenuItem />
+    <MenuLinkItem />
+    <MenuSeparator />
+    <MenuGroup>
+      <MenuGroupLabel />
+      <MenuRadioGroup>
+        <MenuRadioItem>
+          <MenuRadioItemIndicator />
+        </MenuRadioItem>
+      </MenuRadioGroup>
+    </MenuGroup>
+    <MenuCheckboxItem>
+      <MenuCheckboxItemIndicator />
+    </MenuCheckboxItem>
+    <MenuSubmenu>
+      <MenuSubmenuTrigger />
+      <MenuContent />
+    </MenuSubmenu>
+  </MenuContent>
+</Menu>
+```
+
+A filterable menu wraps the root in `MenuFilterProvider` and fills `MenuContent` with `MenuInputGroup` (holding `MenuInput` and `MenuClear`), `MenuEmpty` and `MenuList`.
+
+`MenuContent` bundles the portal, positioner and styled popup. Compose `MenuPortal`, `MenuPositioner` and `MenuPopup` only when the positioner needs props that `MenuContent` does not take.
+
+## Examples
+
+### Opening a dialog from an item
+
+Each row has its own menu, and one `AlertDialog` serves the whole list. The Clear logs item calls `openWithPayload` on the dialog's handle with its app, and the dialog reads the payload of the session.
+
+<Demo preview={<MenuOpenDialogDemo />}>
+  <include meta='title="open-dialog.tsx"'>./demos/open-dialog.tsx</include>
+</Demo>
+
+### Checkbox and radio items
+
+Radio items choose one option of a group and checkbox items toggle a setting. Both keep the menu open after a change, and controlling their state preserves the selection when the popup unmounts on close.
+
+<Demo preview={<MenuCheckboxRadioDemo />}>
+  <include meta='title="checkbox-radio.tsx"'>./demos/checkbox-radio.tsx</include>
+</Demo>
+
+### Submenu
+
+`MenuSubmenu` nests a second `MenuContent` behind a `MenuSubmenuTrigger`, which shows the trailing arrow.
+
+<Demo preview={<MenuSubmenuDemo />}>
+  <include meta='title="submenu.tsx"'>./demos/submenu.tsx</include>
+</Demo>
+
+### Filtering a long list
+
+The input takes focus when the menu opens. Typing filters the items and hides groups without a match, and the arrow keys move the highlight while focus stays in the input.
+
+<Demo preview={<MenuFilterDemo />}>
+  <include meta='title="filter.tsx"'>./demos/filter.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                           | Action                                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `Enter`, `Space`, `ArrowDown` | Opens the menu from a focused trigger and focuses the first item.                                                     |
+| `ArrowUp`                     | Opens the menu from a focused trigger and focuses the last item.                                                      |
+| `ArrowDown`, `ArrowUp`        | Moves focus between items, including disabled ones, and wraps at the ends.                                            |
+| `Home`, `End`                 | Focuses the first or last item.                                                                                       |
+| Printable characters          | Focuses the next item whose label starts with the typed text. In a filterable menu, they type into the input instead. |
+| `Enter`, `Space`              | Activates the focused item and closes the menu. Checkbox and radio items toggle and keep the menu open.               |
+| `Enter`, `ArrowRight`         | Opens the submenu of a focused submenu trigger and focuses its first item.                                            |
+| `ArrowLeft`                   | Closes the submenu and returns focus to its trigger.                                                                  |
+| `Escape`                      | Closes the innermost open menu. Closing the top menu returns focus to the trigger.                                    |
+| `Tab`                         | Closes the menu and moves focus to the control after the trigger.                                                     |
+
+In a right-to-left layout, `ArrowLeft` opens a submenu and `ArrowRight` closes it. In a filterable menu, focus stays in the input while `ArrowDown` and `ArrowUp` move the highlight, and `Enter` activates the highlighted item.
+
+## API reference
+
+<ApiReference module="menu" />

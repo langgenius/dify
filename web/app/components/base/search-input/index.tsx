@@ -53,7 +53,12 @@ export function SearchInput({
   'aria-label': ariaLabel,
 }: SearchInputProps) {
   const { t } = useTranslation(['common'])
-  const { inputProps, canClear, clearProps } = useSearchInput({ value, onValueChange, ref })
+  const { inputProps, canClear, clearProps } = useSearchInput({
+    value,
+    onValueChange,
+    ref,
+    autoFocus,
+  })
 
   return (
     <InputGroup className={className}>
@@ -65,8 +70,6 @@ export function SearchInput({
         placeholder={placeholder ?? t(($) => $['operation.search'], { ns: 'common' })}
         disabled={disabled}
         autoComplete="off"
-        // oxlint-disable-next-line jsx-a11y/no-autofocus -- The caller owns initial focus for its search surface.
-        autoFocus={autoFocus}
         enterKeyHint="search"
         onKeyDown={(event) => {
           // The caller's handler runs after the searchbox has owned Escape.

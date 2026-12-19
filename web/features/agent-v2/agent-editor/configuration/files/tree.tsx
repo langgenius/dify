@@ -14,7 +14,13 @@ import {
   FileTreeList,
 } from '@langgenius/dify-ui/file-tree'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from '@langgenius/dify-ui/scroll-area'
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -204,7 +210,10 @@ export function AgentFileTree({
           className="max-h-[inherit]"
           role={treeLabel || treeLabelledBy ? 'region' : undefined}
         >
-          <ScrollAreaContent style={{ minWidth: 0 }} className="w-full max-w-full">
+          <ScrollAreaContent
+            style={{ minWidth: 0 }}
+            className="w-full max-w-full data-has-overflow-y:pe-3"
+          >
             <FileTree id={id} className={cn('w-full max-w-full min-w-0 p-0', rootClassName)}>
               <FileTreeList className={cn('w-full max-w-full min-w-0', listClassName)}>
                 <AgentFileTreeRows
@@ -224,6 +233,9 @@ export function AgentFileTree({
             </FileTree>
           </ScrollAreaContent>
         </ScrollAreaViewport>
+        <ScrollAreaScrollbar>
+          <ScrollAreaThumb />
+        </ScrollAreaScrollbar>
       </ScrollArea>
     </div>
   )

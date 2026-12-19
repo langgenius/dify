@@ -1,4 +1,4 @@
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 
 export type AgentMonitoringChartType = 'conversations' | 'endUsers' | 'tokenUsage'
@@ -220,7 +220,7 @@ export const buildChartOptions = ({
             )
           },
         },
-      },
+      } satisfies LineSeriesOption,
     ],
   }
 }

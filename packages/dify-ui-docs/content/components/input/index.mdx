@@ -1,0 +1,68 @@
+---
+title: Input
+description: A single-line text input that takes its label and validation from Field.
+---
+
+import { InputHeroDemo } from './demos/hero'
+import { InputStatesDemo } from './demos/states'
+import { InputToolbarSearchDemo } from './demos/toolbar-search'
+import { InputValidationDemo } from './demos/validation'
+
+<Demo preview={<InputHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Input` for one line of free text. Multiline text uses `Textarea`, numbers with steppers use `NumberField`, the user's own password uses `PasswordField`, and a prefix, suffix or inline action that shares the input surface uses `InputGroup`.
+- Put the input in a [`Field`](/components/field) with a `FieldLabel`. The field owns the label, `FieldDescription` and `FieldError` relationships and the `name` the value submits under.
+- Use `aria-label` only when the layout has no place for a visible label, such as a search box in a toolbar. A `placeholder` shows an example value and is never the name.
+- Inputs that save together belong in a real form boundary: [`Form`](/components/form) or a native `<form>`, with a `Button` of `type="submit"`. Keep the submit button enabled while the form is incomplete; submitting runs validation.
+- Set the native attributes that describe the value: `type`, `autoComplete`, `inputMode` and `spellCheck={false}` for URLs, emails and identifiers.
+- `Input` has a single size. Use `disabled` for a value the user cannot change now, and `readOnly` for a value that can be selected and copied but not edited.
+
+## Anatomy
+
+```tsx
+import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Input } from '@langgenius/dify-ui/input'
+```
+
+```tsx
+<Field>
+  <FieldLabel />
+  <Input />
+  <FieldDescription />
+  <FieldError />
+</Field>
+```
+
+## Examples
+
+### States
+
+Set `invalid` on the `Field` when application code owns the validity, and render `<FieldError match>` while it is invalid; editing the URL to include `https://` clears the error. `disabled` on the `Field` disables the label and the input together. A read-only input keeps its focus ring so keyboard users can reach and copy the value.
+
+<Demo preview={<InputStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
+
+### Validation in a form
+
+Native constraints such as `required` and `type="url"` drive `FieldError`. Each `match` value names the validity state its message covers. Submit the empty form to see the messages; after a submit, they update as the value changes.
+
+<Demo preview={<InputValidationDemo />}>
+  <include meta='title="validation.tsx"'>./demos/validation.tsx</include>
+</Demo>
+
+### Without a visible label
+
+A search box in a toolbar sits next to the title of the list it filters, so it has no room for a label of its own. It takes `aria-label` instead; the placeholder alone would not name it. The `<search>` element around it marks the search landmark.
+
+<Demo preview={<InputToolbarSearchDemo />}>
+  <include meta='title="toolbar-search.tsx"'>./demos/toolbar-search.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="input" />

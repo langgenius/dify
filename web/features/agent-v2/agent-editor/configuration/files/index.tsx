@@ -1,11 +1,17 @@
 'use client'
 
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { MouseEvent, ReactNode } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import {
   FileTreeBadge,
   FileTreeGuide,
@@ -20,6 +26,7 @@ import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useDocLink } from '@/context/i18n'
 import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
 import {
@@ -40,7 +47,7 @@ import { ConfigureSection } from '../common/section'
 import { AgentConfigureTipContent } from '../common/tip-content'
 import { useAgentConfigApiContext } from '../config-context'
 import { useAgentOrchestrateReadOnly } from '../read-only-context'
-import { AgentSkillDetailDialog } from '../skills/detail-dialog'
+import { AgentSkillDetailBody } from '../skills/detail-dialog'
 import { AgentFileTree } from './tree'
 import { AgentFileUploadDialog } from './upload-dialog'
 
@@ -69,80 +76,93 @@ const findAgentFileNode = (files: AgentFileNode[], fileId: string): AgentFileNod
   }
 }
 
-function AgentFileItem({
-  children,
-  depth,
-  file,
-  files,
+const downloadAgentFile = async (apiContext: AgentConfigApiContext, targetFile: AgentFileNode) => {
+  if (targetFile.virtualContent !== undefined) {
+    downloadBlob({
+      data: new Blob([targetFile.virtualContent], { type: 'text/markdown;charset=utf-8' }),
+      fileName: targetFile.name,
+    })
+    return
+  }
+
+  const fileName = getAgentFilePreviewKey(targetFile)
+  const result = apiContext.trialAppId
+    ? await consoleClient.trialApps.byAppId.agent.config.files.byName.download.get({
+        params: { app_id: apiContext.trialAppId, name: fileName },
+        query: { version_id: apiContext.versionId },
+      })
+    : apiContext.workflow
+      ? await consoleClient.apps.byAppId.agent.config.files.byName.download.get({
+          params: { app_id: apiContext.workflow.appId, name: fileName },
+          query: {
+            node_id: apiContext.workflow.nodeId,
+            draft_type: apiContext.draftType,
+            version_id: apiContext.versionId,
+          },
+        })
+      : await consoleClient.agent.byAgentId.config.files.byName.download.get({
+          params: { agent_id: apiContext.agentId, name: fileName },
+          query: { draft_type: apiContext.draftType, version_id: apiContext.versionId },
+        })
+  downloadUrl({ url: result.url, fileName: targetFile.name })
+}
+
+function AgentFilePreviewSession({
   apiContext,
   canDownload,
-  onRemove,
-  selected,
+  file,
+  files,
 }: {
-  children: ReactNode
-  depth: number
-  file: AgentFileNode
-  files: AgentFileNode[]
   apiContext: AgentConfigApiContext
   canDownload: boolean
-  onRemove: (fileId: string) => void
-  selected: boolean
+  file: AgentFileNode
+  files: AgentFileNode[]
 }) {
   const { t } = useTranslation(['agentV2'])
-  const { t: tCommon } = useTranslation(['common'])
-  const readOnly = useAgentOrchestrateReadOnly()
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
-  const [selectedFileId, setSelectedFileId] = useState<string>()
-  const selectedFile = selectedFileId ? findAgentFileNode(files, selectedFileId) : undefined
+  const [selectedFileId, setSelectedFileId] = useState<string>(file.id)
+  const selectedFile = findAgentFileNode(files, selectedFileId)
   const selectedPreviewFile = selectedFile ?? file
   const isVirtualPreviewFile = selectedPreviewFile.virtualContent !== undefined
-  const isBuildNoteFile = file.id === BUILD_NOTE_FILE_ID
   const previewFileId = isVirtualPreviewFile
     ? undefined
     : getAgentFilePreviewKey(selectedPreviewFile)
-  const canLoadPreview = isPreviewOpen && !!previewFileId
   const isFileDataPreview = hasFileDataPreview(selectedPreviewFile.icon)
-  const shouldLoadTextPreview = canLoadPreview && !isFileDataPreview
+  const shouldLoadTextPreview = !!previewFileId && !isFileDataPreview
   const agentPreviewQuery = useQuery({
     ...consoleQuery.agent.byAgentId.config.files.byName.preview.get.queryOptions({
-      input: {
-        params: {
-          agent_id: apiContext.agentId,
-          name: previewFileId ?? '',
-        },
-        query: {
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldLoadTextPreview && !apiContext.workflow && !apiContext.trialAppId && previewFileId
+          ? {
+              params: { agent_id: apiContext.agentId, name: previewFileId },
+              query: { draft_type: apiContext.draftType, version_id: apiContext.versionId },
+            }
+          : skipToken,
     }),
-    enabled: shouldLoadTextPreview && !apiContext.workflow && !apiContext.trialAppId,
   })
   const workflowPreviewQuery = useQuery({
     ...consoleQuery.apps.byAppId.agent.config.files.byName.preview.get.queryOptions({
-      input: {
-        params: {
-          app_id: apiContext.workflow?.appId ?? '',
-          name: previewFileId ?? '',
-        },
-        query: {
-          node_id: apiContext.workflow?.nodeId,
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldLoadTextPreview && apiContext.workflow && previewFileId
+          ? {
+              params: { app_id: apiContext.workflow.appId, name: previewFileId },
+              query: {
+                node_id: apiContext.workflow.nodeId,
+                draft_type: apiContext.draftType,
+                version_id: apiContext.versionId,
+              },
+            }
+          : skipToken,
     }),
-    enabled: shouldLoadTextPreview && !!apiContext.workflow,
   })
   const trialPreviewQuery = useQuery(
     consoleQuery.trialApps.byAppId.agent.config.files.byName.preview.get.queryOptions({
-      input: apiContext.trialAppId
-        ? {
-            params: { app_id: apiContext.trialAppId, name: previewFileId ?? '' },
-            query: { version_id: apiContext.versionId },
-          }
-        : skipToken,
-      enabled: !!apiContext.trialAppId && shouldLoadTextPreview,
+      input:
+        shouldLoadTextPreview && apiContext.trialAppId && previewFileId
+          ? {
+              params: { app_id: apiContext.trialAppId, name: previewFileId },
+              query: { version_id: apiContext.versionId },
+            }
+          : skipToken,
     }),
   )
   const previewQuery = apiContext.trialAppId
@@ -151,52 +171,44 @@ function AgentFileItem({
       ? workflowPreviewQuery
       : agentPreviewQuery
   const shouldDownloadPreviewFile =
-    canLoadPreview && (isFileDataPreview || !!previewQuery.data?.binary)
+    !!previewFileId && (isFileDataPreview || !!previewQuery.data?.binary)
   const agentDownloadQuery = useQuery({
     ...consoleQuery.agent.byAgentId.config.files.byName.download.get.queryOptions({
-      input: {
-        params: {
-          agent_id: apiContext.agentId,
-          name: previewFileId ?? '',
-        },
-        query: {
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldDownloadPreviewFile && !apiContext.workflow && !apiContext.trialAppId && previewFileId
+          ? {
+              params: { agent_id: apiContext.agentId, name: previewFileId },
+              query: { draft_type: apiContext.draftType, version_id: apiContext.versionId },
+            }
+          : skipToken,
     }),
-    staleTime: 0,
     refetchOnWindowFocus: false,
-    enabled: shouldDownloadPreviewFile && !apiContext.workflow && !apiContext.trialAppId,
   })
   const workflowDownloadQuery = useQuery({
     ...consoleQuery.apps.byAppId.agent.config.files.byName.download.get.queryOptions({
-      input: {
-        params: {
-          app_id: apiContext.workflow?.appId ?? '',
-          name: previewFileId ?? '',
-        },
-        query: {
-          node_id: apiContext.workflow?.nodeId,
-          draft_type: apiContext.draftType,
-          version_id: apiContext.versionId,
-        },
-      },
+      input:
+        shouldDownloadPreviewFile && apiContext.workflow && previewFileId
+          ? {
+              params: { app_id: apiContext.workflow.appId, name: previewFileId },
+              query: {
+                node_id: apiContext.workflow.nodeId,
+                draft_type: apiContext.draftType,
+                version_id: apiContext.versionId,
+              },
+            }
+          : skipToken,
     }),
-    staleTime: 0,
     refetchOnWindowFocus: false,
-    enabled: shouldDownloadPreviewFile && !!apiContext.workflow,
   })
   const trialDownloadQuery = useQuery(
     consoleQuery.trialApps.byAppId.agent.config.files.byName.download.get.queryOptions({
-      input: apiContext.trialAppId
-        ? {
-            params: { app_id: apiContext.trialAppId, name: previewFileId ?? '' },
-            query: { version_id: apiContext.versionId },
-          }
-        : skipToken,
-      enabled: !!apiContext.trialAppId && shouldDownloadPreviewFile,
-      staleTime: 0,
+      input:
+        shouldDownloadPreviewFile && apiContext.trialAppId && previewFileId
+          ? {
+              params: { app_id: apiContext.trialAppId, name: previewFileId },
+              query: { version_id: apiContext.versionId },
+            }
+          : skipToken,
       refetchOnWindowFocus: false,
     }),
   )
@@ -205,66 +217,98 @@ function AgentFileItem({
     : apiContext.workflow
       ? workflowDownloadQuery
       : agentDownloadQuery
+  const handleDownload = useCallback(() => {
+    void downloadAgentFile(apiContext, selectedPreviewFile).catch((error: unknown) =>
+      reportRequestError(error),
+    )
+  }, [apiContext, selectedPreviewFile])
+
+  return (
+    <AgentSkillDetailBody
+      skillName={file.name}
+      detail={{
+        description: t(($) => $['agentDetail.configure.files.tip']),
+        files,
+        filePreview: {
+          binary: previewQuery.data?.binary,
+          content: selectedPreviewFile.virtualContent ?? previewQuery.data?.text ?? undefined,
+          downloadUrl: downloadQuery.isFetching ? undefined : downloadQuery.data?.url,
+          fileName: selectedPreviewFile.name,
+          fileType: selectedPreviewFile.icon,
+          isDownloadError: downloadQuery.isError,
+          isDownloadLoading: shouldDownloadPreviewFile && downloadQuery.isFetching,
+          isError: shouldLoadTextPreview && previewQuery.isError,
+          isLoading: shouldLoadTextPreview && previewQuery.isPending,
+          truncated: previewQuery.data?.truncated,
+        },
+        onDownloadFile: canDownload ? handleDownload : undefined,
+        onSelectFile: (nextFile) => setSelectedFileId(nextFile.id),
+        selectedFileId,
+        sections: [],
+      }}
+    />
+  )
+}
+
+function AgentFilePreviewDialogContent({
+  apiContext,
+  canDownload,
+  file,
+  files,
+}: {
+  apiContext: AgentConfigApiContext
+  canDownload: boolean
+  file?: AgentFileNode
+  files: AgentFileNode[]
+}) {
+  return (
+    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+      {file && (
+        <AgentFilePreviewSession
+          apiContext={apiContext}
+          canDownload={canDownload}
+          file={file}
+          files={files}
+        />
+      )}
+    </DialogContent>
+  )
+}
+
+function AgentFileItem({
+  children,
+  depth,
+  file,
+  apiContext,
+  canDownload,
+  previewDialog,
+  onRemove,
+  selected,
+}: {
+  children: ReactNode
+  depth: number
+  file: AgentFileNode
+  apiContext: AgentConfigApiContext
+  canDownload: boolean
+  previewDialog: DialogHandle<AgentFileNode>
+  onRemove: (fileId: string) => void
+  selected: boolean
+}) {
+  const { t } = useTranslation(['agentV2'])
+  const { t: tCommon } = useTranslation(['common'])
+  const readOnly = useAgentOrchestrateReadOnly()
+  const isBuildNoteFile = file.id === BUILD_NOTE_FILE_ID
   const handleRemove = useCallback(() => {
     onRemove(file.id)
   }, [file.id, onRemove])
-  const downloadFile = useCallback(
-    async (targetFile: AgentFileNode) => {
-      if (targetFile.virtualContent !== undefined) {
-        downloadBlob({
-          data: new Blob([targetFile.virtualContent], { type: 'text/markdown;charset=utf-8' }),
-          fileName: targetFile.name,
-        })
-        return
-      }
-
-      const fileName = getAgentFilePreviewKey(targetFile)
-      const result = apiContext.trialAppId
-        ? await consoleClient.trialApps.byAppId.agent.config.files.byName.download.get({
-            params: { app_id: apiContext.trialAppId, name: fileName },
-            query: { version_id: apiContext.versionId },
-          })
-        : apiContext.workflow
-          ? await consoleClient.apps.byAppId.agent.config.files.byName.download.get({
-              params: { app_id: apiContext.workflow.appId, name: fileName },
-              query: {
-                node_id: apiContext.workflow.nodeId,
-                draft_type: apiContext.draftType,
-                version_id: apiContext.versionId,
-              },
-            })
-          : await consoleClient.agent.byAgentId.config.files.byName.download.get({
-              params: { agent_id: apiContext.agentId, name: fileName },
-              query: { draft_type: apiContext.draftType, version_id: apiContext.versionId },
-            })
-      downloadUrl({ url: result.url, fileName: targetFile.name })
-    },
-    [apiContext],
-  )
-  const downloadFileAction = useCallback(
-    (targetFile: AgentFileNode) => {
-      void downloadFile(targetFile).catch(noop)
-    },
-    [downloadFile],
-  )
-  const onDownloadFile = canDownload ? downloadFileAction : undefined
   const handleDownload = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       if (file.isMissing) return
 
       event.stopPropagation()
-      downloadFileAction(file)
+      void downloadAgentFile(apiContext, file).catch((error: unknown) => reportRequestError(error))
     },
-    [downloadFileAction, file],
-  )
-  const handlePreviewOpenChange = useCallback(
-    (open: boolean) => {
-      if (open && file.isMissing) return
-
-      if (open) setSelectedFileId(file.id)
-      setIsPreviewOpen(open)
-    },
-    [file.id, file.isMissing],
+    [apiContext, file],
   )
   const canRemoveFile = !readOnly && (!file.virtualContent || isBuildNoteFile)
 
@@ -273,49 +317,26 @@ function AgentFileItem({
       data-selected={selected || undefined}
       className="group/file-row relative flex h-6 min-w-0 items-center rounded-md focus-within:bg-state-base-hover hover:bg-state-base-hover data-selected:bg-state-base-active"
     >
-      <Dialog open={isPreviewOpen} onOpenChange={handlePreviewOpenChange}>
-        <DialogTrigger
-          render={
-            <button
-              type="button"
-              aria-current={selected ? 'true' : undefined}
-              disabled={file.isMissing}
-              className={cn(
-                'group/file-tree-row relative flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-md ps-2 text-start select-none focus-visible:ring-inset',
-                file.isMissing && 'cursor-default pe-6',
-              )}
-            />
-          }
-        >
-          {Array.from({ length: Math.max(depth - 1, 0) }, (_, index) => (
-            <FileTreeGuide key={index} />
-          ))}
-          <div className="flex min-w-0 flex-1 items-center overflow-hidden py-0.5">{children}</div>
-        </DialogTrigger>
-        <AgentSkillDetailDialog
-          skillName={file.name}
-          detail={{
-            description: t(($) => $['agentDetail.configure.files.tip']),
-            files,
-            filePreview: {
-              binary: previewQuery.data?.binary,
-              content: selectedPreviewFile.virtualContent ?? previewQuery.data?.text ?? undefined,
-              downloadUrl: downloadQuery.isFetching ? undefined : downloadQuery.data?.url,
-              fileName: selectedPreviewFile.name,
-              fileType: selectedPreviewFile.icon,
-              isDownloadError: downloadQuery.isError,
-              isDownloadLoading: shouldDownloadPreviewFile && downloadQuery.isFetching,
-              isError: shouldLoadTextPreview && previewQuery.isError,
-              isLoading: shouldLoadTextPreview && previewQuery.isPending,
-              truncated: previewQuery.data?.truncated,
-            },
-            onDownloadFile: onDownloadFile ? () => onDownloadFile(selectedPreviewFile) : undefined,
-            onSelectFile: (selectedFile) => setSelectedFileId(selectedFile.id),
-            selectedFileId: selectedFileId ?? file.id,
-            sections: [],
-          }}
-        />
-      </Dialog>
+      <DialogTrigger
+        handle={previewDialog}
+        payload={file}
+        disabled={file.isMissing}
+        render={
+          <button
+            type="button"
+            aria-current={selected ? 'true' : undefined}
+            className={cn(
+              'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:-outline-offset-2',
+              file.isMissing && 'cursor-default pe-6',
+            )}
+          />
+        }
+      >
+        {Array.from({ length: Math.max(depth - 1, 0) }, (_, index) => (
+          <FileTreeGuide key={index} />
+        ))}
+        <div className="flex min-w-0 flex-1 items-center overflow-hidden py-0.5">{children}</div>
+      </DialogTrigger>
       {file.isMissing && (
         <MissingReferenceWarning
           className="absolute inset-e-1 top-1/2 -translate-y-1/2"
@@ -328,7 +349,7 @@ function AgentFileItem({
           file.isMissing ? 'inset-e-7' : 'inset-e-1',
         )}
       >
-        {!file.isMissing && onDownloadFile && (
+        {!file.isMissing && canDownload && (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -390,7 +411,7 @@ function AgentBuildNoteBadge() {
   const { t } = useTranslation(['agentV2'])
 
   return (
-    <FileTreeBadge className="ms-0 gap-0.5 px-1 py-0.5">
+    <FileTreeBadge className="ms-0">
       <span aria-hidden className="i-ri-sparkling-line size-3 shrink-0" />
       <span>{t(($) => $['agentDetail.configure.files.buildNote.generated'])}</span>
     </FileTreeBadge>
@@ -421,7 +442,8 @@ export function AgentFiles() {
 
   const filesTreeId = 'agent-configure-files-tree'
   const readOnly = useAgentOrchestrateReadOnly()
-  const [isUploadOpen, setIsUploadOpen] = useState(false)
+  const [uploadDialog] = useState(() => createDialogHandle())
+  const [previewDialog] = useState(() => createDialogHandle<AgentFileNode>())
   const promptAddCallbackRef = useRef<AgentOrchestrateAddActionOptions['onAdded']>(undefined)
   const uploadedFilesRef = useRef<AgentFileNode[]>([])
   const apiContext = useAgentConfigApiContext()
@@ -495,10 +517,13 @@ export function AgentFiles() {
       removeAgentFile,
     ],
   )
-  const handleOpenUpload = useCallback((options?: AgentOrchestrateAddActionOptions) => {
-    promptAddCallbackRef.current = options?.onAdded
-    setIsUploadOpen(true)
-  }, [])
+  const handleOpenUpload = useCallback(
+    (options?: AgentOrchestrateAddActionOptions) => {
+      promptAddCallbackRef.current = options?.onAdded
+      uploadDialog.open(null)
+    },
+    [uploadDialog],
+  )
   useRegisterAgentOrchestrateAddAction('files', handleOpenUpload)
   const handleUploaded = useCallback(
     (uploadedFiles: AgentFileNode[]) => {
@@ -514,7 +539,6 @@ export function AgentFiles() {
       promptAddCallbackRef.current = undefined
       uploadedFilesRef.current = []
     }
-    setIsUploadOpen(open)
   }, [])
 
   return (
@@ -552,9 +576,9 @@ export function AgentFiles() {
                 <AgentFileItem
                   depth={depth}
                   file={file}
-                  files={previewFiles}
                   apiContext={apiContext}
                   canDownload
+                  previewDialog={previewDialog}
                   selected={selected}
                   onRemove={removeFile}
                 >
@@ -565,9 +589,19 @@ export function AgentFiles() {
           />
         )}
       </ConfigureSection>
+      <Dialog handle={previewDialog}>
+        {({ payload }) => (
+          <AgentFilePreviewDialogContent
+            apiContext={apiContext}
+            canDownload
+            file={payload}
+            files={previewFiles}
+          />
+        )}
+      </Dialog>
       <AgentFileUploadDialog
         apiContext={apiContext}
-        open={isUploadOpen}
+        handle={uploadDialog}
         onOpenChange={handleUploadOpenChange}
         onUploaded={handleUploaded}
       />
@@ -581,42 +615,55 @@ export function AgentTemplateFiles() {
   const apiContext = useAgentConfigApiContext()
   const draft = useAtomValue(agentComposerDraftAtom)
   const files = useAtomValue(agentComposerFilesAtom)
+  const [previewDialog] = useState(() => createDialogHandle<AgentFileNode>())
   const buildNote = getBuildNoteFile(draft.configNote)
   const visibleFiles = buildNote ? [buildNote, ...files] : files
   const previewFiles = visibleFiles.filter((file) => !file.isMissing)
 
   return (
-    <ConfigureSection
-      label={t(($) => $['agentDetail.configure.files.label'])}
-      labelId={labelId}
-      tip={<AgentConfigureTipContent type="files" />}
-    >
-      {visibleFiles.length === 0 ? (
-        <ConfigureSectionEmpty
-          title={t(($) => $['agentDetail.configure.files.empty.title'])}
-          description={t(($) => $['agentDetail.configure.files.empty.description'])}
-        />
-      ) : (
-        <AgentFileTree
-          files={visibleFiles}
-          treeLabelledBy={labelId}
-          className="rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
-          scrollAreaClassName="max-h-[250px] flex-none"
-          renderFile={({ depth, file, selected, children }) => (
-            <AgentFileItem
-              depth={depth}
-              file={file}
-              files={previewFiles}
-              apiContext={apiContext}
-              canDownload={false}
-              selected={selected}
-              onRemove={noop}
-            >
-              {file.id === BUILD_NOTE_FILE_ID ? <AgentBuildNoteFileRow /> : children}
-            </AgentFileItem>
-          )}
-        />
-      )}
-    </ConfigureSection>
+    <>
+      <ConfigureSection
+        label={t(($) => $['agentDetail.configure.files.label'])}
+        labelId={labelId}
+        tip={<AgentConfigureTipContent type="files" />}
+      >
+        {visibleFiles.length === 0 ? (
+          <ConfigureSectionEmpty
+            title={t(($) => $['agentDetail.configure.files.empty.title'])}
+            description={t(($) => $['agentDetail.configure.files.empty.description'])}
+          />
+        ) : (
+          <AgentFileTree
+            files={visibleFiles}
+            treeLabelledBy={labelId}
+            className="rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
+            scrollAreaClassName="max-h-[250px] flex-none"
+            renderFile={({ depth, file, selected, children }) => (
+              <AgentFileItem
+                depth={depth}
+                file={file}
+                apiContext={apiContext}
+                canDownload={false}
+                previewDialog={previewDialog}
+                selected={selected}
+                onRemove={noop}
+              >
+                {file.id === BUILD_NOTE_FILE_ID ? <AgentBuildNoteFileRow /> : children}
+              </AgentFileItem>
+            )}
+          />
+        )}
+      </ConfigureSection>
+      <Dialog handle={previewDialog}>
+        {({ payload }) => (
+          <AgentFilePreviewDialogContent
+            apiContext={apiContext}
+            canDownload={false}
+            file={payload}
+            files={previewFiles}
+          />
+        )}
+      </Dialog>
+    </>
   )
 }

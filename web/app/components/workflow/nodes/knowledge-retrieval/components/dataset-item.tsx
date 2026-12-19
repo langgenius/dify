@@ -1,8 +1,8 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
-import type { FC } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { MouseEvent } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   Drawer,
   DrawerBackdrop,
@@ -13,39 +13,23 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SettingsModal from '@/app/components/app/configuration/dataset-config/settings-modal'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { useKnowledge } from '@/hooks/use-knowledge'
 
-type Props = Readonly<{
+type Props = {
   payload: DatasetDetailWithPartialMembersResponse
   onRemove: () => void
   onChange: (dataSet: DatasetDetailWithPartialMembersResponse) => void
   readonly?: boolean
   editable?: boolean
-  settingsDrawerBackdropClassName?: string
-  settingsDrawerBackdropForceRender?: boolean
-  settingsDrawerPopupClassName?: string
-  settingsModalHeight?: string
-}>
+}
 
-const DatasetItem: FC<Props> = ({
-  payload,
-  onRemove,
-  onChange,
-  readonly,
-  editable = true,
-  settingsDrawerBackdropClassName,
-  settingsDrawerBackdropForceRender,
-  settingsDrawerPopupClassName,
-  settingsModalHeight,
-}) => {
+const DatasetItem = ({ payload, onRemove, onChange, readonly, editable = true }: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const [isDeleteHovered, setIsDeleteHovered] = useState(false)
@@ -61,7 +45,7 @@ const DatasetItem: FC<Props> = ({
   )
 
   const handleRemove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       onRemove()
     },
@@ -105,25 +89,12 @@ const DatasetItem: FC<Props> = ({
                 }
               />
               <DrawerPortal>
-                <DrawerBackdrop
-                  forceRender={settingsDrawerBackdropForceRender}
-                  className={cn(
-                    !settingsDrawerBackdropClassName && 'sm:bg-transparent',
-                    settingsDrawerBackdropClassName,
-                  )}
-                />
+                <DrawerBackdrop className="sm:bg-transparent" />
                 <DrawerViewport>
-                  <DrawerPopup
-                    className={cn(
-                      'p-0! data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl',
-                      settingsDrawerPopupClassName ??
-                        'data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:bottom-3',
-                    )}
-                  >
+                  <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl">
                     <DrawerContent className="h-full">
                       <SettingsModal
                         currentDataset={payload}
-                        height={settingsModalHeight}
                         onCancel={() => settingsDrawerActionsRef.current?.close()}
                         onSave={handleSave}
                       />
@@ -150,21 +121,19 @@ const DatasetItem: FC<Props> = ({
         </div>
       )}
       {!!payload.indexing_technique && (
-        <Badge
-          className="shrink-0 group-hover/dataset-item:hidden"
-          text={formatIndexingTechniqueAndMethod(
+        <Badge className="group-hover/dataset-item:hidden">
+          {formatIndexingTechniqueAndMethod(
             payload.indexing_technique,
             payload.retrieval_model_dict?.search_method,
           )}
-        />
+        </Badge>
       )}
       {payload.provider === 'external' && (
-        <Badge
-          className="shrink-0 group-hover/dataset-item:hidden"
-          text={t(($) => $.externalTag, { ns: 'dataset' })}
-        />
+        <Badge className="group-hover/dataset-item:hidden">
+          {t(($) => $.externalTag, { ns: 'dataset' })}
+        </Badge>
       )}
     </div>
   )
 }
-export default React.memo(DatasetItem)
+export default memo(DatasetItem)

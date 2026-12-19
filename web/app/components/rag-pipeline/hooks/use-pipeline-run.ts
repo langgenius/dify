@@ -1,5 +1,5 @@
 import type { useNodesSyncDraft } from './use-nodes-sync-draft'
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { produce } from 'immer'
@@ -13,7 +13,7 @@ import {
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import {
   toEnvironmentVariables,
@@ -21,8 +21,9 @@ import {
   toGraphNodes,
   toStoredViewport,
 } from '@/app/components/workflow/utils/published-workflow'
-import { ssePost } from '@/service/base'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { toPipelineVariables } from '../utils/query-select'
 import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
@@ -94,20 +95,17 @@ const usePipelineRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const resource = useAtomValue(editorResourceAtom)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const invalidateRunHistory = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: workflowRunHistoryQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [workflowRunHistoryQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
 
   const handleRun = useCallback(
-    async (params: any, callback?: IOtherOptions) => {
+    async (params: any, callback?: StreamCallbacks) => {
       const { getNodes, setNodes } = store.getState()
       const newNodes = produce(getNodes(), (draft) => {
         draft.forEach((node) => {
@@ -140,8 +138,6 @@ const usePipelineRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
 
       const { clientWidth, clientHeight } = workflowContainer!
 
-      const url = `/rag/pipelines/${pipelineId}/workflows/draft/run`
-
       const { setWorkflowRunningData } = workflowStore.getState()
       setWorkflowRunningData({
         result: {
@@ -157,11 +153,12 @@ const usePipelineRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
 
-      ssePost(
-        url,
-        {
-          body: params,
-        },
+      streamEvents(
+        (options) =>
+          consoleClient.rag.pipelines.byPipelineId.workflows.draft.run.post(
+            { params: { pipeline_id: pipelineId }, body: params },
+            options,
+          ),
         {
           getAbortController: (controller: AbortController) => {
             abortControllerRef.current = controller

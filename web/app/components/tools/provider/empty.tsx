@@ -1,16 +1,16 @@
 'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowRightLine, RiArrowRightUpLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
+import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { useDocLink } from '@/context/i18n'
 import Link from '@/next/link'
-import { ToolType } from '../../workflow/block-selector/types'
 
-type Props = Readonly<{
+type Props = {
   type?: ToolType
   isAgent?: boolean
-}>
+}
 
 const workflowToolStepKeys = [
   'workflowToolEmpty.step1',
@@ -40,12 +40,17 @@ const Empty = ({ type, isAgent }: Props) => {
       `addToolModal.${renderType}.title`
   const tipClassName = cn(
     'flex items-center text-[13px] leading-4.5 text-text-tertiary',
-    hasLink && 'cursor-pointer hover:text-text-accent',
+    hasLink && 'hover:text-text-accent',
   )
   const tipContent = renderType && (
     <>
       {t(($) => $[`addToolModal.${renderType}.tip`], { ns: 'tools' })}{' '}
-      {hasLink && <RiArrowRightUpLine className="ms-0.5 size-3 rtl:-scale-x-100" />}
+      {hasLink && (
+        <span
+          aria-hidden="true"
+          className="ms-0.5 i-ri-arrow-right-up-line size-3 rtl:-scale-x-100"
+        />
+      )}
     </>
   )
 
@@ -82,15 +87,15 @@ const Empty = ({ type, isAgent }: Props) => {
               </li>
             ))}
           </ol>
-          <Link
-            href="/apps"
-            className="flex h-7 items-center gap-1.5 py-1 system-sm-semibold text-text-accent hover:text-text-accent-secondary"
+          <TextLink
+            render={<Link href="/apps" />}
+            className="flex h-7 items-center gap-1.5 py-1 system-sm-semibold"
           >
             {t(($) => $['workflowToolEmpty.goToStudio'], { ns: 'tools' })}
             <span className="flex size-5 items-center justify-center rounded-full bg-text-accent text-text-primary-on-surface">
-              <RiArrowRightLine className="size-4 rtl:rotate-180" />
+              <span aria-hidden="true" className="i-ri-arrow-right-line size-4 rtl:rotate-180" />
             </span>
-          </Link>
+          </TextLink>
         </div>
         <Link
           href={docLink('/use-dify/workspace/tools#workflow')}

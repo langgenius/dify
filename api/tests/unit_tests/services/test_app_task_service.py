@@ -49,6 +49,7 @@ from models.workflow import WorkflowType as ModelWorkflowType
 from models.workflow import WorkflowType as _legacy_workflow_task_recovery_WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.app_task_service import AppTaskControlService, AppTaskService, WorkflowStopOutcome
+from services.file_adapters import build_file_service
 
 """Injected workflow cancellation preserves both transport mechanisms."""
 
@@ -1153,6 +1154,7 @@ class TestPausedWorkflowStopCases:
                 user=EndUser(id="user-1"),
                 app_id=node_app,
                 triggered_from=origin,
+                files=build_file_service(session_factory=sqlite_session_factory),
             ).save(
                 WorkflowNodeExecution(
                     id=f"node-{node_app}",
@@ -1335,3 +1337,112 @@ class TestPausedWorkflowStopCases:
         assert run.stop_requested_at is None
         assert redis.reads == []
         assert redis.operations == []
+
+    @staticmethod
+    @pytest.mark.parametrize("status", [WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING])
+    @pytest.mark.parametrize("woke", [True, False])
+    def test_stop_workflow_schedules_external_agent_cancellation_eagerly(
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        status: WorkflowExecutionStatus,
+        woke: bool,
+    ) -> None:
+        task_id = "33333333-3333-3333-3333-333333333333"
+        run = WorkflowRun(
+            id="run-ext-1",
+            tenant_id="tenant-1",
+            app_id="app-1",
+            workflow_id="workflow-1",
+            task_id=task_id,
+            type=ModelWorkflowType.WORKFLOW,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=status,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by="user-1",
+            elapsed_time=0,
+            total_tokens=0,
+            total_steps=1,
+            exceptions_count=0,
+        )
+        run.created_at = datetime(2026, 10, 10)
+        sqlite_session.add(run)
+        if status == WorkflowExecutionStatus.PAUSED:
+            sqlite_session.add(
+                WorkflowPause(workflow_id=run.workflow_id, workflow_run_id=run.id, state_object_key="state")
+            )
+        sqlite_session.commit()
+        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
+        redis = _PausedWorkflowStopStopRedis()
+        monkeypatch.setattr(task_module, "redis_client", redis)
+        monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)
+        monkeypatch.setattr(AppTaskService, "_persist_stopped_history", lambda _: None)
+        monkeypatch.setattr(WorkflowAgentWorkspaceStore, "retire_workflow_run", staticmethod(lambda **_kwargs: []))
+        monkeypatch.setattr(
+            "tasks.collect_agent_resources_task.enqueue_agent_resource_collection", lambda **_kwargs: None
+        )
+        topic = Topic(Redis(), "external-cancel-test")
+        monkeypatch.setattr(topic, "publish", lambda _payload: None)
+        monkeypatch.setattr(task_module.MessageBasedAppGenerator, "get_response_topic", lambda *_: topic)
+
+        stop_calls: list[dict[str, str]] = []
+        enqueued: list[bool] = []
+
+        class _StubExternalRuntime:
+            def stop_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> bool:
+                stop_calls.append({"tenant_id": tenant_id, "app_id": app_id, "workflow_run_id": workflow_run_id})
+                return woke
+
+        class _StubExternalAgents:
+            runtime = _StubExternalRuntime()
+
+            def enqueue(self) -> None:
+                enqueued.append(True)
+
+        class _StubApplicationServices:
+            external_agents = _StubExternalAgents()
+
+        monkeypatch.setattr(
+            "extensions.ext_application_services.application_services", lambda: _StubApplicationServices()
+        )
+
+        assert AppTaskService.stop_workflow_task(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            task_id=task_id,
+            app_mode=AppMode.WORKFLOW,
+            owner=(CreatorUserRole.END_USER, "user-1"),
+        )
+        assert stop_calls == [{"tenant_id": "tenant-1", "app_id": "app-1", "workflow_run_id": "run-ext-1"}]
+        assert enqueued == ([True] if woke else [])
+
+    @staticmethod
+    @pytest.mark.parametrize("error", [RuntimeError("no flask context"), ValueError("queue broker unavailable")])
+    def test_cancel_stopped_external_agents_logs_unexpected_errors(
+        monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+    ) -> None:
+        class _FailingRuntime:
+            def stop_workflow_run(self, **_kwargs: object) -> bool:
+                raise error
+
+        class _FailingExternalAgents:
+            runtime = _FailingRuntime()
+
+            def enqueue(self) -> None:
+                pytest.fail("enqueue must not be called when stop_workflow_run fails")
+
+        class _FailingServices:
+            external_agents = _FailingExternalAgents()
+
+        monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: _FailingServices())
+
+        AppTaskService._cancel_stopped_external_agents(
+            tenant_id="tenant-1", app_id="app-1", workflow_run_id="run-ext-err"
+        )
+        if isinstance(error, RuntimeError):
+            assert "Failed to schedule external agent cancellation" not in caplog.text
+        else:
+            assert (
+                "Failed to schedule external agent cancellation for stopped workflow_run_id=run-ext-err" in caplog.text
+            )

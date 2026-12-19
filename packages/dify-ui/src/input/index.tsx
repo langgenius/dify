@@ -9,6 +9,14 @@ type InputProps = Omit<BaseInput.Props, 'size'>
 type InputChangeEventReason = BaseInput.ChangeEventReason
 type InputChangeEventDetails = BaseInput.ChangeEventDetails
 
+/**
+ * A standalone single-line text input that integrates with `Field`.
+ * Renders an `<input>` element.
+ *
+ * Use `InputGroup` with `InputGroupInput` when the field needs a prefix, suffix, or inline action.
+ *
+ * Upstream: [Base UI Input](https://base-ui.com/react/components/input)
+ */
 function Input({ className, ...props }: InputProps) {
   return (
     <BaseInput

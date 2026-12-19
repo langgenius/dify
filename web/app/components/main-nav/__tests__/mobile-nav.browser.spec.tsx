@@ -19,7 +19,12 @@ vi.unmock('react-i18next')
 
 // boundary: Next Link needs an app-router runtime; the anchor preserves native click semantics here.
 vi.mock('@/next/link', () => ({
-  default: ({ onClick, ...props }: ComponentProps<'a'>) =>
+  default: ({
+    onClick,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: ComponentProps<'a'> & { prefetch?: boolean | null; scroll?: boolean }) =>
     createElement('a', {
       ...props,
       onClick: (event) => {
@@ -71,6 +76,14 @@ it('closes after following a client-side link', async () => {
 
   await expect.element(screen.getByRole('dialog', { name: menuName })).not.toBeInTheDocument()
   await expect.element(trigger).toHaveFocus()
+})
+
+it('omits Visited apps from the open drawer when Web App Account sign-in is disabled', async () => {
+  const { drawer } = await openMenu()
+
+  await expect
+    .element(drawer.getByRole('navigation', { name: navigation['mainNav.visitedApps'] }))
+    .not.toBeInTheDocument()
 })
 
 it('keeps modified and non-navigation actions open until the real close control is used', async () => {

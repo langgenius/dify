@@ -5,10 +5,12 @@ import type { I18nKeysWithPrefix } from '@/types/i18n'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -120,13 +122,16 @@ export function AgentMonitoringTimeRangePicker({
       >
         <SelectTrigger
           aria-label={t(($) => $['agentDetail.monitoring.timeRangeLabel'])}
-          className="w-fit shrink-0 cursor-pointer gap-1.5 ps-3 pe-2"
+          className="w-fit shrink-0 gap-1.5"
         >
-          {selectedRange === 'custom'
-            ? t(($) => $['agentDetail.monitoring.timeRanges.custom'])
-            : selectedOption
-              ? t(($) => $[selectedOption.nameKey])
-              : value.name}
+          <SelectValue>
+            {selectedRange === 'custom'
+              ? t(($) => $['agentDetail.monitoring.timeRanges.custom'])
+              : selectedOption
+                ? t(($) => $[selectedOption.nameKey])
+                : value.name}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className="w-50">
           {timeRangeOptions.map((option) => (

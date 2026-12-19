@@ -45,26 +45,37 @@ describe('DeployedEnvironmentAccessPoints', () => {
     }
   })
 
-  it.each([false, true])(
-    'enforces management permission %s on deployed environment controls',
-    (canManageAccessPoint) => {
-      render(
-        <DeployedEnvironmentAccessPoints
-          appId="app-1"
-          environmentId="staging"
-          canManageAccessPoint={canManageAccessPoint}
-        />,
-      )
+  it('disables deployed environment controls without management permission', () => {
+    render(
+      <DeployedEnvironmentAccessPoints
+        appId="app-1"
+        environmentId="staging"
+        canManageAccessPoint={false}
+      />,
+    )
 
-      for (const control of screen.getAllByRole('switch')) {
-        expect(control).toBeChecked()
-        if (canManageAccessPoint) expect(control).not.toHaveAttribute('aria-disabled', 'true')
-        else expect(control).toHaveAttribute('aria-disabled', 'true')
-      }
-      expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
-      const settings = screen.getByRole('button', { name: 'navigation.settings.settings' })
-      if (canManageAccessPoint) expect(settings).toBeEnabled()
-      else expect(settings).toBeDisabled()
-    },
-  )
+    for (const control of screen.getAllByRole('switch')) {
+      expect(control).toBeChecked()
+      expect(control).toHaveAttribute('aria-disabled', 'true')
+    }
+    expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'navigation.settings.settings' })).toBeDisabled()
+  })
+
+  it('enables deployed environment controls with management permission', () => {
+    render(
+      <DeployedEnvironmentAccessPoints
+        appId="app-1"
+        environmentId="staging"
+        canManageAccessPoint
+      />,
+    )
+
+    for (const control of screen.getAllByRole('switch')) {
+      expect(control).toBeChecked()
+      expect(control).not.toHaveAttribute('aria-disabled', 'true')
+    }
+    expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'navigation.settings.settings' })).toBeEnabled()
+  })
 })

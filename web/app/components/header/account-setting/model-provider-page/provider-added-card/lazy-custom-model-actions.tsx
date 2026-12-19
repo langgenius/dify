@@ -3,10 +3,8 @@ import type { ModelProvider } from '../declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  AddCustomModel,
-  ManageCustomModelCredentials,
-} from '@/app/components/header/account-setting/model-provider-page/model-auth'
+import AddCustomModel from '@/app/components/header/account-setting/model-provider-page/model-auth/add-custom-model'
+import ManageCustomModelCredentials from '@/app/components/header/account-setting/model-provider-page/model-auth/manage-custom-model-credentials'
 import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import { modelCredentialDialog } from '../model-modal/handle'
@@ -75,7 +73,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       {hasCustomModels && (
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           loading={isLoadingProviderDetail}
           onClick={handleManageClick}
           className="me-0.5 text-text-tertiary"
@@ -85,7 +83,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       )}
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         loading={isLoadingProviderDetail}
         onClick={handleAddClick}
         className="text-text-tertiary"

@@ -6,7 +6,8 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { toast } from '@/app/notifications'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
@@ -14,12 +15,12 @@ import plugin from '@/i18n/locales/en-US/plugin.json'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { installFakeApi, route } from '@/test/fake-api'
+import { apiError, installFakeApi, route } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import HomeTrending from '../home-trending'
 
 // boundary: banner analytics stop at the telemetry adapter.
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -205,6 +206,7 @@ function getCarousel(screen: Awaited<ReturnType<typeof renderTrending>>) {
 }
 
 describe('Marketplace home trending carousel', () => {
+  let fakeApi: ReturnType<typeof installFakeApi>
   beforeEach(async () => {
     // Autoplay is the contract; reduced-motion cases switch back inside the test.
     await emulateReducedMotion(false)
@@ -215,29 +217,28 @@ describe('Marketplace home trending carousel', () => {
       keySeparator: false,
       resources: { 'en-US': { app, common, navigation, plugin } },
     })
-    onTestFinished(
-      installFakeApi({
-        console: {
-          workspaces: {
-            current: {
-              plugin: { list: { installations: { ids: { post: () => ({ plugins: [] }) } } } },
-            },
+    fakeApi = installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            plugin: { list: { installations: { ids: { post: () => ({ plugins: [] }) } } } },
           },
         },
-        routes: [
-          route('GET', 'marketplace', '/plugins/:org/:name', ({ params }) => ({
-            data: {
-              version: { version: '1.0.0' },
-              plugin: {
-                category: 'tool',
-                latest_package_identifier: `${params.org}/${params.name}:1.0.0`,
-                latest_version: '1.0.0',
-              },
+      },
+      routes: [
+        route('GET', 'marketplace', '/plugins/:org/:name', ({ params }) => ({
+          data: {
+            version: { version: '1.0.0' },
+            plugin: {
+              category: 'tool',
+              latest_package_identifier: `${params.org}/${params.name}:1.0.0`,
+              latest_version: '1.0.0',
             },
-          })),
-        ],
-      }),
-    )
+          },
+        })),
+      ],
+    })
+    onTestFinished(fakeApi)
     document.documentElement.dataset.isMarketplace = ''
     window.__marketplaceTracking__ = {
       track: vi.fn(),
@@ -369,35 +370,57 @@ describe('Marketplace home trending carousel', () => {
     await expect.element(screen.getByRole('button', { name: 'Support Bot' })).toHaveFocus()
   })
 
-  it.each([
-    ['standalone', true, 'CLOUD'],
-    ['community console', false, 'COMMUNITY'],
-  ] as const)(
-    'keeps %s recommendations on the public navigation contract',
-    async (_, standalone, edition) => {
-      const screen = await renderTrending({
-        banners: [mixedRecommendations],
-        edition,
-        isMarketplacePlatform: standalone,
-      })
-      const plugin = screen.getByRole('link', { name: 'Dropbox' })
-      const template = screen.getByRole('link', { name: 'Support Bot' })
+  it('reports a failed version lookup when a plugin card opens its detail', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    fakeApi.use({
+      routes: [
+        route('GET', 'marketplace', '/plugins/:org/:name', () => {
+          throw apiError({ status: 503, message: 'Marketplace unavailable' })
+        }),
+      ],
+    })
+    const screen = await renderTrending({
+      banners: [mixedRecommendations],
+      isMarketplacePlatform: false,
+    })
 
-      if (standalone) {
-        await expect.element(plugin).toHaveAttribute('href', '/plugin/langgenius/dropbox')
-        await expect.element(template).toHaveAttribute('href', '/template/aisa-team/tpl-1')
-      } else {
-        expect(new URL(plugin.element().getAttribute('href')!, window.location.origin).origin).toBe(
-          'https://marketplace.dify.ai',
-        )
-        expect(
-          new URL(template.element().getAttribute('href')!, window.location.origin).origin,
-        ).toBe('https://marketplace.dify.ai')
-        await expect.element(plugin).toHaveAttribute('target', '_blank')
-        await expect.element(template).toHaveAttribute('target', '_blank')
-      }
-    },
-  )
+    await screen.getByRole('button', { name: 'Dropbox' }).click()
+
+    await expect.element(screen.getByRole('dialog', { name: /Dropbox/ })).toBeVisible()
+    await expect.poll(() => errorToast.mock.calls).toEqual([['Marketplace unavailable']])
+  })
+
+  it('keeps standalone recommendations on the public navigation contract', async () => {
+    const screen = await renderTrending({
+      banners: [mixedRecommendations],
+      edition: 'CLOUD',
+      isMarketplacePlatform: true,
+    })
+    await expect
+      .element(screen.getByRole('link', { name: 'Dropbox' }))
+      .toHaveAttribute('href', '/plugin/langgenius/dropbox')
+    await expect
+      .element(screen.getByRole('link', { name: 'Support Bot' }))
+      .toHaveAttribute('href', '/template/aisa-team/tpl-1')
+  })
+
+  it('keeps community console recommendations on the public navigation contract', async () => {
+    const screen = await renderTrending({
+      banners: [mixedRecommendations],
+      edition: 'COMMUNITY',
+      isMarketplacePlatform: false,
+    })
+    const plugin = screen.getByRole('link', { name: 'Dropbox' })
+    const template = screen.getByRole('link', { name: 'Support Bot' })
+    expect(new URL(plugin.element().getAttribute('href')!, window.location.origin).origin).toBe(
+      'https://marketplace.dify.ai',
+    )
+    expect(new URL(template.element().getAttribute('href')!, window.location.origin).origin).toBe(
+      'https://marketplace.dify.ai',
+    )
+    await expect.element(plugin).toHaveAttribute('target', '_blank')
+    await expect.element(template).toHaveAttribute('target', '_blank')
+  })
 
   it('clamps a selected slide after a delivered banner refresh without leaving blank space', async () => {
     const screen = await renderTrending()

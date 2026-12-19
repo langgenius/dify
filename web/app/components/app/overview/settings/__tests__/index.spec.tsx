@@ -24,7 +24,8 @@ vi.mock('react-i18next', async () => {
     ...actual,
     useTranslation: () => ({
       t: withSelectorKey((key: string, options?: Record<string, unknown>) => {
-        const prefix = options?.ns ? `${options.ns}.` : ''
+        const ns = typeof options?.ns === 'string' ? options.ns : ''
+        const prefix = ns ? `${ns}.` : ''
         if (options?.returnObjects)
           return [`${prefix}${key}-feature-1`, `${prefix}${key}-feature-2`]
         return `${prefix}${key}`
@@ -375,7 +376,7 @@ describe('SettingsDialog', () => {
     const currentLanguage = language.textContent
     await user.click(language)
     await user.click(screen.getByRole('option', { name: '简体中文' }))
-    expect(language).toHaveTextContent(currentLanguage!)
+    expect(language).toHaveTextContent(currentLanguage)
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
     await user.keyboard('{Escape}')

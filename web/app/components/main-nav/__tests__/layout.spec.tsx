@@ -3,8 +3,8 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
 import { renderToString } from 'react-dom/server'
-import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
-import DatasetDocumentCreateDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create/page'
+import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(console)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
+import DatasetDocumentCreateDetailSidebarSlot from '@/app/(console)/@detailSidebar/datasets/[datasetId]/documents/create/page'
 import {
   detailSidebarModeAtom,
   setDetailSidebarModeAtom,
@@ -12,7 +12,7 @@ import {
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { usePathname } from '@/next/navigation'
 import { render } from '@/test/console/render'
-import MainNavLayout from '../layout'
+import MainNavLayout from '../main-nav-layout'
 
 function DetailSidebarModeProbe() {
   const mode = useAtomValue(detailSidebarModeAtom)
@@ -147,7 +147,7 @@ describe('MainNavLayout', () => {
     )
   })
 
-  it('lets the first keyboard action skip navigation and focus the single main landmark', async () => {
+  it('renders a single main landmark paired with the skip link target without capturing pointer focus', () => {
     render(
       <MainNavLayout initialDetailSidebarMode="expand">
         <div>content</div>
@@ -155,19 +155,20 @@ describe('MainNavLayout', () => {
     )
 
     const main = screen.getByRole('main')
+    const skipLink = screen.getByRole('link', { name: /navigation\.skipToMain/ })
 
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(main).toHaveAttribute('id', 'main-content')
-    expect(main).toHaveAttribute('tabIndex', '-1')
-    const user = userEvent.setup()
-    await user.tab()
-    expect(screen.getByRole('link', { name: /navigation\.skipToMain/ })).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(main).toHaveFocus()
+    expect(main).not.toHaveAttribute('tabIndex')
+    expect(skipLink).toHaveAttribute('href', '#main-content')
     expect(main).toHaveTextContent('content')
   })
 
-  it.each(['/datasets/dataset-1/documents', '/datasets/dataset-1/documents/document-1/settings'])(
+  it.each([
+    '/datasets/dataset-1/documents',
+    '/datasets/dataset-1/documents/document-1/settings',
+    '/external-agent/contract-review/overview',
+  ])(
     'renders the detail sidebar slot outside the single skip navigation target on route %s',
     (pathname) => {
       ;(usePathname as Mock).mockReturnValue(pathname)
@@ -297,6 +298,16 @@ describe('MainNavLayout', () => {
   it.each([
     { pathname: '/agents/agent-1/configure', datasetOperator: true, agentV2Enabled: true },
     { pathname: '/agents/agent-1/configure', datasetOperator: false, agentV2Enabled: false },
+    {
+      pathname: '/external-agent/contract-review/overview',
+      datasetOperator: true,
+      agentV2Enabled: true,
+    },
+    {
+      pathname: '/external-agent/contract-review/overview',
+      datasetOperator: false,
+      agentV2Enabled: false,
+    },
     {
       pathname: '/deployments/app-instance-1/overview',
       datasetOperator: false,

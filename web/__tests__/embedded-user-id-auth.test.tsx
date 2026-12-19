@@ -1,9 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
-import CheckCode from '@/app/(shareLayout)/webapp-signin/check-code/page'
-import MailAndCodeAuth from '@/app/(shareLayout)/webapp-signin/components/mail-and-code-auth'
-import MailAndPasswordAuth from '@/app/(shareLayout)/webapp-signin/components/mail-and-password-auth'
+import MailAndCodeAuth from '@/app/(webapp)/webapp-signin/_components/mail-and-code-auth'
+import MailAndPasswordAuth from '@/app/(webapp)/webapp-signin/_components/mail-and-password-auth'
+import CheckCode from '@/app/(webapp)/webapp-signin/check-code/page'
 import { useWebAppStore } from '@/context/web-app-context'
 
 const replaceMock = vi.fn()
@@ -23,11 +22,18 @@ const webAppLoginMock = vi.fn()
 const webAppEmailLoginWithCodeMock = vi.fn()
 const sendWebAppEMailLoginCodeMock = vi.fn()
 
-vi.mock('@/service/common', () => ({
-  webAppLogin: (...args: unknown[]) => webAppLoginMock(...args),
-  webAppEmailLoginWithCode: (...args: unknown[]) => webAppEmailLoginWithCodeMock(...args),
-  sendWebAppEMailLoginCode: (...args: unknown[]) => sendWebAppEMailLoginCodeMock(...args),
-  webAppLogout: vi.fn(),
+vi.mock('@/service/webapp', () => ({
+  webAppClient: {
+    login: {
+      post: (...args: unknown[]) => webAppLoginMock(...args),
+    },
+    emailCodeLogin: {
+      post: (...args: unknown[]) => sendWebAppEMailLoginCodeMock(...args),
+      validity: {
+        post: (...args: unknown[]) => webAppEmailLoginWithCodeMock(...args),
+      },
+    },
+  },
 }))
 
 const fetchAccessTokenMock = vi.fn()
@@ -79,6 +85,7 @@ describe('embedded user id propagation in authentication flows', () => {
     expect(setWebAppPassportMock).toHaveBeenCalledWith(
       { kind: 'default', code: 'test-app' },
       'passport-token',
+      'authenticated',
     )
     expect(replaceMock).toHaveBeenCalledWith('/chatbot/test-app')
   })
@@ -151,6 +158,7 @@ describe('embedded user id propagation in authentication flows', () => {
     expect(setWebAppPassportMock).toHaveBeenCalledWith(
       { kind: 'default', code: 'test-app' },
       'passport-token',
+      'authenticated',
     )
     expect(replaceMock).toHaveBeenCalledWith('/chatbot/test-app')
   })
