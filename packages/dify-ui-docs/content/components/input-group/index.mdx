@@ -23,7 +23,7 @@ import { InputGroupValidationDemo } from './demos/validation'
 - Field state reaches `InputGroupInput`, and the group derives its invalid, disabled, read-only and focus visuals from that direct input. Do not repeat those states on addons or restyle them on the group.
 - Treat addon text and icons as supporting content, and mark decorative icons `aria-hidden`. Put interactive content in a `Button`, `IconButton` or link instead of adding click or keyboard handlers to the addon. Those controls keep their own focus and events.
 - Pressing a non-interactive part of the group focuses the input. Pressing an interactive addon targets that control and leaves focus alone, and portalled addon content does not refocus the input. Call `preventDefault()` in the group's `onMouseDown` to opt out.
-- Set `size` on `InputGroup` (`sm`, `md` or `lg`; `md` by default). The input and addons inherit it: the group owns the padding and the gap between them, and addon text and icons follow the size, so do not pad or resize them at the call site.
+- Set `size` on `InputGroup` (`sm`, `md`, or `lg`; `md` by default). `InputGroupInput` and `InputGroupAddon` inherit it from the group, including the addon spacing, text size and icon size.
 
 ## Anatomy
 
@@ -52,7 +52,7 @@ The search icon is decorative and renders visually first through the default `in
 
 ### Sizes
 
-Each size matches the standalone `Input` of the same size. In `sm`, addon icons shrink to 14px.
+Each size matches the standalone `Input` of the same size. Addon icons shrink in `sm`.
 
 <Demo preview={<InputGroupSizesDemo />}>
   <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
