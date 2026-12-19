@@ -7,7 +7,6 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
-from typing import cast
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -721,7 +720,7 @@ class TestWorkflowAppGeneratorCases:
         monkeypatch.setattr(_workflow_app_generator.db, "session", db_session)
 
         worker_kwargs: dict[str, object] = {}
-        layer = cast(Layer, MagicMock(spec=Layer))
+        layer = Layer()
 
         class DummyThread:
             def __init__(self, *, target: Callable[..., None], kwargs: dict[str, object]) -> None:
