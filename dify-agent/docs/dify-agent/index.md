@@ -48,7 +48,18 @@ restore lost files or change how an existing Binding is acquired.
 
 Model, output type, current user content and initial history use explicit runner
 assembly and native Agent arguments. Knowledge eager results stay in the user
-role through a native model-request hook. Tool dispatch, instructions and
+role through a native model-request hook.
+
+Set `signal_repeated_results` to `true` on the knowledge layer to append a repeat
+hint such as “1 of 5 new” for overlapping generated-query results within one run (default `false`). Comparison
+uses the displayed snippet and source labels, ignoring query, order and score.
+When an attachment has a nonblank file ID, its signed source_url is ignored.
+Other changes to returned file descriptors count as fresh evidence. This
+does not attach files to the model request. Eager results are excluded. Fully
+rendered observations seed the next comparison; clipped observations do not.
+Hints are omitted when they would displace results. No lookup is skipped.
+
+Tool dispatch, instructions and
 capability hooks use native Pydantic AI interfaces.
 
 `read_media` attaches image, audio, video or document content only when the model
