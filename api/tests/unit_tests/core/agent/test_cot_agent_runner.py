@@ -409,7 +409,7 @@ class TestRun:
             return [action] if call_index == 1 else []
 
         handle_output.side_effect = _handle_side_effect
-        runner.model_instance.invoke_llm = MagicMock(return_value=[])  # pyrefly: ignore[method-assign] - test double.
+        mocker.patch.object(runner.model_instance, "invoke_llm", return_value=[])
         mocker.patch(
             "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
