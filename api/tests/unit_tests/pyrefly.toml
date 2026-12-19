@@ -44,7 +44,6 @@ project-excludes = [
   "core/rag/extractor/test_helpers.py",
   "core/rag/rerank/test_rerank_model.py",
 
-  "core/repositories/test_celery_workflow_node_execution_repository.py",
   "core/repositories/test_human_input_repository.py",
   "core/tools/test_tool_manager.py",
   "services/workflow_generation/test_runner.py",
