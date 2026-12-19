@@ -571,31 +571,20 @@ def test_workflow_generate_accepts_auto_mode(app: Flask, monkeypatch: pytest.Mon
 # ─ /workflow-generate/suggestions ─────────────────────────────────────────────
 
 
-def test_generate_instruction_suggestions_parses_and_cleans(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    """Task 1c (i): a mocked default model returning a JSON array is parsed + cleaned."""
+def test_generate_instruction_suggestions_parses_and_cleans(sqlite_session: Session) -> None:
+    """Task 1c (i): an injected model returning a JSON array is parsed + cleaned."""
     from core.llm_generator import llm_generator as llm_gen_module
 
     instance = MagicMock()
     instance.invoke_llm.return_value.message.get_text_content.return_value = '["Summarize a URL", "Translate text"]'
-    mock_manager = MagicMock()
-    mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
-    monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(
-        llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant, **_kwargs: "")
-    )
-
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode="workflow", count=4
+        tenant_id="t1", session=sqlite_session, mode="workflow", count=4, model_instance=instance
     )
 
     assert result == ["Summarize a URL", "Translate text"]
 
 
-def test_generate_instruction_suggestions_dedupes_and_caps(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_generate_instruction_suggestions_dedupes_and_caps(sqlite_session: Session) -> None:
     """Whitespace / surrounding quotes are stripped, case-insensitive dupes dropped, capped to count."""
     from core.llm_generator import llm_generator as llm_gen_module
 
@@ -603,15 +592,8 @@ def test_generate_instruction_suggestions_dedupes_and_caps(
     instance.invoke_llm.return_value.message.get_text_content.return_value = (
         '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]'
     )
-    mock_manager = MagicMock()
-    mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
-    monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(
-        llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant, **_kwargs: "")
-    )
-
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode="advanced-chat", count=3
+        tenant_id="t1", session=sqlite_session, mode="advanced-chat", count=3, model_instance=instance
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]

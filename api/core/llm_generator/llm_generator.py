@@ -299,22 +299,26 @@ class LLMGenerator:
         mode: Literal["workflow", "advanced-chat"],
         language: str | None = None,
         count: int = 4,
+        model_instance: ModelInstance | None = None,
     ) -> list[str]:
         """Propose short, buildable example instructions for the workflow generator.
 
         Runs BEFORE the user picks a model, so it uses the tenant's DEFAULT LLM
-        only. Suggestions are a soft enhancement, never a blocker: every failure
-        path (no default model, KB / tool lookup error, LLM error, unparseable
-        output) is swallowed and surfaced as an empty list — a valid result the
-        caller renders as "no suggestions". This method NEVER raises.
+        only. `session` must be scoped to `tenant_id`; a supplied model instance
+        must already be resolved for that tenant. When omitted, the tenant's default
+        model is resolved here. Suggestions are a soft enhancement, never a blocker:
+        every failure path (no default model, KB / tool lookup error, LLM error,
+        unparseable output) is swallowed and surfaced as an empty list. The method
+        never raises and returns parsed suggestions or an empty list on failure.
         """
         count = max(_SUGGESTION_MIN_COUNT, min(count, _SUGGESTION_MAX_COUNT))
 
         try:
-            model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
-                tenant_id=tenant_id,
-                model_type=ModelType.LLM,
-            )
+            if model_instance is None:
+                model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
+                    tenant_id=tenant_id,
+                    model_type=ModelType.LLM,
+                )
         except Exception:
             logger.info("Workflow instruction suggestions: no default model for tenant %s", tenant_id)
             return []
