@@ -30,7 +30,6 @@ const InputCombined = ({
   onChange,
   readOnly,
 }: Props) => {
-  const className = cn('h-6 grow p-0.5 text-xs')
   if (type === DataType.time) {
     return (
       <Datepicker
@@ -53,7 +52,7 @@ const InputCombined = ({
           onValueChange={(value) => onChange(value ?? 0)}
         >
           <NumberFieldGroup>
-            <NumberFieldInput aria-label={label} className={cn(className, 'rounded-s-md')} />
+            <NumberFieldInput aria-label={label} className="h-6 grow rounded-s-md p-0.5 text-xs" />
             <NumberFieldControls className="overflow-hidden">
               <NumberFieldIncrement className="py-0" />
               <NumberFieldDecrement className="py-0" />
@@ -65,8 +64,9 @@ const InputCombined = ({
   }
   return (
     <Input
+      size="sm"
       aria-label={label}
-      className={cn(configClassName, className, 'rounded-md')}
+      className={cn('grow', configClassName)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       readOnly={readOnly}

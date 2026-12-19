@@ -380,7 +380,8 @@ function WorkflowToolDrawerContent({
                   <IconPickerIcon size="large" />
                 </IconPickerTrigger>
                 <Input
-                  className="h-10 min-w-0 flex-1"
+                  size="lg"
+                  className="min-w-0 flex-1"
                   placeholder={t(($) => $['createTool.toolNamePlaceHolder'], { ns: 'tools' })}
                   value={label}
                   onValueChange={(value) => setLabel(value)}
@@ -406,7 +407,7 @@ function WorkflowToolDrawerContent({
               </Infotip>
             </div>
             <Input
-              className="h-10"
+              size="lg"
               placeholder={t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
               value={name}
               onValueChange={(value) => setName(value)}
@@ -576,7 +577,7 @@ function WorkflowToolDrawerContent({
               {t(($) => $['createTool.privacyPolicy'], { ns: 'tools' })}
             </FieldLabel>
             <Input
-              className="h-10"
+              size="lg"
               value={privacyPolicy}
               onValueChange={(value) => setPrivacyPolicy(value)}
               placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], { ns: 'tools' })}

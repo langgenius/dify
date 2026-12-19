@@ -542,14 +542,14 @@ const VarReferenceVars = ({
               onValueChange={setInternalSearchValue}
               onKeyDown={handleKeyDown}
             />
-            <InputGroupAddon className="ps-2 pe-0.5">
+            <InputGroupAddon>
               <span
                 aria-hidden="true"
                 className="i-ri-search-line size-4 text-components-input-text-placeholder"
               />
             </InputGroupAddon>
             {!!searchValue && (
-              <InputGroupAddon align="inline-end" className="ps-0.5 pe-2">
+              <InputGroupAddon align="inline-end">
                 <IconButton
                   size="xs"
                   aria-label={t(($) => $['operation.clear'], { ns: 'common' })}

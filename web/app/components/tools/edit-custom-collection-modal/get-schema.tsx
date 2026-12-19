@@ -71,7 +71,7 @@ const GetSchema = ({ onChange }: Props) => {
                 value={importUrl}
                 onValueChange={(value) => setImportUrl(value)}
               />
-              <InputGroupAddon align="inline-end" className="pe-1">
+              <InputGroupAddon align="inline-end">
                 <Button
                   type="submit"
                   size="sm"

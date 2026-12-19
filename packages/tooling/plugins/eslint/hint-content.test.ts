@@ -450,12 +450,45 @@ it('allows focus placement, state visibility and decoration without adding an in
       <DialogTrigger className="rounded-sm focus-visible:-outline-offset-2" />
       <Toggle className="rounded-lg outline-offset-2" />
       <Input className="-outline-offset-2" />
-      <InputGroup className="max-w-80" ><InputGroupInput className="px-0" /></InputGroup>
+      <InputGroup className="max-w-80" ><InputGroupInput className="min-w-24" /></InputGroup>
       <TooltipTrigger className="focus-visible:outline-2" />
       <button className="focus-visible:outline-2" />
     </>
   `)
   expect(diagnostics).toEqual([])
+})
+
+it('keeps height, padding, radius and type scale on the Input family size prop', () => {
+  const diagnostics = lintFixture(`
+    import { Input } from '@langgenius/dify-ui/input'
+    import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+    import { PasswordFieldGroup, PasswordFieldInput, PasswordFieldToggle } from '@langgenius/dify-ui/password-field'
+    const examples = <>
+      <Input className="h-9 w-full min-w-24 grow" />
+      <Input className="sm:size-9 body-md-regular max-h-6" />
+      <PasswordFieldToggle aria-label="Show" className="end-3 size-6 mt-1" />
+      <InputGroup className="min-w-0 rounded-[10px]"><InputGroupInput className="system-md-regular" /></InputGroup>
+      <InputGroupAddon className="ps-2 pe-1 text-text-tertiary *:size-5" />
+      <PasswordFieldGroup className="mt-1 py-2" />
+      <PasswordFieldInput className="pe-4" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'h-9',
+    'sm:size-9',
+    'body-md-regular',
+    'max-h-6',
+    'end-3',
+    'size-6',
+    'rounded-[10px]',
+    'system-md-regular',
+    'ps-2',
+    'pe-1',
+    '*:size-5',
+    'py-2',
+    'pe-4',
+  ])
 })
 
 it('rejects nested focus variants while keeping relative feature imports outside the web contract', () => {

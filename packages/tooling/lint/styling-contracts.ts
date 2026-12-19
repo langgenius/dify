@@ -160,6 +160,29 @@ const boxModelAndDistortionOverrides = [
 
 const fixedPrimitiveOverrides = [...fixedSizeOverrides, ...boxModelAndDistortionOverrides]
 
+const textFieldSpacingAndTypeOverrides = [
+  'p',
+  'px',
+  'py',
+  'ps',
+  'pe',
+  'pt',
+  'pb',
+  'pl',
+  'pr',
+  'rounded*',
+  'font-size',
+  'leading',
+  'system-*',
+  'body-*',
+  'code-*',
+  'title-*',
+  '[padding*]',
+  '[font-size*]',
+  '[line-height*]',
+  '[border-radius*]',
+]
+
 const textLayoutOverrides = [
   'whitespace',
   'break',
@@ -362,8 +385,55 @@ export const stylingContractRules = {
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width, color and primary-button inner separator. Callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping; a different focus owner or a box-shadow animation requires a documented local exception.',
         },
         {
+          pattern: '^(Input|InputGroup|InputGroupInput|PasswordFieldGroup|PasswordFieldInput)$',
+          allow: ['*'],
+          deny: [
+            ...focusIndicatorOverrides,
+            'h',
+            'min-h',
+            'max-h',
+            'size',
+            '[height*]',
+            '[min-height*]',
+            '[max-height*]',
+            ...textFieldSpacingAndTypeOverrides,
+          ],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. Use the size prop on Input, InputGroup or PasswordFieldGroup for height, padding, radius and type scale; the visible field owns focus and an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A bare table cell editor uses a native <input> instead.',
+        },
+        {
+          pattern: '^PasswordFieldToggle$',
+          allow: ['*'],
+          deny: [
+            ...focusIndicatorOverrides,
+            'size',
+            'h',
+            'w',
+            'inset',
+            'inset-x',
+            'inset-y',
+            'start',
+            'end',
+            'top',
+            'bottom',
+            '[width*]',
+            '[height*]',
+            '[inset*]',
+            '[top*]',
+          ],
+          message:
+            '"{{className}}" is outside the PasswordFieldToggle styling contract. The toggle takes its size and position from the PasswordFieldGroup size prop.',
+        },
+        {
+          pattern: '^InputGroupAddon$',
+          allow: ['*'],
+          deny: [...textFieldSpacingAndTypeOverrides, '*:size-*'],
+          message:
+            '"{{className}}" is outside the InputGroupAddon styling contract. The group spaces its addons and sets their type scale and icon size from its size prop.',
+        },
+        {
           pattern:
-            '^(Input|Textarea|InputGroup|InputGroupInput|NumberFieldGroup|NumberFieldInput|ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
+            '^(Textarea|NumberFieldGroup|NumberFieldInput|ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
