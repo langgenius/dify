@@ -914,17 +914,30 @@ class TestWorkflowAppGeneratorCases:
             sqlite_session_factory, app, end_user
         )
 
-        kwargs = {
-            "app_model": app,
-            "workflow": workflow,
-            "user": end_user,
-            "application_generate_entity": application_generate_entity,
-            "graph_runtime_state": runtime_state,
-            "workflow_execution_repository": workflow_execution_repository,
-            "workflow_node_execution_repository": workflow_node_execution_repository,
-            "pause_state_config": pause_config,
-        }
-        result = generator.resume(**kwargs) if resuming else generator._generate(**kwargs, invoke_from=invoke_from)  # pyrefly: ignore[bad-argument-type] - optional runtime state.
+        if resuming:
+            assert runtime_state is not None
+            result = generator.resume(
+                app_model=app,
+                workflow=workflow,
+                user=end_user,
+                application_generate_entity=application_generate_entity,
+                graph_runtime_state=runtime_state,
+                workflow_execution_repository=workflow_execution_repository,
+                workflow_node_execution_repository=workflow_node_execution_repository,
+                pause_state_config=pause_config,
+            )
+        else:
+            result = generator._generate(
+                app_model=app,
+                workflow=workflow,
+                user=end_user,
+                application_generate_entity=application_generate_entity,
+                invoke_from=invoke_from,
+                graph_runtime_state=runtime_state,
+                workflow_execution_repository=workflow_execution_repository,
+                workflow_node_execution_repository=workflow_node_execution_repository,
+                pause_state_config=pause_config,
+            )
 
         assert result == "raw-response"
         assert worker_lifecycle["joined"] is True
