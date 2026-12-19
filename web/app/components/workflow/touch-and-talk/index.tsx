@@ -95,7 +95,7 @@ function VoiceTask({
   const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
   const [error, setError] = useState('')
   const [applyError, setApplyError] = useState('')
-  const [hasApplied, setHasApplied] = useState(false)
+  const processing = phase === 'planning' || phase === 'converting'
   const [marker, setMarker] = useState<XYPosition>()
   const sessionRef = useRef<AbortController | null>(null)
   const recorderRef = useRef<VoiceRecorder | null>(null)
@@ -136,7 +136,6 @@ function VoiceTask({
     sessionRef.current = request
     setError('')
     setApplyError('')
-    setHasApplied(false)
     setPhase('planning')
     const initial = getViewport()
     let focused: XYPosition | undefined
@@ -210,7 +209,6 @@ function VoiceTask({
               if (next) {
                 applied += pending.length
                 baseline = next
-                setHasApplied(true)
                 follow(editFocus(next.nodes, pending, aliases))
               }
             } catch (cause) {
@@ -254,7 +252,6 @@ function VoiceTask({
       if (!request.signal.aborted) {
         request.signal.removeEventListener('abort', restore)
         restore()
-        setHasApplied(false)
         setPhase('review')
       }
     }
@@ -417,20 +414,23 @@ function VoiceTask({
           setPhase('review')
         }}
       />
-      {marker && phase !== 'review' && !dictating && !hasApplied && (
-        <Signal phase={phase} recorderRef={recorderRef} />
+      {marker && phase !== 'review' && !dictating && (
+        <Signal phase={phase} recorderRef={recorderRef} onCancel={cancelTask} />
       )}
-      {!composing && (
+      {processing && (
+        <span className="sr-only" role="status">
+          {phase === 'planning'
+            ? t(($) => $.loading, { ns: 'common' })
+            : t(($) => $['voiceInput.converting'], { ns: 'common' })}
+        </span>
+      )}
+      {!composing && !processing && (
         <div
           className={`absolute ${marker && marker.y < 144 ? 'bottom-16' : 'top-16'} left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-divider-subtle bg-components-panel-bg py-1.5 ps-4 pe-2 text-text-primary shadow-lg`}
         >
           <div className="flex items-center gap-2 system-sm-medium" role="status">
             <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
-            {phase === 'ready'
-              ? instruction
-              : phase === 'planning'
-                ? t(($) => $.loading, { ns: 'common' })
-                : t(($) => $[`voiceInput.${phase}`], { ns: 'common' })}
+            {phase === 'ready' ? instruction : t(($) => $[`voiceInput.${phase}`], { ns: 'common' })}
           </div>
           <Button type="button" size="sm" onClick={cancelTask}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}

@@ -104,9 +104,22 @@
 
 .spinner {
   position: absolute;
+  pointer-events: auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
   animation: appear 180ms 90ms both;
+}
+
+.cancel,
+.spinner:is(:hover, :focus-visible) .sparkle {
+  display: none;
+}
+
+.spinner:is(:hover, :focus-visible) .cancel {
+  display: block;
 }
 
 .spinner::after {

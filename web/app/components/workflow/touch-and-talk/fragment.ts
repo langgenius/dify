@@ -354,7 +354,7 @@ function llmData(op: FragmentOperation, response: FragmentResult, values: Map<st
   }
 }
 
-export function creationType(kind: string, nodeType?: string) {
+function creationType(kind: string, nodeType?: string) {
   switch (kind) {
     case 'node':
       return Object.values(BlockEnum).find((type) => type === nodeType)
@@ -454,7 +454,7 @@ function resolveConfig(value: unknown, ids: Map<string, string>, chat: boolean, 
   return value
 }
 
-export function childPosition(
+function childPosition(
   op: FragmentOperation,
   origin: XYPosition,
   parent: Node | undefined,
@@ -480,7 +480,7 @@ export function childPosition(
   return { x: 120 + index * NODE_WIDTH_X_OFFSET, y: 68 }
 }
 
-export function containerWidth(id: string, ops: FragmentOperation[]) {
+function containerWidth(id: string, ops: FragmentOperation[]) {
   let count = 0
   let width = 420
   for (const child of ops) {

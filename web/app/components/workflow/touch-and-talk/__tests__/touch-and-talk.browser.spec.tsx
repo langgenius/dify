@@ -394,6 +394,7 @@ it('moves the node automatically at the zoom-adjusted point after dictation', as
   expect(screen.store.temporal.getState().pastStates).toHaveLength(1)
 })
 
+// spec: workflow-touch-and-talk/follow-speech-and-processing-at-the-touch-point
 // spec: workflow-touch-and-talk/follow-new-nodes-and-connections
 // spec: workflow-touch-and-talk/stream-edits-before-completion
 it.each(['cancel', 'disconnect', 'complete'])(
@@ -467,6 +468,10 @@ it.each(['cancel', 'disconnect', 'complete'])(
     const first = flow!.getNodes()[0]!.id
     // Center the node, then the gap between its output and the next node's input.
     await expect.poll(() => flow?.getViewport()).toEqual({ x: 30, y: -153, zoom: 2 })
+    const cancel = screen.getByRole('button', { name: 'common.operation.cancel' })
+    const circle = cancel.element()
+    expect(circle.closest('[data-loading="true"]')).toBeTruthy()
+    expect(circle.getBoundingClientRect().width).toBe(48)
     nextOperation.resolve()
     await expect.poll(titles).toEqual(['First', 'Second'])
     const second = flow!.getNodes()[1]!
@@ -476,9 +481,11 @@ it.each(['cancel', 'disconnect', 'complete'])(
     const midpoint = (source.position.x + (source.width || 240) + second.position.x) / 2
     const edgeViewport = { x: 350 - midpoint * 2, y: -153, zoom: 2 }
     await expect.poll(() => flow?.getViewport()).toEqual(edgeViewport)
-    if (reason === 'cancel') {
-      await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
-    }
+    expect(cancel.element()).toBe(circle)
+    await cancel.hover()
+    expect(getComputedStyle(circle.querySelector('.i-ri-close-line')!).display).not.toBe('none')
+    expect(getComputedStyle(circle.querySelector('.i-ri-sparkling-2-fill')!).display).toBe('none')
+    if (reason === 'cancel') await cancel.click()
     pending.resolve()
     await expect
       .poll(() => flow?.getViewport())

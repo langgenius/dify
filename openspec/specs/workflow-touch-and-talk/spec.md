@@ -43,6 +43,7 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 
 - **WHEN** the author enters voice mode, holds on the canvas and releases after speaking
 - **THEN** a microphone cursor gives way to a live spectrum that contracts to a circular loading indicator with a dotted ripple until processing finishes
+- **AND** the indicator stays at the touch point while edits and layout changes stream in; hovering or focusing the circle reveals its cancel action, which stops further edits
 
 #### Scenario: Bind the current chat message
 

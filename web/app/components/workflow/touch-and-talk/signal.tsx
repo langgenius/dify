@@ -1,15 +1,19 @@
 import type { RefObject } from 'react'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import styles from './signal.module.css'
 
 type SignalProps = {
   inline?: boolean
+  onCancel?: () => void
   recorderRef: RefObject<VoiceRecorder | null>
   phase: 'ready' | 'starting' | 'speaking' | 'converting' | 'planning'
 }
 
-export default function Signal({ inline, phase, recorderRef }: SignalProps) {
+export default function Signal({ inline, phase, recorderRef, onCancel }: SignalProps) {
+  const { t } = useTranslation(['common'])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const loading = phase === 'converting' || phase === 'planning'
   useEffect(() => {
@@ -52,17 +56,27 @@ export default function Signal({ inline, phase, recorderRef }: SignalProps) {
   }, [phase, recorderRef])
 
   return (
-    <div aria-hidden="true" className={styles.signal} data-loading={loading} data-inline={inline}>
+    <div className={styles.signal} data-loading={loading} data-inline={inline}>
       {loading && <div className={styles.ripple} />}
       <div className={styles.capsule}>
-        <div className={styles.spectrum}>
+        <div aria-hidden="true" className={styles.spectrum}>
           <span className="i-ri-mic-fill size-5" />
           <canvas ref={canvasRef} width={326} height={64} className="h-8 w-40" />
         </div>
         {loading && (
-          <span className={styles.spinner}>
-            <span className="i-ri-sparkling-2-fill size-5" />
-          </span>
+          <IconButton
+            type="button"
+            variant="ghost-accent"
+            size="xl"
+            aria-label={t(($) => $['operation.cancel'])}
+            className={styles.spinner}
+            onClick={onCancel}
+          >
+            <span aria-hidden="true" className="grid place-items-center">
+              <span className={`i-ri-sparkling-2-fill size-5 ${styles.sparkle}`} />
+              <span className={`i-ri-close-line size-5 ${styles.cancel}`} />
+            </span>
+          </IconButton>
         )}
       </div>
     </div>
