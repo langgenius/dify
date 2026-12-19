@@ -3,6 +3,7 @@
 import logging
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Protocol
 
 from core.credit_usage import CreditUsageCreatedBy
@@ -85,6 +86,15 @@ class KnowledgeRetrievalApplicationService:
             tenant_id=request.tenant_id,
             dataset_ids=request.dataset_ids,
         )
+        result = self._retrieve_from_datasets(request, datasets)
+        missing_dataset_ids = self._missing_dataset_ids(request=request, available_datasets=datasets)
+        if missing_dataset_ids:
+            return replace(result, missing_dataset_ids=missing_dataset_ids)
+        return result
+
+    def _retrieve_from_datasets(
+        self, request: KnowledgeRetrievalRequest, datasets: Sequence[RetrievalDatasetSnapshot]
+    ) -> KnowledgeRetrievalResult:
         if not datasets:
             return self._empty_result()
         if request.retrieval_mode == "direct" and request.top_k <= 0:
@@ -217,6 +227,21 @@ class KnowledgeRetrievalApplicationService:
                 allowed_document_ids=logical_ids,
             )
         return filters
+
+    def _missing_dataset_ids(
+        self, *, request: KnowledgeRetrievalRequest, available_datasets: Sequence[RetrievalDatasetSnapshot]
+    ) -> tuple[str, ...]:
+        """Tell deleted datasets apart from existing ones that have nothing indexed."""
+        available_ids = {dataset.id for dataset in available_datasets}
+        unavailable_ids = [
+            dataset_id for dataset_id in dict.fromkeys(request.dataset_ids) if dataset_id not in available_ids
+        ]
+        if not unavailable_ids:
+            return ()
+        existing_ids = self._repository.list_existing_dataset_ids(
+            tenant_id=request.tenant_id, dataset_ids=unavailable_ids
+        )
+        return tuple(dataset_id for dataset_id in unavailable_ids if dataset_id not in existing_ids)
 
     def _check_rate_limit(self, tenant_id: str) -> None:
         try:

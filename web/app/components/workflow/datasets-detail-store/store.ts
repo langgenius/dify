@@ -5,12 +5,15 @@ import { createStore, useStore } from 'zustand'
 
 type DatasetsDetailStore = {
   datasetsDetail: Record<string, DatasetDetailWithPartialMembersResponse>
+  deletedDatasetIds: string[]
   updateDatasetsDetail: (datasetsDetail: DatasetDetailWithPartialMembersResponse[]) => void
+  markDatasetsDeleted: (datasetIds: string[]) => void
 }
 
 export const createDatasetsDetailStore = () => {
   return createStore<DatasetsDetailStore>((set, get) => ({
     datasetsDetail: {},
+    deletedDatasetIds: [],
     updateDatasetsDetail: (datasets: DatasetDetailWithPartialMembersResponse[]) => {
       const oldDatasetsDetail = get().datasetsDetail
       const datasetsDetail = datasets.reduce<
@@ -26,6 +29,11 @@ export const createDatasetsDetailStore = () => {
         })
       })
       set({ datasetsDetail: newDatasetsDetail })
+    },
+    markDatasetsDeleted: (datasetIds: string[]) => {
+      const deletedDatasetIds = get().deletedDatasetIds
+      const newIds = datasetIds.filter((id) => !deletedDatasetIds.includes(id))
+      if (newIds.length) set({ deletedDatasetIds: [...deletedDatasetIds, ...newIds] })
     },
   }))
 }

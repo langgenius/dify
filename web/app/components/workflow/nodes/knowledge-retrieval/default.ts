@@ -38,6 +38,11 @@ const nodeDefault: NodeDefault<KnowledgeRetrievalNodeType> = {
         field: t(($) => $[`${i18nPrefix}nodes.knowledgeRetrieval.knowledge`], { ns: 'workflow' }),
       })
 
+    if (!errorMessages && payload._deletedDatasetIds?.length)
+      errorMessages = t(($) => $[`${i18nPrefix}nodes.knowledgeRetrieval.deletedKnowledgeError`], {
+        ns: 'workflow',
+      })
+
     if (
       !errorMessages &&
       payload.retrieval_mode === RETRIEVE_TYPE.oneWay &&
