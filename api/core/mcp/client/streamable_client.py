@@ -11,7 +11,7 @@ import queue
 import threading
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from http import HTTPStatus
@@ -23,6 +23,7 @@ from httpx_sse import EventSource, ServerSentEvent
 from core.mcp.types import (
     ClientMessageMetadata,
     ErrorData,
+    InitializeResult,
     JSONRPCError,
     JSONRPCMessage,
     JSONRPCNotification,
@@ -43,6 +44,7 @@ ClientToServerQueue = queue.Queue[SessionMessage | None]  # Client to server mes
 GetSessionIdCallback = Callable[[], str | None]
 
 MCP_SESSION_ID = "mcp-session-id"
+MCP_PROTOCOL_VERSION = "mcp-protocol-version"
 LAST_EVENT_ID = "last-event-id"
 CONTENT_TYPE = "content-type"
 ACCEPT = "Accept"
@@ -100,6 +102,7 @@ class StreamableHTTPTransport:
             sse_read_timeout.total_seconds() if isinstance(sse_read_timeout, timedelta) else sse_read_timeout
         )
         self.session_id: str | None = None
+        self.protocol_version: str | None = None
         self.request_headers = {
             ACCEPT: f"{JSON}, {SSE}",
             CONTENT_TYPE: JSON,
@@ -110,11 +113,23 @@ class StreamableHTTPTransport:
         self._lock = threading.Lock()
 
     def _update_headers_with_session(self, base_headers: dict[str, str]) -> dict[str, str]:
-        """Update headers with session ID if available."""
+        """Update headers with session ID and negotiated protocol version if available."""
         headers = base_headers.copy()
         if self.session_id:
             headers[MCP_SESSION_ID] = self.session_id
+        if self.protocol_version:
+            headers[MCP_PROTOCOL_VERSION] = self.protocol_version
         return headers
+
+    def _maybe_extract_protocol_version(self, message: JSONRPCMessage) -> None:
+        """Remember the version from the initialize result; HTTP requests after it MUST send it as a header.
+
+        Set once, from the first response (the initialize result); None until then.
+        """
+        if self.protocol_version is not None or not isinstance(message.root, JSONRPCResponse):
+            return
+        with suppress(ValueError):
+            self.protocol_version = str(InitializeResult.model_validate(message.root.result).protocolVersion)
 
     def _register_response(self, response: httpx.Response):
         """Register a response for cleanup on shutdown."""
@@ -178,6 +193,7 @@ class StreamableHTTPTransport:
                 # If this is a response and we have original_request_id, replace it
                 if original_request_id is not None and isinstance(message.root, JSONRPCResponse | JSONRPCError):
                     message.root.id = original_request_id
+                self._maybe_extract_protocol_version(message)
 
                 session_message = SessionMessage(message)
                 # Put message in queue that goes to client
@@ -344,6 +360,7 @@ class StreamableHTTPTransport:
         try:
             content = response.read()
             message = JSONRPCMessage.model_validate_json(content)
+            self._maybe_extract_protocol_version(message)
             session_message = SessionMessage(message)
             server_to_client_queue.put(session_message)
         except Exception as exc:
