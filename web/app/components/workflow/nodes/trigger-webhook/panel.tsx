@@ -165,7 +165,7 @@ const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
                   })}
                   readOnly
                 />
-                <InputGroupAddon align="inline-end" className="pe-2">
+                <InputGroupAddon align="inline-end">
                   <CopyFeedback
                     content={inputs.webhook_url || ''}
                     copiedLabel={t(($) => $[`${i18nPrefix}.urlCopied`], {

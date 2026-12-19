@@ -256,10 +256,11 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
             </label>
           </div>
           <Input
+            size="lg"
             id={nameInputId}
             value={localeCurrentDataset.name}
             onValueChange={(value) => handleValueChange('name', value)}
-            className="block h-9"
+            className="block"
             placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
           />
         </div>

@@ -88,6 +88,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
                 value={item.key}
                 onChange={(e) => handleItemChange(index, 'key', e.target.value)}
                 placeholder={t(($) => $['mcp.modal.headerKeyPlaceholder'], { ns: 'tools' })}
+                // oxlint-disable-next-line shadcn/no-restyle -- Header key and value inputs are bare cell editors inside the bordered header table.
                 className="rounded-none border-0"
                 readOnly={readonly}
               />
@@ -98,6 +99,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
                 value={item.value}
                 onChange={(e) => handleItemChange(index, 'value', e.target.value)}
                 placeholder={t(($) => $['mcp.modal.headerValuePlaceholder'], { ns: 'tools' })}
+                // oxlint-disable-next-line shadcn/no-restyle -- Header key and value inputs are bare cell editors inside the bordered header table.
                 className="flex-1 rounded-none border-0"
                 readOnly={readonly}
               />

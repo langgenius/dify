@@ -160,6 +160,34 @@ const boxModelAndDistortionOverrides = [
 
 const fixedPrimitiveOverrides = [...fixedSizeOverrides, ...boxModelAndDistortionOverrides]
 
+const textFieldSpacingAndTypeOverrides = [
+  'p',
+  'px',
+  'py',
+  'ps',
+  'pe',
+  'pt',
+  'pb',
+  'pl',
+  'pr',
+  'rounded*',
+  'font-size',
+  'leading',
+  'system-*',
+  '[padding*]',
+  '[font-size*]',
+  '[line-height*]',
+  '[border-radius*]',
+]
+
+const textFieldSizeOverrides = [
+  'h',
+  'min-h',
+  '[height*]',
+  '[min-height*]',
+  ...textFieldSpacingAndTypeOverrides,
+]
+
 const textLayoutOverrides = [
   'whitespace',
   'break',
@@ -362,8 +390,22 @@ export const stylingContractRules = {
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width, color and primary-button inner separator. Callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping; a different focus owner or a box-shadow animation requires a documented local exception.',
         },
         {
+          pattern: '^(Input|InputGroup|InputGroupInput|PasswordFieldGroup|PasswordFieldInput)$',
+          allow: ['*'],
+          deny: [...focusIndicatorOverrides, ...textFieldSizeOverrides],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. Use the size prop on the field or its group for height, padding, radius and type scale; the visible field owns focus and an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A surface that is not a text field (an inline cell editor) needs a documented local exception.',
+        },
+        {
+          pattern: '^InputGroupAddon$',
+          allow: ['*'],
+          deny: textFieldSpacingAndTypeOverrides,
+          message:
+            '"{{className}}" is outside the InputGroupAddon styling contract. The group spaces its addons and sets their type scale and icon size from its size prop.',
+        },
+        {
           pattern:
-            '^(Input|Textarea|InputGroup|InputGroupInput|NumberFieldGroup|NumberFieldInput|ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
+            '^(Textarea|NumberFieldGroup|NumberFieldInput|ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:

@@ -93,7 +93,7 @@ export const MemberSelector = ({ value, onSelect, exclude = [] }: Props) => {
                 value={searchValue}
                 onValueChange={setSearchValue}
               />
-              <InputGroupAddon className="ps-2 pe-0.5">
+              <InputGroupAddon>
                 <span
                   aria-hidden="true"
                   className="i-ri-search-line size-4 text-components-input-text-placeholder"

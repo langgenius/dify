@@ -181,6 +181,7 @@ function EnvEditorInput({
       ref={inputRef}
       aria-label={ariaLabel}
       autoComplete="off"
+      // oxlint-disable-next-line shadcn/no-restyle -- The environment variable input is a bare editor that fills its table cell.
       className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
       placeholder={placeholder}
       value={value}

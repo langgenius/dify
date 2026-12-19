@@ -313,8 +313,9 @@ function EditCustomCollectionModalContent({
                   <IconPickerContent enableImageUpload={false} />
                 </IconPicker>
                 <Input
+                  size="lg"
                   id={providerNameInputId}
-                  className="h-10 grow"
+                  className="grow"
                   placeholder={t(($) => $['createTool.toolNamePlaceHolder'], {
                     ns: 'tools',
                   })}
@@ -458,6 +459,7 @@ function EditCustomCollectionModalContent({
                 {t(($) => $['createTool.privacyPolicy'], { ns: 'tools' })}
               </label>
               <Input
+                size="lg"
                 id={privacyPolicyInputId}
                 value={customCollection.privacy_policy}
                 onChange={(e) => {
@@ -466,7 +468,7 @@ function EditCustomCollectionModalContent({
                   })
                   setCustomCollection(newCollection)
                 }}
-                className="h-10 grow"
+                className="grow"
                 placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], {
                   ns: 'tools',
                 })}
@@ -481,6 +483,7 @@ function EditCustomCollectionModalContent({
                 {t(($) => $['createTool.customDisclaimer'], { ns: 'tools' })}
               </label>
               <Input
+                size="lg"
                 id={customDisclaimerInputId}
                 value={customCollection.custom_disclaimer}
                 onChange={(e) => {
@@ -489,7 +492,7 @@ function EditCustomCollectionModalContent({
                   })
                   setCustomCollection(newCollection)
                 }}
-                className="h-10 grow"
+                className="grow"
                 placeholder={t(($) => $['createTool.customDisclaimerPlaceholder'], {
                   ns: 'tools',
                 })}

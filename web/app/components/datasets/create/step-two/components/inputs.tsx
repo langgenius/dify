@@ -69,9 +69,9 @@ export const DelimiterInput = ({
       }
     >
       <Input
+        size="lg"
         id={inputId}
         type="text"
-        className="h-9"
         placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })}
         value={isComposing.current ? compositionValue : value}
         onValueChange={(value) => {

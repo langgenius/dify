@@ -57,7 +57,7 @@ export function CreatedApiKeyDialog({
               spellCheck={false}
               value={value ?? ''}
             />
-            <InputGroupAddon align="inline-end" className="pe-1">
+            <InputGroupAddon align="inline-end">
               <CopyFeedback ref={copyButtonRef} content={value ?? ''} />
             </InputGroupAddon>
           </InputGroup>
