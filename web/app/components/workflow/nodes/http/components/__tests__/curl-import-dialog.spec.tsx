@@ -36,6 +36,17 @@ describe('CurlImportDialog', () => {
       })
     })
 
+    it('preserves equals signs and question marks inside query parameter values', () => {
+      const { node } = curlParser.parseCurl(
+        "curl 'https://example.com/list?cursor=YWJjZA==&next=/items?page=2&limit=10'",
+      )
+
+      expect(node).toMatchObject({
+        url: 'https://example.com/list',
+        params: 'cursor: YWJjZA==\nnext: /items?page=2\nlimit: 10',
+      })
+    })
+
     it('should return an error for invalid curl input', () => {
       expect(curlParser.parseCurl('fetch https://example.com').error).toContain(
         'Invalid cURL command',
