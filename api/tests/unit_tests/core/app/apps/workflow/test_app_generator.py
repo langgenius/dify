@@ -7,6 +7,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -539,10 +540,6 @@ class TestWorkflowAppGeneratorCases:
             "core.app.apps.workflow.app_generator.WorkflowAppConfigManager.get_app_config",
             lambda *args, **kwargs: _app_config(app, workflow),
         )
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.file_factory.build_from_mappings", lambda *args, **kwargs: []
-        )
-        monkeypatch.setattr(generator, "_prepare_user_inputs", lambda *, user_inputs, **kwargs: user_inputs)
         trace_scope = _trace_scope(_TraceRecorder(), app=app, end_user=end_user)
         scope_requests: list[tuple[str, str | None, str | None, str | None, Mapping[str, object]]] = []
 
@@ -671,7 +668,6 @@ class TestWorkflowAppGeneratorCases:
             graph_runtime_state=runtime_state,
             workflow_execution_repository=workflow_execution_repository,
             workflow_node_execution_repository=workflow_node_execution_repository,
-            graph_engine_layers=("layer",),  # pyrefly: ignore[bad-argument-type] - opaque layer marker.
             pause_state_config=pause_config,
         )
 
@@ -725,9 +721,10 @@ class TestWorkflowAppGeneratorCases:
         monkeypatch.setattr(_workflow_app_generator.db, "session", db_session)
 
         worker_kwargs: dict[str, object] = {}
+        layer = cast(Layer, MagicMock(spec=Layer))
 
         class DummyThread:
-            def __init__(self, target: Callable[..., object], kwargs: dict[str, object]) -> None:
+            def __init__(self, *, target: Callable[..., None], kwargs: dict[str, object]) -> None:
                 worker_kwargs["target"] = target
                 worker_kwargs["kwargs"] = kwargs
 
@@ -760,7 +757,7 @@ class TestWorkflowAppGeneratorCases:
                 workflow_execution_repository=workflow_execution_repository,
                 workflow_node_execution_repository=workflow_node_execution_repository,
                 streaming=True,
-                graph_engine_layers=("base-layer",),  # pyrefly: ignore[bad-argument-type] - opaque layer marker.
+                graph_engine_layers=(layer,),
                 graph_runtime_state=graph_runtime_state,
                 pause_state_config=PauseStateLayerConfig(
                     session_factory=sqlite_session_factory,
@@ -772,7 +769,7 @@ class TestWorkflowAppGeneratorCases:
         worker_call_kwargs = worker_kwargs["kwargs"]
         assert isinstance(worker_call_kwargs, dict)
         graph_engine_layers = worker_call_kwargs["graph_engine_layers"]
-        assert graph_engine_layers == ("base-layer",)
+        assert graph_engine_layers == (layer,)
         pause_state_config = worker_call_kwargs["pause_state_config"]
         assert isinstance(pause_state_config, PauseStateLayerConfig)
         assert pause_state_config.state_owner_user_id == "owner"
