@@ -2,25 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from datetime import datetime
-from unittest.mock import ANY, MagicMock, patch
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common.errors import NotFoundError
 from controllers.web.workflow_events import WorkflowEventsApi
+from core.app.entities.task_entities import StreamEvent, WorkflowFinishStreamResponse
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.workflow import WorkflowRun, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
+
+
+@dataclass(frozen=True)
+class _SnapshotCall:
+    app_mode: AppMode
+    workflow_run: WorkflowRun
+    tenant_id: str
+    app_id: str
+    session_maker: sessionmaker[Session]
+    human_input_surface: HumanInputSurface
+    close_on_pause: bool
 
 
 def _workflow_app() -> App:
@@ -37,6 +47,7 @@ def _workflow_run(
     created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
     created_by: str = "eu-1",
     finished_at: datetime | None = None,
+    outputs: str = "{}",
 ) -> WorkflowRun:
     workflow_run = WorkflowRun(
         id="run-1",
@@ -49,7 +60,7 @@ def _workflow_run(
         graph='{"nodes": [], "edges": []}',
         inputs="{}",
         status=WorkflowExecutionStatus.SUCCEEDED if finished_at else WorkflowExecutionStatus.RUNNING,
-        outputs="{}",
+        outputs=outputs,
         error=None,
         elapsed_time=0,
         total_tokens=0,
@@ -58,126 +69,110 @@ def _workflow_run(
         created_by=created_by,
         finished_at=finished_at,
     )
-    workflow_run.created_at = datetime(2024, 1, 1)
+    workflow_run.created_at = datetime(2024, 1, 1, tzinfo=UTC)
     return workflow_run
 
 
 @pytest.fixture
-def workflow_database(app: Flask, sqlite_engine: Engine, sqlite_session: Session) -> Iterator[None]:
-    """Persist an owned run in SQLite and bind the controller to that database.
-
-    Tests use the real repository; dispose the controller's engine after use.
-    """
-    app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
-    db.init_app(app)
+def workflow_database(sqlite_session: Session) -> None:
+    """Persist an owned run in SQLite backed by the configured session factory."""
     sqlite_session.add(_workflow_run())
     sqlite_session.commit()
-    with app.app_context():
-        try:
-            yield
-        finally:
-            db.session.remove()
-            db.engine.dispose()
 
 
 # ---------------------------------------------------------------------------
 # WorkflowEventsApi
 # ---------------------------------------------------------------------------
 class TestWorkflowEventsApi:
-    @pytest.fixture(autouse=True)
-    def history_database(self, sqlite_session_factory: sessionmaker[Session]) -> None:
-        self.history_engine = sqlite_session_factory.kw["bind"]
+    def test_workflow_run_not_found(self, app: Flask) -> None:
+        with app.test_request_context("/workflow/run-1/events"):
+            with pytest.raises(NotFoundError):
+                WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_not_found(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = self.history_engine
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = None
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
+    def test_workflow_run_wrong_app(self, app: Flask, sqlite_session: Session) -> None:
+        sqlite_session.add(_workflow_run(app_id="other-app"))
+        sqlite_session.commit()
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_wrong_app(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(app_id="other-app")
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
+    def test_workflow_run_not_created_by_end_user(self, app: Flask, sqlite_session: Session) -> None:
+        sqlite_session.add(_workflow_run(created_by_role=CreatorUserRole.ACCOUNT))
+        sqlite_session.commit()
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_not_created_by_end_user(
-        self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask
-    ) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(created_by_role=CreatorUserRole.ACCOUNT)
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
+    def test_workflow_run_wrong_end_user(self, app: Flask, sqlite_session: Session) -> None:
+        sqlite_session.add(_workflow_run(created_by="other-user"))
+        sqlite_session.commit()
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_wrong_end_user(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(created_by="other-user")
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        with app.test_request_context("/workflow/run-1/events"):
-            with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
-
-    @patch("controllers.web.workflow_events.WorkflowResponseConverter")
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_finished_run_returns_sse_response(
-        self, mock_db: MagicMock, mock_factory: MagicMock, mock_converter: MagicMock, app: Flask
-    ) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(finished_at=datetime(2024, 1, 1))
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        finish_response = MagicMock()
-        finish_response.model_dump.return_value = {"task_id": "run-1"}
-        finish_response.event.value = "workflow_finished"
-        mock_converter.workflow_run_result_to_finish_response.return_value = finish_response
+    def test_finished_run_returns_sse_response(self, app: Flask, sqlite_session: Session) -> None:
+        end_user = _end_user()
+        sqlite_session.add_all(
+            [
+                end_user,
+                _workflow_run(
+                    finished_at=datetime(2024, 1, 2, tzinfo=UTC),
+                    outputs=json.dumps({"answer": "done"}),
+                ),
+            ]
+        )
+        sqlite_session.commit()
 
         with app.test_request_context("/workflow/run-1/events"):
             response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
         assert response.mimetype == "text/event-stream"
+        body = response.get_data(as_text=True).strip()
+        assert body.startswith("data: ")
+        parsed = WorkflowFinishStreamResponse.model_validate_json(body.removeprefix("data: "))
+        assert parsed.event == StreamEvent.WORKFLOW_FINISHED
+        assert parsed.task_id == "run-1"
+        assert parsed.workflow_run_id == "run-1"
+        assert parsed.data.status == WorkflowExecutionStatus.SUCCEEDED
+        assert parsed.data.outputs == {"answer": "done"}
+        assert parsed.data.created_by == {"id": "eu-1", "user": "session-1"}
 
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
     def test_snapshot_stream_can_continue_across_pauses(
-        self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask, monkeypatch: pytest.MonkeyPatch
+        self,
+        app: Flask,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run()
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
+        sqlite_session.add(_workflow_run())
+        sqlite_session.commit()
 
-        snapshot_calls: list[dict[str, object]] = []
+        snapshot_calls: list[_SnapshotCall] = []
 
-        def snapshot_builder(**kwargs: object) -> list[dict[str, str]]:
-            snapshot_calls.append(kwargs)
+        def snapshot_builder(
+            *,
+            app_mode: AppMode,
+            workflow_run: WorkflowRun,
+            tenant_id: str,
+            app_id: str,
+            session_maker: sessionmaker[Session],
+            human_input_surface: HumanInputSurface,
+            close_on_pause: bool,
+        ) -> list[dict[str, str]]:
+            snapshot_calls.append(
+                _SnapshotCall(
+                    app_mode=app_mode,
+                    workflow_run=workflow_run,
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    session_maker=session_maker,
+                    human_input_surface=human_input_surface,
+                    close_on_pause=close_on_pause,
+                )
+            )
             return [{"event": "snapshot"}]
 
         monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
@@ -186,17 +181,15 @@ class TestWorkflowEventsApi:
             response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
         assert response.get_data(as_text=True) == 'data: {"event":"snapshot"}\n\n'
-        assert snapshot_calls == [
-            {
-                "app_mode": AppMode.WORKFLOW,
-                "workflow_run": run,
-                "tenant_id": "tenant-1",
-                "app_id": "app-1",
-                "session_maker": ANY,
-                "human_input_surface": HumanInputSurface.WEB_APP,
-                "close_on_pause": False,
-            }
-        ]
+        assert len(snapshot_calls) == 1
+        call = snapshot_calls[0]
+        assert call.app_mode == AppMode.WORKFLOW
+        assert call.workflow_run.id == "run-1"
+        assert call.tenant_id == "tenant-1"
+        assert call.app_id == "app-1"
+        assert call.session_maker is sqlite_session_factory
+        assert call.human_input_surface == HumanInputSurface.WEB_APP
+        assert call.close_on_pause is False
 
     @pytest.mark.usefixtures("workflow_database")
     def test_snapshot_stream_restricts_pending_forms_to_web_app_surface(

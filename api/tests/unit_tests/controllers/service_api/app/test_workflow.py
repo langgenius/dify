@@ -177,16 +177,6 @@ def _make_end_user(user_id: str = "end-user-1") -> EndUser:
     return end_user
 
 
-def _bind_sqlite_database(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-) -> None:
-    """Bind controller- and model-owned database access to the test engine."""
-    database = SimpleNamespace(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(sys.modules["controllers.service_api.app.workflow"], "db", database)
-
-
 def _persist_workflow_log(
     sqlite_session: Session,
     *,
@@ -447,26 +437,27 @@ class TestWorkflowRunDetailApi:
             with pytest.raises(NotWorkflowAppError):
                 handler(api, app_model=app_model, workflow_run_id="run")
 
-    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
-    def test_success(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
-        sqlite_session: Session,
-    ) -> None:
+    def test_success(self, sqlite_session: Session) -> None:
         run = _make_workflow_run(run_id="run", tenant_id="t1", app_id="a1")
         sqlite_session.add(run)
         sqlite_session.commit()
-        _bind_sqlite_database(monkeypatch, sqlite_engine, sqlite_session)
 
         api = WorkflowRunDetailApi()
         handler = unwrap(api.get)
         app_model = _make_app_model(app_id="a1", tenant_id="t1")
 
-        result = handler(api, app_model=app_model, workflow_run_id="run")
-        assert result["id"] == "run"
-        assert result["workflow_id"] == "wf-1"
-        assert result["status"] == "succeeded"
+        result = WorkflowRunResponse.model_validate(handler(api, app_model=app_model, workflow_run_id="run"))
+        assert result.id == "run"
+        assert result.workflow_id == "wf-1"
+        assert result.status == "succeeded"
+
+    def test_not_found(self) -> None:
+        api = WorkflowRunDetailApi()
+        handler = unwrap(api.get)
+        app_model = _make_app_model(app_id="a1", tenant_id="t1")
+
+        with pytest.raises(NotFound):
+            handler(api, app_model=app_model, workflow_run_id="missing-run")
 
 
 class TestWorkflowRunApi:
@@ -887,13 +878,10 @@ class TestWorkflowRunDetailApiGet:
     and we call the unwrapped method directly in tests.
     """
 
-    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
     def test_get_workflow_run_success(
         self,
         app: Flask,
         workflow_app: App,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
         sqlite_session: Session,
     ) -> None:
         """Test successful workflow run detail retrieval."""
@@ -904,7 +892,6 @@ class TestWorkflowRunDetailApiGet:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        _bind_sqlite_database(monkeypatch, sqlite_engine, sqlite_session)
 
         from controllers.service_api.app.workflow import WorkflowRunDetailApi
 
