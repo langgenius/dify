@@ -1,5 +1,6 @@
 'use client'
 import type { BillingQuota } from '@/app/components/billing/quota'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useLocalStorage } from 'foxact/use-local-storage'
@@ -63,14 +64,17 @@ function CycleQuotaPrompt({
   const [persisted, persist] = useLocalStorage<string>(storageKey, '0', { raw: true })
 
   return (
-    <TriggerEventsLimitModal
-      show={!dismissed && persisted !== '1'}
-      quota={quota}
-      onClose={() => {
-        // Dismiss for this session even if the browser blocks storage writes.
-        onDismiss()
-        persist('1')
+    <Dialog
+      open={!dismissed && persisted !== '1'}
+      onOpenChange={(open) => {
+        if (!open) {
+          // Dismiss for this session even if the browser blocks storage writes.
+          onDismiss()
+          persist('1')
+        }
       }}
-    />
+    >
+      <TriggerEventsLimitModal quota={quota} />
+    </Dialog>
   )
 }

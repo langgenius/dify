@@ -345,15 +345,12 @@ describe('Upgrade Flow Integration', () => {
   describe('PlanUpgradeModal upgrade flow', () => {
     it('should close the notice and open pricing when clicking upgrade button in modal', async () => {
       const user = userEvent.setup()
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
 
       render(
-        <PlanUpgradeModal
-          show={true}
-          onClose={onClose}
-          title="Upgrade Required"
-          description="You need a better plan"
-        />,
+        <Dialog defaultOpen onOpenChange={onOpenChange}>
+          <PlanUpgradeModal title="Upgrade Required" description="You need a better plan" />
+        </Dialog>,
       )
 
       expect(screen.getByText('Upgrade Required')).toBeInTheDocument()
@@ -362,22 +359,28 @@ describe('Upgrade Flow Integration', () => {
       const upgradeText = screen.getByText(/triggerLimitModal\.upgrade/i)
       await user.click(upgradeText)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
       )
     })
 
-    it('should call onClose when clicking dismiss button', async () => {
+    it('should close when clicking dismiss button', async () => {
       const user = userEvent.setup()
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
 
-      render(<PlanUpgradeModal show={true} onClose={onClose} title="Test" description="Test" />)
+      render(
+        <Dialog defaultOpen onOpenChange={onOpenChange}>
+          <PlanUpgradeModal title="Test" description="Test" />
+        </Dialog>,
+      )
 
       const dismissBtn = screen.getByText(/triggerLimitModal\.dismiss/i)
       await user.click(dismissBtn)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(onPricingUrlUpdate).not.toHaveBeenCalled()
     })
   })
@@ -465,11 +468,9 @@ describe('Capacity Full Components Integration', () => {
       setupBilling({ billing: { subscription: { plan: 'professional' } } })
 
       render(
-        <TriggerEventsLimitModal
-          show={true}
-          onClose={vi.fn()}
-          quota={{ usage: 18000, limit: 20000, resetInDays: 5 }}
-        />,
+        <Dialog defaultOpen>
+          <TriggerEventsLimitModal quota={{ usage: 18000, limit: 20000, resetInDays: 5 }} />
+        </Dialog>,
       )
 
       expect(screen.getByText(/triggerLimitModal\.title/i)).toBeInTheDocument()
@@ -484,21 +485,20 @@ describe('Capacity Full Components Integration', () => {
 
     it('closes the quota notice and opens pricing when upgrading', async () => {
       const user = userEvent.setup()
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
       setupBilling({ billing: { subscription: { plan: 'professional' } } })
 
       render(
-        <TriggerEventsLimitModal
-          show={true}
-          onClose={onClose}
-          quota={{ usage: 20000, limit: 20000 }}
-        />,
+        <Dialog defaultOpen onOpenChange={onOpenChange}>
+          <TriggerEventsLimitModal quota={{ usage: 20000, limit: 20000 }} />
+        </Dialog>,
       )
 
       const upgradeBtn = screen.getByText(/triggerLimitModal\.upgrade/i)
       await user.click(upgradeBtn)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
       )

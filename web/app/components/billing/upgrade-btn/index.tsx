@@ -1,6 +1,6 @@
 'use client'
 
-import type { CSSProperties } from 'react'
+import type { ComponentProps, CSSProperties, MouseEvent } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -14,14 +14,13 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-type Props = {
+type Props = Omit<ComponentProps<'button'>, 'color' | 'onClick'> & {
   className?: string
   style?: CSSProperties
-  isFull?: boolean
   size?: 's' | 'm' | 'custom'
   isPlain?: boolean
   isShort?: boolean
-  onClick?: () => void
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   loc?: string
   labelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | 'triggerLimitModal.upgrade'
 }
@@ -37,6 +36,7 @@ const UpgradeBtn = ({
   onClick: _onClick,
   loc,
   labelKey,
+  ...props
 }: Props) => {
   const { t } = useTranslation(['billing'])
   const { data: deploymentEdition } = useSuspenseQuery({
@@ -47,12 +47,12 @@ const UpgradeBtn = ({
 
   if (deploymentEdition !== 'CLOUD') return null
 
-  const handleClick = () => {
-    if (_onClick) _onClick()
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (_onClick) _onClick(event)
     else setPricing('open')
   }
-  const onClick = () => {
-    handleClick()
+  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    handleClick(event)
     const gtag = (window as Window & { gtag?: GtagHandler }).gtag
     if (loc && gtag) {
       gtag('event', 'click_upgrade_btn', {
@@ -69,7 +69,7 @@ const UpgradeBtn = ({
 
   if (isPlain) {
     return (
-      <Button className={className} style={style} onClick={onClick}>
+      <Button {...props} className={className} style={style} onClick={onClick}>
         {labelKey ? label : t(($) => $['upgradeBtn.plain'], { ns: 'billing' })}
       </Button>
     )
@@ -77,6 +77,7 @@ const UpgradeBtn = ({
 
   return (
     <PremiumBadgeButton
+      {...props}
       size={size}
       color="blue"
       onClick={onClick}

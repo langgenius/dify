@@ -1,6 +1,5 @@
 'use client'
 
-import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose } from '@langgenius/dify-ui/dialog'
@@ -20,10 +19,7 @@ type Props = {
   extraInfo?: ReactNode
   loc?: string
   onUpgrade?: () => void
-} & (
-  | { show: boolean; onClose: () => void; dialogHandle?: never }
-  | { dialogHandle: DialogHandle; show?: never; onClose?: never }
-)
+}
 
 export function PlanUpgradeModal({
   iconClassName = 'i-custom-vender-other-square-checklist',
@@ -32,27 +28,17 @@ export function PlanUpgradeModal({
   extraInfo,
   loc = 'trigger-events-limit-modal',
   onUpgrade,
-  show,
-  dialogHandle,
-  onClose,
 }: Props) {
   const { t } = useTranslation(['billing'])
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   const handleUpgrade = () => {
     onUpgrade?.()
-    if (dialogHandle) dialogHandle.close()
-    else onClose()
     void setPricing('open')
   }
 
   return (
     <UpgradeModal
-      open={show}
-      dialogHandle={dialogHandle}
-      onOpenChange={(open) => {
-        if (!open) onClose?.()
-      }}
       iconClassName={iconClassName}
       title={title}
       description={description}
@@ -62,13 +48,17 @@ export function PlanUpgradeModal({
           <DialogClose render={<Button />}>
             {t(($) => $['triggerLimitModal.dismiss'], { ns: 'billing' })}
           </DialogClose>
-          <UpgradeBtn
-            size="custom"
-            isShort
-            onClick={handleUpgrade}
-            className="h-8! rounded-lg! px-2"
-            labelKey="triggerLimitModal.upgrade"
-            loc={loc}
+          <DialogClose
+            render={
+              <UpgradeBtn
+                size="custom"
+                isShort
+                onClick={handleUpgrade}
+                className="h-8! rounded-lg! px-2"
+                labelKey="triggerLimitModal.upgrade"
+                loc={loc}
+              />
+            }
           />
         </>
       }

@@ -1,3 +1,4 @@
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
@@ -10,13 +11,14 @@ export function CollaborationUpgradeModal() {
   if (!dialog) return null
 
   return (
-    <PlanUpgradeModal
-      dialogHandle={dialog}
-      iconClassName="i-ri-group-line"
-      loc="workflow-collaboration-upgrade-modal"
-      onUpgrade={trackUpgradeClick}
-      title={t(($) => $['upgrade.workflowCollaboration.title'], { ns: 'billing' })}
-      description={t(($) => $['upgrade.workflowCollaboration.description'], { ns: 'billing' })}
-    />
+    <Dialog handle={dialog}>
+      <PlanUpgradeModal
+        iconClassName="i-ri-group-line"
+        loc="workflow-collaboration-upgrade-modal"
+        onUpgrade={trackUpgradeClick}
+        title={t(($) => $['upgrade.workflowCollaboration.title'], { ns: 'billing' })}
+        description={t(($) => $['upgrade.workflowCollaboration.description'], { ns: 'billing' })}
+      />
+    </Dialog>
   )
 }

@@ -1,4 +1,3 @@
-import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -12,9 +11,7 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-type UpgradeModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>>
-
-export function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) {
+export function UpgradeModal() {
   const { t } = useTranslation(['billing', 'workflowHumanInput'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -27,8 +24,6 @@ export function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) {
 
   return (
     <BaseUpgradeModal
-      open={open}
-      onOpenChange={onOpenChange}
       iconClassName="i-ri-mail-send-fill"
       title={t(($) => $['nodes.humanInput.deliveryMethod.upgradeTip'], {
         ns: 'workflowHumanInput',
