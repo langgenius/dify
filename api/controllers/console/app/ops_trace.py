@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from uuid import UUID
 
 from flask_restx import Resource
@@ -22,7 +23,7 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
-from extensions.ext_application_services import application_services
+from extensions.ext_application_services import ApplicationServices, application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -107,6 +108,18 @@ class TraceAppConfigApi(Resource):
     Manage trace app configurations
     """
 
+    def __init__(
+        self,
+        application_services_factory: Callable[[], ApplicationServices] = application_services,
+    ) -> None:
+        """Initialize the API with its request-time application-services factory.
+
+        The factory must return configured application services. It defaults to the
+        application composition root and is evaluated separately for each request.
+        """
+        super().__init__()
+        self._application_services_factory = application_services_factory
+
     @error_responses(
         AppNotFoundError, TracingConfigProcessingError, TracingProviderUnavailableError, UnsupportedTracingProviderError
     )
@@ -133,7 +146,7 @@ class TraceAppConfigApi(Resource):
         app_id: UUID,
     ):
         try:
-            trace_config = application_services().app_tracing_configs.get(
+            trace_config = self._application_services_factory().app_tracing_configs.get(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -193,7 +206,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Create a new trace app configuration"""
         try:
-            application_services().app_tracing_configs.create(
+            self._application_services_factory().app_tracing_configs.create(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -255,7 +268,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Update an existing trace app configuration"""
         try:
-            application_services().app_tracing_configs.update(
+            self._application_services_factory().app_tracing_configs.update(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -308,7 +321,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Delete an existing trace app configuration"""
         try:
-            application_services().app_tracing_configs.delete(
+            self._application_services_factory().app_tracing_configs.delete(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
