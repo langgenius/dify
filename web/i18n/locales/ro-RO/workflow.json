@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Ține apăsat pe pânză pentru a vorbi sau fă clic pentru a scrie.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Răspuns",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Un nod de pornire neconfigurat a fost adăugat pe canvas. Finalizați configurarea înainte de a continua.",
   "tabs.utilities": "Utilități",
   "tabs.workflowTool": "Flux de lucru",
+  "touchAndTalk.hint": "Ține apăsat pe pânză pentru a vorbi sau fă clic pentru a scrie.",
   "tracing.errorCount_one": "{{count}} eroare",
   "tracing.errorCount_other": "{{count}} erori",
   "tracing.status.exception": "Excepție",

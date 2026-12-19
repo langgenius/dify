@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Mantén pulsado el lienzo para hablar o haz clic para escribir.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Respuesta",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Se ha añadido al lienzo un nodo de inicio sin configurar. Completa la configuración antes de continuar.",
   "tabs.utilities": "Utilidades",
   "tabs.workflowTool": "Flujo de trabajo",
+  "touchAndTalk.hint": "Mantén pulsado el lienzo para hablar o haz clic para escribir.",
   "tracing.errorCount_one": "{{count}} error",
   "tracing.errorCount_other": "{{count}} errores",
   "tracing.status.exception": "Excepción",

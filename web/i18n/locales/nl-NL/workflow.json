@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Houd het canvas ingedrukt om te spreken of klik om te typen.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Answer",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Er is een niet-geconfigureerde startnode aan het canvas toegevoegd. Voltooi de configuratie voordat je doorgaat.",
   "tabs.utilities": "Utilities",
   "tabs.workflowTool": "Workflow",
+  "touchAndTalk.hint": "Houd het canvas ingedrukt om te spreken of klik om te typen.",
   "tracing.errorCount_one": "{{count}} fout",
   "tracing.errorCount_other": "{{count}} fouten",
   "tracing.status.exception": "Uitzondering",

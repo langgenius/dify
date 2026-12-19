@@ -49,7 +49,6 @@ def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
     assert prompt["nearby"] == [{"id": str(i), "distance": i} for i in range(5)]
 
 
-# spec: workflow-touch-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(
     ("operation", "reason"),
     [
@@ -62,6 +61,7 @@ def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
         ({"kind": "code", "code": "pass"}, "requires def main"),
     ],
 )
+# spec: workflow-touch-and-talk/reject-invalid-edits
 def test_reject_invalid_edits_before_commit(operation: dict[str, object], reason: str) -> None:
     plan = fragment.FragmentPlan.model_validate({"operations": [{"id": "a", **operation}]})
     with pytest.raises(fragment.FragmentError, match=reason):
@@ -88,7 +88,6 @@ def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turn
     assert count == turns
 
 
-# spec: workflow-touch-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(
     ("names", "reason"),
     [
@@ -97,6 +96,7 @@ def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turn
         (["final_result", "list_files"], "alone"),
     ],
 )
+# spec: workflow-touch-and-talk/reject-invalid-edits
 def test_tool_rounds_are_bounded_and_mixed_results_do_not_commit(names: list[str], reason: str) -> None:
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
         calls = [

@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Danışmaq üçün kətanda basıb saxlayın, yazmaq üçün klikləyin.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Cavab",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "İş sahəsinə konfiqurasiya edilməmiş başlanğıc düyünü əlavə edilib. Davam etməzdən əvvəl quraşdırmanı tamamlayın.",
   "tabs.utilities": "Köməkçi vasitələr",
   "tabs.workflowTool": "İş axını",
+  "touchAndTalk.hint": "Danışmaq üçün kətanda basıb saxlayın, yazmaq üçün klikləyin.",
   "tracing.errorCount_one": "{{count}} xəta",
   "tracing.errorCount_other": "{{count}} xəta",
   "tracing.status.exception": "İstisna",

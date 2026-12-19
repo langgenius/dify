@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "กดค้างบนพื้นที่ทำงานเพื่อพูด หรือคลิกเพื่อพิมพ์",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "ตอบ",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "มีการเพิ่มโหนดเริ่มต้นที่ยังไม่ได้กำหนดค่าลงในแคนวาส โปรดตั้งค่าให้เสร็จก่อนดำเนินการต่อ",
   "tabs.utilities": "สาธารณูปโภค",
   "tabs.workflowTool": "เวิร์กโฟลว์",
+  "touchAndTalk.hint": "กดค้างบนพื้นที่ทำงานเพื่อพูด หรือคลิกเพื่อพิมพ์",
   "tracing.errorCount_one": "{{count}} ข้อผิดพลาด",
   "tracing.errorCount_other": "{{count}} ข้อผิดพลาด",
   "tracing.status.exception": "ข้อยกเว้น",

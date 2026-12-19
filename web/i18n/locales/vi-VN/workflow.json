@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Nhấn giữ trên bảng vẽ để nói hoặc nhấp để nhập văn bản.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Trả lời",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Một nút bắt đầu chưa được cấu hình đã được thêm vào canvas. Vui lòng hoàn tất thiết lập trước khi tiếp tục.",
   "tabs.utilities": "Tiện ích",
   "tabs.workflowTool": "Quy trình làm việc",
+  "touchAndTalk.hint": "Nhấn giữ trên bảng vẽ để nói hoặc nhấp để nhập văn bản.",
   "tracing.errorCount_one": "{{count}} lỗi",
   "tracing.errorCount_other": "{{count}} lỗi",
   "tracing.status.exception": "Ngoại lệ",

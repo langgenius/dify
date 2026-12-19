@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Tekan lama pada kanvas untuk berbicara atau klik untuk mengetik.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Jawaban",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Node awal yang belum dikonfigurasi telah ditambahkan ke kanvas. Selesaikan penyiapan sebelum melanjutkan.",
   "tabs.utilities": "Utilitas",
   "tabs.workflowTool": "Alur kerja",
+  "touchAndTalk.hint": "Tekan lama pada kanvas untuk berbicara atau klik untuk mengetik.",
   "tracing.errorCount_one": "{{count}} kesalahan",
   "tracing.errorCount_other": "{{count}} kesalahan",
   "tracing.status.exception": "Pengecualian",

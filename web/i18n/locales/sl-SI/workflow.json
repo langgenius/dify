@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Pridržite na platnu za govor ali kliknite za vnos besedila.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Odgovor",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Na platno je bilo dodano nekonfigurirano začetno vozlišče. Pred nadaljevanjem dokončajte nastavitev.",
   "tabs.utilities": "Komunalne storitve",
   "tabs.workflowTool": "Potek dela",
+  "touchAndTalk.hint": "Pridržite na platnu za govor ali kliknite za vnos besedila.",
   "tracing.errorCount_one": "{{count}} napaka",
   "tracing.errorCount_other": "Napake: {{count}}",
   "tracing.status.exception": "Izjema",

@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "اضغط مطولًا على اللوحة للتحدث أو انقر للكتابة.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "إجابة",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "تمت إضافة عقدة بداية غير مكوّنة إلى اللوحة. أكمل الإعداد قبل المتابعة.",
   "tabs.utilities": "الأدوات المساعدة",
   "tabs.workflowTool": "سير العمل",
+  "touchAndTalk.hint": "اضغط مطولًا على اللوحة للتحدث أو انقر للكتابة.",
   "tracing.errorCount_one": "{{count}} خطأ",
   "tracing.errorCount_other": "{{count}} أخطاء",
   "tracing.status.exception": "استثناء",

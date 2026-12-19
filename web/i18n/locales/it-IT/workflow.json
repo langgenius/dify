@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Tieni premuto sull’area di lavoro per parlare o fai clic per scrivere.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Risposta",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Un nodo iniziale non configurato è stato aggiunto alla tela. Completa la configurazione prima di continuare.",
   "tabs.utilities": "Utility",
   "tabs.workflowTool": "Workflow",
+  "touchAndTalk.hint": "Tieni premuto sull’area di lavoro per parlare o fai clic per scrivere.",
   "tracing.errorCount_one": "{{count}} errore",
   "tracing.errorCount_other": "{{count}} errori",
   "tracing.status.exception": "Eccezione",

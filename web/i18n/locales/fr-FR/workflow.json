@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Maintenez l’appui sur le canevas pour parler ou cliquez pour écrire.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Réponse",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Un nœud de départ non configuré a été ajouté au canevas. Terminez la configuration avant de continuer.",
   "tabs.utilities": "Utilitaires",
   "tabs.workflowTool": "Workflow",
+  "touchAndTalk.hint": "Maintenez l’appui sur le canevas pour parler ou cliquez pour écrire.",
   "tracing.errorCount_one": "{{count}} erreur",
   "tracing.errorCount_other": "{{count}} erreurs",
   "tracing.status.exception": "Exception",

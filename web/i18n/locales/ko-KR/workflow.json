@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "캔버스를 길게 눌러 말하거나 클릭하여 입력하세요.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "답변",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "구성되지 않은 시작 노드가 캔버스에 추가되었습니다. 계속하기 전에 설정을 완료하세요.",
   "tabs.utilities": "유틸리티",
   "tabs.workflowTool": "워크플로",
+  "touchAndTalk.hint": "캔버스를 길게 눌러 말하거나 클릭하여 입력하세요.",
   "tracing.errorCount_one": "{{count}} 오류",
   "tracing.errorCount_other": "{{count}} 오류",
   "tracing.status.exception": "예외",

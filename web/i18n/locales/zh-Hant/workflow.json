@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "在畫布上按住說話，放開生成；點一下可輸入文字。",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "直接回覆",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "畫布上已有未設定的開始節點。請先完成設定後再繼續。",
   "tabs.utilities": "工具",
   "tabs.workflowTool": "工作流",
+  "touchAndTalk.hint": "在畫布上按住說話，放開生成；點一下可輸入文字。",
   "tracing.errorCount_one": "{{count}} 個失敗",
   "tracing.errorCount_other": "{{count}} 個失敗",
   "tracing.status.exception": "異常",

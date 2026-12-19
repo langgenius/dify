@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "ກົດຄ້າງໄວ້ເທິງຜ້າໃບເພື່ອເວົ້າ ຫຼື ຄລິກເພື່ອພິມ.",
   "blocks.agent": "ຕົວແທນ (Agent)",
   "blocks.agent-v2": "ຕົວແທນ (Agent) V2",
   "blocks.answer": "ຄຳຕອບ",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "ມີໂນດເລີ່ມຕົ້ນທີ່ຍັງບໍ່ໄດ້ຕັ້ງຄ່າໃນ Canvas. ກະລຸນາຕັ້ງຄ່າໃຫ້ສຳເລັດກ່ອນ.",
   "tabs.utilities": "ເຄື່ອງມືອຳນວຍຄວາມສະດວກ",
   "tabs.workflowTool": "Workflow",
+  "touchAndTalk.hint": "ກົດຄ້າງໄວ້ເທິງຜ້າໃບເພື່ອເວົ້າ ຫຼື ຄລິກເພື່ອພິມ.",
   "tracing.errorCount_one": "{{count}} ຂໍ້ຜິດພາດ",
   "tracing.errorCount_other": "{{count}} ຂໍ້ຜິດພາດ",
   "tracing.status.exception": "ຂໍ້ຍົກເວັ້ນ",

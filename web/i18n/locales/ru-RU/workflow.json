@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Удерживайте на холсте, чтобы говорить, или нажмите для ввода текста.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Ответ",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "На холст добавлен ненастроенный начальный узел. Завершите настройку, прежде чем продолжить.",
   "tabs.utilities": "Утилиты",
   "tabs.workflowTool": "Рабочий процесс",
+  "touchAndTalk.hint": "Удерживайте на холсте, чтобы говорить, или нажмите для ввода текста.",
   "tracing.errorCount_one": "{{count}} ошибка",
   "tracing.errorCount_other": "Ошибки: {{count}}",
   "tracing.status.exception": "Исключение",

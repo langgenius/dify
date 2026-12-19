@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "キャンバスを長押しして話すか、クリックして文字を入力します。",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "回答",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "未設定の開始ノードがキャンバスに追加されています。続行する前に設定を完了してください。",
   "tabs.utilities": "ツール",
   "tabs.workflowTool": "ワークフロー",
+  "touchAndTalk.hint": "キャンバスを長押しして話すか、クリックして文字を入力します。",
   "tracing.errorCount_one": "{{count}} 件のエラー",
   "tracing.errorCount_other": "{{count}} 件のエラー",
   "tracing.status.exception": "例外",

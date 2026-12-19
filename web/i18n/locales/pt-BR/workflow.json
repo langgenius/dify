@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Pressione e segure na tela para falar ou clique para digitar.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Resposta",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Um nó inicial não configurado foi adicionado à tela. Conclua a configuração antes de continuar.",
   "tabs.utilities": "Utilitários",
   "tabs.workflowTool": "Fluxo de trabalho",
+  "touchAndTalk.hint": "Pressione e segure na tela para falar ou clique para digitar.",
   "tracing.errorCount_one": "{{count}} erro",
   "tracing.errorCount_other": "{{count}} erros",
   "tracing.status.exception": "Exceção",

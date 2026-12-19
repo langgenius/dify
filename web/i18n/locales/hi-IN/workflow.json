@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "बोलने के लिए कैनवास पर दबाकर रखें या टाइप करने के लिए क्लिक करें।",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "उत्तर",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "कैनवास में एक असंरचित प्रारंभ नोड जोड़ा गया है। जारी रखने से पहले सेटअप पूरा करें।",
   "tabs.utilities": "उपयोगिताएं",
   "tabs.workflowTool": "वर्कफ़्लो",
+  "touchAndTalk.hint": "बोलने के लिए कैनवास पर दबाकर रखें या टाइप करने के लिए क्लिक करें।",
   "tracing.errorCount_one": "{{count}} त्रुटि",
   "tracing.errorCount_other": "{{count}} त्रुटियाँ",
   "tracing.status.exception": "अपवाद",

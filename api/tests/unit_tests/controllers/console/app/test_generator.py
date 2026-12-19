@@ -872,7 +872,6 @@ def _read_sse_frames(response) -> list[dict]:
     return frames
 
 
-# spec: workflow-touch-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(
     ("cause", "expected"),
     [
@@ -881,6 +880,7 @@ def _read_sse_frames(response) -> list[dict]:
         (InvokeError("unavailable"), generator_module.CompletionRequestError),
     ],
 )
+# spec: workflow-touch-and-talk/reject-invalid-edits
 def test_fragment_provider_errors_precede_stream(
     monkeypatch: pytest.MonkeyPatch, cause: Exception, expected: type[Exception]
 ) -> None:
@@ -898,7 +898,6 @@ def test_fragment_provider_errors_precede_stream(
         _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.WORKFLOW))
 
 
-# spec: workflow-touch-and-talk/stream-edits-before-completion
 @pytest.mark.parametrize(
     "failure",
     [
@@ -908,6 +907,7 @@ def test_fragment_provider_errors_precede_stream(
         generator_module.FragmentError("invalid edit"),
     ],
 )
+# spec: workflow-touch-and-talk/stream-edits-before-completion
 def test_fragment_stream_only_commits_completed_edits(
     app: Flask, monkeypatch: pytest.MonkeyPatch, failure: ValueError | None
 ) -> None:

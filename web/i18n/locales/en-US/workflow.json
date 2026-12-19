@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Hold on the canvas to speak, or click to type.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Answer",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "An unconfigured start node has been added to canvas. Please complete the setup before continuing.",
   "tabs.utilities": "Utilities",
   "tabs.workflowTool": "Workflow",
+  "touchAndTalk.hint": "Hold on the canvas to speak, or click to type.",
   "tracing.errorCount_one": "{{count}} error",
   "tracing.errorCount_other": "{{count}} errors",
   "tracing.status.exception": "Exception",

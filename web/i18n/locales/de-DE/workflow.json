@@ -1,5 +1,4 @@
 {
-  "touchAndTalk.hint": "Zum Sprechen auf der Arbeitsfläche gedrückt halten oder zum Tippen klicken.",
   "blocks.agent": "Agent",
   "blocks.agent-v2": "Agent",
   "blocks.answer": "Antwort",
@@ -765,6 +764,7 @@
   "tabs.unconfiguredStartDisabledTip": "Ein nicht konfigurierter Startknoten wurde zur Arbeitsfläche hinzugefügt. Schließen Sie die Einrichtung ab, bevor Sie fortfahren.",
   "tabs.utilities": "Dienstprogramme",
   "tabs.workflowTool": "Workflow",
+  "touchAndTalk.hint": "Zum Sprechen auf der Arbeitsfläche gedrückt halten oder zum Tippen klicken.",
   "tracing.errorCount_one": "{{count}} Fehler",
   "tracing.errorCount_other": "{{count}} Fehler",
   "tracing.status.exception": "Ausnahme",
