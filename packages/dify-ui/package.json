@@ -170,15 +170,14 @@
   },
   "dependencies": {
     "@base-ui/utils": "catalog:public-dify-ui",
-    "@date-fns/tz": "catalog:public-dify-ui",
-    "@daypicker/react": "catalog:public-dify-ui",
     "class-variance-authority": "catalog:public-dify-ui",
-    "cn": "catalog:public-dify-ui",
-    "date-fns": "catalog:public-dify-ui"
+    "cn": "catalog:public-dify-ui"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
     "@base-ui/react": "catalog:",
+    "@date-fns/tz": "catalog:",
+    "@daypicker/react": "catalog:",
     "@dify/tsconfig": "workspace:*",
     "@egoist/tailwindcss-icons": "catalog:",
     "@fontsource-variable/inter": "catalog:",
@@ -205,12 +204,20 @@
   },
   "peerDependencies": {
     "@base-ui/react": "catalog:public-dify-ui",
+    "@date-fns/tz": "catalog:public-dify-ui",
+    "@daypicker/react": "catalog:public-dify-ui",
     "@types/react": "catalog:public-dify-ui",
     "react": "catalog:public-dify-ui",
     "react-dom": "catalog:public-dify-ui",
     "tailwindcss": "catalog:public-dify-ui"
   },
   "peerDependenciesMeta": {
+    "@date-fns/tz": {
+      "optional": true
+    },
+    "@daypicker/react": {
+      "optional": true
+    },
     "@types/react": {
       "optional": true
     }
