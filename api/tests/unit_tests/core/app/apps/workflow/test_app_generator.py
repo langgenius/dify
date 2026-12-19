@@ -7,7 +7,6 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -545,7 +544,7 @@ class TestWorkflowAppGeneratorCases:
         )
         monkeypatch.setattr(generator, "_prepare_user_inputs", lambda *, user_inputs, **kwargs: user_inputs)
         trace_scope = _trace_scope(_TraceRecorder(), app=app, end_user=end_user)
-        scope_requests: list[tuple[str, str | None, str | None, str | None, Mapping[str, Any]]] = []
+        scope_requests: list[tuple[str, str | None, str | None, str | None, Mapping[str, object]]] = []
 
         def create_trace_scope(
             *,
@@ -553,7 +552,7 @@ class TestWorkflowAppGeneratorCases:
             app_id: str | None,
             app_tracing: str | None,
             user_id: str | None,
-            extras: Mapping[str, Any],
+            extras: Mapping[str, object],
         ) -> TraceScope | None:
             scope_requests.append((tenant_id, app_id, app_tracing, user_id, extras))
             return trace_scope
@@ -577,7 +576,7 @@ class TestWorkflowAppGeneratorCases:
             root_node_id: str | None,
             graph_engine_layers: Sequence[Layer],
             pause_state_config: PauseStateLayerConfig | None,
-        ) -> Mapping[str, Any]:
+        ) -> Mapping[str, object]:
             nonlocal captured_entity, captured_workflow_repository, captured_node_repository
             _ = (
                 app_model,
