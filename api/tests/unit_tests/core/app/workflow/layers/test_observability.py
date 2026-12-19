@@ -30,6 +30,7 @@ from core.app.workflow.layers.observability import ObservabilityLayer
 from core.workflow.workflow_entry import WorkflowEntry
 from extensions.otel.semconv import DifySpanAttributes
 from graphon.engine_events import GraphRunAbortedEvent, GraphRunSucceededEvent, NodeEvent, NodeRunSucceededEvent
+from graphon.entities.base_node_data import BaseNodeData
 from graphon.graph import Graph
 from graphon.nodes.base.node import Node
 from graphon.nodes.start import StartNode
@@ -226,10 +227,10 @@ class TestObservabilityCases:
             caplog: pytest.LogCaptureFixture,
         ) -> None:
             class FailingParser:
-                def parse(
+                def parse[NodeDataT: BaseNodeData](
                     self,
                     *,
-                    node: Node,
+                    node: Node[NodeDataT],
                     span: Span,
                     error: Exception | None,
                     result_event: NodeEvent | None = None,
