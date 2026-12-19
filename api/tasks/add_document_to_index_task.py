@@ -191,7 +191,7 @@ def _add_document_to_index(dataset_document_id: str, *, lease: KnowledgeIndexing
             session.execute(
                 update(DocumentSegment)
                 .where(DocumentSegment.document_id == dataset_document.id)
-                .values(enabled=True, disabled_at=None, disabled_by=None, updated_at=naive_utc_now())
+                .values(enabled=True, disabled_at=None, disabled_by=None)
             )
             session.commit()
 
