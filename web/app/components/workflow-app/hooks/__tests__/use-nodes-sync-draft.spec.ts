@@ -1027,7 +1027,7 @@ describe('useNodesSyncDraft', () => {
         error: draftNotSyncError,
         notRefresh: false,
         refreshes: 1,
-        expectedRefreshCalls: [[true]],
+        expectedRefreshCalls: [[false]],
       },
       {
         scenario: 'an out-of-date draft with refresh disabled',
@@ -1069,6 +1069,18 @@ describe('useNodesSyncDraft', () => {
         expect(store.getState().syncWorkflowDraftHash).toBe('hash-123')
       },
     )
+
+    it('keeps the canvas on an out-of-date draft while collaboration is connected', async () => {
+      useCollaborationSession({ connected: true, leader: true })
+      mockSyncWorkflowDraft.mockRejectedValue(draftNotSyncError())
+      const { result } = renderUseNodesSyncDraft()
+
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft(false, { onError: vi.fn() })
+      })
+
+      expect(mockHandleRefreshWorkflowDraft.mock.calls).toEqual([[true]])
+    })
 
     it('shows the server message when an autosave fails', async () => {
       mockSyncWorkflowDraft.mockRejectedValue(draftUnavailableError())
