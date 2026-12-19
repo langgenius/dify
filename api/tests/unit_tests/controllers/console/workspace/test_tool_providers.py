@@ -13,7 +13,7 @@ import pytest
 from flask import Flask
 from flask.views import MethodView
 from pydantic import ValidationError
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 from werkzeug.wrappers import Response
 
@@ -66,10 +66,8 @@ from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.tools.entities.api_entities import ToolApiEntityPayload
 from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolParameter
+from core.tools.entities.tool_entities import ToolParameter, WorkflowToolParameterConfiguration
 from enums import DeploymentEdition
-from extensions.ext_application_services import build_application_services
-from extensions.ext_redis import RedisClientWrapper
 from libs.helper import dump_response
 from models import Account as _tool_providers_Account
 from models import BuiltinToolProvider, Tenant, TenantAccountJoin
@@ -80,6 +78,11 @@ from models.enums import PermissionEnum
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.credentials.query import CredentialQuery
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from services.tools.workflow_tools_manage_service import (
+    WorkflowToolCreateArguments,
+    WorkflowToolCreateResult,
+    WorkflowToolIconPayload,
+)
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
@@ -267,19 +270,12 @@ def make_account(*, id: str = "u", role: TenantAccountRole = TenantAccountRole.E
 
 
 class TestToolProviderApisCases:
-    @staticmethod
     @pytest.fixture
+    @staticmethod
     def credential_query(
         sqlite_session_factory: sessionmaker[Session],
-        redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> CredentialQuery:
-        services = build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=redis_transport[0],
-        )
-        return services.credential_queries
+        return CredentialQueryRepository(session_factory=sqlite_session_factory)
 
     class TestUtils:
         def test_is_valid_url(self) -> None:
@@ -598,10 +594,35 @@ class TestToolProviderApisCases:
 
     class TestWorkflowApis:
         def test_create(self, app: Flask) -> None:
-            calls: list[dict[str, object]] = []
+            calls: list[WorkflowToolCreateArguments] = []
 
-            def create_workflow_tool(**kwargs: object) -> dict[str, object]:
-                calls.append(kwargs)
+            def create_workflow_tool(
+                *,
+                user_id: str,
+                tenant_id: str,
+                workflow_app_id: str,
+                name: str,
+                label: str,
+                icon: WorkflowToolIconPayload,
+                description: str,
+                parameters: list[WorkflowToolParameterConfiguration],
+                privacy_policy: str,
+                labels: list[str],
+            ) -> WorkflowToolCreateResult:
+                calls.append(
+                    {
+                        "user_id": user_id,
+                        "tenant_id": tenant_id,
+                        "workflow_app_id": workflow_app_id,
+                        "name": name,
+                        "label": label,
+                        "icon": icon,
+                        "description": description,
+                        "parameters": parameters,
+                        "privacy_policy": privacy_policy,
+                        "labels": labels,
+                    }
+                )
                 return {"result": "success"}
 
             api = ToolWorkflowProviderCreateApi(create_workflow_tool=create_workflow_tool)
@@ -850,23 +871,9 @@ def _provider_credential(
     return provider
 
 
-@contextmanager
-def _bind_database_session(session: Session) -> Generator[None]:
-    session_factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-    database_session = scoped_session(session_factory)
-    try:
-        with (
-            patch("extensions.ext_database.db.session", database_session),
-            patch(
-                "controllers.console.workspace.tool_providers.application_services",
-                return_value=SimpleNamespace(
-                    credential_queries=CredentialQueryRepository(session_factory=session_factory)
-                ),
-            ),
-        ):
-            yield
-    finally:
-        database_session.remove()
+def _credential_query_for_session(session: Session) -> CredentialQueryRepository:
+    """Build a real credential query repository against the test session's engine."""
+    return CredentialQueryRepository(session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False))
 
 
 @contextmanager
@@ -1380,11 +1387,12 @@ class TestToolProvidersCases:
         _set_current_account(monkeypatch, controller_module, user, tenant.id)
 
         with (
-            _bind_database_session(sqlite_session),
             _mock_credential_encryption(controller_module),
             app.test_request_context("/creds", method="GET"),
         ):
-            response = controller_module.ToolBuiltinProviderGetCredentialsApi().get(provider="demo")
+            response = controller_module.ToolBuiltinProviderGetCredentialsApi(
+                credential_query=_credential_query_for_session(sqlite_session)
+            ).get(provider="demo")
 
         assert [item["id"] for item in response] == [credential.id]
         assert response[0]["name"] == "Credential"
@@ -1430,11 +1438,12 @@ class TestToolProvidersCases:
             f"/creds?include_credential_ids={visible_credential.id}&include_credential_ids={borrowed_credential.id}"
         )
         with (
-            _bind_database_session(sqlite_session),
             _mock_credential_encryption(controller_module),
             app.test_request_context(request_path, method="GET"),
         ):
-            api = controller_module.ToolBuiltinProviderGetCredentialsApi()
+            api = controller_module.ToolBuiltinProviderGetCredentialsApi(
+                credential_query=_credential_query_for_session(sqlite_session)
+            )
             response = unwrap(api.get)(api, tenant.id, user, provider="demo")
 
         assert [item["id"] for item in response] == [visible_credential.id, borrowed_credential.id]

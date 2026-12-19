@@ -87,7 +87,11 @@ from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthD
 from services.tools.tool_labels_service import ToolLabelsService
 from services.tools.tools_manage_service import ToolCommonService
 from services.tools.tools_transform_service import ToolTransformService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.workflow_tools_manage_service import (
+    WorkflowToolCreateResult,
+    WorkflowToolIconPayload,
+    WorkflowToolManageService,
+)
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 
 logger = logging.getLogger(__name__)
@@ -930,13 +934,50 @@ class ToolApiProviderPreviousTestApi(Resource):
         )
 
 
+class WorkflowToolCreator(Protocol):
+    """Create a workflow tool from validated API data.
+
+    Precondition: all keyword arguments satisfy the workflow creator contract.
+    Postcondition: returns the typed service result; creator failures propagate.
+    """
+
+    def __call__(
+        self,
+        *,
+        user_id: str,
+        tenant_id: str,
+        workflow_app_id: str,
+        name: str,
+        label: str,
+        icon: WorkflowToolIconPayload,
+        description: str,
+        parameters: list[WorkflowToolParameterConfiguration],
+        privacy_policy: str,
+        labels: list[str],
+    ) -> WorkflowToolCreateResult: ...
+
+
+def _invoke_workflow_tool_creator[**P, ResultT](
+    creator: Callable[P, ResultT],
+    /,
+    *args: P.args,
+    **kwargs: P.kwargs,
+) -> ResultT:
+    """Forward a call while preserving the creator's parameter and result types.
+
+    Precondition: creator accepts the supplied arguments. Postcondition: returns its
+    result unchanged; exceptions are propagated to the caller.
+    """
+    return creator(*args, **kwargs)
+
+
 @console_ns.route("/workspaces/current/tool-provider/workflow/create")
 class ToolWorkflowProviderCreateApi(Resource):
     def __init__(
         self,
         api: Api | None = None,
         *,
-        create_workflow_tool: Callable[..., dict[str, object]] | None = None,
+        create_workflow_tool: WorkflowToolCreator | None = None,
     ) -> None:
         super().__init__(api=api)
         self._create_workflow_tool = create_workflow_tool
@@ -953,8 +994,11 @@ class ToolWorkflowProviderCreateApi(Resource):
     @model_validate(WorkflowToolCreatePayload)
     def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user: Account):
         try:
-            create_workflow_tool = self._create_workflow_tool or WorkflowToolManageService.create_workflow_tool
-            result = create_workflow_tool(
+            create_workflow_tool: WorkflowToolCreator = (
+                self._create_workflow_tool or WorkflowToolManageService.create_workflow_tool
+            )
+            result = _invoke_workflow_tool_creator(
+                create_workflow_tool,
                 user_id=user.id,
                 tenant_id=tenant_id,
                 workflow_app_id=req_data.workflow_app_id,
