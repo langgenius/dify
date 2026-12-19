@@ -11,7 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -58,7 +63,11 @@ export function CreatedApiKeyDialog({
               value={value ?? ''}
             />
             <InputGroupAddon align="inline-end">
-              <CopyFeedback ref={copyButtonRef} content={value ?? ''} />
+              <CopyFeedback
+                ref={copyButtonRef}
+                content={value ?? ''}
+                render={(props) => <InputGroupButton {...props} />}
+              />
             </InputGroupAddon>
           </InputGroup>
         </DialogBody>
