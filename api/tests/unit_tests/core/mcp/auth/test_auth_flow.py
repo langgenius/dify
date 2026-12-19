@@ -685,11 +685,8 @@ class TestAuthorizationFlow:
 class TestCallbackHandling:
     """Test OAuth callback handling."""
 
-    @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
-    @patch("core.mcp.auth.auth_flow.exchange_authorization")
-    def test_handle_callback_success(self, mock_exchange: MagicMock, mock_retrieve_state: MagicMock) -> None:
-        """Test successful callback handling."""
-        # Setup state
+    def test_handle_callback_success(self) -> None:
+        """Test callback handling with the real Redis-state and HTTP flow."""
         state_data = OAuthCallbackState(
             provider_id="test-provider",
             tenant_id="test-tenant",
@@ -699,33 +696,31 @@ class TestCallbackHandling:
             code_verifier="test-verifier",
             redirect_uri="https://redirect.example.com",
         )
-        mock_retrieve_state.return_value = state_data
-
-        # Setup token exchange
+        redis = FakeRedisStateClient()
+        state_key = _create_secure_redis_state(state_data, redis)
         tokens = OAuthTokens(
             access_token="new-token",
             token_type="Bearer",
             expires_in=3600,
         )
-        mock_exchange.return_value = tokens
+        client, requests = _client_with_outcomes([httpx.Response(200, json=tokens.model_dump(exclude_none=True))])
 
-        state_result, tokens_result = handle_callback("state-key", "auth-code")
+        with client:
+            state_result, tokens_result = handle_callback(
+                state_key, "auth-code", redis_state=redis, http_post=client.post
+            )
 
         assert state_result == state_data
         assert tokens_result == tokens
-
-        # Verify calls
-        mock_retrieve_state.assert_called_once_with("state-key")
-        mock_exchange.assert_called_once_with(
-            "https://api.example.com",
-            None,
-            state_data.client_information,
-            "auth-code",
-            "test-verifier",
-            "https://redirect.example.com",
-        )
-        # Note: handle_callback no longer saves tokens directly, it just returns them
-        # The caller (e.g., controller) is responsible for saving via execute_auth_actions
+        redis_key = f"{OAUTH_STATE_REDIS_KEY_PREFIX}{state_key}"
+        assert redis.get_calls == [redis_key]
+        assert redis.delete_calls == [redis_key]
+        assert len(requests) == 1
+        assert requests[0].method == "POST"
+        assert str(requests[0].url) == "https://api.example.com/token"
+        request_body = requests[0].read()
+        assert b"grant_type=authorization_code" in request_body
+        assert b"code=auth-code" in request_body
 
 
 class TestAuthOrchestration:

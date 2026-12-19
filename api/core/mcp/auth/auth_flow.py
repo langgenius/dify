@@ -43,7 +43,7 @@ class _HttpPost(Protocol):
     def __call__(self, url: str, *, data: dict[str, str]) -> httpx.Response: ...
 
     @overload
-    def __call__(self, url: str, *, json: object, headers: dict[str, str]) -> httpx.Response: ...
+    def __call__(self, url: str, *, json: dict[str, str | list[str]], headers: dict[str, str]) -> httpx.Response: ...
 
 
 class _RedisStateClient(Protocol):
@@ -297,15 +297,28 @@ def _retrieve_redis_state(
         raise ValueError(f"Invalid state parameter: {str(e)}") from e
 
 
-def handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]:
-    """
-    Handle the callback from the OAuth provider.
+def handle_callback(
+    state_key: str,
+    authorization_code: str,
+    *,
+    redis_state: _RedisStateClient | None = None,
+    http_post: _HttpPost | None = None,
+) -> tuple[OAuthCallbackState, OAuthTokens]:
+    """Consume OAuth state and exchange its authorization code.
 
-    Returns:
-        A tuple of (callback_state, tokens) that can be used by the caller to save data.
+    Args:
+        state_key: Key for an unexpired OAuth state record.
+        authorization_code: Authorization code returned by the provider.
+        redis_state: Optional state store; omitted selects the application Redis client.
+        http_post: Optional token-request dependency; omitted selects the SSRF-safe proxy.
+
+    Preconditions: state_key identifies a valid state record in the selected Redis store.
+    Postconditions: the state is consumed before the token request, and the validated state
+    and tokens are returned without persisting the tokens.
+    Failure behavior: missing or invalid state and unsuccessful token responses raise
+    ValueError; transport failures propagate to the caller.
     """
-    # Retrieve state data from Redis (state is automatically deleted after retrieval)
-    full_state_data = _retrieve_redis_state(state_key)
+    full_state_data = _retrieve_redis_state(state_key, redis=redis_state)
 
     tokens = exchange_authorization(
         full_state_data.server_url,
@@ -314,6 +327,7 @@ def handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallb
         authorization_code,
         full_state_data.code_verifier,
         full_state_data.redirect_uri,
+        http_post=http_post,
     )
 
     return full_state_data, tokens
