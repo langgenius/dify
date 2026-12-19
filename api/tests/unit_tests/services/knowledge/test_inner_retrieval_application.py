@@ -25,11 +25,12 @@ class ScopeReader:
     missing: bool = False
     claims: list[tuple[str, str, list[str]]] = field(default_factory=list)
 
-    def validate_inner_retrieval_scope(self, *, tenant_id: str, app_id: str, dataset_ids: list[str]) -> None:
+    def validate_inner_retrieval_scope(self, *, tenant_id: str, app_id: str, dataset_ids: list[str]) -> bool:
         self.events.append("scope")
         self.claims.append((tenant_id, app_id, dataset_ids))
         if self.missing:
             raise InnerKnowledgeRetrieveAppNotFoundError("app missing")
+        return False
 
 
 @dataclass

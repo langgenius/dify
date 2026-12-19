@@ -83,7 +83,11 @@ from graphon.model_runtime.errors.invoke import (
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
-from services.agent.knowledge_citations import knowledge_sources_from_tool_part
+from services.agent.knowledge_citations import (
+    knowledge_sources_from_tool_part,
+    render_knowledge_images,
+    split_knowledge_image_delta,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -987,7 +991,9 @@ class AgentAppRunner:
             self._publish_terminal_answer(
                 queue_manager=queue_manager,
                 model_name=model_name,
-                answer=answer,
+                answer=render_knowledge_images(
+                    answer, context=dify_context, conversation_id=conversation_id, run_id=terminal.run_id
+                ),
                 query=query,
                 usage=terminal_usage,
             )
@@ -1107,8 +1113,11 @@ class AgentAppRunner:
         )
         text_delta_debouncer = _TextDeltaDebouncer(debounce_seconds=self._text_delta_debounce_seconds)
         last_event_id: str | None = None
+        pending_image_text = ""
 
-        def persist_answer_text(content_delta: str) -> None:
+        def persist_answer_text(content_delta: str, *, flush: bool = False) -> None:
+            """Keep raw text for suffix trimming; only the provisional SSE hides split markers."""
+            nonlocal pending_image_text
             try:
                 process_recorder.append_answer_text(content_delta)
             except Exception:
@@ -1119,17 +1128,21 @@ class AgentAppRunner:
                     message_id,
                     exc_info=True,
                 )
+            visible, pending_image_text = split_knowledge_image_delta(pending_image_text + content_delta)
+            if flush:
+                visible += pending_image_text
+                pending_image_text = ""
             publish_agent_message_delta(
                 queue_manager=queue_manager,
                 model_name=model_name,
-                delta=content_delta,
+                delta=visible,
                 user_query=query,
             )
 
         def flush_pending_agent_message_text() -> None:
             pending_text = text_delta_debouncer.flush()
-            if pending_text:
-                persist_answer_text(pending_text)
+            if pending_text or pending_image_text:
+                persist_answer_text(pending_text or "", flush=True)
 
         cancellation_attempted = False
 

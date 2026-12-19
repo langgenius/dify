@@ -5,7 +5,7 @@ identity. Generated-query sets become one stable model-visible
 ``knowledge_base_search(set_name, query)`` tool, while user-query sets are
 retrieved eagerly during context entry and exposed as additional user prompt
 content. Eager observations are persisted only as JSON-safe runtime state so
-session snapshots can resume without repeating unchanged retrievals.
+session snapshots can reuse unchanged text results. Image grants last one run.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from dify_agent.layers.knowledge.client import (
     DifyKnowledgeBaseClient,
     DifyKnowledgeBaseClientError,
     DifyKnowledgeRetrieveResponse,
+    KnowledgeImage,
 )
 from dify_agent.layers.knowledge.configs import (
     DifyKnowledgeBaseLayerConfig,
@@ -53,6 +54,10 @@ BLANK_QUERY_OBSERVATION = "knowledge base search requires a non-empty query"
 NO_RESULTS_OBSERVATION = "No relevant knowledge base results were found."
 TEMPORARY_UNAVAILABLE_OBSERVATION = (
     "Knowledge base search is temporarily unavailable. Please continue without it if possible."
+)
+_IMAGE_HINT = (
+    " Copy the marker on its own line to display the image. "
+    "For visual analysis, pass the token after ':' to read_media as knowledge_ref."
 )
 
 
@@ -135,13 +140,16 @@ class _KnowledgeOperations:
     def execution_context(self) -> ExecutionContextConfig:
         return ExecutionContextConfig.model_validate(self.deps.layers[self.config.execution_context]["config"])
 
-    @property
-    def inner_api_url(self) -> str:
-        return self.deps.services.inner_api_url
-
-    @property
-    def inner_api_key(self) -> str:
-        return self.deps.services.inner_api_key
+    def _client(self, http_client: httpx.AsyncClient) -> DifyKnowledgeBaseClient:
+        context = self.execution_context
+        conversation_id = (context.conversation_id or "").strip() if context.agent_mode == "agent_app" else None
+        return DifyKnowledgeBaseClient(
+            base_url=self.deps.services.inner_api_url,
+            api_key=self.deps.services.inner_api_key,
+            http_client=http_client,
+            conversation_id=conversation_id or None,
+            agent_run_id=self.deps.run_id if conversation_id else None,
+        )
 
     async def build_tools(self, *, http_client: httpx.AsyncClient) -> list[Tool[Deps]]:
         """Build the unified generated-query Pydantic AI tool, when needed.
@@ -166,11 +174,7 @@ class _KnowledgeOperations:
 
         execution_context = self.execution_context
         caller = _build_caller_context(execution_context)
-        client = DifyKnowledgeBaseClient(
-            base_url=self.inner_api_url,
-            api_key=self.inner_api_key,
-            http_client=http_client,
-        )
+        client = self._client(http_client)
         set_by_name = {knowledge_set.name: knowledge_set for knowledge_set in generated_sets}
 
         async def knowledge_base_search(_ctx: RunContext[Deps], set_name: str, query: str) -> str:
@@ -234,17 +238,20 @@ class _KnowledgeOperations:
             return
 
         fingerprint = _eager_config_fingerprint(user_query_sets)
-        if self.runtime_state.eager_config_fingerprint == fingerprint:
-            return
+        restored = self.runtime_state
+        cached: dict[str, DifyKnowledgeEagerResult] = {}
+        if restored.eager_config_fingerprint == fingerprint:
+            cached = {r.set_id: r for r in restored.eager_results if not r.has_run_scoped_images}
+            if all(knowledge_set.id in cached for knowledge_set in user_query_sets):
+                return
 
         caller = _build_caller_context(self.execution_context)
-        client = DifyKnowledgeBaseClient(
-            base_url=self.inner_api_url,
-            api_key=self.inner_api_key,
-            http_client=self.deps.services.dify_api_http_client,
-        )
+        client = self._client(self.deps.services.dify_api_http_client)
         eager_results: list[DifyKnowledgeEagerResult] = []
         for knowledge_set in user_query_sets:
+            if knowledge_set.id in cached:
+                eager_results.append(cached[knowledge_set.id])
+                continue
             query = (knowledge_set.query.value or "").strip()
             try:
                 response = await client.retrieve(
@@ -298,12 +305,20 @@ class _KnowledgeOperations:
                 )
                 raise
 
+            images: dict[str, KnowledgeImage] = {}
+            observation = _format_observation(
+                response, self.config, include_heading=False, knowledge_images=images if client.agent_run_id else None
+            )
+            self.deps.resources.knowledge_images.update(images)
             eager_results.append(
                 DifyKnowledgeEagerResult(
                     set_id=knowledge_set.id,
                     set_name=knowledge_set.name,
                     query=query,
-                    observation=_format_observation(response, self.config, include_heading=False),
+                    observation=observation,
+                    has_run_scoped_images=bool(
+                        client.agent_run_id and any(hit.image_files() for hit in response.results)
+                    ),
                     status="success" if response.results else "empty",
                 )
             )
@@ -363,7 +378,11 @@ class _KnowledgeOperations:
                 exc_info=True,
             )
             raise
-        return _format_observation(response, self.config)
+        return _format_observation(
+            response,
+            self.config,
+            knowledge_images=self.deps.resources.knowledge_images if client.agent_run_id else None,
+        )
 
 
 def _build_caller_context(execution_context: object) -> dict[str, str]:
@@ -460,6 +479,7 @@ def _format_observation(
     config: DifyKnowledgeBaseLayerConfig,
     *,
     include_heading: bool = True,
+    knowledge_images: dict[str, KnowledgeImage] | None = None,
 ) -> str:
     """Render inner-API retrieval results into the model-visible tool response.
 
@@ -470,6 +490,7 @@ def _format_observation(
       ``"Knowledge base search results:"``;
     - each item includes title plus dataset/document/score metadata when those
       fields are present;
+    - only complete, API-issued image markers on their own hits are registered for this run;
     - each content snippet is truncated by ``max_result_content_chars``;
     - the final observation is truncated by ``max_observation_chars``.
     """
@@ -477,6 +498,7 @@ def _format_observation(
         return NO_RESULTS_OBSERVATION
 
     lines = ["Knowledge base search results:"] if include_heading else []
+    image_lines: dict[int, KnowledgeImage] = {}
     for index, result in enumerate(response.results, start=1):
         metadata = result.metadata
         title = result.title or metadata.document_name or "Untitled"
@@ -490,9 +512,28 @@ def _format_observation(
         content = _truncate_text(result.content or result.summary or "", config.max_result_content_chars)
         if content:
             lines.append(f"   Content: {content}")
+        if knowledge_images is not None:
+            for image in result.images():
+                hint = "" if image_lines else _IMAGE_HINT
+                image_lines[len(lines)] = image
+                label = " ".join(image.name.split())[:128].replace("[", "［").replace("]", "］")
+                lines.append(f"   Image: {label} [[knowledge-image:{image.knowledge_ref}]]{hint}")
         lines.append("")
 
-    return _truncate_text("\n".join(lines).rstrip(), config.max_observation_chars)
+    text = "\n".join(lines).rstrip()
+    if knowledge_images is not None and image_lines:
+        # A clipped marker is unusable. Neither expose a partial handle nor grant it to read_media.
+        visible = len(text) if len(text) <= config.max_observation_chars else max(0, config.max_observation_chars - 3)
+        offset = 0
+        for index, line in enumerate(lines):
+            if offset >= visible:
+                break
+            if image := image_lines.get(index):
+                if offset + len(line) > visible:
+                    return text[:offset].rstrip() + "..."
+                knowledge_images[image.knowledge_ref] = image
+            offset += len(line) + 1
+    return _truncate_text(text, config.max_observation_chars)
 
 
 def _truncate_text(text: str, max_chars: int) -> str:

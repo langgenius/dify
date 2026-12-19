@@ -583,6 +583,18 @@ and adds multimodal attachments as structured model content. Callers keep
 `config.text` as the original user text. Omitting `config.files` is equivalent
 to an empty list.
 
+Standard Agent App knowledge retrieval can return up to eight attached JPEG,
+PNG, GIF or WebP images per search (up to 10 MiB each). Each marker appears
+with its image label under the matching hit.
+To show a diagram, copy its `[[knowledge-image:TOKEN]]` marker onto a line of
+its own in the final answer. The API renders the original image with any
+available caption and page. To inspect its pixels, call
+`read_media(knowledge_ref="TOKEN")` with a vision-capable model. Display does
+not require this call. Tokens are scoped to the caller, conversation and run;
+retrieve again if a token expires. Tokens last up to five minutes or the file
+access timeout, whichever is shorter. New runs refresh illustrated eager results
+even after a temporary grant failure, while reusing unchanged text-only results.
+
 The optional history module uses the reserved name `history`. It persists captured
 messages, including failure and cancellation history, with current instructions
 removed. Snapshots have `schema_version: 2` and a `layers` JSON dict containing only

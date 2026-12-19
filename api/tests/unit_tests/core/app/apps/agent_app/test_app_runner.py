@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, override
 from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from dify_agent.protocol import (
@@ -89,6 +90,8 @@ from core.app.entities.queue_entities import (
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLayers
+from factories.file_url_factory import re_sign_file_urls
+from graphon.file.helpers import verify_file_signature
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from models.agent_config_entities import (
@@ -99,6 +102,8 @@ from models.agent_config_entities import (
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageAgentThought
+from services.knowledge.entities.inner_retrieval import InnerKnowledgeRetrieveCaller
+from tests.helpers.unit.knowledge_images import issue_test_image
 
 
 @pytest.fixture(autouse=True)
@@ -776,6 +781,106 @@ def test_successful_turn_publishes_chunk_and_message_end_and_saves_session() -> 
     assert saved_scope.agent_config_snapshot_id == "snap-1"
     assert saved_binding_id == "binding-1"
     assert saved_snapshot is not None
+
+
+class _KnowledgeAnswerClient(FakeAgentBackendRunClient):
+    def __init__(self, *parts: str) -> None:
+        super().__init__()
+        self.parts = parts
+        self.answer = "".join(parts)
+
+    @override
+    def _events(self, run_id: str) -> tuple[RunEvent, ...]:
+        return (
+            RunStartedEvent(id="1-0", run_id=run_id),
+            *(
+                PydanticAIStreamRunEvent(
+                    id=f"{index}-0",
+                    run_id=run_id,
+                    data=PartDeltaEvent(index=0, delta=TextPartDelta(content_delta=part)),
+                    agent_message_delta=part,
+                )
+                for index, part in enumerate(self.parts, start=2)
+            ),
+            RunSucceededEvent(
+                id=f"{len(self.parts) + 2}-0",
+                run_id=run_id,
+                data=RunSucceededEventData(
+                    output={"text": self.answer},
+                    session_snapshot=SessionSnapshot(layers={"knowledge": {"answer": self.answer}}),
+                ),
+            ),
+        )
+
+
+# spec: agent-v2-backend-composition/show-a-selected-knowledge-image
+@pytest.mark.parametrize("conversation", ["conv-1", "another-conversation"])
+def test_knowledge_image_in_terminal_answer(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, conversation: str
+) -> None:
+    """Show only this turn's image in live and replayed answers without changing model history."""
+    caller = InnerKnowledgeRetrieveCaller(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        user_from="end-user",
+        invoke_from="web-app",
+        conversation_id=conversation,
+        agent_run_id="fake-run-1",
+    )
+    file_id = "ea4a25d2-c26e-4aac-b14b-9453c5384689"
+    ref = issue_test_image(sqlite_session, monkeypatch, caller=caller, file_id=file_id)
+    qm = _FakeQueueManager()
+    store = _FakeSessionStore()
+    client = _KnowledgeAnswerClient(
+        "Before\n[", "[know", "ledge-image:", ref, "]", "]\n[[knowledge-image:", "z" * 22, "]]\nAfter"
+    )
+
+    _run(_runner(client, store), qm)
+
+    answer = _llm_result(qm).message.content
+    assert isinstance(answer, str)
+    assert answer.startswith("Before")
+    assert answer.endswith("After")
+    assert "knowledge-image:" not in answer
+    streamed = [e.chunk.delta.message.get_text_content() for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
+    assert "".join(streamed) == "Before\n\n\nAfter"
+    assert [e.chunk.delta.message.content for e in qm.events if isinstance(e, QueueLLMChunkEvent)] == [answer]
+    snapshot = store.saved[0][2]
+    assert snapshot is not None
+    assert snapshot.layers["knowledge"]["answer"] == client.answer
+    assert _thought_rows(sqlite_session) == []
+    if conversation == "conv-1":
+        assert "Diagram" in answer
+        assert "p. 7" in answer
+        replayed = re_sign_file_urls(answer)
+        assert replayed != answer
+        for content in (answer, replayed):
+            assert content.count("![") == 1
+            preview = urlsplit(content.split("](", 1)[1].split(")", 1)[0])
+            assert preview.path.endswith(f"/files/{file_id}/file-preview")
+            params = parse_qs(preview.query)
+            assert verify_file_signature(
+                upload_file_id=file_id,
+                timestamp=params["timestamp"][0],
+                nonce=params["nonce"][0],
+                sign=params["sign"][0],
+            )
+    else:
+        assert "/files/" not in answer
+        assert "Diagram" not in answer
+
+
+def test_ordinary_brackets_survive_streaming_and_flush(sqlite_session: Session) -> None:
+    client = _KnowledgeAnswerClient("See [", "[note]] and [", "title](#link) or [")
+    qm = _FakeQueueManager()
+    _run(_runner(client, _FakeSessionStore()), qm)
+    assert (
+        "".join(e.chunk.delta.message.get_text_content() for e in qm.events if isinstance(e, QueueAgentMessageEvent))
+        == client.answer
+    )
+    assert _llm_result(qm).message.content == client.answer
+    assert _thought_rows(sqlite_session) == []
 
 
 def test_turn_uses_resolved_backend_binding_before_backend_invocation() -> None:

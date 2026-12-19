@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 from dify_agent.layers.read_media import normalize_media_mime
@@ -19,12 +21,15 @@ from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
     MultiModalPromptMessageContent,
     PromptMessageContentUnionTypes,
+    TextPromptMessageContent,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
-from services.entities.agent_llm_inner import AgentLLMInvokeRequest
+from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest
 from services.errors.agent_inner import AgentLLMModelNotFoundError
+from services.knowledge.retrieval.image_references import resolve_knowledge_image
 
 _PROMPT_CONTENT_ADAPTER = TypeAdapter(PromptMessageContentUnionTypes)
+_KNOWLEDGE_IMAGE_PREFIX = "dify-file://knowledge_image/"
 
 
 def resolve_agent_llm_model(request: AgentLLMInvokeRequest) -> ModelInstance:
@@ -56,6 +61,28 @@ def resolve_agent_llm_model(request: AgentLLMInvokeRequest) -> ModelInstance:
     return model_instance
 
 
+def _knowledge_image_block(
+    caller: AgentLLMInvokeCaller, scope: FileAccessScope, item: JsonValue, reference: str
+) -> dict[str, JsonValue]:
+    """Resolve one Agent App image, preserving other content if access expired after read_media."""
+    media = _PROMPT_CONTENT_ADAPTER.validate_python(item)
+    if caller.agent_mode != "agent_app" or not isinstance(media, ImagePromptMessageContent):
+        raise ValueError("Invalid knowledge image request")
+    file = resolve_knowledge_image(caller=caller, reference=reference)
+    if file is not None and file.related_id:
+        if normalize_media_mime(file.mime_type) != normalize_media_mime(media.mime_type):
+            raise ValueError("Managed media MIME does not match the requested content type")
+        # Knowledge uploads belong to the uploader. Grant this end user access
+        # only while rendering this block, never for a sibling local_file URL.
+        grant = replace(scope, granted_upload_file_ids=frozenset({file.related_id}))
+        # The upload record or blob can disappear between authorization and rendering.
+        with bind_file_access_scope(grant), suppress(FileNotFoundError, ValueError):
+            block = file_manager.to_prompt_message_content(file, image_detail_config=media.detail)
+            return block.model_dump(mode="json")
+    unavailable = TextPromptMessageContent(data="[Knowledge image unavailable. Use the retrieved text.]")
+    return unavailable.model_dump(mode="json")
+
+
 def resolve_agent_media_prompt_messages(request: AgentLLMInvokeRequest) -> list[dict[str, JsonValue]]:
     """Resolve only dify-file URL blocks; leave other content and URLs intact.
 
@@ -64,6 +91,8 @@ def resolve_agent_media_prompt_messages(request: AgentLLMInvokeRequest) -> list[
     keys in a wire reference. Authoritative MIME must agree with the input
     modality, and filename suffixes cannot override it. Conversion uses the
     normal model file runtime; resulting bytes stay at the API/provider boundary.
+    A knowledge grant applies only to the selected image block in its issuing
+    Agent App run. Missing or expired grants leave a text placeholder.
     """
     messages = request.target.prompt_messages
     caller = request.caller
@@ -82,13 +111,14 @@ def resolve_agent_media_prompt_messages(request: AgentLLMInvokeRequest) -> list[
             if isinstance(content, list):
                 converted: list[JsonValue] = []
                 for item in content:
-                    if (
-                        isinstance(item, dict)
-                        and isinstance(item.get("url"), str)
-                        and item["url"].startswith("dify-file://")
-                    ):
+                    url = item.get("url") if isinstance(item, dict) else None
+                    if isinstance(url, str) and url.startswith(_KNOWLEDGE_IMAGE_PREFIX):
                         has_managed_media = True
-                        parsed = urlsplit(item["url"])
+                        reference = url.removeprefix(_KNOWLEDGE_IMAGE_PREFIX)
+                        converted.append(_knowledge_image_block(caller, scope, item, reference))
+                    elif isinstance(url, str) and url.startswith("dify-file://"):
+                        has_managed_media = True
+                        parsed = urlsplit(url)
                         reference = parsed.path.removeprefix("/")
                         if parsed.netloc not in {"tool_file", "local_file", "datasource_file"} or (
                             parsed.query or parsed.fragment or not is_canonical_file_reference(reference)

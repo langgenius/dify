@@ -19,8 +19,11 @@ from libs.exception import BaseHTTPException
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.errors.knowledge_retrieval import InnerKnowledgeRetrievalServiceError
-from services.knowledge.entities.inner_retrieval import InnerKnowledgeRetrieveRequest, InnerKnowledgeRetrieveUsage
-from services.knowledge.entities.retrieval import Source
+from services.knowledge.entities.inner_retrieval import (
+    InnerKnowledgeRetrieveRequest,
+    InnerKnowledgeRetrieveUsage,
+    InnerKnowledgeSource,
+)
 
 
 class InnerKnowledgeRetrieveResponse(ResponseModel):
@@ -28,7 +31,7 @@ class InnerKnowledgeRetrieveResponse(ResponseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    results: list[Source]
+    results: list[InnerKnowledgeSource]
     usage: InnerKnowledgeRetrieveUsage
 
 

@@ -16,6 +16,7 @@ from controllers.inner_api import bp as inner_api_bp
 from extensions.application_services.knowledge import KnowledgeServices
 from extensions.ext_application_services import ApplicationServices
 from models.dataset import ExternalKnowledgeApis, ExternalKnowledgeBindings
+from models.model import AppMode
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.knowledge_retrieval import (
@@ -26,10 +27,15 @@ from services.errors.knowledge_retrieval import (
     InnerKnowledgeRetrieveRateLimitError,
 )
 from services.knowledge.entities.external import ExternalKnowledgeApiSetting
-from services.knowledge.entities.inner_retrieval import InnerKnowledgeRetrieveResult, InnerKnowledgeRetrieveUsage
+from services.knowledge.entities.inner_retrieval import (
+    InnerKnowledgeRetrieveCaller,
+    InnerKnowledgeRetrieveResult,
+    InnerKnowledgeRetrieveUsage,
+)
 from services.knowledge.entities.retrieval import Source, SourceMetadata
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalDatasetRetrievalService
+from services.knowledge.retrieval import image_references
 from services.knowledge.retrieval.adapters import (
     DataPostProcessorReranker,
     DatasetCandidateRetriever,
@@ -43,7 +49,9 @@ from services.knowledge.retrieval.candidate_search import CandidateSearch
 from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
 from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlanner
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_app, make_dataset, make_document
+from tests.helpers.unit.knowledge_agent import FakeRedis
+from tests.helpers.unit.knowledge_images import seed_image_hits
+from tests.helpers.unit.model_factories import make_app, make_dataset, make_document, make_upload_file
 
 
 @dataclass(frozen=True)
@@ -81,6 +89,7 @@ def inner_api_app(sqlite_session_factory: sessionmaker[Session]) -> Flask:
     retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
     services.knowledge.inner_retrieval = InnerKnowledgeRetrievalService(
         scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=sqlite_session_factory),
+        issue_images=image_references.issue_knowledge_image_references,
         retrieval=KnowledgeRetrievalApplicationService(
             repository=retrieval_repository,
             candidate_search=CandidateSearch(
@@ -133,6 +142,48 @@ def _plugin_inner_auth() -> Generator[None]:
         config_overrides_context(PLUGIN_DAEMON_KEY="plugin-daemon-key", INNER_API_KEY_FOR_PLUGIN="inner-key"),
     ):
         yield
+
+
+# spec: agent-v2-backend-composition/retrieve-images-with-distinct-hits
+@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.WORKFLOW])
+def test_inner_issues_per_hit_handles_only_for_agent_apps(
+    inner_api_app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: AppMode,
+) -> None:
+    payload = _payload()
+    caller = InnerKnowledgeRetrieveCaller.model_validate(payload["caller"]).model_copy(
+        update={"agent_run_id": "run-1", "conversation_id": "conversation-1"}
+    )
+    payload["caller"] = caller.model_dump()
+    uploads = [
+        make_upload_file(key="opaque.png", name="opaque.png", extension="png", mime_type="image/png"),
+        make_upload_file(name="image_files/tenant-1/source/hash.png", extension="png", mime_type="image/png"),
+    ]
+    hits = seed_image_hits(sqlite_session, caller=caller, uploads=[*uploads, None], mode=mode)
+    cache = FakeRedis()
+    monkeypatch.setattr(image_references, "redis_client", cache)
+    monkeypatch.setattr(DatasetCandidateRetriever, "retrieve", lambda _self, **_kwargs: hits)
+    with _plugin_inner_auth():
+        response = inner_api_app.test_client().post("/inner/api/knowledge/retrieve", json=payload, headers=_headers())
+
+    assert response.status_code == 200
+    results = response.get_json()["results"]
+    assert [r["content"] for r in results] == ["Text 1", "Text 2", "Text 3"]
+    assert not results[2].get("files")
+    for hit, upload in zip(results[:2], uploads, strict=True):
+        (file,) = hit["files"]
+        if mode == AppMode.AGENT:
+            resolved = image_references.resolve_knowledge_image(caller=caller, reference=file["knowledge_ref"])
+            assert resolved
+            assert resolved.related_id == upload.id
+            assert file["name"] == resolved.filename == "Image"
+            assert resolved.storage_key == upload.key
+        else:
+            assert file["name"] == upload.name
+            assert "knowledge_ref" not in file
+    assert len(cache.values) == (2 if mode == AppMode.AGENT else 0)
 
 
 @pytest.mark.parametrize("metadata_mode", ["disabled", "manual"])
