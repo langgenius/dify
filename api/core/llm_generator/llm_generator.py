@@ -30,7 +30,6 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.telemetry import PromptGenerationEvent, TelemetryContext
 from core.telemetry import emit as telemetry_emit
 from core.workflow.generator.types import WorkflowGraphMode
-from extensions.ext_database import db
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.model_runtime.entities.llm_entities import LLMResult
@@ -296,6 +295,7 @@ class LLMGenerator:
         cls,
         tenant_id: str,
         *,
+        session: Session,
         mode: Literal["workflow", "advanced-chat"],
         language: str | None = None,
         count: int = 4,
@@ -319,7 +319,7 @@ class LLMGenerator:
             logger.info("Workflow instruction suggestions: no default model for tenant %s", tenant_id)
             return []
 
-        context_block = cls._build_suggestion_context(tenant_id)
+        context_block = cls._build_suggestion_context(tenant_id, session=session)
         app_type_label = (
             "Workflow — single-shot automation" if mode == "workflow" else "Chatflow — conversational multi-turn"
         )
@@ -433,19 +433,19 @@ class LLMGenerator:
         return improved
 
     @staticmethod
-    def _build_suggestion_context(tenant_id: str) -> str:
-        """Assemble an optional grounding block naming the tenant's KBs and tools.
+    def _build_suggestion_context(tenant_id: str, *, session: Session) -> str:
+        """Assemble optional grounding context from the supplied database session.
 
-        Best-effort: each section is isolated in its own try/except so a failure
-        enumerating one (DB hiccup, plugin daemon down) never blocks the other
-        or the suggestion call itself. Returns "" when nothing is available.
+        Precondition: session is the database session for this tenant lookup.
+        Postcondition: returns available context, or an empty string if unavailable;
+        failures in either optional section are isolated from the other section.
         """
         sections: list[str] = []
 
         try:
             from models.dataset import Dataset
 
-            names = db.session.scalars(
+            names = session.scalars(
                 select(Dataset.name)
                 .where(Dataset.tenant_id == tenant_id)
                 .order_by(Dataset.created_at.desc())

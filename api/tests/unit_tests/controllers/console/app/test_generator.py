@@ -571,7 +571,9 @@ def test_workflow_generate_accepts_auto_mode(app: Flask, monkeypatch: pytest.Mon
 # ─ /workflow-generate/suggestions ─────────────────────────────────────────────
 
 
-def test_generate_instruction_suggestions_parses_and_cleans(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_instruction_suggestions_parses_and_cleans(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     """Task 1c (i): a mocked default model returning a JSON array is parsed + cleaned."""
     from core.llm_generator import llm_generator as llm_gen_module
 
@@ -580,16 +582,20 @@ def test_generate_instruction_suggestions_parses_and_cleans(monkeypatch: pytest.
     mock_manager = MagicMock()
     mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
     monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant: ""))
+    monkeypatch.setattr(
+        llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant, **_kwargs: "")
+    )
 
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="workflow", count=4
+        tenant_id="t1", session=sqlite_session, mode="workflow", count=4
     )
 
     assert result == ["Summarize a URL", "Translate text"]
 
 
-def test_generate_instruction_suggestions_dedupes_and_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_instruction_suggestions_dedupes_and_caps(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     """Whitespace / surrounding quotes are stripped, case-insensitive dupes dropped, capped to count."""
     from core.llm_generator import llm_generator as llm_gen_module
 
@@ -600,16 +606,20 @@ def test_generate_instruction_suggestions_dedupes_and_caps(monkeypatch: pytest.M
     mock_manager = MagicMock()
     mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
     monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant: ""))
+    monkeypatch.setattr(
+        llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant, **_kwargs: "")
+    )
 
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="advanced-chat", count=3
+        tenant_id="t1", session=sqlite_session, mode="advanced-chat", count=3
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]
 
 
-def test_generate_instruction_suggestions_no_default_model_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_instruction_suggestions_no_default_model_returns_empty(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     """Task 1c (ii): a missing default model degrades to an empty list, never raising."""
     from core.llm_generator import llm_generator as llm_gen_module
 
@@ -620,7 +630,9 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(monkeyp
 
     monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
 
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(tenant_id="t1", mode="workflow")
+    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
+        tenant_id="t1", session=sqlite_session, mode="workflow"
+    )
 
     assert result == []
 

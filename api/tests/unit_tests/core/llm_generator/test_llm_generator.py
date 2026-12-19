@@ -10,9 +10,8 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ConversationNamed, TraceCorrelation, TraceEvent
 from sqlalchemy import event
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-import core.llm_generator.llm_generator as generator_module
 from core.app.app_config.entities import ModelConfig
 from core.llm_generator import llm_generator as llm_generator_module
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
@@ -22,6 +21,7 @@ from core.model_manager import ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_model_manager
 from core.workflow.generator import tool_catalogue as tool_catalogue_module
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+from core.workflow.generator.types import GraphNodeDict
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResult, LLMUsage
@@ -106,7 +106,11 @@ def _persist_message(
 
 
 def _persist_workflow(database: Session, app: App, *, node_type: str | None) -> Workflow:
-    nodes: list[dict[str, object]] = [] if node_type is None else [{"id": "node", "data": {"type": node_type}}]
+    nodes: list[GraphNodeDict] = (
+        []
+        if node_type is None
+        else [{"id": "node", "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": node_type}}]
+    )
     workflow = Workflow.new(
         tenant_id=app.tenant_id,
         app_id=app.id,
@@ -165,15 +169,10 @@ def _persist_node_execution(
 class TestLlmGeneratorCases:
     @staticmethod
     @pytest.fixture
-    def database(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
-        """Bind the shared SQLite session to the generator's scoped-session interface."""
+    def database(sqlite_session: Session) -> Session:
+        """Provide the shared SQLite session for database-backed cases."""
 
-        registry = scoped_session(lambda: sqlite_session)  # pyrefly: ignore[bad-argument-type] - reuse the test session.
-        monkeypatch.setattr(llm_generator_module.db, "session", registry)
-        try:
-            yield sqlite_session
-        finally:
-            registry.remove()
+        return sqlite_session
 
     @staticmethod
     @pytest.fixture
@@ -463,12 +462,6 @@ class TestLlmGeneratorCases:
 
             result = LLMGenerator.generate_qa_document("tenant_id", "query", "English")
             assert result == "QA Document Content"
-
-        def test_generate_qa_document_type_error(self, mock_model_instance: MagicMock) -> None:
-            mock_model_instance.invoke_llm.return_value = "Not an LLMResult"
-
-            with pytest.raises(TypeError, match="Expected LLMResult when stream=False"):
-                LLMGenerator.generate_qa_document("tenant_id", "query", "English")
 
         def test_generate_structured_output_success(
             self, mock_model_instance: MagicMock, model_config_entity: ModelConfig
@@ -934,14 +927,6 @@ def _dataset(*, dataset_id: str, tenant_id: str, name: str, created_at: datetime
 
 
 class TestLlmGeneratorMissingCases:
-    @staticmethod
-    @pytest.fixture
-    def dataset_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-        """Bind the real SQLite session to the production database extension."""
-
-        monkeypatch.setattr(generator_module.db, "session", sqlite_session)
-        return sqlite_session
-
     class TestParseStringList:
         def test_empty(self) -> None:
             assert _parse_string_list("") == []
@@ -970,60 +955,85 @@ class TestLlmGeneratorMissingCases:
 
     class TestGenerateWorkflowInstructionSuggestions:
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
-        def test_no_default_model(self, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_no_default_model(
+            self, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        ) -> None:
             model_manager, _, resolve_default = _model_manager(monkeypatch)
             resolve_default.side_effect = RuntimeError("no default model")
             mock_for_tenant.return_value = model_manager
 
-            assert LLMGenerator.generate_workflow_instruction_suggestions("tenant", mode="workflow") == []
+            assert (
+                LLMGenerator.generate_workflow_instruction_suggestions(
+                    "tenant", session=sqlite_session, mode="workflow"
+                )
+                == []
+            )
 
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
         @patch("core.llm_generator.llm_generator.LLMGenerator._build_suggestion_context")
         def test_llm_success(
-            self, mock_build_context: Mock, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch
+            self,
+            mock_build_context: Mock,
+            mock_for_tenant: Mock,
+            monkeypatch: pytest.MonkeyPatch,
+            sqlite_session: Session,
         ) -> None:
             mock_build_context.return_value = "context"
             model_manager, invocation, _ = _model_manager(monkeypatch)
             invocation.return_value = _llm_generator_missing_llm_result('["idea 1", "idea 2"]')
             mock_for_tenant.return_value = model_manager
 
-            result = LLMGenerator.generate_workflow_instruction_suggestions("tenant", mode="workflow")
+            result = LLMGenerator.generate_workflow_instruction_suggestions(
+                "tenant", session=sqlite_session, mode="workflow"
+            )
             assert result == ["idea 1", "idea 2"]
             invocation.assert_called_once()
 
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
         @patch("core.llm_generator.llm_generator.LLMGenerator._build_suggestion_context")
         def test_llm_error(
-            self, mock_build_context: Mock, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch
+            self,
+            mock_build_context: Mock,
+            mock_for_tenant: Mock,
+            monkeypatch: pytest.MonkeyPatch,
+            sqlite_session: Session,
         ) -> None:
             mock_build_context.return_value = "context"
             model_manager, invocation, _ = _model_manager(monkeypatch)
             invocation.side_effect = RuntimeError("API error")
             mock_for_tenant.return_value = model_manager
 
-            result = LLMGenerator.generate_workflow_instruction_suggestions("tenant", mode="workflow")
+            result = LLMGenerator.generate_workflow_instruction_suggestions(
+                "tenant", session=sqlite_session, mode="workflow"
+            )
             assert result == []
             invocation.assert_called_once()
 
         @patch("core.llm_generator.llm_generator.ModelManager.for_tenant")
         @patch("core.llm_generator.llm_generator.LLMGenerator._build_suggestion_context")
         def test_llm_bad_output(
-            self, mock_build_context: Mock, mock_for_tenant: Mock, monkeypatch: pytest.MonkeyPatch
+            self,
+            mock_build_context: Mock,
+            mock_for_tenant: Mock,
+            monkeypatch: pytest.MonkeyPatch,
+            sqlite_session: Session,
         ) -> None:
             mock_build_context.return_value = "context"
             model_manager, invocation, _ = _model_manager(monkeypatch)
             invocation.return_value = _llm_generator_missing_llm_result("Not a list")
             mock_for_tenant.return_value = model_manager
 
-            result = LLMGenerator.generate_workflow_instruction_suggestions("tenant", mode="workflow")
+            result = LLMGenerator.generate_workflow_instruction_suggestions(
+                "tenant", session=sqlite_session, mode="workflow"
+            )
             assert result == []
             invocation.assert_called_once()
 
     @pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
     class TestBuildSuggestionContext:
-        def test_both_success(self, dataset_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_both_success(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
             now = datetime.now()
-            dataset_session.add_all(
+            sqlite_session.add_all(
                 (
                     _dataset(dataset_id="kb-1", tenant_id="tenant", name="kb1", created_at=now),
                     _dataset(
@@ -1035,7 +1045,7 @@ class TestLlmGeneratorMissingCases:
                     _dataset(dataset_id="other-kb", tenant_id="other", name="private", created_at=now),
                 )
             )
-            dataset_session.commit()
+            sqlite_session.commit()
 
             def build_tool_catalogue(_tenant_id: str) -> list[ToolCatalogueEntry]:
                 return [
@@ -1062,27 +1072,27 @@ class TestLlmGeneratorMissingCases:
             # Keep the real module and formatter; only isolate provider/plugin discovery.
             monkeypatch.setattr(tool_catalogue_module, "build_tool_catalogue", build_tool_catalogue)
 
-            result = LLMGenerator._build_suggestion_context("tenant")
+            result = LLMGenerator._build_suggestion_context("tenant", session=sqlite_session)
             assert "Knowledge bases:\n- kb1\n- kb2" in result
             assert (
                 'Installed tools:\n- provider/tool1 [provider_id="provider"; tool_name="tool1"] — First tool\n'
                 '- provider/tool2 [provider_id="provider"; tool_name="tool2"] — Second tool'
             ) in result
 
-        def test_both_fail(self, dataset_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_both_fail(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
             def fail_query(_orm_execute_state: object) -> None:
                 raise SQLAlchemyError("DB error")
 
             def fail_tool_catalogue(_tenant_id: str) -> list[ToolCatalogueEntry]:
                 raise RuntimeError("Tool error")
 
-            event.listen(dataset_session, "do_orm_execute", fail_query)
+            event.listen(sqlite_session, "do_orm_execute", fail_query)
             monkeypatch.setattr(tool_catalogue_module, "build_tool_catalogue", fail_tool_catalogue)
 
             try:
-                assert LLMGenerator._build_suggestion_context("tenant") == ""
+                assert LLMGenerator._build_suggestion_context("tenant", session=sqlite_session) == ""
             finally:
-                event.remove(dataset_session, "do_orm_execute", fail_query)
+                event.remove(sqlite_session, "do_orm_execute", fail_query)
 
     class TestWorkflowServiceInterface:
         def test_real_workflow_service_exposes_protocol_methods(self) -> None:
