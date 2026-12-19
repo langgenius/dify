@@ -128,8 +128,8 @@ describe('Autocomplete wrappers', () => {
     })
 
     it.each([
-      { size: 'sm', fontOrder: -1, controlOrder: -1 },
-      { size: 'lg', fontOrder: 1, controlOrder: 0 },
+      { size: 'sm', fontOrder: -1, controlOrder: 0 },
+      { size: 'lg', fontOrder: 1, controlOrder: 1 },
     ] as const)(
       'should size the input and controls from a $size input group',
       async ({ size, fontOrder, controlOrder }) => {

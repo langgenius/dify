@@ -202,7 +202,7 @@ function AutocompleteInput({ className, autoComplete = 'off', ...props }: Autoco
 const autocompleteControlVariants = cva(
   [
     'flex shrink-0 touch-manipulation items-center justify-center rounded-md text-text-tertiary',
-    'hover:bg-components-input-bg-hover hover:text-text-secondary focus-visible:bg-components-input-bg-hover focus-visible:text-text-secondary',
+    'hover:bg-state-base-hover hover:text-text-secondary focus-visible:bg-state-base-hover focus-visible:text-text-secondary',
     insetFocusRingClassName,
     'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary disabled:focus-visible:bg-transparent',
     'group-data-disabled/autocomplete:cursor-not-allowed group-data-disabled/autocomplete:hover:bg-transparent group-data-disabled/autocomplete:focus-visible:bg-transparent',
@@ -211,9 +211,9 @@ const autocompleteControlVariants = cva(
   {
     variants: {
       size: {
-        sm: 'size-4',
+        sm: 'size-5',
         md: 'size-5',
-        lg: 'size-5',
+        lg: 'size-6',
       } satisfies Record<AutocompleteInputGroupSize, string>,
     },
     defaultVariants: {
