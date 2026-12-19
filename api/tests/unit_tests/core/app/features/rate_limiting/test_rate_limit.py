@@ -6,7 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitClock, RateLimitGenerator
+from core.app.features.rate_limiting.rate_limit import (
+    RateLimit,
+    RateLimitClock,
+    RateLimitGenerator,
+    RateLimitLease,
+    RateLimitLeaseGenerator,
+)
 from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 
 
@@ -561,6 +567,69 @@ class TestRateLimitGenerator:
 
         with pytest.raises(StopIteration):
             next(wrapped_gen)
+
+
+class TestRateLimitLease:
+    """Tests for combined rate limit cleanup."""
+
+    @pytest.fixture(autouse=True)
+    def bind_redis(self, mock_redis: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Route lease operations through the per-test Redis fixture until teardown."""
+        monkeypatch.setattr("core.app.features.rate_limiting.rate_limit.redis_client", mock_redis)
+        self.redis = mock_redis
+
+    def test_should_release_all_entries_when_mapping_returned(self) -> None:
+        """Test immediate cleanup for non-streaming mapping results."""
+        app_rate_limit = RateLimit("lease_app", 1)
+        workspace_rate_limit = RateLimit("lease_workspace", 1)
+
+        lease = RateLimitLease()
+        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
+        lease.add(app_rate_limit, app_rate_limit.enter("app-request"))
+
+        result = lease.generate({"answer": "ok"})
+
+        assert result == {"answer": "ok"}
+        assert self.redis.hlen(workspace_rate_limit.active_requests_key) == 0
+        assert self.redis.hlen(app_rate_limit.active_requests_key) == 0
+
+    def test_should_release_all_entries_when_stream_closed(self) -> None:
+        """Test cleanup for streaming results."""
+        app_rate_limit = RateLimit("lease_app_stream", 1)
+        workspace_rate_limit = RateLimit("lease_workspace_stream", 1)
+
+        def stream() -> Generator[str]:
+            yield "chunk"
+
+        lease = RateLimitLease()
+        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
+        lease.add(app_rate_limit, app_rate_limit.enter("app-request"))
+        wrapped = lease.generate(stream())
+
+        assert isinstance(wrapped, RateLimitLeaseGenerator)
+        assert next(wrapped) == "chunk"
+        assert self.redis.hlen(workspace_rate_limit.active_requests_key) == 1
+        assert self.redis.hlen(app_rate_limit.active_requests_key) == 1
+        wrapped.close()
+
+        assert self.redis.hlen(workspace_rate_limit.active_requests_key) == 0
+        assert self.redis.hlen(app_rate_limit.active_requests_key) == 0
+
+    def test_should_release_workspace_entry_when_app_entry_fails(self) -> None:
+        """Test cleanup after workspace entry succeeds but app entry fails."""
+        workspace_rate_limit = RateLimit("lease_workspace_partial", 1)
+        app_rate_limit = RateLimit("lease_app_partial", 1)
+        app_rate_limit.enter("existing-app-request")
+
+        lease = RateLimitLease()
+        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
+
+        with pytest.raises(AppInvokeQuotaExceededError):
+            app_rate_limit.enter("app-request")
+
+        lease.close()
+        assert self.redis.hlen(workspace_rate_limit.active_requests_key) == 0
+        assert self.redis.hgetall(app_rate_limit.active_requests_key).keys() == {"existing-app-request"}
 
 
 class TestRateLimitConcurrency:

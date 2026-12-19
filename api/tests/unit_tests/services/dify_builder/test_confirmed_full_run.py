@@ -18,7 +18,7 @@ from sqlalchemy.orm import sessionmaker
 
 from core.dify_builder.input_schema import SYSTEM_QUERY
 from core.dify_builder.models import Actor, Graph, NodeOutput, Run
-from models.account import Account, TenantAccountJoin, TenantAccountRole
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dify_builder import (
     DifyBuilderRun,
     DifyBuilderSession,
@@ -80,6 +80,7 @@ def _actor() -> Actor:
 
 @pytest.fixture
 def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Generator[FullRunCase]:
+    """Persist the workspace and its unlimited request setting for the real admission path."""
     engine = create_engine(f"sqlite:///{tmp_path / 'full-run.sqlite'}")
     for model in (
         DifyBuilderRun,
@@ -87,6 +88,7 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Generato
         DifyBuilderSessionCommit,
         DifyBuilderTestInput,
         BuiltinToolProvider,
+        Tenant,
         TenantAccountJoin,
         WorkflowRun,
         WorkflowNodeExecutionModel,
@@ -96,11 +98,14 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Generato
         assert isinstance(table, Table)
         table.create(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
-    ids = {key: str(uuid4()) for key in ("session", "input", "account", "tenant", "app")}
+    workspace = Tenant(name="Builder workspace", max_active_requests=0)
+    ids = {key: str(uuid4()) for key in ("session", "input", "account", "app")}
+    ids["tenant"] = workspace.id
     saved = DifyBuilderTestInput(
         id=ids["input"], session_id=ids["session"], source="upload", inputs={"topic": "x"}, start_schema_hash="schema"
     )
     with factory.begin() as session:
+        session.add(workspace)
         session.add(TenantAccountJoin(tenant_id=ids["tenant"], account_id=ids["account"], role=TenantAccountRole.OWNER))
         session.add(
             DifyBuilderSession(
@@ -121,7 +126,7 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Generato
         session.add(saved)
     app = App(id=ids["app"], tenant_id=ids["tenant"], mode=AppMode.WORKFLOW)
     draft = Workflow(
-        tenant_id="tenant-1",
+        tenant_id=workspace.id,
         graph=json.dumps(GRAPH),
         _features="{}",
         _environment_variables="{}",

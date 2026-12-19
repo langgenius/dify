@@ -645,16 +645,16 @@ export const post58Errors = {
 
 export const get58Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post63Errors = {
+export const post64Errors = {
   filename_missing: { status: 400, data: zFilenameMissingError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
 }
 
-export const post64Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
 export const post65Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const post67Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const post66Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const post68Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const get99Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
@@ -664,9 +664,9 @@ export const patch6Errors = { invalid_request: { status: 400, data: zInvalidRequ
 
 export const put25Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const post68Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
 export const post69Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const post70Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const patch7Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
@@ -674,7 +674,7 @@ export const delete21Errors = { invalid_request: { status: 400, data: zInvalidRe
 
 export const patch8Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const post70Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const post71Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const get106Errors = {
   current_workspace_archived: { status: 409, data: zCurrentWorkspaceArchivedError },
@@ -684,12 +684,12 @@ export const get132Errors = {
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
 }
 
-export const post86Errors = {
+export const post87Errors = {
   trigger_oauth_client_changed: { status: 409, data: zTriggerOauthClientChangedError },
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
 }
 
-export const post87Errors = {
+export const post88Errors = {
   trigger_subscription_limit_reached: { status: 400, data: zTriggerSubscriptionLimitReachedError },
   trigger_subscription_name_conflict: { status: 409, data: zTriggerSubscriptionNameConflictError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
@@ -700,26 +700,26 @@ export const get136Errors = {
   trigger_oauth_provider_error: { status: 502, data: zTriggerOauthProviderError },
 }
 
-export const post91Errors = {
-  trigger_subscription_invalid: { status: 400, data: zTriggerSubscriptionInvalidError },
-  trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
-  trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
-}
-
 export const post92Errors = {
-  trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
+  trigger_subscription_invalid: { status: 400, data: zTriggerSubscriptionInvalidError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
 export const post93Errors = {
   trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
-  trigger_subscription_name_conflict: { status: 409, data: zTriggerSubscriptionNameConflictError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
 export const post94Errors = {
+  trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
+  trigger_subscription_name_conflict: { status: 409, data: zTriggerSubscriptionNameConflictError },
+  trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
+  trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
+}
+
+export const post95Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
@@ -727,11 +727,11 @@ export const post94Errors = {
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
 
-export const post97Errors = {
+export const post98Errors = {
   account_not_link_tenant: { status: 403, data: zAccountNotLinkTenantError },
 }
 
-export const post98Errors = {
+export const post99Errors = {
   forbidden: { status: 403, data: zForbiddenError },
   pending_invitation_not_found: { status: 404, data: zPendingInvitationNotFoundError },
 }
