@@ -32,6 +32,7 @@ from core.tools.entities.tool_entities import ToolInvokeMeta
 from core.tools.tool_engine import ToolEngine
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool as AgentDatasetRetrieverTool
 from enums.creator import CreatorUserRole
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
@@ -341,13 +342,19 @@ class TestOrganizeUserQuery:
 
         image_config = MagicMock(detail=ImagePromptMessageContent.DETAIL.HIGH)
         runner.application_generate_entity.file_upload_config = MagicMock(image_config=image_config)
-        runner.files = ["file1"]  # pyrefly: ignore[bad-assignment] - placeholder paths.
+        file = File(
+            file_id="file1",
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference="file1",
+        )
+        runner.files = [file]
 
         result = runner._organize_user_query("query", [])
 
         assert len(result) == 1
         assert isinstance(result[0].content, list)
-        mock_to_prompt.assert_called_once_with("file1", image_detail_config=ImagePromptMessageContent.DETAIL.HIGH)
+        mock_to_prompt.assert_called_once_with(file, image_detail_config=ImagePromptMessageContent.DETAIL.HIGH)
 
 
 # ==============================
