@@ -11,7 +11,7 @@ import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import Token
-from typing import cast, final, override
+from typing import Any, cast, final, override
 
 from opentelemetry import context as context_api
 from opentelemetry.trace import Span, SpanKind, Tracer, get_current_span, get_tracer, set_span_in_context
@@ -86,12 +86,12 @@ class ObservabilityLayer(Layer):
             BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: RetrievalNodeOTelParser(),
         }
 
-    def _get_parser(self, node: Node) -> NodeOTelParser:
+    def _get_parser(self, node: Node[Any]) -> NodeOTelParser:
         return self._parsers.get(node.node_type, self._default_parser)
 
     @override
     @contextmanager
-    def node_run_context(self, node: Node, *, parent_execution_id: str | None = None) -> Generator[None]:
+    def node_run_context(self, node: Node[Any], *, parent_execution_id: str | None = None) -> Generator[None]:
         """Activate a retained span only for this worker's execution segment.
 
         Container spans outlive worker activations. Context tokens must not:
@@ -123,7 +123,7 @@ class ObservabilityLayer(Layer):
                 context_api.detach(token)
 
     @override
-    def on_node_run_end(self, node: Node, error: Exception | None, result_event: NodeEvent | None = None) -> None:
+    def on_node_run_end(self, node: Node[Any], error: Exception | None, result_event: NodeEvent | None = None) -> None:
         """
         Called when a node finishes execution.
 
