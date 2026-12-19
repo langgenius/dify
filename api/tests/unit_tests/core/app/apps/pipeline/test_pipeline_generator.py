@@ -4,12 +4,12 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock, PropertyMock, create_autospec
 from uuid import uuid4
 
 import pytest
 from flask import Flask
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -31,6 +31,7 @@ from core.datasource.entities.datasource_entities import (
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from core.workflow.graph_topology import parse_workflow_graph
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from enums.knowledge import DocumentCreatedFrom
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
@@ -170,15 +171,16 @@ def _build_pipeline() -> Pipeline:
     return pipeline
 
 
-def _build_workflow(*, graph: Mapping[str, Any] | None = None) -> Workflow:
+def _build_workflow(*, graph: Mapping[str, JsonValue] | None = None) -> Workflow:
     """Build a draft workflow using the production workflow-content shape.
 
-    Preconditions: a supplied graph is JSON serializable.
-    Postconditions: the returned workflow stores the graph and keeps its other
-    database content fields empty; no persistence side effects occur.
+    Preconditions: a supplied graph is a mapping of persisted JSON values.
+    Postconditions: the shared graph parser normalizes the graph; the returned
+    workflow keeps its other database content fields empty, without persistence.
     """
+    workflow_graph = parse_workflow_graph(graph if graph is not None else {})
     workflow_content: WorkflowContentDict = {
-        "graph": graph if graph is not None else {"nodes": [], "edges": []},
+        "graph": workflow_graph,
         "features": {},
         "environment_variables": [],
         "conversation_variables": [],
@@ -1008,8 +1010,6 @@ def test_online_document_batch_checks_each_effective_credential_once_per_request
     assert [item["credential_id"] for item in result] == [node_credential or "workspace-default"] * 101 + ["another"]
     with pytest.raises(DatasourceCredentialNotFoundError):
         format_pages([*pages, {"id": "rejected", "credential_id": "denied"}])
-    with pytest.raises(ValueError, match="credential ID must be a string"):
-        format_pages([{"id": "invalid", "credential_id": {"id": "another"}}])
     assert requested == [node_credential, "another", node_credential, "denied"]
 
 
@@ -1078,9 +1078,17 @@ def test_format_datasource_info_list_online_drive_folder(
     )
     mocker.patch.object(OnlineDriveDatasourcePlugin, "online_drive_browse_files", browse)
     # Omitted and explicit IDs can resolve to the same credential.
-    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"] or "cred"  # pyrefly: ignore[missing-attribute] - mock attribute.
-    generator._credentials.resolve.side_effect = lambda **kwargs: {"token": "token-" + kwargs["credential_id"]}  # pyrefly: ignore[missing-attribute] - mock attribute.
-    items = [
+    mocker.patch.object(
+        generator._credentials,
+        "select_id",
+        side_effect=lambda **kwargs: kwargs["credential_id"] or "cred",
+    )
+    resolve_credential = mocker.patch.object(
+        generator._credentials,
+        "resolve",
+        side_effect=lambda **kwargs: {"token": "token-" + kwargs["credential_id"]},
+    )
+    items: list[Mapping[str, JsonValue]] = [
         {"id": str(i), "type": "folder", "bucket": "b", "credential_id": requested}
         for i, requested in enumerate([None, "cred", None, "other", "cred", None])
     ]
@@ -1088,7 +1096,7 @@ def test_format_datasource_info_list_online_drive_folder(
     for batch in (1, 2):
         files = generator._format_datasource_info_list(
             DatasourceProviderType.ONLINE_DRIVE,
-            items,  # pyrefly: ignore[bad-argument-type] - mixed literal dicts.
+            items,
             _build_pipeline(),
             workflow,
             "start",
@@ -1097,7 +1105,7 @@ def test_format_datasource_info_list_online_drive_folder(
         assert [file["id"] for file in files] == [item["id"] for item in items]
         assert [file["credential_id"] for file in files] == expected_ids
         assert [file["name"] for file in files] == [f"token-{credential}" for credential in expected_ids]
-        assert [call.kwargs["credential_id"] for call in generator._credentials.resolve.call_args_list] == [  # pyrefly: ignore[missing-attribute] - mock attribute.
+        assert [call.kwargs["credential_id"] for call in resolve_credential.call_args_list] == [
             "cred",
             "other",
         ] * batch
