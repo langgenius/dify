@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import NotRequired, TypedDict, override
+from typing import Annotated, NotRequired, TypedDict, override
 
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from redis.lock import Lock
 
 from extensions.ext_redis import redis_client
@@ -64,6 +65,110 @@ class SidMapping(TypedDict):
 class WorkflowPageSession(TypedDict):
     sid: str
     sequence: int
+
+
+class _SidMappingPayload(BaseModel):
+    """Validated Redis SID mapping payload.
+
+    Extra keys added by newer writers are ignored for rolling-upgrade compatibility.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    workflow_id: str
+    user_id: str
+    server_id: str | None = None
+    page_id: str | None = None
+
+    @field_validator("server_id", "page_id", mode="before")
+    @classmethod
+    def _optional_str(cls, value: object) -> str | None:
+        return value if isinstance(value, str) else None
+
+    def to_typed_dict(self) -> SidMapping:
+        """Convert to the public SidMapping dictionary contract.
+
+        Precondition: workflow_id and user_id have been validated as strings.
+        Postcondition: Optional keys are included only when present as strings.
+        """
+        mapping: SidMapping = {"workflow_id": self.workflow_id, "user_id": self.user_id}
+        if self.server_id is not None:
+            mapping["server_id"] = self.server_id
+        if self.page_id is not None:
+            mapping["page_id"] = self.page_id
+        return mapping
+
+
+class _WorkflowPageSessionPayload(BaseModel):
+    """Validated Redis page-session payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    sid: str
+    sequence: Annotated[int, Field(strict=True)]
+
+    def to_typed_dict(self) -> WorkflowPageSession:
+        """Convert to the public WorkflowPageSession dictionary contract.
+
+        Precondition: sid is a string and sequence is a strict integer.
+        Postcondition: Returned mapping satisfies WorkflowPageSession.
+        """
+        return {"sid": self.sid, "sequence": self.sequence}
+
+
+class _WorkflowSessionInfoPayload(BaseModel):
+    """Validated Redis workflow session payload.
+
+    Extra keys (such as Lua-managed ``graph_active_sequence``) are ignored.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    user_id: str
+    username: str
+    avatar: str | None = None
+    sid: str
+    connected_at: int = 0
+    server_id: str | None = None
+    graph_active: bool | None = None
+
+    @field_validator("avatar", "server_id", mode="before")
+    @classmethod
+    def _optional_str(cls, value: object) -> str | None:
+        return value if isinstance(value, str) else None
+
+    @field_validator("connected_at", mode="before")
+    @classmethod
+    def _normalize_connected_at(cls, value: object) -> object:
+        if value is None:
+            return 0
+        if isinstance(value, bool):
+            raise ValueError("connected_at cannot be a boolean")
+        return value
+
+    @field_validator("graph_active", mode="before")
+    @classmethod
+    def _optional_bool(cls, value: object) -> bool | None:
+        return value if isinstance(value, bool) else None
+
+    def to_typed_dict(self, *, include_server_id: bool) -> WorkflowSessionInfo:
+        """Convert to the public WorkflowSessionInfo dictionary contract.
+
+        Precondition: Required session identity fields have been validated.
+        Postcondition: Optional fields are emitted only when valid; server_id is included only when requested.
+        """
+        user: WorkflowSessionInfo = {
+            "user_id": self.user_id,
+            "username": self.username,
+            "avatar": self.avatar,
+            "sid": self.sid,
+            "connected_at": self.connected_at,
+        }
+        if include_server_id and self.server_id is not None:
+            user["server_id"] = self.server_id
+        if self.graph_active is not None:
+            user["graph_active"] = self.graph_active
+        return user
 
 
 class WorkflowCollaborationRepository:
@@ -138,7 +243,11 @@ class WorkflowCollaborationRepository:
         self.refresh_session_state(workflow_id, session_info["sid"])
 
     def _read_sid_mapping(self, sid: str) -> SidMapping | None:
-        """Read the SID index, including entries that have been superseded."""
+        """Read the SID index, including entries that have been superseded.
+
+        Precondition: sid is a Socket.IO session identifier.
+        Postcondition: Returns a validated SidMapping, or None when missing or malformed.
+        """
         raw = self._redis.get(self.sid_key(sid))
         if not raw:
             return None
@@ -146,8 +255,8 @@ class WorkflowCollaborationRepository:
         if not value:
             return None
         try:
-            return json.loads(value)
-        except (TypeError, json.JSONDecodeError):
+            return _SidMappingPayload.model_validate_json(value).to_typed_dict()
+        except ValidationError:
             return None
 
     def get_sid_mapping(self, sid: str) -> SidMapping | None:
@@ -160,9 +269,19 @@ class WorkflowCollaborationRepository:
         return mapping
 
     def get_page_session(self, workflow_id: str, user_id: str, page_id: str) -> WorkflowPageSession | None:
-        """Return the last admitted join for the page until its session record expires."""
+        """Return the last admitted join for the page until its session record expires.
+
+        Precondition: workflow_id, user_id, and page_id identify the page session key.
+        Postcondition: Returns a validated WorkflowPageSession, or None when missing or malformed.
+        """
         raw = self._redis.get(self._page_key(workflow_id, user_id, page_id))
-        return json.loads(raw) if raw is not None else None
+        value = self._decode(raw)
+        if not value:
+            return None
+        try:
+            return _WorkflowPageSessionPayload.model_validate_json(value).to_typed_dict()
+        except ValidationError:
+            return None
 
     def set_page_session(self, workflow_id: str, user_id: str, page_id: str, page: WorkflowPageSession) -> None:
         """Activate a registered SID and fence its predecessor in one Redis write.
@@ -192,64 +311,43 @@ class WorkflowCollaborationRepository:
                 decoded_sids.append(decoded)
         return decoded_sids
 
-    def list_sessions(self, workflow_id: str) -> list[WorkflowSessionInfo]:
-        sessions_json = self._redis.hgetall(self.workflow_key(workflow_id))
-        users: list[WorkflowSessionInfo] = []
+    @classmethod
+    def _parse_session_info(cls, raw: str | bytes | None, *, include_server_id: bool) -> WorkflowSessionInfo | None:
+        """Decode and validate a serialized workflow session payload from Redis.
 
-        for session_info_json in sessions_json.values():
-            value = self._decode(session_info_json)
-            if not value:
-                continue
-            try:
-                session_info = json.loads(value)
-            except (TypeError, json.JSONDecodeError):
-                continue
-
-            if not isinstance(session_info, dict):
-                continue
-            if "user_id" not in session_info or "username" not in session_info or "sid" not in session_info:
-                continue
-
-            user: WorkflowSessionInfo = {
-                "user_id": str(session_info["user_id"]),
-                "username": str(session_info["username"]),
-                "avatar": session_info.get("avatar"),
-                "sid": str(session_info["sid"]),
-                "connected_at": int(session_info.get("connected_at") or 0),
-            }
-            if isinstance(session_info.get("graph_active"), bool):
-                user["graph_active"] = session_info["graph_active"]
-            users.append(user)
-
-        return users
-
-    def get_session_info(self, workflow_id: str, sid: str) -> WorkflowSessionInfo | None:
-        raw = self._redis.hget(self.workflow_key(workflow_id), sid)
-        value = self._decode(raw)
+        Precondition: raw is None or a UTF-8 JSON value read from Redis.
+        Postcondition: Returns a validated WorkflowSessionInfo, or None when missing or invalid.
+        """
+        value = cls._decode(raw)
         if not value:
             return None
         try:
-            session_info = json.loads(value)
-        except (TypeError, json.JSONDecodeError):
+            parsed = _WorkflowSessionInfoPayload.model_validate_json(value)
+        except ValidationError:
             return None
+        return parsed.to_typed_dict(include_server_id=include_server_id)
 
-        if not isinstance(session_info, dict):
-            return None
-        if "user_id" not in session_info or "username" not in session_info or "sid" not in session_info:
-            return None
+    def list_sessions(self, workflow_id: str) -> list[WorkflowSessionInfo]:
+        """Return all valid session entries registered for the workflow room.
 
-        user: WorkflowSessionInfo = {
-            "user_id": str(session_info["user_id"]),
-            "username": str(session_info["username"]),
-            "avatar": session_info.get("avatar"),
-            "sid": str(session_info["sid"]),
-            "connected_at": int(session_info.get("connected_at") or 0),
-        }
-        if isinstance(session_info.get("server_id"), str):
-            user["server_id"] = session_info["server_id"]
-        if isinstance(session_info.get("graph_active"), bool):
-            user["graph_active"] = session_info["graph_active"]
-        return user
+        Precondition: workflow_id identifies the workflow collaboration room.
+        Postcondition: Malformed or schema-invalid entries are omitted without failing the listing.
+        """
+        sessions_json = self._redis.hgetall(self.workflow_key(workflow_id))
+        parsed_sessions = (
+            self._parse_session_info(session_info_json, include_server_id=False)
+            for session_info_json in sessions_json.values()
+        )
+        return [session for session in parsed_sessions if session is not None]
+
+    def get_session_info(self, workflow_id: str, sid: str) -> WorkflowSessionInfo | None:
+        """Return validated session info for a single socket in a workflow room.
+
+        Precondition: workflow_id and sid identify the collaboration room and socket.
+        Postcondition: Returns WorkflowSessionInfo including optional server_id when present, or None.
+        """
+        raw = self._redis.hget(self.workflow_key(workflow_id), sid)
+        return self._parse_session_info(raw, include_server_id=True)
 
     def update_session_graph_active(self, workflow_id: str, sid: str, active: bool, sequence: int) -> bool:
         """Atomically apply a graph visibility update when its client sequence is newer."""

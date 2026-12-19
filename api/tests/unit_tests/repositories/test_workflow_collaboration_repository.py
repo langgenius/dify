@@ -274,3 +274,114 @@ class TestWorkflowCollaborationRepository:
         repository.refresh_server_sessions("server-1")
 
         mock_redis.hdel.assert_called_once_with("ws_server_sessions:server-1", "sid-stale")
+
+    @pytest.mark.parametrize(
+        "raw_mapping",
+        [
+            None,
+            b"",
+            b"not-json",
+            b"null",
+            b'["wf-1","u-1"]',
+            b'{"workflow_id":"wf-1"}',
+            b'{"workflow_id":123,"user_id":"u-1"}',
+        ],
+    )
+    def test_get_sid_mapping_returns_none_for_invalid_or_missing_payloads(
+        self, mock_redis: Mock, raw_mapping: bytes | None
+    ) -> None:
+        mock_redis.get.return_value = raw_mapping
+        repository = WorkflowCollaborationRepository()
+
+        assert repository.get_sid_mapping("sid-1") is None
+
+    def test_get_sid_mapping_ignores_unknown_and_non_string_optional_fields(self, mock_redis: Mock) -> None:
+        mock_redis.get.side_effect = [
+            b'{"workflow_id":"wf-1","user_id":"u-1","server_id":null,"page_id":"page-1","future_field":1}',
+            b'{"sid":"sid-1","sequence":4,"future_field":true}',
+        ]
+        repository = WorkflowCollaborationRepository()
+
+        result = repository.get_sid_mapping("sid-1")
+
+        assert result == {"workflow_id": "wf-1", "user_id": "u-1", "page_id": "page-1"}
+
+    def test_get_sid_mapping_returns_none_when_page_session_is_malformed(self, mock_redis: Mock) -> None:
+        mock_redis.get.side_effect = [
+            b'{"workflow_id":"wf-1","user_id":"u-1","page_id":"page-1"}',
+            b"not-json",
+        ]
+        repository = WorkflowCollaborationRepository()
+
+        assert repository.get_sid_mapping("sid-1") is None
+
+    def test_get_page_session_returns_validated_payload_and_ignores_extra_fields(self, mock_redis: Mock) -> None:
+        mock_redis.get.return_value = b'{"sid":"sid-1","sequence":5,"extra":"ignored"}'
+        repository = WorkflowCollaborationRepository()
+
+        result = repository.get_page_session("wf-1", "u-1", "page-1")
+
+        assert result == {"sid": "sid-1", "sequence": 5}
+
+    @pytest.mark.parametrize(
+        "raw_page",
+        [
+            None,
+            b"",
+            b"not-json",
+            b"null",
+            b"[]",
+            b'{"sid":"sid-1"}',
+            b'{"sid":123,"sequence":1}',
+            b'{"sid":"sid-1","sequence":true}',
+            b'{"sid":"sid-1","sequence":"1"}',
+        ],
+    )
+    def test_get_page_session_returns_none_for_invalid_payloads(self, mock_redis: Mock, raw_page: bytes | None) -> None:
+        mock_redis.get.return_value = raw_page
+        repository = WorkflowCollaborationRepository()
+
+        assert repository.get_page_session("wf-1", "u-1", "page-1") is None
+
+    def test_list_sessions_handles_legacy_nulls_extra_fields_and_invalid_types(self, mock_redis: Mock) -> None:
+        mock_redis.hgetall.return_value = {
+            b"sid-valid": (
+                b'{"user_id":"u-1","username":"Jane","avatar":null,"sid":"sid-valid",'
+                b'"connected_at":null,"server_id":"s-1","graph_active":"bad","graph_active_sequence":9}'
+            ),
+            b"sid-bad-connected-at-bool": (b'{"user_id":"u-2","username":"Bob","sid":"sid-2","connected_at":true}'),
+            b"sid-bad-connected-at-str": (b'{"user_id":"u-3","username":"Eve","sid":"sid-3","connected_at":"not-int"}'),
+            b"sid-list": b'["u-4"]',
+            b"sid-empty": b"",
+        }
+        repository = WorkflowCollaborationRepository()
+
+        result = repository.list_sessions("wf-1")
+
+        assert result == [
+            {
+                "user_id": "u-1",
+                "username": "Jane",
+                "avatar": None,
+                "sid": "sid-valid",
+                "connected_at": 0,
+            }
+        ]
+
+    def test_get_session_info_handles_extra_fields_and_non_bool_graph_active(self, mock_redis: Mock) -> None:
+        mock_redis.hget.return_value = (
+            b'{"user_id":"u-1","username":"Jane","avatar":"https://example.com/a.png","sid":"sid-1",'
+            b'"connected_at":12,"server_id":"server-1","graph_active":"not-a-bool","graph_active_sequence":3}'
+        )
+        repository = WorkflowCollaborationRepository()
+
+        result = repository.get_session_info("wf-1", "sid-1")
+
+        assert result == {
+            "user_id": "u-1",
+            "username": "Jane",
+            "avatar": "https://example.com/a.png",
+            "sid": "sid-1",
+            "connected_at": 12,
+            "server_id": "server-1",
+        }
