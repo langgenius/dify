@@ -939,6 +939,8 @@ class TestWorkflowServiceCases:
             workflow_service = WorkflowService(
                 sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
                 rbac_access_checker=check_access,
+                # This test covers persistence authorization, not event dispatch.
+                draft_workflow_synced_callback=lambda *_: None,
             )
             if access_allowed:
                 result = workflow_service.sync_draft_workflow(
