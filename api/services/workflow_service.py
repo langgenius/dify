@@ -245,6 +245,55 @@ class RBACAccessChecker(Protocol):
     ) -> bool: ...
 
 
+class _WorkflowLLMProviderName(Protocol):
+    provider: str
+
+
+class _WorkflowLLMModelConfig(Protocol):
+    model: str
+    provider: _WorkflowLLMProviderName
+
+    def raise_for_status(self) -> None: ...
+
+
+class _WorkflowProviderConfigurations(Protocol):
+    def get_models(
+        self, provider: str | None = None, model_type: Any = None, only_active: bool = False
+    ) -> Sequence[_WorkflowLLMModelConfig]: ...
+
+
+class _WorkflowModelManager(Protocol):
+    def get_model_instance(self, tenant_id: str, provider: str, model_type: Any, model: str) -> object: ...
+
+
+class _WorkflowProviderManager(Protocol):
+    def get_configurations(self, tenant_id: str) -> _WorkflowProviderConfigurations: ...
+
+
+class _WorkflowLLMModelAssembly(Protocol):
+    @property
+    def model_manager(self) -> _WorkflowModelManager: ...
+
+    @property
+    def provider_manager(self) -> _WorkflowProviderManager: ...
+
+
+class PluginModelAssemblyFactory(Protocol):
+    """Create a request-scoped model assembly exposing workflow validation dependencies."""
+
+    def __call__(self, *, tenant_id: str) -> _WorkflowLLMModelAssembly: ...
+
+
+class WorkflowAgentDraftSynchronizer(Protocol):
+    """Synchronize and validate persisted Agent bindings for a draft workflow."""
+
+    def sync_agent_bindings_for_draft(
+        self, *, session: Session, draft_workflow: Workflow, account_id: str
+    ) -> set[str]: ...
+
+    def validate_agent_nodes_for_draft_sync(self, *, session: Session, draft_workflow: Workflow) -> None: ...
+
+
 class WorkflowService:
     """
     Workflow Service
@@ -256,12 +305,15 @@ class WorkflowService:
         *,
         draft_workflow_synced_callback: Callable[[App, Workflow], None] | None = None,
         rbac_access_checker: RBACAccessChecker | None = None,
+        plugin_model_assembly_factory: PluginModelAssemblyFactory | None = None,
+        workflow_agent_draft_synchronizer: WorkflowAgentDraftSynchronizer | None = None,
     ):
-        """Initialize WorkflowService with repository, event, and access-check dependencies.
+        """Initialize WorkflowService with its repositories and injectable runtime dependencies.
 
-        Precondition: injected callbacks implement their declared contracts.
-        Postcondition: repository and event dependencies are ready; RBAC checks use the injected checker when provided,
-        and the default event callback dispatches the global signal.
+        Precondition: non-None callbacks and factories implement their declared contracts.
+        Postcondition: repository and event dependencies are ready; RBAC checks use the injected checker when provided;
+        plugin assembly creation and Agent draft synchronization use injected dependencies or production defaults when
+        absent; the default event callback dispatches the global signal.
         """
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
@@ -274,6 +326,8 @@ class WorkflowService:
             else _send_draft_workflow_synced_event
         )
         self._rbac_access_checker = rbac_access_checker
+        self._plugin_model_assembly_factory = plugin_model_assembly_factory
+        self._workflow_agent_draft_synchronizer = workflow_agent_draft_synchronizer
 
     def get_node_last_run(self, app_model: App, workflow: Workflow, node_id: str) -> WorkflowNodeExecutionModel | None:
         """
@@ -634,8 +688,6 @@ class WorkflowService:
                 elif not graph_only and not preserve_environment_variables:
                     workflow.environment_variables = environment_variables
 
-            from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
             lock_new_workflow_upload_file_references(
                 session,
                 tenant_id=app_model.tenant_id,
@@ -645,12 +697,17 @@ class WorkflowService:
             session.flush()
             retirement_candidates: set[str] = set()
             if sync_agent_bindings:
-                retirement_candidates = WorkflowAgentPublishService.sync_agent_bindings_for_draft(
+                synchronizer = self._workflow_agent_draft_synchronizer
+                if synchronizer is None:
+                    from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+                    synchronizer = WorkflowAgentPublishService()
+                retirement_candidates = synchronizer.sync_agent_bindings_for_draft(
                     session=session,
                     draft_workflow=workflow,
                     account_id=account.id,
                 )
-                WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
+                synchronizer.validate_agent_nodes_for_draft_sync(
                     session=session,
                     draft_workflow=workflow,
                 )
@@ -1321,7 +1378,10 @@ class WorkflowService:
             # Model instance resolution and provider status lookup must reuse the
             # same request-scoped runtime so validation does not silently split
             # provider discovery and credential reads across different caches.
-            assembly = create_plugin_model_assembly(tenant_id=tenant_id)
+            assembly_factory = self._plugin_model_assembly_factory
+            if assembly_factory is None:
+                assembly_factory = create_plugin_model_assembly
+            assembly = assembly_factory(tenant_id=tenant_id)
 
             # Get model instance to validate provider+model combination
             assembly.model_manager.get_model_instance(

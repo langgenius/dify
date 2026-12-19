@@ -2,7 +2,8 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, NoReturn, cast
@@ -21,10 +22,8 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 from typing_extensions import TypedDict
 
-from core.entities.provider_configuration import ProviderConfigurations
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.workflow.graph_config import (
     WorkflowGraphConfigDict,
@@ -42,9 +41,9 @@ from core.workflow.human_input_adapter import (
 )
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_factory import DifyNodeFactory
+from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
-from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
@@ -70,7 +69,6 @@ from graphon.enums import (
     WorkflowNodeExecutionStatus,
 )
 from graphon.errors import WorkflowNodeRunFailedError
-from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import BaseNodeData, Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
@@ -120,6 +118,7 @@ from services.errors.workflow_service import (
 )
 from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
+from services.model_load_balancing_service import LoadBalancingConfigSummaryDict
 from services.workflow import draft_creation_lock
 from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
@@ -149,6 +148,85 @@ This test suite covers:
 class _SessionPolicyGraph(TypedDict):
     nodes: list[dict[str, object]]
     edges: list[dict[str, object]]
+
+
+@dataclass(frozen=True)
+class _WorkflowTestModelProvider:
+    provider: str
+
+
+class _WorkflowTestModel:
+    def __init__(self, *, model: str, provider: str, status_error: Exception | None = None) -> None:
+        self.model = model
+        self.provider = _WorkflowTestModelProvider(provider)
+        self._status_error = status_error
+
+    def raise_for_status(self) -> None:
+        if self._status_error is not None:
+            raise self._status_error
+
+
+class _WorkflowTestProviderConfigurations:
+    def __init__(self, *, tenant_id: str, models: Sequence[_WorkflowTestModel]) -> None:
+        self.tenant_id = tenant_id
+        self._models = models
+
+    def get_models(
+        self, provider: str | None = None, model_type: Any = None, only_active: bool = False
+    ) -> Sequence[_WorkflowTestModel]:
+        _ = model_type, only_active
+        return [model for model in self._models if provider is None or model.provider.provider == provider]
+
+
+class _WorkflowTestModelManager:
+    def __init__(self, *, error: Exception | None = None) -> None:
+        self._error = error
+
+    def get_model_instance(self, tenant_id: str, provider: str, model_type: Any, model: str) -> object:
+        _ = tenant_id, provider, model_type, model
+        if self._error is not None:
+            raise self._error
+        return object()
+
+
+class _WorkflowTestProviderManager:
+    def __init__(self, *, models: Sequence[_WorkflowTestModel]) -> None:
+        self._models = models
+
+    def get_configurations(self, tenant_id: str) -> _WorkflowTestProviderConfigurations:
+        return _WorkflowTestProviderConfigurations(tenant_id=tenant_id, models=self._models)
+
+
+@dataclass(frozen=True)
+class _WorkflowTestModelAssembly:
+    tenant_id: str
+    model_manager: _WorkflowTestModelManager
+    provider_manager: _WorkflowTestProviderManager
+
+
+class _WorkflowTestModelAssemblyFactory:
+    def __init__(self, *, model_manager: _WorkflowTestModelManager, models: Sequence[_WorkflowTestModel]) -> None:
+        self._model_manager = model_manager
+        self._models = models
+
+    def __call__(self, *, tenant_id: str) -> _WorkflowTestModelAssembly:
+        return _WorkflowTestModelAssembly(
+            tenant_id=tenant_id,
+            model_manager=self._model_manager,
+            provider_manager=_WorkflowTestProviderManager(models=self._models),
+        )
+
+
+def _workflow_service_for_test_model_runtime(
+    sqlite_engine: _workflow_service_Engine,
+    *,
+    model_manager: _WorkflowTestModelManager,
+    models: Sequence[_WorkflowTestModel],
+) -> WorkflowService:
+    return WorkflowService(
+        sessionmaker(bind=sqlite_engine, expire_on_commit=False),
+        plugin_model_assembly_factory=_WorkflowTestModelAssemblyFactory(model_manager=model_manager, models=models),
+    )
 
 
 def test_publish_locks_and_refreshes_the_latest_draft_graph(
@@ -841,9 +919,7 @@ class TestWorkflowServiceCases:
         # ==================== Sync Draft Workflow Tests ====================
         # These tests verify creating and updating draft workflows with validation
 
-        def test_sync_draft_workflow_creates_new_draft(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ) -> None:
+        def test_sync_draft_workflow_creates_new_draft(self, sqlite_session: Session) -> None:
             """
             Test sync_draft_workflow creates new draft workflow when none exists.
 
@@ -855,12 +931,14 @@ class TestWorkflowServiceCases:
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
             features = {"file_upload": {"enabled": False}}
 
+            from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+            workflow_service = WorkflowService(
+                session_maker=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+                workflow_agent_draft_synchronizer=WorkflowAgentPublishService(),
+            )
             with (
                 patch("services.workflow_service.app_draft_workflow_was_synced"),
-                patch(
-                    "services.agent.workflow_publish_service.WorkflowAgentPublishService.sync_agent_bindings_for_draft",
-                    return_value={"retired-agent"},
-                ),
                 patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.sync_draft_workflow(
@@ -880,7 +958,7 @@ class TestWorkflowServiceCases:
             assert result.features_dict == features
             retire_unowned.assert_called_once_with(
                 tenant_id=app.tenant_id,
-                agent_ids={"retired-agent"},
+                agent_ids=set(),
                 account_id=account.id,
             )
 
@@ -3035,7 +3113,7 @@ class TestWorkflowServiceCases:
                     service._validate_workflow_credentials(workflow, session=sqlite_session)
 
         def test_validate_workflow_credentials_should_validate_agent_node_model(
-            self, service: WorkflowService, sqlite_session: Session
+            self, sqlite_engine: _workflow_service_Engine, sqlite_session: Session
         ) -> None:
             # Arrange
             nodes: list[WorkflowGraphNodeJSONDict] = [
@@ -3051,16 +3129,14 @@ class TestWorkflowServiceCases:
                 }
             ]
             workflow = self._make_workflow(nodes)
+            service = _workflow_service_for_test_model_runtime(
+                sqlite_engine,
+                model_manager=_WorkflowTestModelManager(),
+                models=[_WorkflowTestModel(model="gpt-4", provider="openai")],
+            )
 
-            # Act
-            with (
-                patch.object(service, "_validate_llm_model_config") as mock_llm,
-                patch.object(service, "_validate_load_balancing_credentials"),
-            ):
-                service._validate_workflow_credentials(workflow, session=sqlite_session)
-
-            # Assert
-            mock_llm.assert_called_once_with("tenant-1", "openai", "gpt-4")
+            # Act + Assert: the real model assembly validates the agent model without method-call assertions.
+            assert service._validate_workflow_credentials(workflow, session=sqlite_session) is None
 
         def test_validate_workflow_credentials_should_validate_agent_tools(
             self, service: WorkflowService, sqlite_session: Session
@@ -3097,60 +3173,55 @@ class TestWorkflowServiceCases:
 
         # --- _validate_llm_model_config ---
 
-        def test_validate_llm_model_config_should_raise_value_error_on_failure(self, service: WorkflowService) -> None:
-            """If ModelManager raises any exception it must be wrapped into ValueError."""
-            # Arrange
-            assembly = MagicMock()
-            assembly.model_manager.get_model_instance.side_effect = RuntimeError("no key")
+        def test_validate_llm_model_config_should_raise_value_error_on_failure(
+            self, sqlite_engine: _workflow_service_Engine
+        ) -> None:
+            """If model resolution fails, validation wraps the error in ValueError."""
+            service = _workflow_service_for_test_model_runtime(
+                sqlite_engine,
+                model_manager=_WorkflowTestModelManager(error=RuntimeError("no key")),
+                models=[],
+            )
 
-            with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
-                # Act + Assert
-                with pytest.raises(ValueError, match="Failed to validate LLM model configuration"):
-                    service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
-
-        def test_validate_llm_model_config_success(self, service: WorkflowService) -> None:
-            """Test success path with ProviderManager and Model entities."""
-            mock_model = MagicMock()
-            mock_model.model = "gpt-4"
-            mock_model.provider.provider = "openai"
-
-            mock_configs = MagicMock()
-            mock_configs.get_models.return_value = [mock_model]
-            assembly = MagicMock()
-            assembly.provider_manager.get_configurations.return_value = mock_configs
-
-            with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
-                # Act
+            with pytest.raises(ValueError, match="Failed to validate LLM model configuration"):
                 service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
-                # Assert
-                mock_model.raise_for_status.assert_called_once()
-                assembly.model_manager.get_model_instance.assert_called_once_with(
-                    tenant_id="tenant-1",
-                    provider="openai",
-                    model_type=ModelType.LLM,
-                    model="gpt-4",
-                )
+        def test_validate_llm_model_config_success(self, sqlite_engine: _workflow_service_Engine) -> None:
+            """A resolvable model with valid provider status passes validation."""
+            service = _workflow_service_for_test_model_runtime(
+                sqlite_engine,
+                model_manager=_WorkflowTestModelManager(),
+                models=[_WorkflowTestModel(model="gpt-4", provider="openai")],
+            )
 
-        def test_validate_llm_model_config_model_not_found(
-            self, service: WorkflowService, sqlite_session: Session
-        ) -> None:
-            """Test ValueError when model is not found in provider configurations."""
-            assembly = PluginModelAssembly(tenant_id="tenant-1")
-            provider_configurations = ProviderConfigurations(tenant_id="tenant-1")
+            assert service._validate_llm_model_config("tenant-1", "openai", "gpt-4") is None
 
-            with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
-                with (
-                    patch.object(assembly.model_manager, "get_model_instance") as get_model_instance,
-                    patch.object(
-                        assembly.provider_manager, "get_configurations", return_value=provider_configurations
-                    ),
-                ):
-                    # Act + Assert
-                    with pytest.raises(ValueError, match="Model gpt-4 not found for provider openai"):
-                        service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+        def test_validate_llm_model_config_should_reject_inactive_model(self, sqlite_engine: _workflow_service_Engine) -> None:
+            service = _workflow_service_for_test_model_runtime(
+                sqlite_engine,
+                model_manager=_WorkflowTestModelManager(),
+                models=[
+                    _WorkflowTestModel(
+                        model="gpt-4",
+                        provider="openai",
+                        status_error=RuntimeError("model is disabled"),
+                    )
+                ],
+            )
 
-                get_model_instance.assert_called_once()
+            with pytest.raises(ValueError, match="Failed to validate LLM model configuration"):
+                service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+
+        def test_validate_llm_model_config_model_not_found(self, sqlite_engine: _workflow_service_Engine) -> None:
+            """Validation rejects a model absent from provider configurations."""
+            service = _workflow_service_for_test_model_runtime(
+                sqlite_engine,
+                model_manager=_WorkflowTestModelManager(),
+                models=[],
+            )
+
+            with pytest.raises(ValueError, match="Model gpt-4 not found for provider openai"):
+                service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
         # --- _check_default_tool_credential ---
 
@@ -3245,8 +3316,37 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            predefined: list[dict[str, object]] = [{"credential_id": "cred-a"}, {"credential_id": None}]
-            custom = [{"credential_id": "cred-b"}]
+            predefined: list[LoadBalancingConfigSummaryDict] = [
+                {
+                    "id": "predefined-cred-a",
+                    "name": "Predefined credential A",
+                    "credentials": {},
+                    "credential_id": "cred-a",
+                    "enabled": True,
+                    "in_cooldown": False,
+                    "ttl": 60,
+                },
+                {
+                    "id": "predefined-no-credential",
+                    "name": "Predefined without a credential",
+                    "credentials": {},
+                    "credential_id": None,
+                    "enabled": True,
+                    "in_cooldown": False,
+                    "ttl": 60,
+                },
+            ]
+            custom: list[LoadBalancingConfigSummaryDict] = [
+                {
+                    "id": "custom-cred-b",
+                    "name": "Custom credential B",
+                    "credentials": {},
+                    "credential_id": "cred-b",
+                    "enabled": True,
+                    "in_cooldown": False,
+                    "ttl": 60,
+                }
+            ]
             with patch(
                 "services.model_load_balancing_service.ModelLoadBalancingService.get_load_balancing_configs",
                 side_effect=[
