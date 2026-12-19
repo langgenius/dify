@@ -156,6 +156,102 @@ it('reacts to microphone levels and contracts into a loader until the plan arriv
   microphone.level = 0
 })
 
+// spec: workflow-touch-and-talk/clarify-by-voice-or-text
+it('keeps questions and replies separate and commits once after a typed and a spoken clarification', async () => {
+  await page.viewport(1000, 750)
+  const endpoints = fake.console.apps.byAppId
+  const generate = endpoints.workflowFragment.post
+  for (const clarification of ['Which node?', 'Where should it go?']) {
+    generate.mockImplementationOnce(
+      async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+        yield {
+          event: 'result',
+          provider: 'plugin',
+          model: 'demo',
+          plan: { operations: [], clarification },
+        }
+      },
+    )
+  }
+  endpoints.workflowDictation.post.mockReturnValueOnce({ text: 'Here' })
+  const nodes = [createNode({ id: 's', data: { title: 'Search' } })]
+  const close = vi.fn()
+  const screen = await renderWorkflowBrowserComponent(
+    <div style={{ width: 900, height: 650, position: 'relative' }}>
+      <WorkflowCanvas defaultNodes={nodes} />
+      <TouchAndTalk appId={TEST_APP_ID} close={close} />
+    </div>,
+    { historyStore: { nodes, edges: [] } },
+  )
+  await screen
+    .getByRole('button', { name: 'workflow.touchAndTalk.hint' })
+    .click({ position: { x: 100, y: 440 } })
+  const input = screen.getByRole('textbox')
+  await input.fill('Move it')
+  await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await expect.element(screen.getByText('Which node?')).toBeVisible()
+  await expect.element(screen.getByText('Move it')).toBeVisible()
+  await expect.element(input).toHaveValue('')
+  await input.fill('Search')
+  await screen.getByRole('button', { name: 'common.operation.send' }).click()
+  await expect.element(screen.getByText('Where should it go?')).toBeVisible()
+  await expect.element(input).toHaveValue('')
+  expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
+  await screen.getByRole('button', { name: 'common.voiceInput.start' }).click()
+  await screen.getByRole('button', { name: 'common.voiceInput.stop' }).click()
+  await expect.poll(() => close.mock.calls.length).toBe(1)
+  expect(generate.mock.calls[2]?.[0].body).toMatchObject({
+    instruction: 'Here',
+    origin: { x: 100, y: 440 },
+    previous_turns: [
+      { instruction: 'Move it', clarification: 'Which node?' },
+      { instruction: 'Search', clarification: 'Where should it go?' },
+    ],
+  })
+  await expect
+    .poll(() => screen.store.getState().workflowHistory?.nodes[0]?.position)
+    .toEqual({ x: 100, y: 440 })
+  expect(screen.store.temporal.getState().pastStates).toHaveLength(1)
+})
+
+// spec: workflow-touch-and-talk/clarify-by-voice-or-text
+it('discards a late voice reply when the author cancels clarification', async () => {
+  const endpoints = fake.console.apps.byAppId
+  const pending = createDeferred<{ text: string }>()
+  endpoints.workflowDictation.post.mockReturnValueOnce(pending.promise)
+  endpoints.workflowFragment.post.mockImplementationOnce(
+    async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+      yield {
+        event: 'result',
+        model: 'demo',
+        provider: 'plugin',
+        plan: { operations: [], clarification: 'Which node?' },
+      }
+    },
+  )
+  const close = vi.fn()
+  const screen = await renderWorkflowBrowserComponent(
+    <div style={{ width: 900, height: 650, position: 'relative' }}>
+      <WorkflowCanvas defaultNodes={[]} />
+      <TouchAndTalk appId={TEST_APP_ID} close={close} />
+    </div>,
+  )
+  await screen
+    .getByRole('button', { name: 'workflow.touchAndTalk.hint' })
+    .click({ position: { x: 100, y: 440 } })
+  await screen.getByRole('textbox').fill('Move it')
+  await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await screen.getByRole('button', { name: 'common.voiceInput.start' }).click()
+  await screen.getByRole('button', { name: 'common.voiceInput.stop' }).click()
+  await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
+  await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
+  pending.resolve({ text: 'Search' })
+  await pending.promise
+  expect(close).toHaveBeenCalledOnce()
+  expect(endpoints.workflowFragment.post).toHaveBeenCalledOnce()
+  expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
+})
+
 // spec: workflow-touch-and-talk/edit-existing-nodes
 it('moves the node automatically at the zoom-adjusted point after dictation', async () => {
   await page.viewport(1000, 750)

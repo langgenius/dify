@@ -917,13 +917,21 @@ def test_fragment_stream_only_commits_completed_edits(
         model_name: str = "demo"
 
     def stream(
-        instance: Model, tenant_id: str, instruction: str, canvas: str, *, is_chatflow: bool
+        instance: Model,
+        tenant_id: str,
+        instruction: str,
+        canvas: str,
+        *,
+        is_chatflow: bool,
+        previous_turns: list[dict[str, str]],
     ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool]]:
         assert instance.provider == "plugin"
         assert tenant_id == "tenant"
         assert instruction == "move here"
         assert is_chatflow
         assert "instruction" not in json.loads(canvas)
+        assert "previous_turns" not in json.loads(canvas)
+        assert previous_turns == [{"instruction": "move Search", "clarification": "Where?"}]
         plan = generator_module.ResolvedFragmentPlan.model_validate({"operations": [{"kind": "move", "id": "a"}]})
         yield plan, False
         if failure:
@@ -934,7 +942,13 @@ def test_fragment_stream_only_commits_completed_edits(
     monkeypatch.setattr(generator_module, "generate_fragment", stream)
     api = generator_module.WorkflowFragmentApi()
     payload = generator_module.FragmentPayload.model_validate(
-        {"instruction": "move here", "nodes": [], "links": [], "origin": {"x": 0, "y": 0}}
+        {
+            "instruction": "move here",
+            "nodes": [],
+            "links": [],
+            "origin": {"x": 0, "y": 0},
+            "previous_turns": [{"instruction": "move Search", "clarification": "Where?"}],
+        }
     )
     with app.test_request_context("/", method="POST"):
         response = _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT))

@@ -27227,6 +27227,13 @@ Create child chunk index failed: {message}
 | ---- | ---- | ----------- | -------- |
 | content | string | Child chunk text content. | Yes |
 
+#### ClarificationTurn
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| clarification | string |  | Yes |
+| instruction | string |  | Yes |
+
 #### ClientKind
 
 | Name | Type | Description | Required |
@@ -32610,6 +32617,7 @@ Enum class for form type.
 | links | [ [CanvasLink](#canvaslink) ] |  | Yes |
 | nodes | [ [CanvasNodeSummary](#canvasnodesummary) ] |  | Yes |
 | origin | [CanvasPoint](#canvaspoint) |  | Yes |
+| previous_turns | [ [ClarificationTurn](#clarificationturn) ] |  | No |
 
 #### FragmentResult
 

@@ -44,6 +44,8 @@ import {
   useReactFlow,
   useStoreApi,
 } from 'reactflow'
+import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -517,11 +519,15 @@ export const Workflow = memo(
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
     const [voiceApp, setVoiceApp] = useState<string>()
-    const voiceEnabled =
+    const voiceEligible =
       resource.kind === 'app' &&
       !nodesReadOnly &&
       !workflowReadOnly &&
       controlMode !== ControlMode.Comment
+    const { data: speechModel } = useDefaultModel(ModelTypeEnum.speech2text, {
+      enabled: voiceEligible,
+    })
+    const voiceEnabled = voiceEligible && !!speechModel?.model
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {

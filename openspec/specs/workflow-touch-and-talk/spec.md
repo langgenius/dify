@@ -25,6 +25,11 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **WHEN** an author opens an editable Workflow or Chatflow canvas in pointer mode
 - **THEN** the microphone in the left toolbar opens the same location picker
 
+#### Scenario: Hide the entry without speech recognition
+
+- **WHEN** the workspace has no default speech-to-text model or its availability is still unknown
+- **THEN** neither editor displays the Touch and Talk entry
+
 #### Scenario: Follow speech and processing at the touch point
 
 - **WHEN** the author enters voice mode, holds on the canvas and releases after speaking
@@ -100,7 +105,32 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 
 ### Requirement: Independent tasks
 
-Each request SHALL start a fresh task with the current touch point, available node types, node and container summaries, positions, outputs and links. The agent MAY keep temporary files within that task. Task files and conversation history MUST NOT be accessible to another task, including after a failed or cancelled request.
+Each canvas interaction SHALL start a fresh task. A clarification belongs to the same interaction and uses its original touch point and a fresh canvas snapshot. Each generation MAY use temporary files. Task files and conversation history MUST NOT be accessible to another interaction.
+
+#### Scenario: Clarify by voice or text
+
+- **WHEN** the model needs more information to perform an edit
+- **THEN** the author sees the submitted request and the model's explanation and can reply by voice or text in an empty composer without editing prior messages
+- **AND** the model receives the original intent and subsequent clarifications, and only a completed edit changes the draft
+- **AND** cancelling discards the conversation and any provisional changes
+
+### Requirement: Cacheable clarification prompt
+
+The model input SHALL preserve a stable prefix across clarification turns to allow provider-side KV cache reuse. No cache hit is required for correctness.
+
+#### Scenario: Append a clarification without rewriting the prefix
+
+- **WHEN** the author answers another question with unchanged context within the history limit
+- **THEN** the ordered tools and all earlier input messages remain identical, followed by the new assistant question and user reply
+- **AND** a different interaction starts without those messages
+
+The prompt is structured in this order:
+
+1. The same ordered tool declarations and schemas, and a system message with the editing rules, Workflow or Chatflow mode and tool instructions. No turn count, timestamps, task identifiers or user text enter this prefix.
+2. One user message with deterministic JSON: current canvas context followed by the original instruction. Small snapshots are inline; larger ones use the focused ID when present and the five nearest summaries, with the current snapshot available on demand.
+3. Alternating assistant clarification and user reply messages, oldest first, ending with the latest reply. Each message has one JSON field, `clarification` or `instruction`. The latest reply takes precedence over earlier instructions.
+
+Only the original exchange and five most recent additional exchanges are retained for follow-up requests. A changed canvas refreshes its context; changing mode, tools or retained history can shorten the reusable prefix. Tool calls and results are appended within a generation only. No prior scratch files, generated operations, provider state or audio are replayed across generations.
 
 #### Scenario: Repeat dictation on a changed canvas
 

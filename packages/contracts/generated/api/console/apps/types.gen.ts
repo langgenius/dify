@@ -1261,6 +1261,7 @@ export type FragmentPayload = {
   links: Array<CanvasLink>
   nodes: Array<CanvasNodeSummary>
   origin: CanvasPoint
+  previous_turns?: Array<ClarificationTurn>
 }
 
 export type FragmentStreamEventResponse = FragmentBatch | FragmentResult | FragmentFailure
@@ -2772,6 +2773,11 @@ export type CanvasNodeSummary = {
 export type CanvasPoint = {
   x: number
   y: number
+}
+
+export type ClarificationTurn = {
+  clarification: string
+  instruction: string
 }
 
 export type FragmentBatch = {

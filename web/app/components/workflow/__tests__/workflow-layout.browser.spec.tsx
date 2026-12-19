@@ -4,7 +4,10 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { WorkflowEditorLayout } from '@/app/components/workflow-app/components/workflow-editor-layout'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ResizableBuilderPanel } from '@/features/dify-builder/panel/resizable-panel'
+import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
+import { createDefaultModelFixture } from '@/test/console/model-provider'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { Workflow } from '..'
@@ -59,7 +62,9 @@ async function renderEditor({
   withLayout = docked,
   viewportWidth = docked ? 1240 : 1400,
   nodes = [],
+  queryClient,
 }: {
+  queryClient?: ReturnType<typeof createConsoleQueryWrapper>['queryClient']
   mode?: 'workflow' | 'advanced-chat'
   docked?: boolean
   withLayout?: boolean
@@ -109,6 +114,7 @@ async function renderEditor({
       </NuqsTestingAdapter>
     </NavigationProvider>,
     {
+      queryClient,
       resource: {
         kind: 'app',
         appId: TEST_APP_ID,
@@ -132,14 +138,32 @@ async function renderEditor({
   )
 }
 
+// spec: workflow-touch-and-talk/hide-the-entry-without-speech-recognition
+it('hides voice input without a default speech model', async () => {
+  const screen = await renderEditor({
+    nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
+  })
+  await expect
+    .element(screen.getByRole('button', { name: 'common.voiceInput.start' }))
+    .not.toBeInTheDocument()
+})
+
 // spec: workflow-touch-and-talk/open-voice-input-in-either-editor
 it.each(['workflow', 'advanced-chat'] as const)(
   'opens voice input from the %s canvas',
   async (mode) => {
+    const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
     const screen = await renderEditor({
+      queryClient,
       mode,
       nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
     })
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.defaultModel.get.queryKey({
+        input: { query: { model_type: 'speech2text' } },
+      }),
+      { data: createDefaultModelFixture({ model: 'whisper-1', model_type: 'speech2text' }) },
+    )
     const button = screen.getByRole('button', { name: 'common.voiceInput.start' })
     await expect.element(button).toBeVisible()
     const note = screen.getByRole('button', { name: 'workflow.nodes.note.addNote' })

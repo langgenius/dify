@@ -75,7 +75,13 @@ class CanvasNodeSummary(BaseModel):
     outputs: list[str] = Field(max_length=64)
 
 
+class ClarificationTurn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=3000)
+    clarification: str = Field(min_length=1, max_length=500)
+
+
 class FragmentPayload(BaseModel):
+    previous_turns: list[ClarificationTurn] = Field(default_factory=list, max_length=6)
     focused_id: str = Field(default="", max_length=128)
     focused_settings: dict[str, object] = Field(default_factory=dict, max_length=20)
     available_types: list[str] = Field(default_factory=list, max_length=100)
@@ -684,8 +690,9 @@ class WorkflowFragmentApi(Resource):
                     instance,
                     tenant_id,
                     req_data.instruction,
-                    req_data.model_dump_json(exclude={"instruction"}),
+                    req_data.model_dump_json(exclude={"instruction", "previous_turns"}),
                     is_chatflow=is_chatflow,
+                    previous_turns=[turn.model_dump() for turn in req_data.previous_turns],
                 ):
                     frame = FragmentResult if complete else FragmentBatch
                     payload = frame(plan=plan, provider=instance.provider, model=instance.model_name)

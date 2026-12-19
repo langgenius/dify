@@ -1,4 +1,5 @@
 import type {
+  ClarificationTurn,
   FragmentDependency,
   FragmentOperation,
   FragmentResult,
@@ -13,6 +14,7 @@ import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
+import { v4 as uuid } from 'uuid'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -58,7 +60,13 @@ function VoiceTask({
   close,
   offerInstall,
 }: Props & { offerInstall: (dependencies: FragmentDependency[]) => void }) {
-  const { t } = useTranslation(['workflow', 'common', 'workflowGenerator', 'modelProvider'])
+  const { t } = useTranslation([
+    'workflow',
+    'common',
+    'workflowGenerator',
+    'modelProvider',
+    'workflowComments',
+  ])
   const describeError = useRequestErrorDescriber()
   const { screenToFlowPosition } = useReactFlow()
   const graph = useCollaborativeWorkflow()
@@ -75,6 +83,11 @@ function VoiceTask({
   const [phase, setPhase] = useState<Phase>('ready')
   const [origin, setOrigin] = useState<XYPosition>()
   const [text, setText] = useState('')
+  const [turns, setTurns] = useState<{ id: string; turn: ClarificationTurn }[]>([])
+  const followingUp = turns.length > 0
+  const recording = phase === 'starting' || phase === 'speaking' || phase === 'converting'
+  const composing = phase === 'review' || (followingUp && recording)
+  const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
   const [error, setError] = useState('')
   const [operations, setOperations] = useState<FragmentOperation[]>([])
   const [marker, setMarker] = useState<XYPosition>()
@@ -125,6 +138,11 @@ function VoiceTask({
           params,
           body: {
             instruction: instruction.trim(),
+            ...(followingUp && {
+              previous_turns: (turns.length <= 6 ? turns : [turns[0]!, ...turns.slice(-5)]).map(
+                ({ turn }) => turn,
+              ),
+            }),
             available_types: available,
             ...snapshotCanvas(original, point),
           },
@@ -141,10 +159,14 @@ function VoiceTask({
           return
         } else if (frame.event === 'result') {
           const dependencies = frame.plan.dependencies ?? []
-          if ((!frame.plan.operations.length && !dependencies.length) || frame.plan.clarification)
+          const clarification = frame.plan.clarification?.trim()
+          if (clarification) {
+            const entry = { id: uuid(), turn: { instruction: instruction.trim(), clarification } }
+            setTurns((previous) => [...previous, entry])
+            setText('')
+          } else if (!frame.plan.operations.length && !dependencies.length)
             setError(
-              frame.plan.clarification ||
-                t(($) => $['workflowGenerator.errors.EMPTY_PLAN'], { ns: 'workflowGenerator' }),
+              t(($) => $['workflowGenerator.errors.EMPTY_PLAN'], { ns: 'workflowGenerator' }),
             )
           else if (!frame.plan.operations.length || apply(frame, point, original)) {
             request.abort()
@@ -170,7 +192,7 @@ function VoiceTask({
   }
 
   const finish = async (point = origin) => {
-    if (pointerRef.current === null) return
+    if (pointerRef.current === null && !followingUp) return
     pointerRef.current = null
     hold.clear()
     limit.clear()
@@ -194,13 +216,17 @@ function VoiceTask({
         { signal: request.signal },
       )
       if (request.signal.aborted) return
-      setText(text)
-      if (text.trim()) await plan(text, point)
-      else setPhase('review')
+      if (text.trim()) {
+        setText(text)
+        await plan(text, point)
+      } else setPhase('review')
     } catch (cause) {
       if (request.signal.aborted) return
+      const failedRecorder = recorderRef.current
+      recorderRef.current = null
+      void failedRecorder?.cancel()
       setError(
-        recorderRef.current
+        failedRecorder
           ? t(($) => $['operation.audioSourceUnavailable'], { ns: 'common' })
           : `${t(($) => $['modelProvider.speechToTextModel.key'], { ns: 'modelProvider' })}: ${describeError(cause)}`,
       )
@@ -209,6 +235,7 @@ function VoiceTask({
   }
 
   const record = async (point: XYPosition) => {
+    setError('')
     const request = new AbortController()
     sessionRef.current = request
     setPhase('starting')
@@ -321,28 +348,70 @@ function VoiceTask({
           style={{ left: marker.x, top: marker.y }}
         ></span>
       )}
-      <div
-        className={`absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-3 border border-divider-subtle bg-components-panel-bg text-text-primary shadow-lg ${phase === 'review' ? 'max-h-[65%] w-96 flex-col items-stretch overflow-auto rounded-2xl p-3' : 'rounded-full py-1.5 ps-4 pe-2'}`}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (phase === 'review' && text.trim()) void plan(text)
+        }}
+        className={`absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-3 border border-divider-subtle bg-components-panel-bg text-text-primary shadow-lg ${composing ? 'max-h-[75%] w-96 max-w-[95%] flex-col items-stretch overflow-auto rounded-2xl p-3' : 'rounded-full py-1.5 ps-4 pe-2'}`}
       >
         <div className="flex items-center gap-2 system-sm-medium" role="status">
           <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
           {phase === 'ready'
             ? instruction
             : phase === 'review'
-              ? t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })
+              ? followingUp
+                ? replyLabel
+                : t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })
               : phase === 'planning'
                 ? t(($) => $.loading, { ns: 'common' })
                 : t(($) => $[`voiceInput.${phase}`], { ns: 'common' })}
-          {origin && phase === 'review' && (
+          {origin && phase === 'review' && !followingUp && (
             <span className="ms-auto system-xs-regular text-text-tertiary">
               {Math.round(origin.x)}, {Math.round(origin.y)}
             </span>
           )}
         </div>
-        {phase === 'review' && (
+        {composing && followingUp && (
+          <div
+            className="flex min-h-20 flex-col-reverse gap-3 overflow-y-auto system-sm-regular"
+            aria-live="polite"
+          >
+            {turns
+              .map(({ id, turn: { instruction, clarification } }) => (
+                <div key={id} className="flex flex-col gap-2 wrap-anywhere whitespace-pre-wrap">
+                  <p className="max-w-[85%] self-end rounded-xl bg-background-default-subtle px-3 py-2 text-text-secondary">
+                    {instruction}
+                  </p>
+                  <div className="flex gap-2">
+                    <span
+                      aria-hidden
+                      className="mt-0.5 i-ri-sparkling-2-fill size-4 shrink-0 text-text-accent"
+                    />
+                    <p>{clarification}</p>
+                  </div>
+                </div>
+              ))
+              .reverse()}
+          </div>
+        )}
+        {composing && (
           <textarea
-            className="min-h-20 rounded-lg bg-components-input-bg-normal p-2 system-sm-regular"
-            aria-label={instruction}
+            className="min-h-16 rounded-lg bg-components-input-bg-normal p-2 system-sm-regular"
+            aria-label={followingUp ? replyLabel : instruction}
+            placeholder={followingUp ? replyLabel : undefined}
+            disabled={recording}
+            onKeyDown={(event) => {
+              if (
+                followingUp &&
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
             maxLength={3000}
             value={text}
             onChange={(event) => {
@@ -357,21 +426,42 @@ function VoiceTask({
           </div>
         )}
         <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={cancelTask}>
+          {followingUp && composing && (
+            <Button
+              type="button"
+              size="sm"
+              className="me-auto"
+              disabled={phase === 'starting' || phase === 'converting' || !!text.trim()}
+              onClick={() => {
+                if (phase === 'speaking') void finish()
+                else if (phase === 'review' && origin) void record(origin)
+              }}
+            >
+              <span
+                aria-hidden
+                className={
+                  phase === 'speaking'
+                    ? 'i-ri-stop-circle-fill size-4 text-text-destructive'
+                    : 'i-ri-mic-line size-4'
+                }
+              />
+              {phase === 'speaking'
+                ? t(($) => $['voiceInput.stop'], { ns: 'common' })
+                : t(($) => $['voiceInput.start'], { ns: 'common' })}
+            </Button>
+          )}
+          <Button type="button" size="sm" onClick={cancelTask}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
           {phase === 'review' && (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!text.trim()}
-              onClick={() => void plan(text)}
-            >
-              {t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
+            <Button size="sm" variant="primary" disabled={!text.trim()} type="submit">
+              {followingUp
+                ? t(($) => $['operation.send'], { ns: 'common' })
+                : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
             </Button>
           )}
         </div>
-      </div>
+      </form>
     </div>
   )
 }

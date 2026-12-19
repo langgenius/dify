@@ -32,6 +32,43 @@ def generate(instance: ScriptedModel, instruction: str, canvas: str) -> fragment
     return events[-1][0]
 
 
+# spec: workflow-touch-and-talk/append-a-clarification-without-rewriting-the-prefix
+def test_clarification_is_scoped_to_the_follow_up_request() -> None:
+    prompts: list[list[PromptMessage]] = []
+    declarations: list[list[PromptMessageTool]] = []
+
+    def invoke(
+        messages: list[PromptMessage],
+        _params: object,
+        tools: list[PromptMessageTool],
+        *_args: object,
+        **_kwargs: object,
+    ) -> Iterator[LLMResultChunk]:
+        prompts.append(messages)
+        declarations.append(tools)
+        raise RuntimeError("stop after prompt")
+
+    turns = [
+        {"instruction": "Move it", "clarification": "Which node?"},
+        {"instruction": "Search", "clarification": "Where?"},
+    ]
+    for index, reply in enumerate(("Move it", "Search", "Here", "Another task")):
+        with pytest.raises(RuntimeError, match="stop after prompt"):
+            next(
+                fragment.generate_fragment(
+                    ScriptedModel(invoke), "tenant", reply, "{}", previous_turns=turns[:index] if index < 3 else None
+                )
+            )
+    assert declarations[0] == declarations[1] == declarations[2]
+    assert prompts[0] == prompts[1][:-2]
+    assert prompts[1] == prompts[2][:-2]
+    assert isinstance(prompts[2][-2], AssistantPromptMessage)
+    assert prompts[2][-2].content == '{"clarification": "Where?"}'
+    assert prompts[2][-1].content == '{"instruction": "Here"}'
+    assert len(prompts[3]) == 2
+    assert "Search" not in str(prompts[3][1])
+
+
 # spec: workflow-touch-and-talk/resolve-nearby-references
 def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
     nodes = [{"id": str(i), "distance": i, "outputs": ["long" * 200]} for i in range(7)]

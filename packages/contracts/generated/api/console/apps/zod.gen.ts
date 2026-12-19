@@ -2729,6 +2729,14 @@ export const zCanvasNodeSummary = z.object({
 })
 
 /**
+ * ClarificationTurn
+ */
+export const zClarificationTurn = z.object({
+  clarification: z.string().min(1).max(500),
+  instruction: z.string().min(1).max(3000),
+})
+
+/**
  * FragmentPayload
  */
 export const zFragmentPayload = z.object({
@@ -2739,6 +2747,7 @@ export const zFragmentPayload = z.object({
   links: z.array(zCanvasLink).max(500),
   nodes: z.array(zCanvasNodeSummary).max(150),
   origin: zCanvasPoint,
+  previous_turns: z.array(zClarificationTurn).max(6).optional(),
 })
 
 /**
