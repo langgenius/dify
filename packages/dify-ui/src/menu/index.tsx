@@ -1,13 +1,13 @@
 'use client'
 
-import type * as React from 'react'
 import type { InputGroupProps } from '../input-group'
 import type { MenuItemVariant as SharedMenuItemVariant } from '../internal/menu'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
+import * as React from 'react'
 import { cn } from '../cn'
 import { InputGroup } from '../input-group'
 import { focusRingClassName } from '../internal/focus'
-import { textControlGroupInputClassName, textControlTypeBySize } from '../internal/form-control'
+import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
 import {
   menuItemClassName,
   menuItemDestructiveClassName,
@@ -101,15 +101,11 @@ type MenuInputProps = BaseMenu.Input.Props
 
 // The group's padding and icon surround the input, so it keeps only a narrow inset.
 function MenuInput({ className, ...props }: MenuInputProps) {
+  const size = React.use(InputGroupSizeContext)
   return (
     <BaseMenu.Input
       className={(state) =>
-        cn(
-          textControlGroupInputClassName,
-          textControlTypeBySize.md,
-          'px-1',
-          resolveClassName(className, state),
-        )
+        cn(inputGroupInputVariants({ size }), resolveClassName(className, state))
       }
       {...props}
     />

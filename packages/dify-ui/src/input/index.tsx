@@ -6,8 +6,8 @@ import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import {
   textControlClassName,
+  textControlLineBySize,
   textControlRadiusBySize,
-  textControlTypeBySize,
 } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
@@ -18,9 +18,9 @@ const inputVariants = cva(textControlClassName, {
      * @default 'md'
      */
     size: {
-      sm: [textControlRadiusBySize.sm, textControlTypeBySize.sm, 'px-2'],
-      md: [textControlRadiusBySize.md, textControlTypeBySize.md, 'px-3'],
-      lg: [textControlRadiusBySize.lg, textControlTypeBySize.lg, 'px-4'],
+      sm: [textControlRadiusBySize.sm, textControlLineBySize.sm, 'px-2'],
+      md: [textControlRadiusBySize.md, textControlLineBySize.md, 'px-3'],
+      lg: [textControlRadiusBySize.lg, textControlLineBySize.lg, 'px-4'],
     },
   },
   defaultVariants: {

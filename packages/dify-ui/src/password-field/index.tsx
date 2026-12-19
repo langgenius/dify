@@ -10,8 +10,8 @@ import { iconButtonVariants } from '../icon-button'
 import {
   textControlGroupClassName,
   textControlGroupInputClassName,
+  textControlLineBySize,
   textControlRadiusBySize,
-  textControlTypeBySize,
 } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
@@ -88,9 +88,9 @@ type PasswordFieldInputProps = Omit<
 const passwordFieldInputVariants = cva(textControlGroupInputClassName, {
   variants: {
     size: {
-      sm: [textControlTypeBySize.sm, 'ps-2 pe-6'],
-      md: [textControlTypeBySize.md, 'ps-3 pe-7'],
-      lg: [textControlTypeBySize.lg, 'ps-4 pe-8.5'],
+      sm: [textControlLineBySize.sm, 'ps-2 pe-6'],
+      md: [textControlLineBySize.md, 'ps-3 pe-7'],
+      lg: [textControlLineBySize.lg, 'ps-4 pe-8.5'],
     } satisfies Record<PasswordFieldSize, string[]>,
   },
   defaultVariants: {

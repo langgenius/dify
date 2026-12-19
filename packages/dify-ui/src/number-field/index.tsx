@@ -8,8 +8,9 @@ import { cn } from '../cn'
 import { insetFocusRingClassName } from '../internal/focus'
 import {
   textControlGroupClassName,
+  textControlGroupInputClassName,
+  textControlLineBySize,
   textControlRadiusBySize,
-  textControlTypeBySize,
 } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
@@ -62,18 +63,13 @@ function NumberFieldGroup({ className, size = 'md', ...props }: NumberFieldGroup
 }
 
 const numberFieldInputVariants = cva(
-  [
-    'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent text-components-input-text-filled caret-primary-600 outline-hidden',
-    'placeholder:text-components-input-text-placeholder',
-    'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled disabled:placeholder:text-components-input-text-disabled',
-    'enabled:data-readonly:cursor-default',
-  ],
+  [textControlGroupInputClassName, 'disabled:placeholder:text-components-input-text-disabled'],
   {
     variants: {
       size: {
-        sm: `${textControlTypeBySize.sm} px-2`,
-        md: `${textControlTypeBySize.md} px-3`,
-        lg: `${textControlTypeBySize.lg} px-4`,
+        sm: `${textControlLineBySize.sm} px-2`,
+        md: `${textControlLineBySize.md} px-3`,
+        lg: `${textControlLineBySize.lg} px-4`,
       } satisfies Record<NumberFieldSize, string>,
     },
     defaultVariants: {
