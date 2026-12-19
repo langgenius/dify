@@ -116,7 +116,7 @@ function renderPanel(
   render(
     <QueryClientTestProvider queryClient={queryClient}>
       <Drawer open>
-        <AgentLogDetailPanel agentId="agent-1" log={log} onClose={vi.fn()} />
+        <AgentLogDetailPanel agentId="agent-1" log={log} />
       </Drawer>
     </QueryClientTestProvider>,
   )

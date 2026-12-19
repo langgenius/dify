@@ -2,6 +2,7 @@ import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/ty
 import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -90,11 +91,11 @@ const ChildSegmentDetail = ({
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">
+          <DrawerTitle className="system-xl-semibold text-text-primary">
             {t(($) => $[canEdit ? 'segment.editChildChunk' : 'segment.chunkDetail'], {
               ns: 'datasetDocuments',
             })}
-          </div>
+          </DrawerTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={childChunkInfo?.position || ''}

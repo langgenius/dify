@@ -89,6 +89,10 @@ function AutocompleteFilteredGroupsList() {
 }
 
 export function autocompleteGenericContracts() {
+  expectTypeOf<ReturnType<typeof useAutocompleteFilteredItems<string>>>().toEqualTypeOf<
+    readonly string[]
+  >()
+
   const flat = (
     <Autocomplete
       items={suggestions}

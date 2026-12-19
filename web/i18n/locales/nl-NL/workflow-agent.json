@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Inline-setup",
   "nodes.agent.roster.inlineSetup.type": "Alleen in dit knooppunt",
   "nodes.agent.roster.makeCopy": "Kopie maken",
-  "nodes.agent.roster.more": "Meer agentacties",
   "nodes.agent.roster.openPanel": "Details van {{name}} openen",
   "nodes.agent.roster.panelLabel": "Details van {{name}}",
   "nodes.agent.sessionContinuity.description": "Wanneer ingeschakeld, behoudt de agent zijn geschiedenis binnen deze chat. Wanneer uitgeschakeld, start hij voor elk gebruikersbericht een nieuwe sessie.",

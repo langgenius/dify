@@ -1,5 +1,6 @@
 'use client'
 
+import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import type { ReadmePanelState } from './store'
 import {
   Drawer,
@@ -15,10 +16,8 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 import { ReadmePanelContent } from './content'
 
-type ReadmeDrawerProps = {
+type ReadmeDrawerProps = Required<Pick<DrawerProps, 'open' | 'onOpenChange'>> & {
   detail: ReadmePanelState['detail']
-  open: boolean
-  onOpenChange: (open: boolean) => void
   triggerId?: string
 }
 

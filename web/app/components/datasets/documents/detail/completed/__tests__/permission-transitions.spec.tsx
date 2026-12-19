@@ -5,6 +5,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { DocumentContext } from '../../context'
+import { CompletedDrawer } from '../common/drawer'
 import { SegmentDetail } from '../segment-detail'
 
 vi.mock('@/context/dataset-detail', () => ({
@@ -36,13 +37,15 @@ function detail(canEdit: boolean, docForm: ChunkingMode = ChunkingMode.text) {
       context={DocumentContext}
       value={{ canEdit, docForm, parentMode: 'paragraph' }}
     >
-      <SegmentDetail
-        segInfo={{ id: 'segment-1', content, sign_content: signContent, word_count: 40 }}
-        onUpdate={onUpdate}
-        onCancel={vi.fn()}
-        isEditMode
-        docForm={docForm}
-      />
+      <CompletedDrawer open onClose={vi.fn()}>
+        <SegmentDetail
+          segInfo={{ id: 'segment-1', content, sign_content: signContent, word_count: 40 }}
+          onUpdate={onUpdate}
+          onCancel={vi.fn()}
+          isEditMode
+          docForm={docForm}
+        />
+      </CompletedDrawer>
     </ContextSelectorProvider>
   )
 }

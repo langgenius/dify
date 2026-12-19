@@ -1,10 +1,17 @@
 'use client'
 
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -50,7 +57,7 @@ type IconPickerProps = {
 
 type IconPickerContextValue = Omit<IconPickerProps, 'children'> & {
   open: boolean
-  setOpen: (open: boolean) => void
+  close: () => void
 }
 
 const IconPickerContext = createContext<IconPickerContextValue | null>(null)
@@ -64,13 +71,17 @@ function useIconPicker(part: string) {
 /** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
 export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
   const [open, setOpen] = useState(false)
+  const actionsRef = useRef<DialogActions>(null)
+  const close = useCallback(() => {
+    actionsRef.current?.close()
+  }, [])
   const contextValue = useMemo(
-    () => ({ value, onValueChange, open, setOpen }),
-    [value, onValueChange, open],
+    () => ({ value, onValueChange, open, close }),
+    [value, onValueChange, open, close],
   )
   return (
     <IconPickerContext value={contextValue}>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={setOpen} actionsRef={actionsRef}>
         {children}
       </Dialog>
     </IconPickerContext>
@@ -103,7 +114,7 @@ type IconPickerContentProps = {
 
 export function IconPickerContent({ enableImageUpload }: IconPickerContentProps) {
   const { t } = useTranslation(['app'])
-  const { value, onValueChange, open, setOpen } = useIconPicker('IconPickerContent')
+  const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
   const setFocusTarget = useCallback((element: HTMLElement | null) => {
@@ -126,7 +137,7 @@ export function IconPickerContent({ enableImageUpload }: IconPickerContentProps)
         onConfirm={onValueChange}
         enableImageUpload={enableImageUpload}
         open={open}
-        onOpenChange={setOpen}
+        onClose={close}
         initialFocusRef={setFocusTarget}
       />
     </DialogContent>
@@ -137,7 +148,7 @@ function IconPickerSession({
   open,
   defaultValue,
   onConfirm,
-  onOpenChange,
+  onClose,
   enableImageUpload = true,
   initialFocusRef,
 }: IconPickerContentProps & {
@@ -145,7 +156,7 @@ function IconPickerSession({
   defaultValue?: Exclude<IconPickerInputValue, { type: 'link' }>
   onConfirm: (value: IconPickerValue) => void
   open: boolean
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
   initialFocusRef: RefCallback<HTMLElement>
 }) {
   const { t } = useTranslation(['app', 'common'])
@@ -218,12 +229,12 @@ function IconPickerSession({
       if (!emoji) return
       setRecentEmojis((recent) => addRecentEmoji(recent, emoji.icon))
       onConfirm(emoji)
-      onOpenChange(false)
+      onClose()
     } else if (imageDraft) {
       if (!imageEnabled || uploading) return
       if (imageDraft.type === 'image') {
         onConfirm(imageDraft)
-        onOpenChange(false)
+        onClose()
         return
       }
       setPreparationError('')
@@ -251,7 +262,7 @@ function IconPickerSession({
             onSuccess: (uploaded) => {
               if (!isOpenRef.current) return
               onConfirm({ type: 'image', fileId: uploaded.id, url })
-              onOpenChange(false)
+              onClose()
             },
           },
         )
@@ -372,9 +383,9 @@ function IconPickerSession({
               {t(($) => $['iconPicker.tryYourLuck'], { ns: 'app' })}
             </Button>
           ) : (
-            <Button className="min-w-0 flex-1" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button className="min-w-0 flex-1" />}>
               {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
-            </Button>
+            </DialogClose>
           )}
           <Button
             variant="primary"

@@ -281,7 +281,7 @@
   "noAccessResourcePermission": "Aucune autorisation pour accéder à cette ressource",
   "noUserInputNode": "Nœud d'entrée utilisateur manquant",
   "notPublishedYet": "L'application n'est pas encore publiée",
-  "openInExplore": "Ouvrir la Web App de la barre latérale",
+  "openInExplore": "Ouvrir dans Applications publiées",
   "publishApp.notSet": "Non défini",
   "removeOriginal": "Supprimer l'application d'origine",
   "structOutput.configure": "Configurer",

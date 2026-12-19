@@ -1,9 +1,10 @@
 'use client'
 
+import { Popover } from '@langgenius/dify-ui/popover'
 import { useTranslation } from '#i18n'
 import { useTags } from '@/app/components/plugins/hooks'
 import { CompactTagFilterTrigger } from '@/features/tag-management/compact-tag-filter-trigger'
-import { TagFilterPopover } from '@/features/tag-management/tag-filter-popover'
+import { TagFilterPopoverContent } from '@/features/tag-management/tag-filter-popover'
 import LabeledTrigger from './labeled-trigger'
 
 type PluginTagsFilterProps = {
@@ -22,13 +23,7 @@ export function PluginTagsFilter({
   const selectedLabels = value.flatMap((id) => tagsMap[id]?.label ?? [])
   const label = selectedLabels.join(', ') || allTags
   return (
-    <TagFilterPopover
-      options={tags}
-      value={value}
-      onValueChange={onValueChange}
-      label={allTags}
-      searchLabel={t(($) => $.searchTags, { ns: 'pluginTags' })}
-    >
+    <Popover>
       {variant === 'labeled' ? (
         <LabeledTrigger tags={value} tagsMap={tagsMap} onTagsChange={onValueChange} />
       ) : (
@@ -40,6 +35,16 @@ export function PluginTagsFilter({
           onClear={() => onValueChange([])}
         />
       )}
-    </TagFilterPopover>
+      <TagFilterPopoverContent
+        align="start"
+        sideOffset={4}
+        alignOffset={-6}
+        options={tags}
+        value={value}
+        onValueChange={onValueChange}
+        label={allTags}
+        searchLabel={t(($) => $.searchTags, { ns: 'pluginTags' })}
+      />
+    </Popover>
   )
 }
