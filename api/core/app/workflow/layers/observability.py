@@ -8,10 +8,10 @@ associates with the node span.
 """
 
 import logging
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import Token
-from typing import Any, cast, final, override
+from typing import Any, final, override
 
 from opentelemetry import context as context_api
 from opentelemetry.trace import Span, SpanKind, Tracer, get_current_span, get_tracer, set_span_in_context
@@ -49,20 +49,30 @@ class ObservabilityLayer(Layer):
     restoring this layer's previous node-to-span mapping or parent span contexts.
     """
 
-    def __init__(self, default_parser: NodeOTelParser | None = None) -> None:
-        """Initialize the layer with an injectable fallback parser.
+    def __init__(
+        self,
+        default_parser: NodeOTelParser | None = None,
+        tracer_factory: Callable[[str], Tracer] = get_tracer,
+    ) -> None:
+        """Initialize the parser registry and optional OpenTelemetry tracer.
 
-        The parser is used for node types without a specialized parser. If omitted,
-        the layer creates the standard default parser.
+        Args:
+            default_parser: Fallback parser for node types without a specialized parser.
+                Defaults to ``DefaultNodeOTelParser``.
+            tracer_factory: Factory called with this module's name to obtain its tracer.
+
+        The factory is not called when tracing is disabled. If it raises, tracing is
+        disabled and a warning is logged.
         """
         super().__init__()
         self._node_spans: dict[str, Span] = {}
         self._parsers: dict[NodeType, NodeOTelParser] = {}
         if default_parser is None:
-            default_parser = cast(NodeOTelParser, DefaultNodeOTelParser())
+            default_parser = DefaultNodeOTelParser()
         self._default_parser: NodeOTelParser = default_parser
         self._is_disabled: bool = False
         self._tracer: Tracer | None = None
+        self._tracer_factory: Callable[[str], Tracer] = tracer_factory
         self._build_parser_registry()
         self._init_tracer()
 
@@ -73,7 +83,7 @@ class ObservabilityLayer(Layer):
             return
 
         try:
-            self._tracer = get_tracer(__name__)
+            self._tracer = self._tracer_factory(__name__)
         except Exception as e:
             logger.warning("Failed to get OpenTelemetry tracer: %s", e)
             self._is_disabled = True

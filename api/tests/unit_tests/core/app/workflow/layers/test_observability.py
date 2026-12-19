@@ -545,18 +545,15 @@ class TestObservabilityCases:
 
 class TestObservabilityLayerExtraCases:
     class TestObservabilityLayerExtras:
-        def test_init_tracer_disables_when_get_tracer_fails(
-            self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        def test_init_tracer_disables_when_tracer_factory_fails(
+            self, config_overrides: Callable[..., None], caplog: pytest.LogCaptureFixture
         ) -> None:
-            apply_config_overrides(monkeypatch, ENABLE_OTEL=True)
-            monkeypatch.setattr("core.app.workflow.layers.observability.is_instrument_flag_enabled", lambda: False)
+            config_overrides(ENABLE_OTEL=True)
 
-            def _raise(*_args, **_kwargs) -> None:
+            def _raise(_instrumenting_module_name: str) -> Never:
                 raise RuntimeError("tracer init failed")
 
-            monkeypatch.setattr("core.app.workflow.layers.observability.get_tracer", _raise)
-
-            layer = ObservabilityLayer()
+            layer = ObservabilityLayer(tracer_factory=_raise)
 
             assert layer._is_disabled is True
             assert layer._tracer is None
