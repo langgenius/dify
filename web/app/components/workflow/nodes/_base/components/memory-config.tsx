@@ -188,7 +188,7 @@ const MemoryConfig = ({
                   disabled={readonly || !payload.window?.enabled}
                 >
                   <NumberFieldGroup>
-                    <NumberFieldInput className="pe-0" />
+                    <NumberFieldInput />
                   </NumberFieldGroup>
                 </NumberField>
               </Fieldset>

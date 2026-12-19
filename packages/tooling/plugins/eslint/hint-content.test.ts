@@ -491,6 +491,63 @@ it('keeps height, padding, radius and type scale on the Input family size prop',
   ])
 })
 
+it('keeps height, padding, radius and type scale on the NumberFieldGroup size prop', () => {
+  const diagnostics = lintFixture(`
+    import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
+    const examples = <NumberField>
+      <NumberFieldGroup className="w-18 shrink-0 h-6 rounded-md">
+        <NumberFieldInput className="min-w-0 text-center px-2 text-xs" />
+      </NumberFieldGroup>
+    </NumberField>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'h-6',
+    'rounded-md',
+    'px-2',
+    'text-xs',
+  ])
+})
+
+it('keeps NumberField unit, stepper column and stepper button sizing on the group size prop', () => {
+  const diagnostics = lintFixture(`
+    import { NumberFieldControls, NumberFieldDecrement, NumberFieldIncrement, NumberFieldUnit } from '@langgenius/dify-ui/number-field'
+    const examples = <>
+      <NumberFieldUnit className="text-text-secondary pe-2 text-xs" />
+      <NumberFieldControls className="hidden sm:flex w-8" />
+      <NumberFieldIncrement className="opacity-50 py-0" />
+      <NumberFieldDecrement className="focus-visible:outline-none h-3" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'pe-2',
+    'text-xs',
+    'w-8',
+    'py-0',
+    'focus-visible:outline-none',
+    'h-3',
+  ])
+})
+
+it('keeps padding, radius and type scale on the Textarea size prop while callers set its height', () => {
+  const diagnostics = lintFixture(`
+    import { Textarea } from '@langgenius/dify-ui/textarea'
+    const examples = <>
+      <Textarea className="h-20 min-h-32 max-h-60 w-full resize-none" />
+      <Textarea className="pb-8 rounded-none sm:text-xs leading-6 focus:outline-none" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'pb-8',
+    'rounded-none',
+    'sm:text-xs',
+    'leading-6',
+    'focus:outline-none',
+  ])
+})
+
 it('rejects nested focus variants while keeping relative feature imports outside the web contract', () => {
   const diagnostics = lintFixture(`
     import { Button as Action } from '@langgenius/dify-ui/button'

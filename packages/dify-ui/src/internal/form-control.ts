@@ -36,14 +36,14 @@ export const textControlRadiusBySize = {
   lg: 'rounded-[10px]',
 } as const
 
-export const textControlTypeBySize = {
+export const textControlLineBySize = {
   sm: 'py-0.75 system-xs-regular',
   md: 'py-1.75 system-sm-regular',
   lg: 'py-1.75 system-md-regular',
 } as const
 
-// The input inside `textControlGroupClassName`: the group owns the surface, so the input is bare.
-// Its padding and type scale belong to the size of the layout around it.
+// A bare input inside a group that draws its own field surface.
+// Its padding and type scale belong to the size of the group around it.
 export const textControlGroupInputClassName = [
   'w-0 min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent text-components-input-text-filled caret-primary-600 outline-hidden',
   'placeholder:text-components-input-text-placeholder',

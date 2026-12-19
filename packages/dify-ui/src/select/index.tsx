@@ -7,7 +7,7 @@ import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
-import { formLabelClassName } from '../internal/form-control'
+import { formLabelClassName, textControlRadiusBySize } from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
   floatingItemIndicatorClassName,
@@ -90,9 +90,9 @@ const selectTriggerVariants = cva(
     variants: {
       size: {
         // The text sits 4px further in than the icon: 8px around the control, 4px more for text.
-        sm: 'h-6 gap-px rounded-md py-1 ps-2 pe-1 system-xs-regular',
-        md: 'h-8 gap-0.5 rounded-lg py-2 ps-3 pe-2 system-sm-regular',
-        lg: 'h-9 gap-0.5 rounded-[10px] py-2 ps-4 pe-3 system-md-regular',
+        sm: [textControlRadiusBySize.sm, 'h-6 gap-px py-1 ps-2 pe-1 system-xs-regular'],
+        md: [textControlRadiusBySize.md, 'h-8 gap-0.5 py-2 ps-3 pe-2 system-sm-regular'],
+        lg: [textControlRadiusBySize.lg, 'h-9 gap-0.5 py-2 ps-4 pe-3 system-md-regular'],
       },
     },
     defaultVariants: {

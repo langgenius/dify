@@ -5,11 +5,8 @@ import { Input as BaseInput } from '@base-ui/react/input'
 import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
-import {
-  textControlGroupInputClassName,
-  textControlRadiusBySize,
-  textControlTypeBySize,
-} from '../internal/form-control'
+import { textControlRadiusBySize } from '../internal/form-control'
+import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const interactiveElementSelector =
@@ -44,8 +41,6 @@ const inputGroupVariants = cva(
 )
 
 type InputGroupSize = NonNullable<NonNullableVariantProps<typeof inputGroupVariants>['size']>
-
-const InputGroupSizeContext = React.createContext<InputGroupSize>('md')
 
 type InputGroupProps = React.ComponentProps<'div'> &
   NonNullableVariantProps<typeof inputGroupVariants>
@@ -88,19 +83,6 @@ function InputGroup({ className, onMouseDown, size = 'md', ...props }: InputGrou
     </InputGroupSizeContext>
   )
 }
-
-const inputGroupInputVariants = cva(textControlGroupInputClassName, {
-  variants: {
-    size: {
-      sm: [textControlTypeBySize.sm, 'px-0.75'],
-      md: [textControlTypeBySize.md, 'px-1'],
-      lg: [textControlTypeBySize.lg, 'px-1.5'],
-    } satisfies Record<InputGroupSize, string[]>,
-  },
-  defaultVariants: {
-    size: 'md',
-  },
-})
 
 type InputGroupInputProps = Omit<BaseInput.Props, 'render' | 'size'>
 

@@ -6,7 +6,13 @@ import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
 import { focusRingClassName, insetFocusRingClassName } from '../internal/focus'
-import { formLabelClassName, textControlGroupClassName } from '../internal/form-control'
+import {
+  formLabelClassName,
+  textControlGroupClassName,
+  textControlGroupInputClassName,
+  textControlLineBySize,
+  textControlRadiusBySize,
+} from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
   floatingItemIndicatorClassName,
@@ -157,9 +163,9 @@ const comboboxInputGroupVariants = cva(
        * @default 'md'
        */
       size: {
-        sm: 'min-h-6 rounded-md px-1',
-        md: 'min-h-8 rounded-lg px-2',
-        lg: 'min-h-9 rounded-[10px] px-3',
+        sm: [textControlRadiusBySize.sm, 'min-h-6 px-1'],
+        md: [textControlRadiusBySize.md, 'min-h-8 px-2'],
+        lg: [textControlRadiusBySize.lg, 'min-h-9 px-3'],
       },
     },
     defaultVariants: {
@@ -192,19 +198,14 @@ function ComboboxInputGroup({ className, size = 'md', ...props }: ComboboxInputG
 
 // Same as `autocompleteInputVariants`; keep the two local definitions aligned.
 const comboboxInputVariants = cva(
-  [
-    'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent px-1 text-components-input-text-filled caret-primary-600 outline-hidden',
-    'placeholder:text-components-input-text-placeholder',
-    'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled disabled:placeholder:text-components-input-text-disabled',
-    'enabled:data-readonly:cursor-default',
-  ],
+  [textControlGroupInputClassName, 'px-1 disabled:placeholder:text-components-input-text-disabled'],
   {
     variants: {
       // Vertical padding fills the group's min height exactly, so the group never grows past it.
       size: {
-        sm: 'py-0.75 system-xs-regular',
-        md: 'py-1.75 system-sm-regular',
-        lg: 'py-1.75 system-md-regular',
+        sm: textControlLineBySize.sm,
+        md: textControlLineBySize.md,
+        lg: textControlLineBySize.lg,
       } satisfies Record<ComboboxInputGroupSize, string>,
     },
     defaultVariants: {
