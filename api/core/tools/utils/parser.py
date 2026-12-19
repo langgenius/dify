@@ -31,6 +31,33 @@ class OpenAPISpecDict(TypedDict):
 
 class ApiBasedToolSchemaParser:
     @staticmethod
+    def _merge_path_level_parameters(
+        path_level: list[dict[str, Any]], operation_level: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Merge Path Item parameters into an operation's parameters.
+
+        Per the OpenAPI spec, parameters declared on a Path Item Object apply
+        to every operation under that path, and an operation parameter with
+        the same ``name`` and ``in`` overrides the inherited one.
+        """
+
+        def key(parameter: dict[str, Any]) -> tuple[str, str]:
+            if "$ref" in parameter:
+                return ("$ref", str(parameter["$ref"]))
+            return (str(parameter.get("name", "")), str(parameter.get("in", "")))
+
+        merged = list(path_level)
+        positions = {key(parameter): index for index, parameter in enumerate(merged)}
+        for parameter in operation_level:
+            parameter_key = key(parameter)
+            if parameter_key in positions:
+                merged[positions[parameter_key]] = parameter
+            else:
+                positions[parameter_key] = len(merged)
+                merged.append(parameter)
+        return merged
+
+    @staticmethod
     def parse_openapi_to_tool_bundle(
         openapi: Mapping[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> list[ApiToolBundle]:
@@ -56,11 +83,17 @@ class ApiBasedToolSchemaParser:
             methods = ["get", "post", "put", "delete", "patch", "head", "options", "trace"]
             for method in methods:
                 if method in path_item:
+                    operation = dict(path_item[method])
+                    merged_parameters = ApiBasedToolSchemaParser._merge_path_level_parameters(
+                        path_item.get("parameters", []), operation.get("parameters", [])
+                    )
+                    if merged_parameters:
+                        operation["parameters"] = merged_parameters
                     interfaces.append(
                         {
                             "path": path,
                             "method": method,
-                            "operation": path_item[method],
+                            "operation": operation,
                         }
                     )
 
@@ -368,7 +401,9 @@ class ApiBasedToolSchemaParser:
                     "operationId": operation["operationId"],
                     "summary": operation.get("summary") or "",
                     "description": operation.get("description") or "",
-                    "parameters": operation.get("parameters", []),
+                    "parameters": ApiBasedToolSchemaParser._merge_path_level_parameters(
+                        path_item.get("parameters", []), operation.get("parameters", [])
+                    ),
                     "responses": operation.get("responses", {}),
                 }
 
