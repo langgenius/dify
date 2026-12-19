@@ -6083,9 +6083,6 @@
   "web/features/skills/detail/builder/panel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/preserve-manual-memoization": {
-      "count": 1
     }
   },
   "web/features/skills/detail/files/editor.tsx": {
