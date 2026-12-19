@@ -82,25 +82,11 @@ class TestWorkflowResponseConverterCases:
             )
 
         def create_file_dict(self, file_id: str = "test_file_dict") -> dict[str, object]:
-            """Create a file dictionary with correct dify_model_identity"""
-            return {
-                "dify_model_identity": FILE_MODEL_IDENTITY,
-                "id": file_id,
-                "tenant_id": "test_tenant",
-                "type": "document",
-                "transfer_method": "local_file",
-                "related_id": "related_456",
-                "filename": f"{file_id}.txt",
-                "extension": ".txt",
-                "mime_type": "text/plain",
-                "size": 2048,
-                "url": "http://example.com/file.txt",
-            }
+            """Serialize a real File for the legacy mapping branch."""
+            return self.create_test_file(file_id).to_dict()
 
         def test_fetch_files_from_variable_value_with_none(self) -> None:
-            """Test with None input"""
-            # The method signature expects Union[dict, list, Segment], but implementation handles None
-            # We'll test the actual behavior by passing an empty dict instead
+            """None is accepted and normalized to an empty file list."""
             result = WorkflowResponseConverter._fetch_files_from_variable_value(None)
             assert result == []
 
@@ -516,11 +502,11 @@ class TestWorkflowResponseConverterResumptionCases:
 
     @staticmethod
     @pytest.mark.parametrize("provider_type", ["workflow", "builtin"])
-    def test_workflow_tool_detail_hint_in_live_and_saved_traces(
-        monkeypatch: pytest.MonkeyPatch, provider_type: str
-    ) -> None:
-        monkeypatch.setattr(workflow_response_converter.ToolManager, "get_tool_icon", lambda **_kwargs: "icon")
+    def test_workflow_tool_detail_hint_in_live_and_saved_traces(provider_type: str) -> None:
         converter = _workflow_response_converter_resumption_build_converter()
+        provider_id = "workflow-1"
+        if provider_type == "builtin":
+            provider_id = next(workflow_response_converter.ToolManager.list_hardcoded_providers()).entity.identity.name
         converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="wf-1", reason=WorkflowStartReason.INITIAL
         )
@@ -533,12 +519,13 @@ class TestWorkflowResponseConverterResumptionCases:
                 node_type=BuiltinNodeTypes.TOOL,
                 start_at=datetime(2026, 9, 7),
                 provider_type=provider_type,
-                provider_id="provider-1",
+                provider_id=provider_id,
             ),
         )
         saved = WorkflowNodeExecutionModel(
             node_type=BuiltinNodeTypes.TOOL,
-            execution_metadata=json.dumps({"tool_info": {"provider_type": provider_type, "provider_id": "provider-1"}}),
+            tenant_id="tenant-1",
+            execution_metadata=json.dumps({"tool_info": {"provider_type": provider_type, "provider_id": provider_id}}),
         )
         assert response is not None
         assert response.data.extras == saved.extras
