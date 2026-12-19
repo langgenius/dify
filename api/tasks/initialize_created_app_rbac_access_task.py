@@ -16,7 +16,6 @@ from services.rbac import contracts as rbac_contracts
 logger = logging.getLogger(__name__)
 
 APP_RBAC_ACCOUNT_POLICY_BATCH_SIZE = 500
-APP_RBAC_DEFAULT_ACCESS_POLICY_ID = "default"
 APP_RBAC_QUEUE = "app_rbac"
 APP_RBAC_RESOURCE_CONFIG_BATCH_SIZE = 500
 APP_RBAC_MEMBER_APPEND_BATCH_SIZE = 500
@@ -87,7 +86,7 @@ _WHITELIST_RESOURCE_KINDS = (
         resource_type=rbac_contracts.RBACResourceType.APP,
         model=App,
         build_item=lambda app_id, account_ids: rbac_contracts.AppendAppWhitelistMembersBatchItem(
-            app_id=app_id, account_ids=list(account_ids), policy_id=APP_RBAC_DEFAULT_ACCESS_POLICY_ID
+            app_id=app_id, account_ids=list(account_ids), policy_id=rbac_contracts.DEFAULT_ACCESS_POLICY_ID
         ),
         append_members=lambda tenant_id, account_id, data: (
             enterprise_rbac_service.RBACService.AppAccess.append_whitelist_members_batch(
@@ -99,7 +98,7 @@ _WHITELIST_RESOURCE_KINDS = (
         resource_type=rbac_contracts.RBACResourceType.DATASET,
         model=Dataset,
         build_item=lambda dataset_id, account_ids: rbac_contracts.AppendDatasetWhitelistMembersBatchItem(
-            dataset_id=dataset_id, account_ids=list(account_ids), policy_id=APP_RBAC_DEFAULT_ACCESS_POLICY_ID
+            dataset_id=dataset_id, account_ids=list(account_ids), policy_id=rbac_contracts.DEFAULT_ACCESS_POLICY_ID
         ),
         append_members=lambda tenant_id, account_id, data: (
             enterprise_rbac_service.RBACService.DatasetAccess.append_whitelist_members_batch(
@@ -111,7 +110,7 @@ _WHITELIST_RESOURCE_KINDS = (
         resource_type=rbac_contracts.RBACResourceType.AGENT,
         model=Agent,
         build_item=lambda agent_id, account_ids: rbac_contracts.AppendAgentWhitelistMembersBatchItem(
-            agent_id=agent_id, account_ids=list(account_ids), policy_id=APP_RBAC_DEFAULT_ACCESS_POLICY_ID
+            agent_id=agent_id, account_ids=list(account_ids), policy_id=rbac_contracts.DEFAULT_ACCESS_POLICY_ID
         ),
         append_members=lambda tenant_id, account_id, data: (
             enterprise_rbac_service.RBACService.AgentAccess.append_whitelist_members_batch(
