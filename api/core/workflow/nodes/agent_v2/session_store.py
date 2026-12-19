@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from hashlib import sha256
-from time import sleep
 
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
@@ -31,9 +30,6 @@ from models.workflow import WorkflowNodeExecutionModel
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.agent.workspace_service import AgentWorkspaceService
-
-_CALLER_VISIBILITY_ATTEMPTS = 60
-_CALLER_VISIBILITY_INTERVAL_SECONDS = 0.05
 
 
 def resolve_workflow_agent_workspace_owner_scope(
@@ -359,11 +355,7 @@ class WorkflowAgentWorkspaceStore:
         node_id: str,
         node_execution_id: str,
     ) -> WorkflowNodeExecutionModel:
-        """Return the caller row after the node-start event persists it.
-
-        The caller must have emitted the node-start event before this lookup.
-        Raise AgentWorkspaceNotFoundError if the row stays absent through the retry window.
-        """
+        """Load the caller row committed by the worker-side start boundary."""
 
         stmt = select(WorkflowNodeExecutionModel).where(
             WorkflowNodeExecutionModel.id == node_execution_id,
@@ -373,13 +365,9 @@ class WorkflowAgentWorkspaceStore:
             WorkflowNodeExecutionModel.node_id == node_id,
             WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
         )
-        for attempt in range(_CALLER_VISIBILITY_ATTEMPTS):
-            execution = session.scalar(stmt)
-            if execution is not None:
-                return execution
-            if attempt < _CALLER_VISIBILITY_ATTEMPTS - 1:
-                sleep(_CALLER_VISIBILITY_INTERVAL_SECONDS)
-
+        execution = session.scalar(stmt)
+        if execution is not None:
+            return execution
         raise AgentWorkspaceNotFoundError("Workflow node execution caller is unavailable")
 
     @staticmethod
