@@ -6,7 +6,11 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.fields import BinaryFileResponse
-from controllers.common.file_response import harden_active_content_response
+from controllers.common.file_response import (
+    harden_active_content_response,
+    requested_byte_range,
+    slice_content_for_range,
+)
 from controllers.common.schema import (
     binary_response,
     query_params_from_model,
@@ -141,20 +145,41 @@ class FilePreviewApi(Resource):
             sandboxed inline; other active content and requested attachments download.
         """
         file = preview.file
-        response = Response(
-            preview.content,
-            mimetype=file.mime_type,
-            direct_passthrough=True,
-            headers={},
-        )
 
-        # Add Content-Length if known
-        if file.size > 0:
-            response.headers["Content-Length"] = str(file.size)
-
-        # Add Accept-Ranges header for audio/video files to support seeking
-        if file.mime_type in _RANGE_MEDIA_TYPES:
+        # Honor single Range requests for audio/video files so clients can seek
+        byte_range = requested_byte_range(file.mime_type, file.size, _RANGE_MEDIA_TYPES)
+        if byte_range == "unsatisfiable":
+            response = Response(status=416)
+            response.headers["Content-Range"] = f"bytes */{file.size}"
             response.headers["Accept-Ranges"] = "bytes"
+            return response
+        if byte_range is not None:
+            start, end = byte_range
+            response = Response(
+                slice_content_for_range(preview.content, start, end),
+                status=206,
+                mimetype=file.mime_type,
+                direct_passthrough=True,
+                headers={},
+            )
+            response.headers["Content-Range"] = f"bytes {start}-{end}/{file.size}"
+            response.headers["Content-Length"] = str(end - start + 1)
+            response.headers["Accept-Ranges"] = "bytes"
+        else:
+            response = Response(
+                preview.content,
+                mimetype=file.mime_type,
+                direct_passthrough=True,
+                headers={},
+            )
+
+            # Add Content-Length if known
+            if file.size > 0:
+                response.headers["Content-Length"] = str(file.size)
+
+            # Add Accept-Ranges header for audio/video files to support seeking
+            if file.mime_type in _RANGE_MEDIA_TYPES:
+                response.headers["Accept-Ranges"] = "bytes"
 
         # Set Content-Disposition for downloads
         if as_attachment and file.name:
