@@ -20,6 +20,8 @@ catalog:
   '@copilotkit/aimock': 1.49.3
   '@cucumber/cucumber': 13.3.0
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  '@date-fns/tz': 1.5.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   '@daypicker/react': 10.0.2
   '@egoist/tailwindcss-icons': 1.9.2
   '@eslint-react/eslint-plugin': 5.30.8
@@ -112,7 +114,6 @@ catalog:
   concurrently: 10.1.0
   copy-to-clipboard: 4.0.2
   cron-parser: 5.10.7
-  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   date-fns: 4.4.0
   dayjs: 1.11.23
   decimal.js: 10.6.0
@@ -247,7 +248,6 @@ catalogs:
     '@types/react': ^19.3.0
     class-variance-authority: ^0.7.1
     cn: ^0.5.2
-    date-fns: ^4.4.0
     react: ^19.3.0
     react-dom: ^19.3.0
     tailwindcss: ^4.3.4
