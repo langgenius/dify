@@ -1707,11 +1707,6 @@
       "count": 1
     }
   },
-  "web/app/components/billing/plan-upgrade-modal/index.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    }
-  },
   "web/app/components/billing/pricing/__tests__/dialog.spec.tsx": {
     "eslint-react/use-state": {
       "count": 2
@@ -1727,9 +1722,6 @@
   },
   "web/app/components/billing/upgrade-btn/index.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -4597,14 +4589,6 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/upgrade-modal.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },

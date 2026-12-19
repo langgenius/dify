@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { UpgradeModal } from '../upgrade-modal'
+import { EmailUpgradeDialogContent } from '../email-upgrade-dialog-content'
 
 it('opens pricing in URL state and applies the public hide action', async () => {
   await page.viewport(1280, 900)
@@ -13,14 +13,12 @@ it('opens pricing in URL state and applies the public hide action', async () => 
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
   const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper()
-  function Caller() {
-    const [open, setOpen] = useState(true)
-    return <UpgradeModal open={open} onOpenChange={setOpen} />
-  }
   await render(
     <Query>
       <UrlState>
-        <Caller />
+        <Dialog defaultOpen>
+          <EmailUpgradeDialogContent />
+        </Dialog>
       </UrlState>
     </Query>,
   )
