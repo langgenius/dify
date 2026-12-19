@@ -164,6 +164,13 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **AND** a previously existing top-level step requires explicit placement inside the container as part of the link repair
 - **AND** a rejected link identifies both scopes and leaves the draft unchanged; connected steps, protected nodes, steps referenced outside the container and steps in other containers cannot be silently moved
 
+#### Scenario: Update loop state and evaluate exit conditions
+
+- **WHEN** an assignment inside a loop updates a declared loop variable
+- **THEN** completion checks the writable destination separately from the input and permits exit conditions to read loop state and child outputs
+- **AND** initial values may depend on previously initialized variables, but cannot use later declarations or body outputs
+- **AND** missing variables, invalid destinations and unavailable input sources remain errors
+
 #### Scenario: Repair a branch inside a loop
 
 - **WHEN** a child branch targets an isolated root step with the loop explicitly selected as its parent

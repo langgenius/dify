@@ -1064,6 +1064,106 @@ def test_draft_atomicity_and_structural_checks() -> None:
     assert editor.changes(final=True).removed == [editor.resolve("a")]
 
 
+# spec: workflow-touch-and-talk/update-loop-state-and-evaluate-exit-conditions
+def test_loop_assignments_and_exit_conditions_use_distinct_scopes() -> None:
+    """Allow local writes and exit reads while rejecting premature reads and invalid destinations."""
+    draft = fragment.DraftGraph.model_validate(
+        {"nodes": [{"id": "s", "data": {"type": "start", "variables": []}}], "links": []}
+    )
+    editor = fragment.DraftEditor(
+        draft,
+        model={"name": "demo", "provider": "plugin", "mode": "chat", "completion_params": {}},
+        chat=True,
+        available=[],
+        defaults=lambda _: {},
+        tool=lambda _: {},
+        schema=lambda kind: fragment._authoring_model(kind)[1],
+    )
+    op = fragment.FragmentOperation
+    count = {"label": "count", "var_type": "number", "value_type": "constant", "value": 0}
+    copy_count = {"label": "initial", "var_type": "number", "value_type": "variable", "value": ["loop", "count"]}
+    answer = {"label": "answer", "var_type": "string", "value_type": "constant", "value": ""}
+    condition = {
+        "id": "stop",
+        "variable_selector": ["loop", "count"],
+        "varType": "number",
+        "comparison_operator": "≥",
+        "value": "3",
+    }
+    increment = {"variable_selector": ["loop", "count"], "input_type": "constant", "operation": "+=", "value": 1}
+    write = {
+        "variable_selector": ["loop", "answer"],
+        "input_type": "variable",
+        "operation": "overwrite",
+        "value": ["plan", "text"],
+    }
+    operations = [
+        op(
+            kind="node",
+            node_type="loop",
+            id="loop",
+            config={
+                "loop_variables": [count, copy_count, answer],
+                "break_conditions": [
+                    condition,
+                    {
+                        "id": "ready",
+                        "variable_selector": ["plan", "text"],
+                        "varType": "string",
+                        "comparison_operator": "is",
+                        "value": "done",
+                    },
+                ],
+            },
+        ),
+        op(kind="llm", id="plan", parent="loop", prompt="Plan"),
+        op(kind="node", node_type="assigner", id="assign", parent="loop", config={"items": [increment, write]}),
+        op(kind="link", id="s", target="loop"),
+        op(kind="link", id="loop.start", target="plan"),
+        op(kind="link", id="plan", target="assign"),
+    ]
+    resolved = fragment._resolve_plan(fragment.FragmentPlan(operations=operations), {})
+    editor.apply(resolved.operations)
+    assert not editor.issues()
+    assert editor.nodes[editor.resolve("assign")].data["items"][1]["operation"] == "over-write"
+    assert editor.find("loop", "count")["matches"]
+    editor.apply(
+        [op(kind="update", node_type="loop", id="loop", config={"loop_variables": [copy_count, count, answer]})]
+    )
+    assert "cannot read" in str(editor.issues())
+    editor.apply(
+        [
+            op(
+                kind="update",
+                node_type="loop",
+                id="loop",
+                config={
+                    "loop_variables": [count, copy_count, answer],
+                    "break_conditions": [{**condition, "variable_selector": ["loop", "unknown"]}],
+                },
+            )
+        ]
+    )
+    assert "unknown output" in str(editor.issues())
+    editor.apply(
+        [
+            op(
+                kind="update",
+                node_type="assigner",
+                id="assign",
+                config={
+                    "items": [
+                        {**increment, "variable_selector": ["plan", "text"]},
+                        {**write, "operation": "over-write", "value": ["missing", "text"]},
+                    ]
+                },
+            )
+        ]
+    )
+    assert "assignment target" in str(editor.issues())
+    assert "reads missing" in str(editor.issues())
+
+
 # spec: workflow-touch-and-talk/search-with-a-structured-planning-result
 def test_draft_loop_search_uses_declared_field(monkeypatch: pytest.MonkeyPatch) -> None:
     """A discovered search tool reads the planner field through a real loop entry, without executing it."""

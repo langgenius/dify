@@ -94,16 +94,47 @@ def _selectors(value: Any, visit: Callable[[list[str]], list[str]], key: str = "
     return value
 
 
-def references(node: DraftNode) -> list[list[str]]:
-    """Return native selectors without literal values or mutation."""
+def _paths(data: Any) -> list[list[str]]:
+    """Collect selectors from a settings subtree without changing it or returning literals."""
     found: list[list[str]] = []
 
     def record(path: list[str]) -> list[str]:
         found.append(path)
         return path
 
-    _selectors(node.data, record)
+    _selectors(data, record)
     return found
+
+
+def references(node: DraftNode) -> list[list[str]]:
+    """Include both reads and writes in dependency lookups."""
+    return _paths(node.data)
+
+
+def _reads(node: DraftNode, nodes: dict[str, DraftNode]) -> Iterator[tuple[list[str], bool]]:
+    """Yield reads and whether their exact position admits a local producer without an upstream link.
+
+    Initializers run in declaration order. Exit conditions run after the body. A write
+    destination is never a read, even when the same selector also occurs in the input.
+    """
+    data = node.data
+    if node.kind == "loop":
+        initialized: set[str] = set()
+        for variable in data.get("loop_variables") or []:
+            for path in _paths(variable):
+                yield path, path[0] == node.id and path[1] in initialized
+            initialized.add(variable["label"])
+        for path in _paths(data.get("break_conditions")):
+            source = nodes.get(path[0])
+            yield path, path[0] == node.id or (source is not None and source.parent == node.id)
+        data = {k: v for k, v in data.items() if k not in {"loop_variables", "break_conditions"}}
+    elif node.kind == "assigner":
+        for item in data.get("items") or []:
+            for path in _paths({k: v for k, v in item.items() if k != "variable_selector"}):
+                yield path, False
+        data = {k: v for k, v in data.items() if k != "items"}
+    for path in _paths(data):
+        yield path, False
 
 
 def outputs(node: DraftNode) -> dict[str, str]:
@@ -665,7 +696,17 @@ class DraftEditor:
                         for issue in exc.errors(include_input=False, include_context=False)[:3]:
                             location = ".".join(map(str, issue["loc"]))
                             yield f"{key} ({node.kind}): {location} {issue['type']}. Use update."
-            for path in references(node):
+            if node.kind == "assigner":
+                for item in node.data.get("items") or []:
+                    dest = item.get("variable_selector") or []
+                    parent = self.nodes.get(node.parent)
+                    if len(dest) != 2 or not dest[1]:
+                        yield f"{key}: expected a writable [node, variable] destination."
+                    elif not (dest[0] == "conversation" and self.chat) and (
+                        not parent or parent.kind != "loop" or dest[0] != parent.id or dest[1] not in outputs(parent)
+                    ):
+                        yield f"{key}: assignment target {'.'.join(dest)} is not a declared variable of this loop."
+            for path, local_read in _reads(node, self.nodes):
                 owner, field = path[:2]
                 producer = self.nodes.get(owner)
                 if owner in _SPECIAL:
@@ -675,7 +716,9 @@ class DraftEditor:
                     yield f"{key} reads missing {'.'.join(path)}. Replace the reference or clarify."
                 else:
                     collected = node.kind == "iteration" and path == node.data.get("output_selector")
-                    if (collected and producer.parent != key) or (not collected and owner not in above):
+                    if (collected and producer.parent != key) or (
+                        not collected and not local_read and owner not in above
+                    ):
                         yield f"{key} cannot read {'.'.join(path)} in this scope or path."
                     names = outputs(producer)
                     if node.kind == "assigner":

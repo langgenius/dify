@@ -288,6 +288,16 @@ def _resolve_plan(
     required: dict[str, FragmentDependency] = {}
     edits = []
     for index, op in enumerate(plan.operations, offset + 1):
+        if op.kind in {"node", "update"} and op.node_type == "assigner":
+            items = op.config.get("items")
+            if isinstance(items, list):
+                native_items = [
+                    {**item, "operation": "over-write"}
+                    if isinstance(item, dict) and item.get("operation") == "overwrite"
+                    else item
+                    for item in items
+                ]
+                op = op.model_copy(update={"config": {**op.config, "items": native_items}})
         if op.kind in {"node", "update"} and "title" in op.config:
             title = op.config["title"]
             if isinstance(title, str) and len(title) <= 100 and (not op.title or op.title == title):
