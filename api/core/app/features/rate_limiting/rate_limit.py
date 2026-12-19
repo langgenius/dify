@@ -12,14 +12,35 @@ logger = logging.getLogger(__name__)
 
 
 class RateLimitClock(Protocol):
+    """Provide wall time and monotonic waiting primitives to rate limiting."""
+
     def time(self) -> float:
         """Return the current Unix timestamp."""
         ...
 
+    def monotonic(self) -> float:
+        """Return a monotonic clock value in seconds."""
+        ...
+
+    def sleep(self, seconds: float) -> None:
+        """Wait for the requested duration."""
+        ...
+
 
 class _SystemRateLimitClock:
+    """Delegate rate-limit timing to the system clock."""
+
     def time(self) -> float:
+        """Return the current Unix timestamp."""
         return time.time()
+
+    def monotonic(self) -> float:
+        """Return a monotonic clock value in seconds."""
+        return time.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        """Wait for the requested duration."""
+        time.sleep(seconds)
 
 
 class RateLimit:
@@ -128,19 +149,19 @@ class RateLimit:
         if poll_interval_seconds <= 0:
             raise ValueError("poll_interval_seconds must be greater than 0")
 
-        deadline = time.monotonic() + timeout_seconds
+        deadline = self._clock.monotonic() + timeout_seconds
         while True:
             if cancellation_check is not None:
                 cancellation_check()
             try:
                 return self.enter(request_id)
             except AppInvokeQuotaExceededError as error:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - self._clock.monotonic()
                 if remaining <= 0:
                     raise AppInvokeQuotaWaitTimeoutError(
                         f"Timed out waiting for an app concurrency slot for {self.client_id}."
                     ) from error
-                time.sleep(min(poll_interval_seconds, remaining))
+                self._clock.sleep(min(poll_interval_seconds, remaining))
 
     def exit(self, request_id: str):
         if request_id == RateLimit._UNLIMITED_REQUEST_ID:

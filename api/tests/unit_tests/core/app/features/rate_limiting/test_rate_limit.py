@@ -11,11 +11,26 @@ from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTim
 
 
 class FakeRateLimitClock(RateLimitClock):
-    def __init__(self, current_time: float) -> None:
+    """Deterministic clock that advances monotonic time during sleeps."""
+
+    def __init__(self, current_time: float, monotonic_time: float = 0.0) -> None:
+        """Initialize wall and monotonic time values."""
         self.current_time = current_time
+        self.current_monotonic_time = monotonic_time
+        self.sleeps: list[float] = []
 
     def time(self) -> float:
+        """Return the fixed Unix timestamp."""
         return self.current_time
+
+    def monotonic(self) -> float:
+        """Return the current simulated monotonic time."""
+        return self.current_monotonic_time
+
+    def sleep(self, seconds: float) -> None:
+        """Record a sleep and advance simulated monotonic time."""
+        self.sleeps.append(seconds)
+        self.current_monotonic_time += seconds
 
 
 class TestRateLimit:
@@ -333,9 +348,7 @@ class TestRateLimitEnterExit:
 
         redis_patch.hdel.assert_not_called()
 
-    def test_enter_with_wait_retries_until_a_slot_is_available(
-        self, redis_patch: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_enter_with_wait_retries_until_a_slot_is_available(self, redis_patch: MagicMock) -> None:
         redis_patch.configure_mock(
             **{
                 "exists.return_value": False,
@@ -344,9 +357,8 @@ class TestRateLimitEnterExit:
                 "hset.return_value": True,
             }
         )
-        sleeps: list[float] = []
-        monkeypatch.setattr("core.app.features.rate_limiting.rate_limit.time.sleep", sleeps.append)
-        rate_limit = RateLimit("waiting-client", 1)
+        clock = FakeRateLimitClock(current_time=1000.0)
+        rate_limit = RateLimit("waiting-client", 1, clock=clock)
 
         request_id = rate_limit.enter_with_wait(
             request_id="evaluation-request",
@@ -355,12 +367,10 @@ class TestRateLimitEnterExit:
         )
 
         assert request_id == "evaluation-request"
-        assert sleeps == [0.25, 0.25]
+        assert clock.sleeps == [0.25, 0.25]
         redis_patch.hset.assert_called_once()
 
-    def test_enter_with_wait_raises_after_the_deadline(
-        self, redis_patch: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_enter_with_wait_raises_after_the_deadline(self, redis_patch: MagicMock) -> None:
         redis_patch.configure_mock(
             **{
                 "exists.return_value": False,
@@ -368,16 +378,13 @@ class TestRateLimitEnterExit:
                 "hlen.return_value": 1,
             }
         )
-        monotonic_values = iter([10.0, 11.0])
-        monkeypatch.setattr(
-            "core.app.features.rate_limiting.rate_limit.time.monotonic",
-            lambda: next(monotonic_values),
-        )
-        rate_limit = RateLimit("timed-out-client", 1)
+        clock = FakeRateLimitClock(current_time=1000.0, monotonic_time=10.0)
+        rate_limit = RateLimit("timed-out-client", 1, clock=clock)
 
         with pytest.raises(AppInvokeQuotaWaitTimeoutError, match="timed-out-client"):
             rate_limit.enter_with_wait(timeout_seconds=0.5)
 
+        assert clock.sleeps == [0.5]
         redis_patch.hset.assert_not_called()
 
     def test_enter_with_wait_observes_cancellation_before_acquiring(self, redis_patch: MagicMock) -> None:
