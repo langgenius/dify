@@ -1458,3 +1458,56 @@ class TestCreatorAppAccess:
         assert mock_send.call_args.kwargs["json"] == {
             "data": [{"app_id": "app-1", "account_ids": ["creator-1"], "policy_id": "creator-policy"}]
         }
+
+
+class TestResourceAccessReadFacade:
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("facade", "client"),
+        [
+            (svc.RBACService.AppAccess, svc._APP_ACCESS),
+            (svc.RBACService.DatasetAccess, svc._DATASET_ACCESS),
+        ],
+    )
+    def test_user_access_policies_delegates_to_resource_client(
+        facade: type, client: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        expected = rbac_contracts.ResourceUserAccessPoliciesResponse()
+        options = rbac_contracts.ListOption(page_number=2)
+        calls: list[tuple[str, str | None, str, rbac_contracts.ListOption | None]] = []
+
+        def user_access_policies(
+            tenant_id: str, account_id: str | None, resource_id: str, *, options: rbac_contracts.ListOption | None
+        ) -> rbac_contracts.ResourceUserAccessPoliciesResponse:
+            calls.append((tenant_id, account_id, resource_id, options))
+            return expected
+
+        monkeypatch.setattr(client, "user_access_policies", user_access_policies)
+
+        assert facade.user_access_policies(TENANT, ACTOR, "res-1", options=options) is expected
+        assert calls == [(TENANT, ACTOR, "res-1", options)]
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("facade", "client"),
+        [
+            (svc.RBACService.AppAccess, svc._APP_ACCESS),
+            (svc.RBACService.DatasetAccess, svc._DATASET_ACCESS),
+        ],
+    )
+    def test_whitelist_config_delegates_to_resource_client(
+        facade: type, client: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        expected = rbac_contracts.ResourceWhitelistConfig(automatic_include_workspace_members=True)
+        calls: list[tuple[str, str | None, str]] = []
+
+        def whitelist_config(
+            tenant_id: str, account_id: str | None, resource_id: str
+        ) -> rbac_contracts.ResourceWhitelistConfig:
+            calls.append((tenant_id, account_id, resource_id))
+            return expected
+
+        monkeypatch.setattr(client, "whitelist_config", whitelist_config)
+
+        assert facade.whitelist_config(TENANT, ACTOR, "res-1") is expected
+        assert calls == [(TENANT, ACTOR, "res-1")]
