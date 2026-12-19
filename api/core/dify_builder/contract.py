@@ -183,6 +183,9 @@ class BuilderErrorCode(StrEnum):
     SESSION_BUSY = "session_busy"
     FEATURE_UNAVAILABLE = "feature_unavailable"
     MODEL_UNAVAILABLE = "model_unavailable"
+    MODEL_NOT_ALLOWED = "model_not_allowed"
+    MODEL_AVAILABILITY_UNKNOWN = "model_availability_unknown"
+    MODEL_INVOCATION_FAILED = "model_invocation_failed"
 
 
 def post_canvas_action_id(

@@ -5,12 +5,18 @@ import type { SessionControllerContext } from './controller-types'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { requestErrorMessage, requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
+import {
+  requestErrorCode,
+  requestErrorMessage,
+  requestErrorStatus,
+  UNEXPECTED_EOF_ERROR,
+} from './errors'
 import {
   difyBuilderActiveCommandAtom,
   difyBuilderActiveSessionIdAtom,
   difyBuilderLifecycleControlAtom,
   difyBuilderMaterialControlAtom,
+  difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
   difyBuilderTaskControlAtom,
@@ -64,6 +70,7 @@ export function useDifyBuilderMaterialControl({
       }
       store.set(difyBuilderMaterialControlAtom, material)
       setLastError('')
+      store.set(difyBuilderSessionErrorCodeAtom, null)
       getTraceBuffer().append({
         dir: 'out',
         kind: 'material_message',
@@ -98,6 +105,9 @@ export function useDifyBuilderMaterialControl({
       } catch (error) {
         if (controller.signal.aborted) return false
         const status = requestErrorStatus(error)
+        const code = await requestErrorCode(error)
+        if (controller.signal.aborted) return false
+        store.set(difyBuilderSessionErrorCodeAtom, code)
         setLastError(await requestErrorMessage(error))
         store.set(
           difyBuilderMaterialControlAtom,

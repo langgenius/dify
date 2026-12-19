@@ -18,8 +18,10 @@ import {
   createOptimisticInteractionResponse,
   receiptSnapshotFor,
 } from './interactions/optimistic-response'
+import { isModelStatusErrorCode } from './session/errors'
 import {
   difyBuilderActiveCommandAtom,
+  difyBuilderActiveSessionIdAtom,
   difyBuilderConversationAtom,
   difyBuilderLifecycleControlAtom,
   difyBuilderLocalUserMessageAtom,
@@ -304,7 +306,7 @@ export const difyBuilderRecheckReadyAtom = atom(
 export const difyBuilderErrorAtom = atom(
   (get) =>
     get(difyBuilderLocalErrorAtom) ||
-    (get(difyBuilderSessionErrorCodeAtom) === 'model_unavailable'
+    (isModelStatusErrorCode(get(difyBuilderSessionErrorCodeAtom))
       ? ''
       : get(difyBuilderSessionLastErrorAtom)) ||
     get(difyBuilderRunRestoreErrorAtom),
@@ -428,16 +430,54 @@ export const difyBuilderSendDraftAtom = atom(
           })
     if (
       !started &&
-      (isNewSession || attachments.length) &&
       options?.text === undefined &&
-      (!sessionId || get(difyBuilderSessionIdAtom) === sessionId) &&
       !get(difyBuilderSessionViewAtom)?.conversation_cleared &&
       !get(difyBuilderDraftAtom)
-    )
-      set(difyBuilderDraftAtom, draft)
+    ) {
+      const currentSessionId = get(difyBuilderSessionIdAtom) ?? get(difyBuilderActiveSessionIdAtom)
+      const shouldRestoreNew = isNewSession && !currentSessionId
+      const shouldRestoreAttachments =
+        Boolean(attachments.length) && (!sessionId || currentSessionId === sessionId)
+      const retryable = get(difyBuilderRetryableMessageAtom)
+      const shouldRestoreUnsavedMessage =
+        !isNewSession &&
+        !attachments.length &&
+        Boolean(sessionId) &&
+        currentSessionId === sessionId &&
+        retryable?.sessionId !== sessionId
+      if (shouldRestoreNew || shouldRestoreAttachments || shouldRestoreUnsavedMessage)
+        set(difyBuilderDraftAtom, draft)
+    }
     return started
   },
 )
+
+export const difyBuilderCanRetryFailedMessageAtom = atom((get) => {
+  const runtime = get(difyBuilderRuntimeAtom)
+  const view = get(difyBuilderSessionViewAtom)
+  const retryable = get(difyBuilderRetryableMessageAtom)
+  return Boolean(
+    runtime?.enabled &&
+    runtime.canEdit &&
+    view &&
+    retryable?.sessionId === view.session_id &&
+    !get(difyBuilderInteractionBusyAtom) &&
+    get(difyBuilderCanvasReadyAtom) &&
+    !view.decision &&
+    !view.active_interaction &&
+    !view.recovery &&
+    !view.app_revision?.conflicted &&
+    (view.task_status === 'abandoned' || canContinueConversation(view.run_status)),
+  )
+})
+
+export const difyBuilderRetryFailedMessageAtom = atom(null, async (get, set) => {
+  const runtime = get(difyBuilderRuntimeAtom)
+  const retryable = get(difyBuilderRetryableMessageAtom)
+  if (!runtime || !retryable || !get(difyBuilderCanRetryFailedMessageAtom)) return false
+  if (!set(prepareDifyBuilderSessionAtom)) return false
+  return runtime.session.sendMessage(retryable.text, retryable.turnId)
+})
 
 const startDifyBuilderFixAtom = atom(
   null,
@@ -508,7 +548,7 @@ export const difyBuilderSelectModelAtom = atom(null, async (get, set, model: Ses
     return false
 
   set(difyBuilderSelectedModelAtom, model)
-  if (get(difyBuilderSessionErrorCodeAtom) === 'model_unavailable') {
+  if (isModelStatusErrorCode(get(difyBuilderSessionErrorCodeAtom))) {
     set(difyBuilderSessionErrorCodeAtom, null)
     set(difyBuilderSessionLastErrorAtom, '')
   }

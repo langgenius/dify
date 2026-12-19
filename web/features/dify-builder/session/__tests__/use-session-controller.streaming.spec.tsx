@@ -5,9 +5,11 @@ import {
   difyBuilderActiveSessionIdAtom,
   difyBuilderConversationAtom,
   difyBuilderExecutionProgressAtom,
+  difyBuilderLocalUserMessageAtom,
   difyBuilderReasoningAtom,
   difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
+  difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
   difyBuilderStreamingTurnAtom,
@@ -578,5 +580,160 @@ describe('useDifyBuilderSessionController streaming', () => {
     expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('session-1')
     expect(store.get(difyBuilderSessionBusyAtom)).toBe(false)
     expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('')
+  })
+
+  it('propagates model_invocation_failed from the stream, keeps retryable turn across model switch, and avoids duplicate message', async () => {
+    const waiting = createSessionView({
+      version: 2,
+      run_status: 'waiting_input',
+      conversation_last_seq: -1,
+    })
+    const stream = createControlledEventStream()
+    clientMocks.message.mockResolvedValueOnce(stream.iterable)
+    clientMocks.get.mockResolvedValue({ ...waiting, version: 3, conversation_last_seq: 0 })
+    const { result, store } = renderSessionHook()
+    act(() => {
+      store.set(difyBuilderSessionViewAtom, waiting)
+      store.set(difyBuilderActiveSessionIdAtom, waiting.session_id)
+    })
+
+    let sending!: Promise<boolean>
+    act(() => {
+      sending = result.current.sendMessage('Build a workflow that summarizes support tickets.')
+    })
+    await waitFor(() => expect(clientMocks.message).toHaveBeenCalledOnce())
+    const firstRequest = clientMocks.message.mock.calls[0]![0] as {
+      body: { client_turn_id: string }
+    }
+    const clientTurnId = firstRequest.body.client_turn_id
+    const savedUserItem: ConversationItem = {
+      seq: 0,
+      at_version: 3,
+      kind: 'user',
+      payload: {
+        text: 'Build a workflow that summarizes support tickets.',
+        turn_id: clientTurnId,
+      },
+    }
+    clientMocks.conversation.mockResolvedValue(conversationPage([savedUserItem]))
+
+    act(() => {
+      stream.push(commandStartedEvent(waiting))
+    })
+    await act(async () => {
+      stream.push({
+        event: 'error',
+        data: {
+          code: 'model_invocation_failed',
+          reason_code: 'model_invocation_failed',
+          message: 'Builder model call failed',
+          session_id: 'session-1',
+          command_id: 'command-1',
+          recoverable: true,
+        },
+      })
+      stream.close()
+      expect(await sending).toBe(false)
+    })
+
+    expect(store.get(difyBuilderSessionErrorCodeAtom)).toBe('model_invocation_failed')
+    expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('Builder model call failed')
+    expect(store.get(difyBuilderLocalUserMessageAtom)).toBeNull()
+    expect(store.get(difyBuilderRetryableMessageAtom)).toEqual({
+      sessionId: 'session-1',
+      text: 'Build a workflow that summarizes support tickets.',
+      turnId: clientTurnId,
+    })
+
+    const nextModel = {
+      provider: 'anthropic',
+      name: 'claude-3-7',
+      mode: 'chat',
+      completion_params: {},
+    }
+    clientMocks.action.mockResolvedValueOnce(
+      streamOf(stateEvent({ ...waiting, version: 4, model: nextModel, conversation_last_seq: 0 })),
+    )
+    await act(async () => {
+      expect(await result.current.updateModel(nextModel)).toBe(true)
+    })
+    expect(store.get(difyBuilderSessionErrorCodeAtom)).toBeNull()
+    expect(store.get(difyBuilderRetryableMessageAtom)).toEqual({
+      sessionId: 'session-1',
+      text: 'Build a workflow that summarizes support tickets.',
+      turnId: clientTurnId,
+    })
+
+    const doneView = createSessionView({
+      ...waiting,
+      version: 5,
+      model: nextModel,
+      conversation_last_seq: 0,
+    })
+    clientMocks.message.mockResolvedValueOnce(
+      streamOf(commandStartedEvent(doneView), stateEvent(doneView)),
+    )
+    await act(async () => {
+      const retryable = store.get(difyBuilderRetryableMessageAtom)!
+      expect(await result.current.sendMessage(retryable.text, retryable.turnId)).toBe(true)
+    })
+    expect(clientMocks.message).toHaveBeenNthCalledWith(
+      2,
+      {
+        params: { session_id: 'session-1' },
+        body: {
+          text: 'Build a workflow that summarizes support tickets.',
+          base_version: 4,
+          client_turn_id: clientTurnId,
+        },
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    expect(store.get(difyBuilderRetryableMessageAtom)).toBeNull()
+  })
+
+  it('clears local and retryable state when a stream error confirms the user turn was not saved', async () => {
+    const waiting = createSessionView({
+      version: 2,
+      run_status: 'waiting_input',
+      conversation_last_seq: -1,
+    })
+    const stream = createControlledEventStream()
+    clientMocks.message.mockResolvedValueOnce(stream.iterable)
+    clientMocks.get.mockResolvedValue(waiting)
+    clientMocks.conversation.mockResolvedValue(conversationPage([]))
+    const { result, store } = renderSessionHook()
+    act(() => {
+      store.set(difyBuilderSessionViewAtom, waiting)
+      store.set(difyBuilderActiveSessionIdAtom, waiting.session_id)
+    })
+
+    let sending!: Promise<boolean>
+    act(() => {
+      sending = result.current.sendMessage('Unsaved follow-up')
+    })
+    await waitFor(() => expect(clientMocks.message).toHaveBeenCalledOnce())
+    act(() => {
+      stream.push(commandStartedEvent(waiting))
+    })
+    await act(async () => {
+      stream.push({
+        event: 'error',
+        data: {
+          code: 'model_invocation_failed',
+          reason_code: 'model_invocation_failed',
+          message: 'Builder model call failed',
+          session_id: 'session-1',
+          command_id: 'command-1',
+          recoverable: true,
+        },
+      })
+      stream.close()
+      expect(await sending).toBe(false)
+    })
+
+    expect(store.get(difyBuilderSessionErrorCodeAtom)).toBe('model_invocation_failed')
+    expect(store.get(difyBuilderLocalUserMessageAtom)).toBeNull()
+    expect(store.get(difyBuilderRetryableMessageAtom)).toBeNull()
   })
 })

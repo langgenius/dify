@@ -10,7 +10,10 @@ import DifyBuilderPanel from '..'
 import {
   difyBuilderConversationAtom,
   difyBuilderConversationHasMoreAtom,
+  difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
+  difyBuilderSessionErrorCodeAtom,
+  difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
 } from '../../session/state'
 import {
@@ -712,5 +715,73 @@ describe('DifyBuilderPanel', () => {
     expect(retryCanvasRefresh).toHaveBeenCalledOnce()
     expect(store.get(difyBuilderCanvasRefreshingAtom)).toBe(true)
     expect(retry).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it.each([
+    ['model_invocation_failed', 'difyBuilder.modelInvocationFailed', false],
+    ['model_not_allowed', 'difyBuilder.modelNotAllowed', false],
+    ['model_unavailable', 'difyBuilder.modelUnavailable', true],
+    ['model_availability_unknown', 'difyBuilder.modelAvailabilityUnknown', true],
+    ['feature_unavailable', 'difyBuilder.featureUnavailable', false],
+  ] as const)(
+    'explains the remediation action in the composer for %s',
+    (code, expectedKey, showsRetryButton) => {
+      renderPanel(sessionView, (store) => {
+        store.set(difyBuilderSessionErrorCodeAtom, code)
+        store.set(difyBuilderSessionLastErrorAtom, 'Raw error should stay hidden')
+      })
+
+      expect(screen.getByRole('alert')).toHaveTextContent(expectedKey)
+      expect(screen.queryByText('Raw error should stay hidden')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'common.operation.retry' }) !== null).toBe(
+        showsRetryButton,
+      )
+    },
+  )
+
+  it('retries a saved failed follow-up turn using its turnId during and after switching models', async () => {
+    const user = userEvent.setup()
+    const savedPrompt = 'Build a workflow that summarizes support tickets.'
+    const { store } = renderPanel(sessionView, (store) => {
+      store.set(difyBuilderSessionErrorCodeAtom, 'model_invocation_failed')
+      store.set(difyBuilderRetryableMessageAtom, {
+        sessionId: sessionView.session_id,
+        text: savedPrompt,
+        turnId: 'turn-saved-1',
+      })
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('difyBuilder.modelInvocationFailed')
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(mocks.sendMessage).toHaveBeenCalledWith(savedPrompt, 'turn-saved-1')
+
+    act(() => {
+      store.set(difyBuilderSessionErrorCodeAtom, null)
+    })
+    expect(screen.getByText('difyBuilder.retryFailedMessage')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(mocks.sendMessage).toHaveBeenLastCalledWith(savedPrompt, 'turn-saved-1')
+  })
+
+  it('keeps showing modelInvocationFailed above an interrupted opening decision dock', () => {
+    renderPanel(
+      {
+        ...choiceView,
+        run_status: 'processing',
+        interrupted: true,
+        actions: [{ id: 'recovery_continue', label: 'Retry', kind: 'primary' }],
+        decision: {
+          title: 'Interrupted',
+          default_option_id: 'recovery_continue',
+          options: [{ id: 'recovery_continue', label: 'Retry', is_default: true }],
+          submit: { id: 'confirm', label: 'Retry', kind: 'primary' },
+        },
+      },
+      (store) => {
+        store.set(difyBuilderSessionErrorCodeAtom, 'model_invocation_failed')
+      },
+    )
+
+    expect(screen.getByText('difyBuilder.modelInvocationFailed')).toBeVisible()
   })
 })

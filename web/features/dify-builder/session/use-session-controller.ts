@@ -36,6 +36,7 @@ import {
   difyBuilderLocalInteractionResponseAtom,
 } from '../state'
 import {
+  parseBuilderErrorCode,
   requestErrorCode,
   requestErrorMessage,
   requestErrorStatus,
@@ -723,6 +724,7 @@ export function useDifyBuilderSessionController(
       const {
         create,
         initialAttachments,
+        onFailure,
         prepareDraft = true,
         prepareDispatch,
         submit,
@@ -776,7 +778,10 @@ export function useDifyBuilderSessionController(
           )
           if (initialAttachments?.length) onAttachmentsAccepted?.(initialAttachments)
         }
-        if (!sessionId) return false
+        if (!sessionId) {
+          onFailure?.({ reconciled: false })
+          return false
+        }
         const dispatchTrace = prepareDispatch ? await prepareDispatch(signal) : trace
         signal.throwIfAborted()
         const observation = await waitForSession(sessionId, signal)
@@ -810,12 +815,19 @@ export function useDifyBuilderSessionController(
             )
           : await submit?.(signal)
         signal.throwIfAborted()
-        if (!receipt) return false
+        if (!receipt) {
+          onFailure?.({ reconciled: false })
+          return false
+        }
         getTraceBuffer().append({ dir: 'in', kind: 'command_ack', payload: receipt })
 
         if (receipt.session) {
           const hydrated = await hydrateSessionView(receipt.session, controller)
-          if (!receipt.pending) return hydrated?.historyApplied === true
+          if (!receipt.pending) {
+            if (hydrated?.historyApplied !== true && !signal.aborted)
+              onFailure?.({ reconciled: false })
+            return hydrated?.historyApplied === true
+          }
         }
         if (!receipt.pending) throw new Error(UNEXPECTED_EOF_ERROR)
 
@@ -865,14 +877,22 @@ export function useDifyBuilderSessionController(
             !reconciled.terminalInterrupted
           )
             return true
+          if (signal.aborted) return false
+          store.set(
+            difyBuilderSessionErrorCodeAtom,
+            parseBuilderErrorCode(outcome.terminalErrorCode),
+          )
           setLastError(outcome.terminalError || UNEXPECTED_EOF_ERROR)
+          onFailure?.({ reconciled: Boolean(reconciled) })
           return false
         }
         const succeeded = outcome.terminalRunStatus !== 'failed' && !outcome.terminalInterrupted
         if (succeeded && outcome.retest) pendingRetestRef.current = outcome.retest
+        if (!succeeded && !signal.aborted) onFailure?.({ reconciled: true })
         return succeeded
       } catch (error) {
         if (signal.aborted) return false
+        const status = requestErrorStatus(error)
         const message = await requestErrorMessage(error)
         const code = await requestErrorCode(error)
         if (signal.aborted) return false
@@ -885,7 +905,10 @@ export function useDifyBuilderSessionController(
             // Report the admission failure while observation continues.
           }
         }
-        if (!signal.aborted) setLastError(message)
+        if (!signal.aborted) {
+          setLastError(message)
+          onFailure?.({ reconciled: false, httpStatus: status })
+        }
         return false
       } finally {
         if (abortRef.current === controller) {
@@ -1059,6 +1082,10 @@ export function useDifyBuilderSessionController(
         if (controller.signal.aborted) return false
         if (outcome?.terminalEvent === 'command_finished') return outcome.stateApplied === true
         if (outcome?.terminalEvent === 'error') {
+          store.set(
+            difyBuilderSessionErrorCodeAtom,
+            parseBuilderErrorCode(outcome.terminalErrorCode),
+          )
           setLastError(outcome.terminalError || 'Builder command failed.')
           return false
         }
@@ -1069,7 +1096,9 @@ export function useDifyBuilderSessionController(
         if (!controller.signal.aborted) {
           if ([404, 410].includes(requestErrorStatus(error) ?? 0)) clearSession(normalizedSessionId)
           const message = await requestErrorMessage(error)
+          const code = await requestErrorCode(error)
           if (controller.signal.aborted) return false
+          store.set(difyBuilderSessionErrorCodeAtom, code)
           setLastError(message)
         }
         return false
@@ -1258,6 +1287,7 @@ export function useDifyBuilderSessionController(
         trace: actionTrace(),
       })
       // Also handles a refresh that completed before this command promise resumed.
+      if (succeeded && actionId !== 'update_model') setRetryableMessage(null)
       if (succeeded && pendingRetestRef.current) continueRetest()
       return succeeded
     },
@@ -1268,6 +1298,7 @@ export function useDifyBuilderSessionController(
       getTraceBuffer,
       mutations,
       runCommand,
+      setRetryableMessage,
       store,
       submitFixDecision,
       t,
@@ -1332,8 +1363,12 @@ export function useDifyBuilderSessionController(
               },
         )
       }
+      let failureDetail: { reconciled: boolean; httpStatus?: number } | undefined
       const sent = await runCommand({
         knownSessionId: view.session_id,
+        onFailure: (detail) => {
+          failureDetail = detail
+        },
         submit: (signal) =>
           mutations.sendSessionMessage(
             view.session_id,
@@ -1356,11 +1391,37 @@ export function useDifyBuilderSessionController(
           pendingMessageRef.current = null
           setRetryableMessage((current) => (current?.turnId === clientTurnId ? null : current))
         } else {
-          setRetryableMessage({
-            sessionId: view.session_id,
-            text: normalizedText,
-            turnId: clientTurnId,
-          })
+          const committed = store
+            .get(difyBuilderConversationAtom)
+            .some((item) => item.kind === 'user' && item.payload.turn_id === clientTurnId)
+          const isClientRejection =
+            failureDetail?.httpStatus !== undefined &&
+            failureDetail.httpStatus >= 400 &&
+            failureDetail.httpStatus < 500
+          const confirmedUnsaved =
+            !committed && (isClientRejection || failureDetail?.reconciled === true)
+          if (confirmedUnsaved) {
+            pendingMessageRef.current = null
+            setLocalUserMessage((current) =>
+              current?.sessionId === view.session_id && current.turnId === clientTurnId
+                ? null
+                : current,
+            )
+            setRetryableMessage((current) => (current?.turnId === clientTurnId ? null : current))
+          } else {
+            if (committed) {
+              setLocalUserMessage((current) =>
+                current?.sessionId === view.session_id && current.turnId === clientTurnId
+                  ? null
+                  : current,
+              )
+            }
+            setRetryableMessage({
+              sessionId: view.session_id,
+              text: normalizedText,
+              turnId: clientTurnId,
+            })
+          }
         }
       }
       return sent
