@@ -1,7 +1,10 @@
 """BillingService delegates to the generated billing and saas clients; HTTP behavior is covered in billing_client."""
 
 from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -21,14 +24,42 @@ ACCOUNT_ID = "33333333-3333-3333-3333-333333333333"
 class TestBillingServiceSubscriptionInfo:
     """Subscription and usage reads delegate to the generated billing client."""
 
-    def test_get_info_returns_the_generated_reply(self) -> None:
+    def test_get_info_uses_the_generated_billing_client(self, config_overrides: Callable[..., None]) -> None:
         reply = builders.subscription_info("team", vector_space=builders.vector_space(size=1.5, limit=50))
+        request_targets: list[str] = []
 
-        with patch.object(billing, "subscription_get_subscription_info", return_value=reply) as get_info:
-            result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
+        class BillingHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                request_targets.append(self.path)
+                body = reply.model_dump_json(by_alias=True).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
-        assert result is reply
-        get_info.assert_called_once_with(tenant_id=TENANT_ID, exclude_vector_space=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0), BillingHandler) as server:
+            server_thread = Thread(target=server.serve_forever, daemon=True)
+            server_thread.start()
+            config_overrides(BILLING_API_URL=f"http://127.0.0.1:{server.server_port}/v1")
+            try:
+                result = BillingService.get_info(
+                    TENANT_ID,
+                    exclude_vector_space=True,
+                    subscription_info=billing.subscription_get_subscription_info,
+                )
+            finally:
+                server.shutdown()
+                server_thread.join()
+
+        assert result == reply
+        [request_target] = request_targets
+        request = urlsplit(request_target)
+        assert request.path == "/v1/subscription/info"
+        assert parse_qs(request.query) == {
+            "tenant_id": [TENANT_ID],
+            "exclude_vector_space": ["true"],
+        }
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
     def test_get_vector_space_forwards_bypass_cache(self, bypass_cache: bool) -> None:

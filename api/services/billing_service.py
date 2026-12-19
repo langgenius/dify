@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -11,6 +11,12 @@ from services.errors.billing import BillingUpstreamInvalidResponseError, Billing
 logger = logging.getLogger(__name__)
 
 EmailFreezeType = Literal["freeze", "email_domain_suspended"]
+
+
+class SubscriptionInfoClient(Protocol):
+    """Callable generated-client operation used to fetch tenant subscription info."""
+
+    def __call__(self, *, tenant_id: str, exclude_vector_space: bool) -> billing.GetSubscriptionInfoReply: ...
 
 
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
@@ -25,10 +31,19 @@ class BillingService:
     _PLAN_CACHE_TTL = 600
 
     @classmethod
-    def get_info(cls, tenant_id: str, exclude_vector_space: bool = False) -> billing.GetSubscriptionInfoReply:
-        return billing.subscription_get_subscription_info(
-            tenant_id=tenant_id, exclude_vector_space=exclude_vector_space
-        )
+    def get_info(
+        cls,
+        tenant_id: str,
+        exclude_vector_space: bool = False,
+        *,
+        subscription_info: SubscriptionInfoClient = billing.subscription_get_subscription_info,
+    ) -> billing.GetSubscriptionInfoReply:
+        """Fetch tenant subscription info through the generated billing operation.
+
+        The injected operation receives the tenant ID and vector-space exclusion flag;
+        its reply and errors pass through unchanged. The default preserves existing callers.
+        """
+        return subscription_info(tenant_id=tenant_id, exclude_vector_space=exclude_vector_space)
 
     @classmethod
     def get_vector_space(cls, tenant_id: str, bypass_cache: bool = False) -> billing.VectorSpaceQuota:
