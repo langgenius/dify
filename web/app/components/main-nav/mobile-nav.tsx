@@ -1,6 +1,7 @@
 'use client'
 
 import type { MouseEvent } from 'react'
+// oxlint-disable-next-line no-restricted-imports -- Mobile navigation uses a swipe-left gesture drawer and triggers the mobile GotoAnything bottom sheet.
 import {
   Drawer,
   DrawerBackdrop,

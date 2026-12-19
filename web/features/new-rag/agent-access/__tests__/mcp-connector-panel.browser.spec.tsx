@@ -1,9 +1,10 @@
 import type { KnowledgeAgentMineResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { Drawer } from '@langgenius/dify-ui/drawer'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
-import { McpConnectorPanel } from '../mcp-connector-panel'
+import { McpConnectorDrawerContent } from '../mcp-connector-panel'
 
 // boundary: the workspace role comes from the app shell; a member sees no workspace section.
 vi.mock('@/context/workspace-state', async () => {
@@ -49,7 +50,9 @@ const renderPanel = async (onOpenChange = vi.fn()) => {
   )
   await render(
     <QueryClientProvider client={queryClient}>
-      <McpConnectorPanel open onOpenChange={onOpenChange} />
+      <Drawer open modal swipeDirection="right" onOpenChange={onOpenChange}>
+        <McpConnectorDrawerContent />
+      </Drawer>
     </QueryClientProvider>,
   )
   return onOpenChange

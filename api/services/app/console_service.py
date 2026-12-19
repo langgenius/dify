@@ -44,13 +44,10 @@ from services.entities.dsl_entities import (
     dsl_app_mode,
     ensure_import_listed,
 )
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
 logger = logging.getLogger(__name__)
-
-
-class ConsoleAppNotFoundError(Exception):
-    pass
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):

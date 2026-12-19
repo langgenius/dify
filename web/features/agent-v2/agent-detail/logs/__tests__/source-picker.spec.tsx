@@ -102,7 +102,7 @@ describe('AgentLogSourcePicker', () => {
     }
     render(<Picker />)
     const trigger = screen.getByRole('combobox', {
-      name: 'agentV2.agentDetail.logs.filters.source.label',
+      name: 'agentV2.agentDetail.logs.filters.source.label Book Translation',
     })
     expect(trigger).toHaveTextContent('Book Translation')
     await user.click(trigger)
@@ -124,36 +124,22 @@ describe('AgentLogSourcePicker', () => {
 
     render(<AgentLogSourcePicker {...commonProps} value={['missing-source']} onChange={onChange} />)
 
-    expect(
-      screen.getByRole('combobox', {
-        name: 'agentV2.agentDetail.logs.filters.source.label',
-      }),
-    ).toHaveTextContent('common.dynamicSelect.selected:{"count":1}')
-
-    await user.click(
-      screen.getByRole('combobox', {
-        name: 'agentV2.agentDetail.logs.filters.source.label',
-      }),
-    )
+    const trigger = screen.getByRole('combobox', {
+      name: 'agentV2.agentDetail.logs.filters.source.label common.dynamicSelect.selected:{"count":1}',
+    })
+    expect(trigger).toHaveTextContent('common.dynamicSelect.selected:{"count":1}')
+    await user.click(trigger)
     await user.click(screen.getByRole('option', { name: /Book Translation/ }))
 
     expect(onChange).toHaveBeenCalledWith(['missing-source', sources.webapp.id])
   })
 
-  it('should show one named popup state and keep retry outside the listbox', async () => {
+  it('announces source updates in one status region and keeps retry outside the listbox', async () => {
     const user = userEvent.setup()
     const onRetry = vi.fn()
 
-    render(
-      <AgentLogSourcePicker
-        value={[]}
-        groups={[]}
-        isLoading={false}
-        isError
-        onRetry={onRetry}
-        onChange={vi.fn()}
-      />,
-    )
+    const props = { ...commonProps, value: [], onRetry }
+    const { rerender } = render(<AgentLogSourcePicker {...props} />)
 
     await user.click(
       screen.getByRole('combobox', {
@@ -161,6 +147,10 @@ describe('AgentLogSourcePicker', () => {
       }),
     )
 
+    const initialStatuses = screen.getAllByRole('status')
+    rerender(<AgentLogSourcePicker {...props} groups={[]} isError />)
+    const status = screen.getByText('agentV2.agentDetail.logs.filters.source.loadFailed')
+    expect(initialStatuses).toContain(status)
     const retryButton = screen.getByRole('button', { name: 'common.operation.retry' })
 
     expect(
@@ -174,5 +164,10 @@ describe('AgentLogSourcePicker', () => {
     ).not.toBeInTheDocument()
     await user.click(retryButton)
     expect(onRetry).toHaveBeenCalledTimes(1)
+    rerender(<AgentLogSourcePicker {...props} groups={[]} isLoading />)
+    expect(status).toHaveTextContent('agentV2.agentDetail.logs.filters.source.loading')
+    rerender(<AgentLogSourcePicker {...props} />)
+    expect(status).toBeInTheDocument()
+    expect(status).toBeEmptyDOMElement()
   })
 })

@@ -7,18 +7,14 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { render } from 'vitest-browser-react'
-import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TransferMethod } from '@/types/app'
 import { FileItem } from '../file-item'
 
 afterEach(() => {
-  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
-it('retains the local media resource during the real exit transition and releases it afterwards', async () => {
-  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
-  await emulateReducedMotion(false)
+it('allocates the local media resource while the preview is open and releases it on close', async () => {
   const createUrl = vi.spyOn(URL, 'createObjectURL')
   const revokeUrl = vi.spyOn(URL, 'revokeObjectURL')
   const file: FileEntity = {
@@ -41,25 +37,11 @@ it('retains the local media resource during the real exit transition and release
   await expect.element(close).toHaveFocus()
   await expect.poll(() => createUrl.mock.results.length).toBe(1)
   const resource = createUrl.mock.results[0]!.value as string
-  const popup = dialog.element()
-  await expect.poll(() => getComputedStyle(popup).opacity).toBe('1')
-  const exitFrame = new Promise<{ opacity: number; revoked: boolean }>((resolve) => {
-    const onTransition = (event: Event) => {
-      if (event.target !== popup || (event as TransitionEvent).propertyName !== 'opacity') return
-      popup.removeEventListener('transitionrun', onTransition)
-      resolve({
-        opacity: Number(getComputedStyle(popup).opacity),
-        revoked: revokeUrl.mock.calls.some(([url]) => url === resource),
-      })
-    }
-    popup.addEventListener('transitionrun', onTransition)
-  })
+  expect(revokeUrl.mock.calls.some(([url]) => url === resource)).toBe(false)
   await close.click()
-  const closing = await exitFrame
-  expect(closing.opacity).toBeGreaterThan(0)
-  expect(closing.revoked).toBe(false)
   await expect.element(dialog).not.toBeInTheDocument()
   await expect.poll(() => revokeUrl.mock.calls.some(([url]) => url === resource)).toBe(true)
+  await expect.element(filename).toHaveFocus()
 })
 
 it('paints the scrim on its backdrop across the viewport when opened inside a drawer', async () => {

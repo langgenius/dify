@@ -29,6 +29,11 @@ from yarl import URL
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
+from controllers.console.agent.audio import (
+    AgentChatMessageAudioApi,
+    AgentChatMessageTextApi,
+    AgentTextToSpeechVoicesApi,
+)
 from controllers.console.agent.build_session import (
     AgentBuildDraftApi,
     AgentBuildDraftApplyApi,
@@ -83,7 +88,6 @@ from controllers.console.app.agent_config_inspector import (
     AgentConfigSkillFileDownloadByAgentApi,
 )
 from controllers.console.app.app import AppApiStatus, AppNameApi, AppSiteStatus
-from controllers.console.app.audio import AgentChatMessageAudioApi, AgentChatMessageTextApi, AgentTextToSpeechVoicesApi
 from controllers.console.app.completion import (
     _BUILD_CHAT_FINALIZATION_QUERY,
     AgentBuildChatFinalizeApi,
