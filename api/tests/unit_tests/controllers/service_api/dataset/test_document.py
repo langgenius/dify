@@ -620,20 +620,20 @@ class TestDocumentAdmissionPolicies:
 
 class TestDocumentRouteDeprecation:
     def test_create_by_text_legacy_alias_is_deprecated(self) -> None:
-        deprecated_doc = DeprecatedDocumentAddByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
-        current_doc = DocumentAddByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        deprecated_doc = vars(DeprecatedDocumentAddByTextApi.post)["__apidoc__"]
+        current_doc = vars(DocumentAddByTextApi.post)["__apidoc__"]
         assert deprecated_doc["deprecated"] is True
         assert current_doc.get("deprecated") is not True
 
     def test_update_by_text_legacy_alias_is_deprecated(self) -> None:
-        deprecated_doc = DeprecatedDocumentUpdateByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
-        current_doc = DocumentUpdateByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        deprecated_doc = vars(DeprecatedDocumentUpdateByTextApi.post)["__apidoc__"]
+        current_doc = vars(DocumentUpdateByTextApi.post)["__apidoc__"]
         assert deprecated_doc["deprecated"] is True
         assert current_doc.get("deprecated") is not True
 
     def test_update_by_file_legacy_aliases_are_deprecated(self) -> None:
-        deprecated_doc = DeprecatedDocumentUpdateByFileApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
-        current_doc = DocumentApi.patch.__apidoc__  # pyrefly: ignore[missing-attribute]
+        deprecated_doc = vars(DeprecatedDocumentUpdateByFileApi.post)["__apidoc__"]
+        current_doc = vars(DocumentApi.patch)["__apidoc__"]
         assert deprecated_doc["deprecated"] is True
         assert current_doc.get("deprecated") is not True
 
