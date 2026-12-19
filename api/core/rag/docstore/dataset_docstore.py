@@ -73,6 +73,12 @@ class DatasetDocumentStore:
         allow_update: bool = True,
         save_child: bool = False,
     ) -> None:
+        """Flush segments and attachments to the caller's session without committing.
+
+        Supply one token count per document and a document ID for new segments or children.
+        Only nonempty children supplied with save_child replace existing chunks.
+        Validation and persistence errors propagate to the caller for rollback.
+        """
         document_token_pairs = list(zip(docs, token_counts, strict=True))
 
         max_position = session.scalar(
@@ -97,7 +103,8 @@ class DatasetDocumentStore:
                     f"doc_id {doc.metadata['doc_id']} already exists. Set allow_update to True to overwrite."
                 )
 
-            if not segment_document:
+            is_update = segment_document is not None
+            if segment_document is None:
                 max_position += 1
                 assert self._document_id
                 segment_document = DocumentSegment(
@@ -118,27 +125,6 @@ class DatasetDocumentStore:
 
                 session.add(segment_document)
                 session.flush()
-                self.add_multimodel_documents_binding(
-                    segment_id=segment_document.id, multimodel_documents=doc.attachments, session=session
-                )
-                if save_child:
-                    if doc.children:
-                        for position, child in enumerate(doc.children, start=1):
-                            assert self._document_id
-                            child_segment = ChildChunk(
-                                tenant_id=self._dataset.tenant_id,
-                                dataset_id=self._dataset.id,
-                                document_id=self._document_id,
-                                segment_id=segment_document.id,
-                                position=position,
-                                index_node_id=child.metadata.get("doc_id"),
-                                index_node_hash=child.metadata.get("doc_hash"),
-                                content=child.page_content,
-                                word_count=len(child.page_content),
-                                type=SegmentType.AUTOMATIC,
-                                created_by=self._user_id,
-                            )
-                            session.add(child_segment)
             else:
                 segment_document.content = doc.page_content
                 if doc.metadata.get("answer"):
@@ -146,10 +132,11 @@ class DatasetDocumentStore:
                 segment_document.index_node_hash = doc.metadata.get("doc_hash")
                 segment_document.word_count = len(doc.page_content)
                 segment_document.tokens = tokens
-                self.add_multimodel_documents_binding(
-                    segment_id=segment_document.id, multimodel_documents=doc.attachments, session=session
-                )
-                if save_child and doc.children:
+            self.add_multimodel_documents_binding(
+                segment_id=segment_document.id, multimodel_documents=doc.attachments, session=session
+            )
+            if save_child and doc.children:
+                if is_update:
                     # delete the existing child chunks
                     session.execute(
                         delete(ChildChunk).where(
@@ -159,23 +146,22 @@ class DatasetDocumentStore:
                             ChildChunk.segment_id == segment_document.id,
                         )
                     )
-                    # add new child chunks
-                    for position, child in enumerate(doc.children, start=1):
-                        assert self._document_id
-                        child_segment = ChildChunk(
-                            tenant_id=self._dataset.tenant_id,
-                            dataset_id=self._dataset.id,
-                            document_id=self._document_id,
-                            segment_id=segment_document.id,
-                            position=position,
-                            index_node_id=child.metadata.get("doc_id"),
-                            index_node_hash=child.metadata.get("doc_hash"),
-                            content=child.page_content,
-                            word_count=len(child.page_content),
-                            type=SegmentType.AUTOMATIC,
-                            created_by=self._user_id,
-                        )
-                        session.add(child_segment)
+                for position, child in enumerate(doc.children, start=1):
+                    assert self._document_id
+                    child_segment = ChildChunk(
+                        tenant_id=self._dataset.tenant_id,
+                        dataset_id=self._dataset.id,
+                        document_id=self._document_id,
+                        segment_id=segment_document.id,
+                        position=position,
+                        index_node_id=child.metadata.get("doc_id"),
+                        index_node_hash=child.metadata.get("doc_hash"),
+                        content=child.page_content,
+                        word_count=len(child.page_content),
+                        type=SegmentType.AUTOMATIC,
+                        created_by=self._user_id,
+                    )
+                    session.add(child_segment)
 
             session.flush()
 
