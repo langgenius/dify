@@ -3,7 +3,7 @@ import logging
 import click
 import sqlalchemy as sa
 from sqlalchemy import delete, select, update
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from enums import DeploymentEdition
@@ -80,7 +80,8 @@ def convert_to_agent_apps():
     """
     click.echo(click.style("Starting convert to agent apps.", fg="green"))
 
-    proceeded_app_ids = []
+    proceeded_app_ids: set[str] = set()
+    session_maker = sessionmaker(db.engine, expire_on_commit=False)
 
     while True:
         # fetch first 1000 apps
@@ -98,35 +99,31 @@ def convert_to_agent_apps():
             ) ORDER BY a.created_at DESC LIMIT 1000
         """
 
-        with db.engine.begin() as conn:
-            rs = conn.execute(sa.text(sql_query))
+        with db.engine.connect() as conn:
+            batch_app_ids = [
+                app_id for row in conn.execute(sa.text(sql_query)) if (app_id := str(row.id)) not in proceeded_app_ids
+            ]
 
-            apps = []
-            for i in rs:
-                app_id = str(i.id)
-                if app_id not in proceeded_app_ids:
-                    proceeded_app_ids.append(app_id)
-                    app = db.session.scalar(select(App).where(App.id == app_id))
-                    if app is not None:
-                        apps.append(app)
+        if not batch_app_ids:
+            break
 
-            if len(apps) == 0:
-                break
-
-        for app in apps:
-            click.echo(f"Converting app: {app.id}")
+        for app_id in batch_app_ids:
+            proceeded_app_ids.add(app_id)
+            click.echo(f"Converting app: {app_id}")
 
             try:
-                app.mode = AppMode.AGENT_CHAT
-                db.session.commit()
+                with session_maker.begin() as session:
+                    app = session.scalar(select(App).where(App.id == app_id))
+                    if app is None:
+                        continue
 
-                # update conversation mode to agent
-                db.session.execute(
-                    update(Conversation).where(Conversation.app_id == app.id).values(mode=AppMode.AGENT_CHAT)
-                )
+                    app.mode = AppMode.AGENT_CHAT
+                    # update conversation mode to agent atomically with the app mode
+                    session.execute(
+                        update(Conversation).where(Conversation.app_id == app.id).values(mode=AppMode.AGENT_CHAT)
+                    )
 
-                db.session.commit()
-                click.echo(click.style(f"Converted app: {app.id}", fg="green"))
+                click.echo(click.style(f"Converted app: {app_id}", fg="green"))
             except Exception as e:
                 click.echo(click.style(f"Convert app error: {e.__class__.__name__} {str(e)}", fg="red"))
 
@@ -205,22 +202,20 @@ def fix_app_site_missing():
     """
     click.echo(click.style("Starting fix for missing app-related sites.", fg="green"))
 
-    failed_app_ids = []
+    failed_app_ids: set[str] = set()
     while True:
         sql = """select apps.id as id from apps left join sites on sites.app_id=apps.id
 where sites.id is null limit 1000"""
-        with db.engine.begin() as conn:
-            rs = conn.execute(sa.text(sql))
+        with db.engine.connect() as conn:
+            batch_app_ids = [
+                app_id for row in conn.execute(sa.text(sql)) if (app_id := str(row.id)) not in failed_app_ids
+            ]
 
-            processed_count = 0
-            for i in rs:
-                processed_count += 1
-                app_id = str(i.id)
+        if not batch_app_ids:
+            break
 
-                if app_id in failed_app_ids:
-                    continue
-
-                session = db.session()
+        for app_id in batch_app_ids:
+            with Session(db.engine) as session:
                 try:
                     app = session.scalar(select(App).where(App.id == app_id))
                     if not app:
@@ -232,6 +227,7 @@ where sites.id is null limit 1000"""
                         accounts = tenant.get_accounts(session=session)
                         if not accounts:
                             logger.info("Fix failed for app %s", app.id)
+                            failed_app_ids.add(app_id)
                             continue
 
                         account = accounts[0]
@@ -240,12 +236,9 @@ where sites.id is null limit 1000"""
                         session.commit()
                 except Exception:
                     session.rollback()
-                    failed_app_ids.append(app_id)
+                    failed_app_ids.add(app_id)
                     click.echo(click.style(f"Failed to fix missing site for app {app_id}", fg="red"))
                     logger.exception("Failed to fix app related site missing issue, app_id: %s", app_id)
                     continue
-
-            if not processed_count:
-                break
 
     click.echo(click.style("Fix for missing app-related sites completed successfully!", fg="green"))
