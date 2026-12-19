@@ -169,7 +169,7 @@ class WorkflowRunRestoreTestDataFactory:
 
     @staticmethod
     def create_archive_zip_mock(
-        manifest: dict[str, object] | None = None,
+        manifest: ArchiveManifest | None = None,
         tables_data: dict[str, list[dict[str, object]]] | None = None,
     ) -> bytes:
         """
@@ -1020,13 +1020,13 @@ class TestIntegration:
 
         # Mock storage
         mock_storage = Mock()
-        manifest = {
+        manifest: ArchiveManifest = {
             "schema_version": "1.0",
             "tables": {
                 "workflow_runs": {"row_count": 1},
             },
         }
-        tables_data = {
+        tables_data: dict[str, list[dict[str, object]]] = {
             "workflow_runs": [
                 {
                     "id": "run-123",
@@ -1043,10 +1043,7 @@ class TestIntegration:
                 }
             ],
         }
-        archive_data = WorkflowRunRestoreTestDataFactory.create_archive_zip_mock(
-            manifest,  # pyrefly: ignore[bad-argument-type] - literal archive payload.
-            tables_data,  # pyrefly: ignore[bad-argument-type] - literal archive payload.
-        )
+        archive_data = WorkflowRunRestoreTestDataFactory.create_archive_zip_mock(manifest, tables_data)
         mock_storage.get_object.return_value = archive_data
         mock_get_storage.return_value = mock_storage
 

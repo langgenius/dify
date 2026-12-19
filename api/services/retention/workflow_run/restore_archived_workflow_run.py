@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 
 import click
 from pydantic import TypeAdapter
@@ -301,6 +301,9 @@ class WorkflowRunRestore:
 
         Returns:
             Number of records actually inserted
+
+        Raises:
+            TypeError: If the insert result does not expose cursor rowcount.
         """
         if not records:
             return 0
@@ -354,7 +357,9 @@ class WorkflowRunRestore:
 
         stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
         result = session.execute(stmt)
-        return cast(CursorResult[Any], result).rowcount or 0
+        if not isinstance(result, CursorResult):
+            raise TypeError("Expected a cursor result for workflow-run insert rowcount")
+        return result.rowcount or 0
 
     def _convert_datetime_fields(
         self,
