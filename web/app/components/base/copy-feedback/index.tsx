@@ -33,6 +33,31 @@ type CopyFeedbackProps = Omit<
 
 const defaultRender = (props: CopyFeedbackRenderProps) => <IconButton {...props} />
 
+function adaptRender(
+  render: CopyFeedbackProps['render'],
+  ariaLabel: string,
+  icon: ReactElement,
+): useRender.RenderProp<CopyFeedbackState> {
+  if (render !== undefined && typeof render !== 'function') return render
+
+  const renderFn = render ?? defaultRender
+  const adapted: useRender.RenderProp<CopyFeedbackState> = (buttonProps, state) => {
+    const {
+      'aria-label': _ariaLabel,
+      'aria-labelledby': _ariaLabelledBy,
+      children: _children,
+      ...rest
+    } = buttonProps
+    return renderFn({ ...rest, 'aria-label': ariaLabel, children: icon }, state)
+  }
+
+  // Preserve the caller's function name so Base UI's dev check still flags `render={Component}`.
+  if (process.env.NODE_ENV !== 'production' && renderFn.name)
+    Object.defineProperty(adapted, 'name', { value: renderFn.name })
+
+  return adapted
+}
+
 export function CopyFeedback({
   ref,
   render,
@@ -61,30 +86,9 @@ export function CopyFeedback({
     />
   )
 
-  const resolvedRender: useRender.RenderProp<CopyFeedbackState> =
-    render === undefined || typeof render === 'function'
-      ? (buttonProps, state) => {
-          const {
-            'aria-label': ariaLabel,
-            'aria-labelledby': _ariaLabelledBy,
-            children: _children,
-            ...rest
-          } = buttonProps
-          const renderFn = render ?? defaultRender
-          return renderFn(
-            {
-              ...rest,
-              'aria-label': ariaLabel ?? safeText,
-              children: icon,
-            },
-            state,
-          )
-        }
-      : render
-
   const button = useRender({
     defaultTagName: 'button',
-    render: resolvedRender,
+    render: adaptRender(render, safeText, icon),
     ref,
     state: { copied },
     props: mergeProps<'button'>(

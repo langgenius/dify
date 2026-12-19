@@ -1,3 +1,4 @@
+import { Button } from '@langgenius/dify-ui/button'
 import {
   InputGroup,
   InputGroupAddon,
@@ -26,7 +27,7 @@ it('copies content and keeps the success feedback available after clicking', asy
   expect(await screen.findByText('common.operation.copied')).toBeInTheDocument()
 })
 
-it('composes with render, forwards ref, and merges caller onClick', async () => {
+it('composes with function render, forwards ref, shows tooltip, and merges caller onClick', async () => {
   const user = userEvent.setup()
   const buttonRef = createRef<HTMLButtonElement>()
   const handleClick = vi.fn()
@@ -47,10 +48,38 @@ it('composes with render, forwards ref, and merges caller onClick', async () => 
 
   const button = screen.getByRole('button', { name: 'common.operation.copy' })
   expect(buttonRef.current).toBe(button)
+  await user.hover(button)
+  expect(await screen.findByText('common.operation.copy')).toBeInTheDocument()
   await user.click(button)
 
   expect(handleClick).toHaveBeenCalledTimes(1)
   expect(await navigator.clipboard.readText()).toBe('https://example.com/hook')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toHaveAttribute(
+    'data-copied',
+    '',
+  )
+  expect(await screen.findByText('common.operation.copied')).toBeInTheDocument()
+})
+
+it('composes with element render and merges props onto the rendered button', async () => {
+  const user = userEvent.setup()
+  const handleElementClick = vi.fn()
+  const handleCopyClick = vi.fn()
+
+  render(
+    <CopyFeedback
+      content="element-copy"
+      onClick={handleCopyClick}
+      render={<Button variant="tertiary" size="sm" onClick={handleElementClick} />}
+    />,
+  )
+
+  const button = screen.getByRole('button', { name: 'common.operation.copy' })
+  await user.click(button)
+
+  expect(handleElementClick).toHaveBeenCalledTimes(1)
+  expect(handleCopyClick).toHaveBeenCalledTimes(1)
+  expect(await navigator.clipboard.readText()).toBe('element-copy')
   expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toHaveAttribute(
     'data-copied',
     '',
