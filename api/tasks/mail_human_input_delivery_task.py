@@ -16,8 +16,9 @@ from celery import shared_task
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
+from core.db.session_factory import session_factory as db_session_factory
+from core.db.session_factory import sessionmaker_for
 from core.workflow.human_input_adapter import DeliveryMethodType
-from extensions.ext_database import db
 from extensions.ext_mail import mail
 from graphon.runtime import RuntimeState, VariablePool
 from models.human_input import HumanInputForm
@@ -38,12 +39,24 @@ def _has_email_context(contexts: Sequence[HumanInputFormDeliveryContext]) -> boo
     return any(context.delivery_method_type == DeliveryMethodType.EMAIL for context in contexts)
 
 
-def _load_variable_pool(workflow_run_id: str | None) -> VariablePool | None:
+def _resolve_session_maker(session_factory: sessionmaker[Session] | Session | None) -> sessionmaker[Session]:
+    if session_factory is None:
+        return db_session_factory.get_session_maker()
+    if isinstance(session_factory, Session):
+        return sessionmaker_for(session_factory)
+    return session_factory
+
+
+def _load_variable_pool(
+    workflow_run_id: str | None,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> VariablePool | None:
     if not workflow_run_id:
         return None
 
-    session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
-    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
+    resolved_session_maker = session_maker or db_session_factory.get_session_maker()
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(resolved_session_maker)
     pause_entity = workflow_run_repo.get_workflow_pause(workflow_run_id)
     if pause_entity is None:
         logger.info("No pause state found for workflow run %s", workflow_run_id)
@@ -59,9 +72,9 @@ def _load_variable_pool(workflow_run_id: str | None) -> VariablePool | None:
     return graph_runtime_state.variable_pool
 
 
-def _open_session(session_factory: sessionmaker | Session | None):
+def _open_session(session_factory: sessionmaker[Session] | Session | None) -> Session:
     if session_factory is None:
-        return Session(db.engine)
+        return db_session_factory.create_session()
     if isinstance(session_factory, Session):
         return session_factory
     return session_factory()
@@ -112,7 +125,7 @@ def _load_and_dispatch_form_delivery(
     *,
     form_id: str,
     node_title: str | None,
-    session_factory,
+    session_factory: sessionmaker[Session] | Session | None,
     delivery_method_types: Sequence[DeliveryMethodType] | None,
     require_mail_inited: bool,
     require_email_feature: bool,
@@ -135,7 +148,10 @@ def _load_and_dispatch_form_delivery(
             if require_email_feature and not _is_email_delivery_enabled(tenant_id=form.tenant_id, form_id=form_id):
                 return
 
-            variable_pool = _load_variable_pool(form.workflow_run_id)
+            variable_pool = _load_variable_pool(
+                form.workflow_run_id,
+                session_maker=_resolve_session_maker(session_factory),
+            )
             registry = HumanInputFormDeliveryProviderRegistry.default(mail_client=mail)
             dispatcher = HumanInputFormDeliveryDispatcher(registry=registry)
             contexts = dispatcher.load_form_contexts(
@@ -170,7 +186,11 @@ def _load_and_dispatch_form_delivery(
 
 
 @shared_task(queue="mail")
-def dispatch_human_input_form_delivery_task(form_id: str, node_title: str | None = None, session_factory=None):
+def dispatch_human_input_form_delivery_task(
+    form_id: str,
+    node_title: str | None = None,
+    session_factory: sessionmaker[Session] | Session | None = None,
+) -> None:
     _load_and_dispatch_form_delivery(
         form_id=form_id,
         node_title=node_title,
@@ -184,7 +204,11 @@ def dispatch_human_input_form_delivery_task(form_id: str, node_title: str | None
 
 
 @shared_task(queue="mail")
-def dispatch_human_input_email_task(form_id: str, node_title: str | None = None, session_factory=None):
+def dispatch_human_input_email_task(
+    form_id: str,
+    node_title: str | None = None,
+    session_factory: sessionmaker[Session] | Session | None = None,
+) -> None:
     _load_and_dispatch_form_delivery(
         form_id=form_id,
         node_title=node_title,
