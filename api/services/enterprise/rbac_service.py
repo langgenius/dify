@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, override
 
 from configs import dify_config
@@ -57,6 +57,47 @@ logger = logging.getLogger(__name__)
 
 
 _INNER_PREFIX = "/rbac"
+
+
+def _derived_pagination(options: ListOption, row_count: int) -> Pagination:
+    """Guess the pagination of a page Enterprise returned without one.
+
+    `total_count` is a lower bound: the pages before this one count as full. Exactly
+    a full page of a sized request keeps the next page reachable. A shorter page, or
+    more rows than requested (Enterprise did not page), is the last page. An empty
+    page after the first leaves the earlier pages as the whole list.
+    """
+    current_page = options.page_number or 1
+    requested = options.results_per_page
+    if row_count == 0:
+        earlier_pages = current_page - 1 if requested else 0
+        return Pagination(
+            total_count=earlier_pages * (requested or 0),
+            per_page=requested or 0,
+            current_page=current_page,
+            total_pages=earlier_pages,
+        )
+    if requested is None or row_count > requested:
+        return Pagination(
+            total_count=row_count, per_page=row_count, current_page=current_page, total_pages=current_page
+        )
+    earlier_rows = (current_page - 1) * requested
+    return Pagination(
+        total_count=earlier_rows + row_count,
+        per_page=requested,
+        current_page=current_page,
+        total_pages=current_page + 1 if row_count == requested else current_page,
+    )
+
+
+def _pagination_or_derived(data: Mapping[str, Any], options: ListOption, rows_key: str) -> Pagination:
+    """Return the pagination Enterprise sent, or one derived from the rows under `rows_key`."""
+    if pagination := data.get("pagination"):
+        return Pagination.model_validate(pagination)
+    rows = data.get(rows_key) or []
+    if rows:
+        logger.warning("Enterprise RBAC list response has %d rows but no pagination", len(rows))
+    return _derived_pagination(options, len(rows))
 
 
 def _inner_call(
@@ -243,7 +284,8 @@ class _ResourceAccessClient[MatrixT: _RBACModel]:
         options: ListOption | None = None,
         language: str | None = None,
     ) -> ResourceUserAccessPoliciesResponse:
-        params = (options or ListOption()).to_params({self._route.id_param: resource_id})
+        options = options or ListOption()
+        params = options.to_params({self._route.id_param: resource_id})
         data = _inner_call(
             "GET",
             self._path("user-access-policies"),
@@ -252,7 +294,10 @@ class _ResourceAccessClient[MatrixT: _RBACModel]:
             params=params,
             language=language,
         )
-        return ResourceUserAccessPoliciesResponse.model_validate(data or {})
+        data = data or {}
+        return ResourceUserAccessPoliciesResponse.model_validate(
+            {**data, "pagination": _pagination_or_derived(data, options, "data")}
+        )
 
     def replace_user_access_policies(
         self,
@@ -423,15 +468,19 @@ class _WorkspaceAccessClient:
         options: ListOption | None = None,
         language: str | None = None,
     ) -> WorkspaceAccessMatrix:
+        options = options or ListOption()
         data = _inner_call(
             "GET",
             self._path("access-policy"),
             tenant_id=tenant_id,
             account_id=account_id,
-            params=(options or ListOption()).to_params() or None,
+            params=options.to_params() or None,
             language=language,
         )
-        return WorkspaceAccessMatrix.model_validate(data or {})
+        data = data or {}
+        return WorkspaceAccessMatrix.model_validate(
+            {**data, "pagination": _pagination_or_derived(data, options, "items")}
+        )
 
     def list_role_bindings(
         self, tenant_id: str, account_id: str | None, policy_id: str, *, language: str | None = None
@@ -560,9 +609,8 @@ class RBACService:
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
-            params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "biiling_enabled": biiling_enabled}
-            )
+            options = options or ListOption()
+            params = options.to_params({"include_owner": include_owner, "biiling_enabled": biiling_enabled})
             params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
             data = _inner_call(
                 "GET",
@@ -575,7 +623,7 @@ class RBACService:
             data = data or {}
             return Paginated[RBACRole](
                 data=[RBACRole.model_validate(item) for item in data.get("data") or []],
-                pagination=Pagination.model_validate(data["pagination"]) if data.get("pagination") else None,
+                pagination=_pagination_or_derived(data, options, "data"),
             )
 
         @staticmethod
@@ -586,14 +634,15 @@ class RBACService:
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[MembersInRole]:
-            params = (options or ListOption()).to_params({"role_id": role_id})
+            options = options or ListOption()
+            params = options.to_params({"role_id": role_id})
             data = _inner_call(
                 "GET", f"{_INNER_PREFIX}/roles/members", tenant_id=tenant_id, params=params or None, language=language
             )
             data = data or {}
             return Paginated[MembersInRole](
                 data=[MembersInRole.model_validate(item) for item in data.get("data") or []],
-                pagination=Pagination.model_validate(data["pagination"]) if data.get("pagination") else None,
+                pagination=_pagination_or_derived(data, options, "data"),
             )
 
         @staticmethod
@@ -685,7 +734,8 @@ class RBACService:
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRoleAccount]:
-            params = (options or ListOption()).to_params({"role_id": role_id})
+            options = options or ListOption()
+            params = options.to_params({"role_id": role_id})
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/roles/members",
@@ -697,7 +747,7 @@ class RBACService:
             data = data or {}
             return Paginated[RBACRoleAccount](
                 data=[RBACRoleAccount.model_validate(item) for item in data.get("data") or []],
-                pagination=Pagination.model_validate(data["pagination"]) if data.get("pagination") else None,
+                pagination=_pagination_or_derived(data, options, "data"),
             )
 
     class KnowledgeFSRoles(Roles):
@@ -742,7 +792,8 @@ class RBACService:
                 extra["resource_type"] = (
                     resource_type.value if isinstance(resource_type, RBACResourceType) else resource_type
                 )
-            params = (options or ListOption()).to_params(extra)
+            options = options or ListOption()
+            params = options.to_params(extra)
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/access-policies",
@@ -754,7 +805,7 @@ class RBACService:
             data = data or {}
             return Paginated[AccessPolicy](
                 data=[AccessPolicy.model_validate(item) for item in data.get("data") or []],
-                pagination=Pagination.model_validate(data["pagination"]) if data.get("pagination") else None,
+                pagination=_pagination_or_derived(data, options, "data"),
             )
 
         @staticmethod
