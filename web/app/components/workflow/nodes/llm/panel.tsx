@@ -11,7 +11,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
-import { isEqual } from 'es-toolkit/predicate'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -163,13 +162,10 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
         modelSelectionRequestGenerationRef.current === requestGeneration &&
         modelSelectionKeyRef.current === baselineSelectionKey &&
         (!environmentSelector ||
-          isEqual(
-            getLLMEnvironmentModel(
-              environmentSelector,
-              workflowStore.getState().environmentVariables,
-            ),
-            targetEnvironmentModel,
-          ))
+          getLLMEnvironmentModel(
+            environmentSelector,
+            workflowStore.getState().environmentVariables,
+          ) === targetEnvironmentModel)
       try {
         const { params, removedDetails } = await fetchAndMergeValidCompletionParams(
           nextModel.provider,

@@ -265,23 +265,6 @@ describe('LLM Panel', () => {
     expect(getNodeData().model).toEqual(createData().model)
   })
 
-  it('keeps a pending selection when collaboration reloads the same environment model', async () => {
-    const user = userEvent.setup()
-    const pending = createDeferred<typeof rules>()
-    getParameterRules.mockReturnValueOnce(pending.promise)
-    const { getNodeData, store } = renderPanel({ data: createData({ model_selector: [] }) })
-    await chooseEnvironmentModel(user)
-    act(() => {
-      store.getState().setEnvironmentVariables([structuredClone(sharedModel)])
-    })
-    await act(async () => {
-      pending.resolve(rules)
-      await pending.promise
-    })
-    expect(getNodeData().model_selector).toEqual(['env', 'for_summarize'])
-    expect(getNodeData().model.name).toBe('claude-3-5-sonnet')
-  })
-
   it('ignores a pending selection when the target environment model changes', async () => {
     const user = userEvent.setup()
     const pending = createDeferred<typeof rules>()
