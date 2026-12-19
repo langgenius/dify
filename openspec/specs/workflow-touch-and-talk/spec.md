@@ -8,14 +8,21 @@ Let Workflow and Chatflow authors request small edits at a chosen canvas locatio
 
 ### Requirement: Anchored editing
 
-An author SHALL be able to hold on an empty canvas location in voice mode and release to start generation automatically, or click to type an instruction. Generation SHALL use the workspace model, a limited canvas snapshot and read-only tool discovery. The editor SHALL display incoming operations on the canvas and commit a valid completed sequence as one undoable edit without a summary or confirmation.
+An author SHALL be able to hold on an empty canvas location in voice mode and release to start generation automatically, or click to type an instruction. Generation SHALL use the workspace model, a limited canvas snapshot and read-only tool discovery. The editor SHALL apply valid incoming edits directly to the editable canvas without a summary or confirmation.
 
 #### Scenario: Stream edits before completion
 
 - **WHEN** the first operation arrives while more operations are still being generated
-- **THEN** the canvas shows it immediately and cancellation or an incomplete stream leaves the draft unchanged
-- **AND** the agent emits one operation per tool call, including when several calls arrive in one turn; each complete operation extends the preview without waiting for the final answer
-- **AND** finishing does not require repeating earlier operations, and only the complete validated graph enters history
+- **THEN** a valid edit immediately enters the real draft, collaboration and undo flows
+- **AND** the agent emits one operation per tool call; operations requiring a later dependency are applied together once valid
+- **AND** finishing never reapplies earlier operations; stopping or disconnecting preserves applied edits and discards pending operations
+- **AND** automatic placement avoids overlapping nearby nodes without rearranging unrelated canvas content
+
+#### Scenario: Follow new nodes and connections
+
+- **WHEN** the agent adds a node or connects two nodes
+- **THEN** the viewport follows the new node or the midpoint of the new connection in the visible canvas, keeping the author's zoom level
+- **AND** a successful edit leaves the last addition in view; cancellation, clarification or failure restores the starting viewport
 
 #### Scenario: Add a fragment
 
@@ -113,12 +120,12 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **THEN** the author sees the failure at the touch point and can stop or send the diagnostic to the agent
 - **AND** stopping sends nothing; each repair requires an explicit choice and uses the same instruction, clarification context, touch point and a fresh canvas snapshot
 - **AND** the agent receives a bounded diagnostic identifying the failed check and relevant operation when known, without a raw stack trace or the rejected configuration
-- **AND** the failed attempt leaves the draft and undo history unchanged
+- **AND** previously applied edits remain in the fresh snapshot and the agent corrects the outstanding work without repeating them
 
 #### Scenario: Reject invalid edits
 
 - **WHEN** an operation refers to an unknown node or unavailable tool, or would introduce a cycle
-- **THEN** no part of the proposed edit is applied
+- **THEN** the invalid operation and any pending dependent changes are not applied
 
 ### Requirement: Independent tasks
 
@@ -129,8 +136,8 @@ Each canvas interaction SHALL start a fresh task. A clarification belongs to the
 - **WHEN** the model needs more information to perform an edit
 - **THEN** the author sees the submitted request and the model's explanation and can reply by voice or text in an empty composer without editing prior messages
 - **AND** the composer expands from the original touch point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or stops recording
-- **AND** the model receives the original intent and subsequent clarifications, and only a completed edit changes the draft
-- **AND** cancelling discards the conversation and any provisional changes
+- **AND** the model receives the original intent and subsequent clarifications with the current draft
+- **AND** cancelling discards the conversation and pending changes
 
 ### Requirement: Cacheable clarification prompt
 

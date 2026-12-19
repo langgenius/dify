@@ -48,7 +48,13 @@ from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
 from libs.login import login_required
 from models import App, AppMode
-from services.workflow_generation.fragment import FragmentError, ResolvedFragmentPlan, fragment_model, generate_fragment
+from services.workflow_generation.fragment import (
+    FragmentError,
+    RejectedOperationError,
+    ResolvedFragmentPlan,
+    fragment_model,
+    generate_fragment,
+)
 from services.workflow_generator_service import WorkflowGeneratorService
 from services.workflow_service import WorkflowService
 
@@ -108,11 +114,12 @@ class FragmentResult(FragmentResponse):
 
 class FragmentFailure(ResponseModel):
     event: Literal["error"] = "error"
+    repairable: bool = False
     message: str
 
 
 class FragmentStreamEventResponse(RootModel[FragmentBatch | FragmentResult | FragmentFailure]):
-    """Each batch replaces the previous provisional snapshot; only result authorizes a draft edit."""
+    """Cumulative operations extend the draft once; result terminates the stream."""
 
 
 class InstructionGeneratePayload(BaseModel):
@@ -673,7 +680,7 @@ class WorkflowFragmentApi(Resource):
     @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @model_validate(FragmentPayload)
     def post(self, req_data: FragmentPayload, app_model: App):
-        """Stream provisional batches for an editable app; failures never emit a commit event."""
+        """Stream validated operations for an editable app. Errors terminate further edits."""
         tenant_id = app_model.tenant_id
         is_chatflow = app_model.mode == AppMode.ADVANCED_CHAT
         try:
@@ -712,7 +719,7 @@ class WorkflowFragmentApi(Resource):
                     message = exc.description or "The model invocation failed."
                 else:
                     message = f"Could not validate the generated canvas edits ({type(exc).__name__})."
-                error = FragmentFailure(message=message)
+                error = FragmentFailure(message=message, repairable=isinstance(exc, RejectedOperationError))
                 yield f"data: {error.model_dump_json()}\n\n"
 
         return compact_generate_response(generate())

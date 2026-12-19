@@ -217,6 +217,7 @@ def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
     [
         ({"kind": "node", "node_type": "iteration-start"}, "available editor"),
         ({"kind": "node", "node_type": "tool"}, "kind=tool"),
+        ({"kind": "llm", "config": {"model": "unknown"}}, "model must be an object"),
         ({"kind": "update", "node_type": "code", "config": {"code": "x" * 24001}}, "too large"),
         ({"kind": "move", "config": {"x": 10}}, "native configuration"),
         ({"kind": "input"}, "start variables"),
@@ -470,6 +471,9 @@ def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: py
     assert [op.kind for op in result.operations] == ["tool"]
     assert result.dependencies[0].identifier == package
     assert result.dependencies[0].tools[0].parameters[0].name == "query"
+    invalid = fragment.FragmentPlan.model_validate({"operations": [{**tool, "tool": "unlisted"}]})
+    with pytest.raises(fragment.FragmentError, match="marketplace declaration"):
+        fragment._resolve_plan(invalid, {"vendor/tavily": result.dependencies[0]})
     with pytest.raises(ValueError, match="unknown installation"):
         generate(instance, "different request", "{}")
 
@@ -480,6 +484,26 @@ def test_editor_node_schema_is_discoverable(name: str) -> None:
     result = fragment.describe_node_type(name)
     assert result["schema"]
     assert isinstance(result["defaults"], dict)
+
+
+# spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
+def test_config_repair_reports_the_actual_operation_and_only_editable_fields() -> None:
+    schema = fragment.describe_node_type("llm")["schema"]
+    assert isinstance(schema, dict)
+    assert "title" not in schema["properties"]
+    assert "type" not in schema["properties"]
+    assert "model" in schema["properties"]
+    op = fragment.FragmentOperation(kind="update", node_type="llm", id="a", config={"title": "Rename"})
+    plan = fragment.FragmentPlan(operations=[op])
+    renamed = fragment._resolve_plan(plan, {}).operations[0]
+    assert renamed.title == "Rename"
+    assert not renamed.config
+    op.config = {"wrong_field": "secret value"}
+    with pytest.raises(
+        fragment.FragmentError, match=r"Operation 3 \(update llm\): unsupported config fields: wrong_field"
+    ) as exc:
+        fragment._resolve_plan(plan, {}, offset=2)
+    assert "secret value" not in str(exc.value)
 
 
 # spec: workflow-touch-and-talk/edit-a-touched-node-in-place

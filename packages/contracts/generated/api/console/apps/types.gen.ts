@@ -2798,6 +2798,7 @@ export type FragmentResult = {
 export type FragmentFailure = {
   event?: 'error'
   message: string
+  repairable?: boolean
 }
 
 export type WorkflowExecutionStatus =

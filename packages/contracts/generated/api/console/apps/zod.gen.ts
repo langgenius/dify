@@ -2757,6 +2757,7 @@ export const zFragmentPayload = z.object({
 export const zFragmentFailure = z.object({
   event: z.literal('error').optional().default('error'),
   message: z.string(),
+  repairable: z.boolean().optional().default(false),
 })
 
 /**
@@ -6958,7 +6959,7 @@ export const zFragmentResult = z.object({
 /**
  * FragmentStreamEventResponse
  *
- * Each batch replaces the previous provisional snapshot; only result authorizes a draft edit.
+ * Cumulative operations extend the draft once; result terminates the stream.
  */
 export const zFragmentStreamEventResponse = z.union([
   zFragmentBatch,

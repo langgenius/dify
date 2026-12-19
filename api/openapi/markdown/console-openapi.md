@@ -4914,7 +4914,9 @@ Search identities in the visible logs of a Workflow app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflow-fragment
-**Stream provisional batches for an editable app; failures never emit a commit event**
+**Stream validated operations for an editable app**
+
+Errors terminate further edits.
 
 #### Parameters
 
@@ -32568,6 +32570,7 @@ Enum class for form type.
 | ---- | ---- | ----------- | -------- |
 | event | string |  | No |
 | message | string |  | Yes |
+| repairable | boolean |  | No |
 
 #### FragmentField
 
@@ -32631,11 +32634,11 @@ Enum class for form type.
 
 #### FragmentStreamEventResponse
 
-Each batch replaces the previous provisional snapshot; only result authorizes a draft edit.
+Cumulative operations extend the draft once; result terminates the stream.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure) | Each batch replaces the previous provisional snapshot; only result authorizes a draft edit. |  |
+| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure) | Cumulative operations extend the draft once; result terminates the stream. |  |
 
 #### FragmentTool
 

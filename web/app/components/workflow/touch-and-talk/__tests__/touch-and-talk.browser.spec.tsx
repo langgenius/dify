@@ -1,10 +1,12 @@
 import type { FragmentStreamEventResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactFlowInstance } from 'reactflow'
 import { page } from 'vite-plus/test/browser'
 import { paintedPixelCount } from '@/test/browser-media'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
+import { CanvasNodesCatalogProbe } from '../../__tests__/canvas-nodes-catalog-probe'
 import { createNode } from '../../__tests__/fixtures'
 import { renderWorkflowBrowserComponent } from '../../__tests__/workflow-browser-test-env'
 import { WorkflowCanvas } from '../../shortcuts/workflow-canvas'
@@ -214,6 +216,42 @@ it('sends only the displayed diagnostic on explicit repair and commits the corre
   await expect.poll(() => screen.store.temporal.getState().pastStates.length).toBe(1)
 })
 
+// spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
+it('includes earlier applied changes when the author sends a server validation error for repair', async () => {
+  const generate = fake.console.apps.byAppId.workflowFragment.post
+  const message = 'Operation 2 (update llm): unsupported config fields: wrong_field.'
+  generate.mockImplementationOnce(async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+    yield {
+      event: 'plan',
+      model: 'demo',
+      provider: 'plugin',
+      plan: { operations: [{ kind: 'move', id: 's', dx: 50 }] },
+    }
+    yield { event: 'error', repairable: true, message }
+  })
+  const screen = await renderWorkflowBrowserComponent(
+    <div style={{ width: 900, height: 650, position: 'relative' }}>
+      <WorkflowCanvas defaultNodes={[createNode({ id: 's' })]} />
+      <TouchAndTalk appId={TEST_APP_ID} close={vi.fn()} />
+    </div>,
+  )
+  await screen
+    .getByRole('button', { name: 'workflow.touchAndTalk.hint' })
+    .click({ position: { x: 100, y: 440 } })
+  await screen.getByRole('textbox').fill('Move and rename')
+  await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await expect.element(screen.getByRole('alert')).toHaveTextContent(message)
+  expect(generate).toHaveBeenCalledTimes(1)
+  await screen.getByRole('button', { name: 'workflow.touchAndTalk.repair' }).click()
+  await expect
+    .poll(() => generate.mock.calls[1]?.[0].body)
+    .toMatchObject({
+      apply_error: message,
+      origin: { x: 100, y: 440 },
+      nodes: [{ id: 's', position: { x: 150, y: 440 } }],
+    })
+})
+
 // spec: workflow-touch-and-talk/clarify-by-voice-or-text
 it('keeps questions and replies separate and commits once after a typed and a spoken clarification', async () => {
   await page.viewport(1000, 750)
@@ -356,71 +394,100 @@ it('moves the node automatically at the zoom-adjusted point after dictation', as
   expect(screen.store.temporal.getState().pastStates).toHaveLength(1)
 })
 
+// spec: workflow-touch-and-talk/follow-new-nodes-and-connections
 // spec: workflow-touch-and-talk/stream-edits-before-completion
-it.each(['cancel', 'disconnect'])(
-  'extends the preview one operation at a time and discards it on %s',
+it.each(['cancel', 'disconnect', 'complete'])(
+  'writes real nodes and connections before completion and keeps them on %s',
   async (reason) => {
     await page.viewport(1000, 750)
     const nextOperation = createDeferred<void>()
     const pending = createDeferred<void>()
+    const operations = [
+      { kind: 'llm', id: 'a', title: 'First' },
+      {
+        kind: 'llm',
+        id: 'b',
+        title: 'Second',
+        inputs: [{ name: 'source', source: 'a', output: 'text' }],
+      },
+      { kind: 'link', id: 'a', target: 'b' },
+    ]
     fake.console.apps.byAppId.workflowFragment.post.mockImplementationOnce(
       async function* (): AsyncGenerator<FragmentStreamEventResponse> {
         yield {
           event: 'plan',
           model: 'demo',
           provider: 'plugin',
-          plan: { operations: [{ kind: 'llm', id: 'a', title: 'First' }] },
+          plan: { operations: operations.slice(0, 1) },
         }
         await nextOperation.promise
         yield {
           event: 'plan',
           model: 'demo',
           provider: 'plugin',
-          plan: {
-            operations: [
-              { kind: 'llm', id: 'a', title: 'First' },
-              { kind: 'llm', id: 'b', title: 'Second' },
-              { kind: 'link', id: 'a', target: 'b' },
-            ],
-          },
+          plan: { operations: operations.slice(0, 2) },
         }
+        yield { event: 'plan', model: 'demo', provider: 'plugin', plan: { operations } }
         await pending.promise
-        if (reason === 'cancel')
+        if (reason !== 'disconnect')
           yield {
             event: 'result',
             model: 'demo',
             provider: 'plugin',
-            plan: { operations: [{ kind: 'move', id: 's' }] },
+            plan: { operations },
           }
       },
     )
     const close = vi.fn()
+    let flow: ReactFlowInstance | undefined
+    const initial = { x: 20, y: 10, zoom: 2 }
     const screen = await renderWorkflowBrowserComponent(
       <div style={{ width: 900, height: 650, position: 'relative' }}>
-        <WorkflowCanvas defaultNodes={[createNode({ id: 's' })]} />
+        <WorkflowCanvas
+          defaultNodes={[]}
+          defaultViewport={initial}
+          onInit={(instance) => {
+            flow = instance
+          }}
+        />
+        <CanvasNodesCatalogProbe />
         <TouchAndTalk appId={TEST_APP_ID} close={close} />
       </div>,
+      { initialStoreState: { rightPanelWidth: 200 } },
     )
     await screen.getByRole('button', { name: 'workflow.touchAndTalk.hint' }).click({
       position: { x: 100, y: 440 },
     })
-    await screen.getByRole('textbox').fill('move Search here')
+    await screen.getByRole('textbox').fill('Connect two models')
     await screen
       .getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' })
       .click()
-    await expect.element(screen.getByText('First')).toBeVisible()
-    await expect.element(screen.getByText('Second')).not.toBeInTheDocument()
+    const titles = () => flow?.getNodes().map((n) => n.data.title)
+    await expect.poll(titles).toEqual(['First'])
+    const first = flow!.getNodes()[0]!.id
+    // Center the node, then the gap between its output and the next node's input.
+    await expect.poll(() => flow?.getViewport()).toEqual({ x: 30, y: -153, zoom: 2 })
     nextOperation.resolve()
-    await expect.element(screen.getByText('Second')).toBeVisible()
-    await expect.element(screen.getByText('First')).toBeVisible()
+    await expect.poll(titles).toEqual(['First', 'Second'])
+    const second = flow!.getNodes()[1]!
+    expect(flow!.getEdges()).toMatchObject([{ source: first, target: second.id }])
+    expect(second.data.prompt_template[0].text).toContain(`{{#${first}.text#}}`)
+    const source = flow!.getNodes()[0]!
+    const midpoint = (source.position.x + (source.width || 240) + second.position.x) / 2
+    const edgeViewport = { x: 350 - midpoint * 2, y: -153, zoom: 2 }
+    await expect.poll(() => flow?.getViewport()).toEqual(edgeViewport)
     if (reason === 'cancel') {
       await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     }
     pending.resolve()
-    await expect.element(screen.getByText('First')).not.toBeInTheDocument()
-    expect(close).toHaveBeenCalledTimes(reason === 'cancel' ? 1 : 0)
+    await expect
+      .poll(() => flow?.getViewport())
+      .toEqual(reason === 'complete' ? edgeViewport : initial)
+    await expect.poll(() => close.mock.calls.length).toBe(reason === 'disconnect' ? 0 : 1)
+    expect(titles()).toEqual(['First', 'Second'])
+    expect(flow!.getEdges()).toHaveLength(1)
     expect(screen.getByRole('alert').all()).toHaveLength(reason === 'disconnect' ? 1 : 0)
     expect(fake.console.apps.byAppId.workflowDictation.post).not.toHaveBeenCalled()
-    expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
+    await expect.poll(() => screen.store.getState().workflowHistory?.edges.length).toBe(1)
   },
 )

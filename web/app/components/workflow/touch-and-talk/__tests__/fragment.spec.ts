@@ -49,6 +49,30 @@ const editor = {
   },
 }
 
+// spec: workflow-touch-and-talk/stream-edits-before-completion
+it('aligns siblings on separate link frames without moving existing or explicitly placed nodes', () => {
+  const state = { ...editor, aliases: new Map<string, string>(), autoPlaced: new Set<string>() }
+  const existing = createNode({ id: 'old', position: context.origin, width: 240, height: 80 })
+  let graph = stageFragment(
+    { nodes: [existing], edges: [] },
+    response({ kind: 'llm', id: 'a' }),
+    state,
+  )
+  for (const id of ['b', 'c', 'd']) {
+    graph = stageFragment(graph, response({ kind: 'llm', id }), state)
+    if (id === 'd')
+      graph = stageFragment(graph, response({ kind: 'move', id, dx: 900, dy: 400 }), state)
+    graph = stageFragment(graph, response({ kind: 'link', id: 'a', target: id }), state)
+  }
+  const [old, a, b, c, d] = graph.nodes.map((n) => n.position)
+  expect(old).toEqual(context.origin)
+  expect(a).toEqual({ x: 270, y: 100 })
+  expect(b).toEqual({ x: 570, y: 100 })
+  expect(c?.x).toBe(b?.x)
+  expect(c?.y).toBeGreaterThan(200)
+  expect(d).toEqual({ x: 870, y: 500 })
+})
+
 // spec: workflow-touch-and-talk/choose-a-workspace-model
 it('uses the workspace default unless a resolved model was selected for this node', () => {
   const model = {

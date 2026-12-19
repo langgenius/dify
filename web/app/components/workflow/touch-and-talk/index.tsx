@@ -1,8 +1,7 @@
 import type {
   ClarificationTurn,
   FragmentDependency,
-  FragmentOperation,
-  FragmentResult,
+  ResolvedFragmentPlan,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { CSSProperties } from 'react'
 import type { XYPosition } from 'reactflow'
@@ -10,11 +9,12 @@ import type { Edge, Node, ToolWithProvider } from '../types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useReactFlow } from 'reactflow'
+import { useReactFlow, useStoreApi } from 'reactflow'
 import { v4 as uuid } from 'uuid'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { consoleClient } from '@/service/console'
@@ -26,9 +26,9 @@ import { useNodesMetaData } from '../hooks/use-nodes-meta-data'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../hooks/use-workflow-history'
-import { ApplyError, snapshotCanvas, stageFragment } from './fragment'
+import { useWorkflowStore } from '../store/workflow'
+import { ApplyError, editFocus, snapshotCanvas, stageFragment } from './fragment'
 import Install from './install'
-import Playback from './playback'
 import Signal from './signal'
 import styles from './signal.module.css'
 
@@ -69,7 +69,10 @@ function VoiceTask({
     'workflowComments',
   ])
   const describeError = useRequestErrorDescriber()
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, getViewport, setViewport } = useReactFlow()
+  const flowStore = useStoreApi()
+  const workflowStore = useWorkflowStore()
+  const direction = useDirection()
   const graph = useCollaborativeWorkflow()
   const { deleteNodeInspectorVars } = useInspectVarsCrud()
   const isChatflow = useAtomValue(isChatflowAtom)
@@ -92,7 +95,7 @@ function VoiceTask({
   const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
   const [error, setError] = useState('')
   const [applyError, setApplyError] = useState('')
-  const [operations, setOperations] = useState<FragmentOperation[]>([])
+  const [hasApplied, setHasApplied] = useState(false)
   const [marker, setMarker] = useState<XYPosition>()
   const sessionRef = useRef<AbortController | null>(null)
   const recorderRef = useRef<VoiceRecorder | null>(null)
@@ -105,7 +108,6 @@ function VoiceTask({
 
   const cancelTask = () => {
     sessionRef.current?.abort()
-    setOperations([])
     close()
   }
   useEffect(() => {
@@ -134,9 +136,36 @@ function VoiceTask({
     sessionRef.current = request
     setError('')
     setApplyError('')
+    setHasApplied(false)
     setPhase('planning')
+    const initial = getViewport()
+    let focused: XYPosition | undefined
+    const restore = () => {
+      if (focused) setViewport(initial)
+    }
+    request.signal.addEventListener('abort', restore, { once: true })
+    const follow = (focus?: XYPosition) => {
+      if (!focus || (focused?.x === focus.x && focused.y === focus.y)) return
+      const { width, height } = flowStore.getState()
+      const panel = workflowStore.getState().rightPanelWidth ?? 0
+      if (width <= panel || !height) return
+      focused = focus
+      const centerX = (width - panel) / 2 + (direction === 'rtl' ? panel : 0)
+      setViewport(
+        {
+          x: centerX - focus.x * initial.zoom,
+          y: height / 2 - focus.y * initial.zoom,
+          zoom: initial.zoom,
+        },
+        { duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260 },
+      )
+    }
     try {
       const original = graph.getState()
+      const aliases = new Map<string, string>()
+      const autoPlaced = new Set<string>()
+      let applied = 0
+      let baseline: { nodes: Node[]; edges: Edge[] } = original
       const events = await consoleClient.apps.byAppId.workflowFragment.post(
         {
           params,
@@ -156,13 +185,45 @@ function VoiceTask({
       )
       for await (const frame of events) {
         if (request.signal.aborted) return
-        if (frame.event === 'plan') setOperations(frame.plan.operations)
-        else if (frame.event === 'error') {
-          setError(
-            `${t(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'modelProvider' })}: ${frame.message}`,
-          )
+        if (frame.event === 'error') {
+          if (frame.repairable) setApplyError(frame.message)
+          else
+            setError(
+              `${t(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'modelProvider' })}: ${frame.message}`,
+            )
           return
-        } else if (frame.event === 'result') {
+        }
+        if (frame.event === 'plan' || frame.event === 'result') {
+          // Frames are cumulative. Retry only the pending suffix: a binding can arrive
+          // before its link, or a container before the child it collects.
+          const pending = frame.plan.operations.slice(applied)
+          if (pending.length && !frame.plan.clarification) {
+            try {
+              const next = apply(
+                { ...frame, plan: { ...frame.plan, operations: pending } },
+                point,
+                baseline,
+                aliases,
+                autoPlaced,
+                frame.event === 'result',
+              )
+              if (next) {
+                applied += pending.length
+                baseline = next
+                setHasApplied(true)
+                follow(editFocus(next.nodes, pending, aliases))
+              }
+            } catch (cause) {
+              setApplyError(
+                cause instanceof ApplyError
+                  ? cause.message
+                  : 'Editor could not construct the graph. Check node settings, bindings and connections.',
+              )
+              return
+            }
+          }
+        }
+        if (frame.event === 'result') {
           const dependencies = frame.plan.dependencies ?? []
           const clarification = frame.plan.clarification?.trim()
           if (clarification) {
@@ -173,7 +234,8 @@ function VoiceTask({
             setError(
               t(($) => $['workflowGenerator.errors.EMPTY_PLAN'], { ns: 'workflowGenerator' }),
             )
-          else if (!frame.plan.operations.length || apply(frame, point, original)) {
+          else {
+            request.signal.removeEventListener('abort', restore)
             request.abort()
             if (dependencies.length) offerInstall(dependencies)
             else close()
@@ -190,7 +252,9 @@ function VoiceTask({
         )
     } finally {
       if (!request.signal.aborted) {
-        setOperations([])
+        request.signal.removeEventListener('abort', restore)
+        restore()
+        setHasApplied(false)
         setPhase('review')
       }
     }
@@ -264,18 +328,23 @@ function VoiceTask({
   }
 
   function apply(
-    result: FragmentResult,
+    result: { model: string; provider: string; plan: ResolvedFragmentPlan },
     point: XYPosition,
     original: { nodes: Node[]; edges: Edge[] },
+    aliases: Map<string, string>,
+    autoPlaced: Set<string>,
+    final: boolean,
   ) {
     const current = graph.getState()
     let next: ReturnType<typeof stageFragment>
+    if (getNodesReadOnly())
+      throw new ApplyError(
+        'Canvas is read-only. Ask the author to restore editing before retrying.',
+      )
     try {
-      if (getNodesReadOnly())
-        throw new ApplyError(
-          'Canvas is read-only. Ask the author to restore editing before retrying.',
-        )
       next = stageFragment(current, result, {
+        aliases,
+        autoPlaced,
         originalNodes: original.nodes,
         originalEdges: original.edges,
         isChatflow,
@@ -285,24 +354,20 @@ function VoiceTask({
         available,
         validate: validateGraphConnection,
       })
-      if (!current.applyGraphEdit(next.nodes, next.edges))
-        throw new ApplyError(
-          'Collaborative editor rejected the edit. Check the edit lock before retrying.',
-        )
     } catch (cause) {
-      setApplyError(
-        cause instanceof ApplyError
-          ? cause.message
-          : 'Editor could not construct the graph. Check node settings, bindings and connections.',
-      )
-      return false
+      if (!final && cause instanceof ApplyError) return
+      throw cause
     }
+    if (!current.applyGraphEdit(next.nodes, next.edges))
+      throw new ApplyError(
+        'Collaborative editor rejected the edit. Check the edit lock before retrying.',
+      )
     saveStateToHistory(WorkflowHistoryEvent.NodeChange)
     const survivors = new Set(next.nodes.map((n) => n.id))
     for (const node of current.nodes)
       if (!survivors.has(node.id)) void deleteNodeInspectorVars?.(node.id)
     void handleSyncWorkflowDraft()
-    return true
+    return next
   }
 
   return (
@@ -352,10 +417,7 @@ function VoiceTask({
           setPhase('review')
         }}
       />
-      {origin && operations.length > 0 && (
-        <Playback operations={operations} nodes={graph.getState().nodes} origin={origin} />
-      )}
-      {marker && phase !== 'review' && !dictating && !operations.length && (
+      {marker && phase !== 'review' && !dictating && !hasApplied && (
         <Signal phase={phase} recorderRef={recorderRef} />
       )}
       {!composing && (

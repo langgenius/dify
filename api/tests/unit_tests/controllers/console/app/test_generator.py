@@ -905,6 +905,7 @@ def test_fragment_provider_errors_precede_stream(
         ValueError("private input"),
         InvokeError("model unavailable"),
         generator_module.FragmentError("invalid edit"),
+        generator_module.RejectedOperationError("invalid field"),
     ],
 )
 # spec: workflow-touch-and-talk/stream-edits-before-completion
@@ -958,6 +959,8 @@ def test_fragment_stream_only_commits_completed_edits(
         response = _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT))
         frames = _read_sse_frames(response)
     assert [frame["event"] for frame in frames] == ["plan", "error" if failure else "result"]
+    if failure:
+        assert frames[-1]["repairable"] == isinstance(failure, generator_module.RejectedOperationError)
     assert "private input" not in str(frames)
 
 

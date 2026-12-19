@@ -30,6 +30,8 @@ import { initialNodes } from '../utils/workflow-init'
 
 type Graph = { nodes: Node[]; edges: Edge[] }
 type Context = {
+  aliases?: Map<string, string>
+  autoPlaced?: Set<string>
   originalNodes?: Node[]
   originalEdges?: Edge[]
   isChatflow?: boolean
@@ -490,7 +492,11 @@ export function containerWidth(id: string, ops: FragmentOperation[]) {
 }
 
 function deletionTargets(graph: Graph, operations: FragmentOperation[], context: Context) {
-  const removed = new Set(operations.filter((op) => op.kind === 'delete').map((op) => op.id))
+  const removed = new Set(
+    operations
+      .filter((op) => op.kind === 'delete')
+      .map((op) => context.aliases?.get(op.id) ?? op.id),
+  )
   if (!removed.size) return removed
   for (const id of removed) {
     const node = graph.nodes.find((n) => n.id === id)
@@ -534,6 +540,58 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
   return removed
 }
 
+// Keep the touched row and existing layout stable. Only advance past occupied space.
+function placeNode(
+  position: XYPosition,
+  width: number,
+  height: number,
+  nodes: Node[],
+  parentId?: string,
+) {
+  let x = position.x
+  const row = nodes
+    .filter(
+      (n) =>
+        !n.hidden &&
+        n.parentId === parentId &&
+        n.position.y < position.y + height + 24 &&
+        n.position.y + (n.data.height || n.height || 96) + 24 > position.y,
+    )
+    .sort((a, b) => a.position.x - b.position.x)
+  for (const n of row) {
+    const entry = n.data.type === BlockEnum.IterationStart || n.data.type === BlockEnum.LoopStart
+    const right = n.position.x + (n.data.width || n.width || (entry ? 40 : NODE_WIDTH))
+    if (x < right + 24 && x + width + 24 > n.position.x) x = right + X_OFFSET
+  }
+  return { x, y: position.y }
+}
+
+export function editFocus(
+  nodes: Node[],
+  operations: FragmentOperation[],
+  aliases: Map<string, string>,
+) {
+  const locate = (key: string) => {
+    const node = nodes.find((n) => n.id === (aliases.get(key) ?? key))
+    if (!node) return
+    const parent = node.parentId ? nodes.find((n) => n.id === node.parentId) : undefined
+    return {
+      x: node.position.x + (parent?.position.x ?? 0),
+      y: node.position.y + (parent?.position.y ?? 0),
+      width: node.data.width || node.width || (node.type === CUSTOM_NODE ? NODE_WIDTH : 40),
+      height: node.data.height || node.height || 48,
+    }
+  }
+  for (const op of [...operations].reverse()) {
+    if (op.kind !== 'link' && !creationType(op.kind, op.node_type)) continue
+    const from = locate(op.id)
+    if (!from) continue
+    if (op.kind !== 'link') return { x: from.x + from.width / 2, y: from.y + from.height / 2 }
+    const to = locate(op.target ?? '')
+    if (to) return { x: (from.x + from.width + to.x) / 2, y: (from.y + to.y) / 2 + 24 }
+  }
+}
+
 /** Stage on copies. Resolve aliases locally and never replace the draft with model DSL. */
 export function stageFragment(graph: Graph, response: FragmentResult, context: Context): Graph {
   const { operations, clarification } = response.plan
@@ -550,6 +608,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   for (const node of graph.nodes)
     if (removed.has(node.id) && node.parentId) changed.add(node.parentId)
   const ids = new Map(describeNodes(nodes).map((n) => [n.id, n.id]))
+  for (const [alias, id] of context.aliases ?? [])
+    if (nodes.some((n) => n.id === id)) ids.set(alias, id)
   const resolve = (key?: string) => {
     const node = nodes.find((n) => n.id === ids.get(key ?? ''))
     check(
@@ -672,7 +732,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     const id = placeholder?.id ?? uuid()
     ids.set(op.id, id)
     const index = parent ? (innerCounts.get(parent.id) ?? 0) : 0
-    const position = parent
+    const preferred = parent
       ? childPosition(
           op,
           context.origin,
@@ -681,14 +741,16 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
           addedChildren.get(parent.id) ?? 0,
         )
       : { x: nextX, y: context.origin.y }
+    const container = type === BlockEnum.Loop || type === BlockEnum.Iteration
+    const width = container ? containerWidth(op.id, creates) : NODE_WIDTH
+    const position =
+      context.aliases && !placeholder && !(parent && (op.dx || op.dy))
+        ? placeNode(preferred, width, container ? 280 : 96, nodes, parent?.id)
+        : preferred
     if (parent) {
       innerCounts.set(parent.id, index + 1)
       addedChildren.set(parent.id, (addedChildren.get(parent.id) ?? 0) + 1)
-    } else
-      nextX +=
-        (type === BlockEnum.Iteration || type === BlockEnum.Loop
-          ? containerWidth(op.id, creates)
-          : NODE_WIDTH) + X_OFFSET
+    } else nextX = position.x + width + X_OFFSET
     const nested = parent
       ? loop
         ? { isInLoop: true, loop_id: parent.id }
@@ -755,9 +817,9 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       context.originalNodes &&
       graph.nodes.some((n) => n.id === node.id)
     ) {
-      const original = context.originalNodes.find((n) => n.id === op.id)
+      const original = context.originalNodes.find((n) => n.id === node.id)
       check(
-        original && isEqual(original.data, graph.nodes.find((n) => n.id === op.id)?.data),
+        original && isEqual(original.data, graph.nodes.find((n) => n.id === node.id)?.data),
         'Target changed during generation',
         op,
       )
@@ -854,10 +916,15 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         validHandle(resolve(edge.source), edge.sourceHandle || 'source'),
         `Update invalidates an existing branch: ${edge.source}`,
       )
+  // A link often arrives in a later frame. Only its newly generated, unconnected
+  // destination may move, and an explicit move always wins.
+  const autoPlaced = new Set(context.autoPlaced)
+  for (const op of creates) autoPlaced.add(resolve(op.id).id)
   for (const op of operations) {
     if (op.kind === 'delete' || op.kind === 'unlink') continue
     const source = resolve(op.id)
     if (op.kind === 'move') {
+      autoPlaced.delete(source.id)
       const parent = source.parentId ? nodes.find((n) => n.id === source.parentId) : undefined
       const target = op.target ? resolve(op.target) : undefined
       if (target)
@@ -906,6 +973,36 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         'Editor rejected connection; check cycles, direction and compatible node types',
         op,
       )
+      if (
+        context.aliases &&
+        !target.parentId &&
+        autoPlaced.has(target.id) &&
+        (context.aliases.has(op.id) || creates.some((n) => n.id === op.id)) &&
+        !edges.some((e) => e.source === target.id || e.target === target.id)
+      ) {
+        const siblings = new Set(edges.filter((e) => e.source === source.id).map((e) => e.target))
+        const preferred = {
+          x: source.position.x + (source.data.width || source.width || NODE_WIDTH) + X_OFFSET,
+          y: nodes.reduce(
+            (y, n) =>
+              siblings.has(n.id)
+                ? Math.max(y, n.position.y + (n.data.height || n.height || 120) + X_OFFSET)
+                : y,
+            source.position.y,
+          ),
+        }
+        nodes[nodes.indexOf(target)] = {
+          ...target,
+          position: placeNode(
+            preferred,
+            target.data.width || target.width || NODE_WIDTH,
+            target.data.height || target.height || 96,
+            nodes.filter((n) => n !== target),
+          ),
+        }
+      }
+      autoPlaced.delete(target.id)
+      autoPlaced.delete(source.id)
       edges.push({
         ...connection,
         zIndex: source.parentId ? NESTED_ELEMENT_Z_INDEX : 0,
@@ -1090,6 +1187,13 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
           op,
         )
     }
+  }
+  context.autoPlaced?.clear()
+  for (const id of autoPlaced) context.autoPlaced?.add(id)
+  for (const op of creates) {
+    context.aliases?.set(op.id, ids.get(op.id)!)
+    const entry = ids.get(`${op.id}.start`)
+    if (entry) context.aliases?.set(`${op.id}.start`, entry)
   }
   return {
     nodes: nodes.map((n) =>

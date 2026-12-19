@@ -3750,15 +3750,18 @@ export const workflowDictation = {
 }
 
 /**
- * Stream provisional batches for an editable app; failures never emit a commit event
+ * Stream validated operations for an editable app
+ *
+ * Errors terminate further edits.
  */
 export const post45 = oc
   .route({
+    description: 'Errors terminate further edits.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowFragment',
     path: '/apps/{app_id}/workflow-fragment',
-    summary: 'Stream provisional batches for an editable app; failures never emit a commit event',
+    summary: 'Stream validated operations for an editable app',
     tags: ['console'],
   })
   .input(
