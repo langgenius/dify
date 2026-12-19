@@ -1,6 +1,6 @@
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 
 from flask import Response, request
@@ -76,23 +76,46 @@ register_schema_model(mcp_ns, MCPRequestPayload)
 register_response_schema_models(mcp_ns, MCPJSONRPCResponse)
 
 
+MCPRequestHandler = Callable[
+    [
+        Session,
+        App,
+        mcp_types.ClientRequest,
+        list[VariableEntity],
+        AppMCPServer,
+        EndUser | None,
+        int | str,
+        str,
+    ],
+    mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None,
+]
+
+
 class _MCPRequestPayloadSource(Protocol):
     """The request payload capability consumed by the MCP controller."""
 
     @property
-    def payload(self) -> object | None: ...
+    def payload(self) -> Mapping[str, object] | None: ...
 
 
 @mcp_ns.route("/server/<string:server_code>/mcp")
 class MCPAppApi(Resource):
-    def __init__(self, *, request_namespace: _MCPRequestPayloadSource | None = None) -> None:
-        """Use the route namespace by default or an explicitly injected payload source.
+    def __init__(
+        self,
+        *,
+        request_namespace: _MCPRequestPayloadSource | None = None,
+        request_handler: MCPRequestHandler | None = None,
+    ) -> None:
+        """Use production dependencies by default or explicitly injected request dependencies.
 
-        Preconditions: An injected namespace exposes the current request payload.
-        Postconditions: Request parsing reads from that namespace.
+        Preconditions: An injected namespace exposes the current request payload, and an injected
+        handler accepts the resolved database and request values.
+        Postconditions: Request parsing reads from the selected namespace and dispatches through
+        the selected handler; omission of the handler preserves production behavior.
         """
         super().__init__()
         self._request_namespace = mcp_ns if request_namespace is None else request_namespace
+        self._request_handler = handle_mcp_request if request_handler is None else request_handler
 
     @mcp_ns.expect(mcp_ns.models[MCPRequestPayload.__name__], validate=False)
     @mcp_ns.doc("handle_mcp_request")
@@ -388,7 +411,7 @@ class MCPAppApi(Resource):
                 client_name = f"{client_info.name}@{client_info.version}"
                 end_user = self._create_end_user(client_name, app.tenant_id, app.id, mcp_server.id, session)
 
-        return handle_mcp_request(
+        return self._request_handler(
             session, app, mcp_request, user_input_form, mcp_server, end_user, request_id, protocol_version
         )
 

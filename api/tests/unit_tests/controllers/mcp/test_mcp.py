@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from inspect import unwrap
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -41,7 +41,7 @@ def app(sqlite_engine: Engine) -> Iterator[Flask]:
 
 class FakeMCPRequestNamespace:
     def __init__(self) -> None:
-        self.payload: object | None = None
+        self.payload: Mapping[str, object] | None = None
 
 
 _fake_mcp_namespace = FakeMCPRequestNamespace()
@@ -58,7 +58,7 @@ def flask_req_ctx(app: Flask) -> Iterator[None]:
         yield
 
 
-def fake_payload(data: object) -> None:
+def fake_payload(data: Mapping[str, object]) -> None:
     _fake_mcp_namespace.payload = data
 
 
@@ -141,14 +141,41 @@ def _end_user() -> EndUser:
     )
 
 
-def _jsonrpc_response() -> module.mcp_types.JSONRPCResponse:
-    return module.mcp_types.JSONRPCResponse(jsonrpc="2.0", id=1, result={})
+def _no_response_handler(
+    _session: Session,
+    _app: App,
+    _request: module.mcp_types.ClientRequest,
+    _user_input_form: list[module.VariableEntity],
+    _mcp_server: AppMCPServer,
+    _end_user: EndUser | None,
+    _request_id: int | str,
+    _protocol_version: str,
+) -> None:
+    return None
+
+
+def _tracking_request_handler(seen_versions: list[str]) -> module.MCPRequestHandler:
+    def handler(
+        session: Session,
+        app: App,
+        request: module.mcp_types.ClientRequest,
+        user_input_form: list[module.VariableEntity],
+        mcp_server: AppMCPServer,
+        end_user: EndUser | None,
+        request_id: int | str,
+        protocol_version: str,
+    ) -> module.mcp_types.JSONRPCResponse | module.mcp_types.JSONRPCError:
+        seen_versions.append(protocol_version)
+        return module.handle_mcp_request(
+            session, app, request, user_input_form, mcp_server, end_user, request_id, protocol_version
+        )
+
+    return handler
 
 
 @pytest.mark.usefixtures("flask_req_ctx")
 class TestMCPAppApi:
-    @patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True)
-    def test_success_request(self, mock_handle: MagicMock) -> None:
+    def test_success_request(self) -> None:
         fake_payload(
             {
                 "jsonrpc": "2.0",
@@ -164,15 +191,19 @@ class TestMCPAppApi:
 
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
+        db.session.add_all([server, app])
+        db.session.commit()
 
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            request_handler=module.handle_mcp_request,
+        )
         post_fn = unwrap(api.post)
         response = post_fn("server-1")
 
         assert isinstance(response, Response)
-        mock_handle.assert_called_once()
+        assert response.status_code == 200
+        assert response.get_json()["result"]["protocolVersion"] == "2024-11-05"
 
     def test_notification_initialized(self) -> None:
         fake_payload(
@@ -374,8 +405,7 @@ class TestMCPAppApi:
             post_fn("server-1")
         assert "App is unavailable" in str(exc_info.value)
 
-    @patch.object(module, "handle_mcp_request", return_value=None, autospec=True)
-    def test_mcp_request_no_response(self, mock_handle: MagicMock) -> None:
+    def test_mcp_request_no_response(self) -> None:
         """Test when handle_mcp_request returns None"""
         fake_payload(
             {
@@ -393,7 +423,10 @@ class TestMCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
 
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            request_handler=_no_response_handler,
+        )
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
@@ -426,10 +459,9 @@ class TestMCPAppApi:
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
-        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True):
-            post_fn = unwrap(api.post)
-            response = post_fn("server-1")
-            assert isinstance(response, Response)
+        post_fn = unwrap(api.post)
+        response = post_fn("server-1")
+        assert isinstance(response, Response)
 
     def test_chat_mode_with_model_config(self) -> None:
         """Test CHAT mode app with model config"""
@@ -452,10 +484,9 @@ class TestMCPAppApi:
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
-        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True):
-            post_fn = unwrap(api.post)
-            response = post_fn("server-1")
-            assert isinstance(response, Response)
+        post_fn = unwrap(api.post)
+        response = post_fn("server-1")
+        assert isinstance(response, Response)
 
     def test_invalid_mcp_request_format(self) -> None:
         """Test invalid MCP request that doesn't match any type"""
@@ -625,10 +656,13 @@ class TestMCPProtocolVersionNegotiationApi:
     structured-output fields.
     """
 
-    def _make_api(self) -> module.MCPAppApi:
+    def _make_api(self, request_handler: module.MCPRequestHandler | None = None) -> module.MCPAppApi:
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.CHAT, with_model_config=True)
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            request_handler=request_handler,
+        )
         api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
         api._retrieve_end_user = MagicMock(return_value=_end_user())  # pyrefly: ignore[method-assign] - test double.
         return api
@@ -678,15 +712,15 @@ class TestMCPProtocolVersionNegotiationApi:
     @pytest.mark.parametrize("request_id", [5, None])
     def test_unsupported_header_returns_invalid_request_error(self, app: Flask, request_id: int | None) -> None:
         """An unsupported header gets a JSON-RPC error echoing the request id (missing id -> null)."""
-        api = self._make_api()
+        seen_versions: list[str] = []
+        api = self._make_api(request_handler=_tracking_request_handler(seen_versions))
 
-        with patch.object(module, "handle_mcp_request", autospec=True) as mock_handle:
-            response = self._post(
-                app,
-                api,
-                _tools_list_payload(request_id=request_id),
-                headers={"MCP-Protocol-Version": _UNSUPPORTED_VERSION},
-            )
+        response = self._post(
+            app,
+            api,
+            _tools_list_payload(request_id=request_id),
+            headers={"MCP-Protocol-Version": _UNSUPPORTED_VERSION},
+        )
 
         body = response.get_json()
         assert response.status_code == 200
@@ -694,7 +728,7 @@ class TestMCPProtocolVersionNegotiationApi:
         assert body["id"] == request_id
         assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
         assert _UNSUPPORTED_VERSION in body["error"]["message"]
-        mock_handle.assert_not_called()
+        assert seen_versions == []
 
     def test_notification_with_unsupported_header_is_accepted(self, app: Flask) -> None:
         """A notification is accepted (202, no body) even with an unsupported header."""
@@ -712,26 +746,26 @@ class TestMCPProtocolVersionNegotiationApi:
     @pytest.mark.parametrize("version", sorted(module.mcp_types.SERVER_SUPPORTED_PROTOCOL_VERSIONS))
     def test_supported_header_is_threaded_to_handler(self, app: Flask, version: str) -> None:
         """Every supported header value is passed through to handle_mcp_request."""
-        api = self._make_api()
+        seen_versions: list[str] = []
+        api = self._make_api(request_handler=_tracking_request_handler(seen_versions))
 
-        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True) as mock_handle:
-            self._post(
-                app,
-                api,
-                _tools_list_payload(),
-                headers={"MCP-Protocol-Version": version},
-            )
+        self._post(
+            app,
+            api,
+            _tools_list_payload(),
+            headers={"MCP-Protocol-Version": version},
+        )
 
-        assert mock_handle.call_args.args[-1] == version
+        assert seen_versions == [version]
 
     def test_absent_header_defaults_to_back_compat_version(self, app: Flask) -> None:
         """An absent header resolves to the spec's default version (2025-03-26)."""
-        api = self._make_api()
+        seen_versions: list[str] = []
+        api = self._make_api(request_handler=_tracking_request_handler(seen_versions))
 
-        with patch.object(module, "handle_mcp_request", return_value=_jsonrpc_response(), autospec=True) as mock_handle:
-            self._post(app, api, _tools_list_payload())
+        self._post(app, api, _tools_list_payload())
 
-        assert mock_handle.call_args.args[-1] == module.mcp_types.DEFAULT_NEGOTIATED_VERSION
+        assert seen_versions == [module.mcp_types.DEFAULT_NEGOTIATED_VERSION]
 
     def test_tools_list_json_advertises_structured_output_for_modern_client(self, app: Flask) -> None:
         """A 2025-06-18 client sees outputSchema and title in the serialized tool JSON."""
