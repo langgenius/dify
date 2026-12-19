@@ -7,7 +7,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
-from typing import Any, override
+from typing import override
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -1022,7 +1022,7 @@ def _record_trace_scope_requests(
         app_id: str | None,
         app_tracing: str | None,
         user_id: str | None,
-        extras: Mapping[str, Any],
+        extras: Mapping[str, object],
     ) -> TraceScope:
         requests.append(
             {
