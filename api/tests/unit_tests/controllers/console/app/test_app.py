@@ -19,7 +19,7 @@ import pytest
 import yaml
 from flask import Flask, Response
 from flask_restx import Resource
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import MultiDict
@@ -185,7 +185,7 @@ class TestAppApisCases:
         db.init_app(app)
 
         with app.app_context():
-            _app_apis_Site.__table__.create(db.engine)  # pyrefly: ignore[missing-attribute]
+            db.metadata.tables[_app_apis_Site.__tablename__].create(db.engine)
             yield app
 
     class TestCompletionEndpoints:
@@ -194,14 +194,27 @@ class TestAppApisCases:
             assert payload.inputs == {"prompt": "test"}
 
         def test_chat_message_payload_uuid_validation(self) -> None:
+            conversation_id = str(uuid.uuid4())
+            parent_message_id = str(uuid.uuid4())
             payload = ChatMessagePayload(
                 inputs={},
                 model_config={},
                 query="hi",
-                conversation_id=str(uuid.uuid4()),
-                parent_message_id=str(uuid.uuid4()),
+                conversation_id=conversation_id,
+                parent_message_id=parent_message_id,
             )
             assert payload.query == "hi"
+            assert payload.conversation_id == conversation_id
+            assert payload.parent_message_id == parent_message_id
+
+            with pytest.raises(ValidationError):
+                ChatMessagePayload(
+                    inputs={},
+                    model_config={},
+                    query="hi",
+                    conversation_id="not-a-uuid",
+                    parent_message_id=parent_message_id,
+                )
 
         def test_completion_api_success(
             self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
@@ -585,7 +598,7 @@ class TestAppApisCases:
             ],
         )
         def test_environment_variable_patch_payload_rejects_ambiguous_mutations(
-            self, payload: dict[str, object]
+            self, payload: dict[str, JsonValue]
         ) -> None:
             with pytest.raises(ValidationError):
                 EnvironmentVariableUpdatePayload.model_validate(payload)
@@ -1208,9 +1221,9 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_recommended_app_model_configs_keep_all_published_fields() -> None:
         catalog_path = Path(__file__).resolve().parents[5] / "constants" / "recommended_apps.json"
-        catalog = json.loads(catalog_path.read_text())
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
 
-        def assert_fields_preserved(source: object, serialized: object) -> None:
+        def assert_fields_preserved(source: JsonValue, serialized: JsonValue) -> None:
             if isinstance(source, dict):
                 assert isinstance(serialized, dict)
                 for key, value in source.items():
