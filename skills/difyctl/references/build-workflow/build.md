@@ -44,13 +44,13 @@ Build this one app; never make copies.
    - `draft_changed` (409, also on `confirm`): someone else edited the draft since your export. Export again, show the human the difference, and never overwrite it.
    - Any other failure: stop and show the human the message.
 
-5. Test each new node alone. It reuses the last full run's values; override them with `--inputs`, keyed `#<node_id>.<var>#`. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
+5. Test each new node alone, except loop and iteration nodes (see Limits in `build-workflow.md`); step 6 covers them. A node test reuses the last full run's values; override them with `--inputs`, keyed `#<node_id>.<var>#`. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json
    ```
 
-6. Run the whole draft on the slice's acceptance cases; check each by its check type. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
+6. Run the whole draft on the slice's acceptance cases; check each by its check type. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables. For a trigger-started workflow, pass the event-specific draft inputs given in Limits in `build-workflow.md` instead; a schedule trigger needs none.
 
    ```bash
    difyctl test console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json
