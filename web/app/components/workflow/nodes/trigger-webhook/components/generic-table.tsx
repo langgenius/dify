@@ -125,7 +125,7 @@ const renderInputCell = (
       }}
       placeholder={column.placeholder}
       disabled={readonly}
-      className="h-6 w-full min-w-0 appearance-none bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled"
+      className="h-6 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled"
     />
   )
 }
@@ -316,8 +316,10 @@ const GenericTable = ({
                     className={cn(
                       'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
                       column.width,
+                      columnIndex === 0 && 'group-last:rounded-es-[7px]',
                       // Add right border except for last column
                       columnIndex < columns.length - 1 && 'border-e border-divider-regular',
+                      columnIndex === columns.length - 1 && 'group-last:rounded-ee-[7px]',
                     )}
                   >
                     {renderCell(column, row, dataIndex)}

@@ -181,7 +181,7 @@ function EnvEditorInput({
       type="text"
       aria-label={ariaLabel}
       autoComplete="off"
-      className="h-full w-full min-w-0 appearance-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-none placeholder:text-components-input-text-placeholder"
+      className="h-full w-full min-w-0 bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
       placeholder={placeholder}
       value={value}
       onChange={(event) => onValueChange?.(event.target.value)}

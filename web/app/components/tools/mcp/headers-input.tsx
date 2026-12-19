@@ -81,7 +81,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
               !readonly && 'hover:bg-state-base-hover',
             )}
           >
-            <div className="w-1/2 shrink-0 border-e border-divider-regular ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid">
+            <div className="w-1/2 shrink-0 border-e border-divider-regular ps-3 group-last:rounded-es-[7px] has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid">
               <input
                 type="text"
                 aria-label={t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })}
@@ -89,12 +89,12 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
                 onChange={(e) => handleItemChange(index, 'key', e.target.value)}
                 placeholder={t(($) => $['mcp.modal.headerKeyPlaceholder'], { ns: 'tools' })}
                 readOnly={readonly}
-                className="h-7 w-full min-w-0 appearance-none bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
+                className="h-7 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
               />
             </div>
             <div
               className={cn(
-                'w-1/2 shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
+                'w-1/2 shrink-0 ps-3 group-last:rounded-ee-[7px] has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
                 !readonly && 'pe-8',
               )}
             >
@@ -105,7 +105,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
                 onChange={(e) => handleItemChange(index, 'value', e.target.value)}
                 placeholder={t(($) => $['mcp.modal.headerValuePlaceholder'], { ns: 'tools' })}
                 readOnly={readonly}
-                className="h-7 w-full min-w-0 appearance-none bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
+                className="h-7 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
               />
             </div>
             {!readonly && (

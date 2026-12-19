@@ -183,15 +183,6 @@ const textFieldSpacingAndTypeOverrides = [
   '[border-radius*]',
 ]
 
-const textFieldSizeOverrides = [
-  'h',
-  'min-h',
-  'size',
-  '[height*]',
-  '[min-height*]',
-  ...textFieldSpacingAndTypeOverrides,
-]
-
 const textLayoutOverrides = [
   'whitespace',
   'break',
@@ -396,9 +387,42 @@ export const stylingContractRules = {
         {
           pattern: '^(Input|InputGroup|InputGroupInput|PasswordFieldGroup|PasswordFieldInput)$',
           allow: ['*'],
-          deny: [...focusIndicatorOverrides, ...textFieldSizeOverrides],
+          deny: [
+            ...focusIndicatorOverrides,
+            'h',
+            'min-h',
+            'max-h',
+            'size',
+            '[height*]',
+            '[min-height*]',
+            '[max-height*]',
+            ...textFieldSpacingAndTypeOverrides,
+          ],
           message:
-            '"{{className}}" is outside the {{component}} styling contract. Use the size prop on the field or its group for height, padding, radius and type scale; the visible field owns focus and an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A surface that is not a text field (an inline cell editor) needs a documented local exception.',
+            '"{{className}}" is outside the {{component}} styling contract. Use the size prop on Input, InputGroup or PasswordFieldGroup for height, padding, radius and type scale; the visible field owns focus and an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A bare table cell editor uses a native <input> instead.',
+        },
+        {
+          pattern: '^PasswordFieldToggle$',
+          allow: ['*'],
+          deny: [
+            ...focusIndicatorOverrides,
+            'size',
+            'h',
+            'w',
+            'inset',
+            'inset-x',
+            'inset-y',
+            'start',
+            'end',
+            'top',
+            'bottom',
+            '[width*]',
+            '[height*]',
+            '[inset*]',
+            '[top*]',
+          ],
+          message:
+            '"{{className}}" is outside the PasswordFieldToggle styling contract. The toggle takes its size and position from the PasswordFieldGroup size prop.',
         },
         {
           pattern: '^InputGroupAddon$',

@@ -462,10 +462,11 @@ it('keeps height, padding, radius and type scale on the Input family size prop',
   const diagnostics = lintFixture(`
     import { Input } from '@langgenius/dify-ui/input'
     import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-    import { PasswordFieldGroup, PasswordFieldInput } from '@langgenius/dify-ui/password-field'
+    import { PasswordFieldGroup, PasswordFieldInput, PasswordFieldToggle } from '@langgenius/dify-ui/password-field'
     const examples = <>
-      <Input className="h-9 w-full" />
-      <Input className="sm:size-9 body-md-regular" />
+      <Input className="h-9 w-full min-w-24 grow" />
+      <Input className="sm:size-9 body-md-regular max-h-6" />
+      <PasswordFieldToggle aria-label="Show" className="end-3 size-6 mt-1" />
       <InputGroup className="min-w-0 rounded-[10px]"><InputGroupInput className="system-md-regular" /></InputGroup>
       <InputGroupAddon className="ps-2 pe-1 text-text-tertiary *:size-5" />
       <PasswordFieldGroup className="mt-1 py-2" />
@@ -477,6 +478,9 @@ it('keeps height, padding, radius and type scale on the Input family size prop',
     'h-9',
     'sm:size-9',
     'body-md-regular',
+    'max-h-6',
+    'end-3',
+    'size-6',
     'rounded-[10px]',
     'system-md-regular',
     'ps-2',
