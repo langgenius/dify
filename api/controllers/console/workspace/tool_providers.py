@@ -932,6 +932,15 @@ class ToolApiProviderPreviousTestApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/workflow/create")
 class ToolWorkflowProviderCreateApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        create_workflow_tool: Callable[..., dict[str, object]] | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._create_workflow_tool = create_workflow_tool
+
     @console_ns.expect(console_ns.models[WorkflowToolCreatePayload.__name__])
     @console_ns.response(200, "Workflow tool created successfully", console_ns.models[SimpleResultResponse.__name__])
     @setup_required
@@ -944,7 +953,8 @@ class ToolWorkflowProviderCreateApi(Resource):
     @model_validate(WorkflowToolCreatePayload)
     def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user: Account):
         try:
-            result = WorkflowToolManageService.create_workflow_tool(
+            create_workflow_tool = self._create_workflow_tool or WorkflowToolManageService.create_workflow_tool
+            result = create_workflow_tool(
                 user_id=user.id,
                 tenant_id=tenant_id,
                 workflow_app_id=req_data.workflow_app_id,

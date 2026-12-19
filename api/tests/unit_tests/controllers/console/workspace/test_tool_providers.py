@@ -598,7 +598,13 @@ class TestToolProviderApisCases:
 
     class TestWorkflowApis:
         def test_create(self, app: Flask) -> None:
-            api = ToolWorkflowProviderCreateApi()
+            calls: list[dict[str, object]] = []
+
+            def create_workflow_tool(**kwargs: object) -> dict[str, object]:
+                calls.append(kwargs)
+                return {"result": "success"}
+
+            api = ToolWorkflowProviderCreateApi(create_workflow_tool=create_workflow_tool)
             method = unwrap(api.post)
 
             payload = WorkflowToolCreatePayload(
@@ -609,17 +615,11 @@ class TestToolProviderApisCases:
                 icon=emoji_icon(),
             )
 
-            with (
-                app.test_request_context("/"),
-                patch(
-                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.create_workflow_tool",
-                    return_value={"result": "success"},
-                ) as create_workflow_tool,
-            ):
+            with app.test_request_context("/"):
                 assert method(api, payload, "t", make_account()) == {"result": "success"}
 
-            create_workflow_tool.assert_called_once()
-            assert create_workflow_tool.call_args.kwargs["icon"] == emoji_icon()
+            assert len(calls) == 1
+            assert calls[0]["icon"] == emoji_icon()
 
         def test_update_invalid(self, app: Flask) -> None:
             api = ToolWorkflowProviderUpdateApi()
