@@ -426,10 +426,10 @@ class TestAppGeneratorCases:
             resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
             resolver_sessions: list[Session] = []
 
-            def resolve_agent_by_id(**kwargs: object) -> tuple[Agent, AgentConfigSnapshot, AgentSoulConfig]:
-                resolver_session = kwargs["session"]
-                assert isinstance(resolver_session, Session)
-                resolver_sessions.append(resolver_session)
+            def resolve_agent_by_id(
+                *, tenant_id: str, agent_id: str, snapshot_id: str | None, session: Session
+            ) -> tuple[Agent, AgentConfigSnapshot | AgentConfigDraft, AgentSoulConfig]:
+                resolver_sessions.append(session)
                 return resolved_agent, resolved_config, AgentSoulConfig()
 
             mocker.patch.object(generator, "_resolve_agent_by_id", side_effect=resolve_agent_by_id)
