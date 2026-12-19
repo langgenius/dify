@@ -1,9 +1,9 @@
 'use client'
 
-import type * as React from 'react'
 import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Autocomplete as BaseAutocomplete } from '@base-ui/react/autocomplete'
 import { cva } from 'class-variance-authority'
+import * as React from 'react'
 import { cn } from '../cn'
 import { insetFocusRingClassName } from '../internal/focus'
 import { textControlGroupClassName } from '../internal/form-control'
@@ -115,15 +115,15 @@ const autocompleteItemClassName = [
   'data-disabled:cursor-not-allowed data-disabled:opacity-30',
 ]
 
-// Same layout as `ComboboxInputGroup`: the group owns the horizontal padding and the gap, the input
-// keeps a narrow inset, and the controls have no margins of their own.
+// Same layout and size scale as `ComboboxInputGroup`; keep the two local definitions aligned. The
+// group owns the horizontal padding and the gap, the input keeps a narrow inset, and the controls
+// have no margins of their own.
 const autocompleteInputGroupVariants = cva(
   [textControlGroupClassName, 'group/autocomplete items-center gap-0.5'],
   {
     variants: {
       /**
-       * The height, padding, and corner radius of the group.
-       * Pass the same size to the input and controls inside it.
+       * The size of the input group and the input and controls inside it.
        * @default 'md'
        */
       size: {
@@ -138,20 +138,29 @@ const autocompleteInputGroupVariants = cva(
   },
 )
 
+type AutocompleteInputGroupSize = NonNullable<
+  NonNullableVariantProps<typeof autocompleteInputGroupVariants>['size']
+>
+
+const AutocompleteInputGroupSizeContext = React.createContext<AutocompleteInputGroupSize>('md')
+
 type AutocompleteInputGroupProps = BaseAutocomplete.InputGroup.Props &
   NonNullableVariantProps<typeof autocompleteInputGroupVariants>
 
 function AutocompleteInputGroup({ className, size = 'md', ...props }: AutocompleteInputGroupProps) {
   return (
-    <BaseAutocomplete.InputGroup
-      className={(state) =>
-        cn(autocompleteInputGroupVariants({ size }), resolveClassName(className, state))
-      }
-      {...props}
-    />
+    <AutocompleteInputGroupSizeContext value={size}>
+      <BaseAutocomplete.InputGroup
+        className={(state) =>
+          cn(autocompleteInputGroupVariants({ size }), resolveClassName(className, state))
+        }
+        {...props}
+      />
+    </AutocompleteInputGroupSizeContext>
   )
 }
 
+// Same as `comboboxInputVariants`; keep the two local definitions aligned.
 const autocompleteInputVariants = cva(
   [
     'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent px-1 text-components-input-text-filled caret-primary-600 outline-hidden',
@@ -162,16 +171,11 @@ const autocompleteInputVariants = cva(
   {
     variants: {
       // Vertical padding fills the group's min height exactly, so the group never grows past it.
-      /**
-       * The vertical padding and type scale of the input.
-       * Match the size of the surrounding input group.
-       * @default 'md'
-       */
       size: {
         sm: 'py-0.75 system-xs-regular',
         md: 'py-1.75 system-sm-regular',
         lg: 'py-1.75 system-md-regular',
-      },
+      } satisfies Record<AutocompleteInputGroupSize, string>,
     },
     defaultVariants: {
       size: 'md',
@@ -179,15 +183,10 @@ const autocompleteInputVariants = cva(
   },
 )
 
-type AutocompleteInputProps = Omit<BaseAutocomplete.Input.Props, 'size'> &
-  NonNullableVariantProps<typeof autocompleteInputVariants>
+type AutocompleteInputProps = Omit<BaseAutocomplete.Input.Props, 'size'>
 
-function AutocompleteInput({
-  className,
-  size = 'md',
-  autoComplete = 'off',
-  ...props
-}: AutocompleteInputProps) {
+function AutocompleteInput({ className, autoComplete = 'off', ...props }: AutocompleteInputProps) {
+  const size = React.use(AutocompleteInputGroupSizeContext)
   return (
     <BaseAutocomplete.Input
       autoComplete={autoComplete}
@@ -199,6 +198,7 @@ function AutocompleteInput({
   )
 }
 
+// Same as `comboboxControlVariants`; keep the two local definitions aligned.
 const autocompleteControlVariants = cva(
   [
     'flex shrink-0 touch-manipulation items-center justify-center rounded-md text-text-tertiary',
@@ -210,16 +210,11 @@ const autocompleteControlVariants = cva(
   ],
   {
     variants: {
-      /**
-       * The size of the button.
-       * Match the size of the surrounding input group.
-       * @default 'md'
-       */
       size: {
         sm: 'size-4',
         md: 'size-5',
         lg: 'size-5',
-      },
+      } satisfies Record<AutocompleteInputGroupSize, string>,
     },
     defaultVariants: {
       size: 'md',
@@ -227,15 +222,10 @@ const autocompleteControlVariants = cva(
   },
 )
 
-type AutocompleteTriggerProps = BaseAutocomplete.Trigger.Props &
-  NonNullableVariantProps<typeof autocompleteControlVariants>
+type AutocompleteTriggerProps = BaseAutocomplete.Trigger.Props
 
-function AutocompleteTrigger({
-  className,
-  children,
-  size = 'md',
-  ...props
-}: AutocompleteTriggerProps) {
+function AutocompleteTrigger({ className, children, ...props }: AutocompleteTriggerProps) {
+  const size = React.use(AutocompleteInputGroupSizeContext)
   return (
     <BaseAutocomplete.Trigger
       aria-label={
@@ -256,10 +246,10 @@ function AutocompleteTrigger({
   )
 }
 
-type AutocompleteClearProps = BaseAutocomplete.Clear.Props &
-  NonNullableVariantProps<typeof autocompleteControlVariants>
+type AutocompleteClearProps = BaseAutocomplete.Clear.Props
 
-function AutocompleteClear({ className, children, size = 'md', ...props }: AutocompleteClearProps) {
+function AutocompleteClear({ className, children, ...props }: AutocompleteClearProps) {
+  const size = React.use(AutocompleteInputGroupSizeContext)
   return (
     <BaseAutocomplete.Clear
       aria-label={
