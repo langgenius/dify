@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
@@ -45,6 +48,80 @@ func TestMaterializeStdioStatusUsesExitArtifactsWithoutPipeDrainMarker(t *testin
 	if view.EndedAt == nil || *view.EndedAt != endedAt {
 		t.Errorf("ended_at = %v, want %s", view.EndedAt, endedAt)
 	}
+}
+
+func TestMaterializeStatusViewLogsNonZeroExitCodeWithoutLeakingOutput(t *testing.T) {
+	origOutput := log.Writer()
+	t.Cleanup(func() { log.SetOutput(origOutput) })
+
+	t.Run("non-zero exit logs job id and code only", func(t *testing.T) {
+		service, row := setupModeTestService(t, jobmode.Stdio, StatusRunning)
+		jobDir := filepath.Join(service.config.JobsDir(), row.JobID)
+		if err := os.WriteFile(filepath.Join(jobDir, "output.log"), []byte("secret-stdout-token"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(jobDir, "stderr.log"), []byte("secret-stderr-token"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(jobDir, "runner-exit-code"), []byte("125\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(jobDir, "runner-ended-at"), []byte("2026-08-04T10:00:00Z\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		var buf bytes.Buffer
+		log.SetOutput(&buf)
+
+		view, err := service.materializeStatusView(row, false, nil)
+		if err != nil {
+			t.Fatalf("materializeStatusView: %v", err)
+		}
+		if view.Status != StatusExited {
+			t.Errorf("status = %q, want %q", view.Status, StatusExited)
+		}
+		if view.ExitCode == nil || *view.ExitCode != 125 {
+			t.Errorf("exit code = %v, want 125", view.ExitCode)
+		}
+
+		got := buf.String()
+		want := "job [" + row.JobID + "]: exited with code 125"
+		if !strings.Contains(got, want) {
+			t.Errorf("log = %q, want substring %q", got, want)
+		}
+		if strings.Contains(got, "secret-stdout-token") || strings.Contains(got, "secret-stderr-token") {
+			t.Errorf("log leaked job output/stderr: %q", got)
+		}
+	})
+
+	t.Run("zero exit does not log", func(t *testing.T) {
+		service, row := setupModeTestService(t, jobmode.Stdio, StatusRunning)
+		jobDir := filepath.Join(service.config.JobsDir(), row.JobID)
+		if err := os.WriteFile(filepath.Join(jobDir, "runner-exit-code"), []byte("0\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(jobDir, "runner-ended-at"), []byte("2026-08-04T10:00:00Z\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		var buf bytes.Buffer
+		log.SetOutput(&buf)
+
+		view, err := service.materializeStatusView(row, false, nil)
+		if err != nil {
+			t.Fatalf("materializeStatusView: %v", err)
+		}
+		if view.Status != StatusExited {
+			t.Errorf("status = %q, want %q", view.Status, StatusExited)
+		}
+		if view.ExitCode == nil || *view.ExitCode != 0 {
+			t.Errorf("exit code = %v, want 0", view.ExitCode)
+		}
+
+		if buf.Len() != 0 {
+			t.Errorf("unexpected log for exit code 0: %q", buf.String())
+		}
+	})
 }
 
 func TestMaterializeStdioStatusMarksMissingSessionWithIncompleteArtifactsLost(t *testing.T) {
