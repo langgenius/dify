@@ -71,6 +71,7 @@ const defaultHookReturn: HookReturn = {
   appChatListData: undefined,
   appChatListDataLoading: false,
   appPrevChatTree: [],
+  appPrevChatTargetMessageId: undefined,
   pinnedConversationList: [],
   conversationList: [],
   setShowNewConversationItemInList: vi.fn(),
