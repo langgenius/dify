@@ -49,6 +49,28 @@ const editor = {
   },
 }
 
+// spec: workflow-touch-and-talk/choose-a-workspace-model
+it('uses the workspace default unless a resolved model was selected for this node', () => {
+  const model = {
+    provider: 'vendor/chat/chat',
+    name: 'workspace-pro',
+    mode: 'chat',
+    completion_params: { temperature: 0.3 },
+  }
+  const graph = stageFragment(
+    { nodes: [], edges: [] },
+    response(
+      { kind: 'llm', id: 'default', prompt: 'Summarize' },
+      { kind: 'llm', id: 'specific', config: { model }, prompt: 'Translate' },
+      { kind: 'node', node_type: 'llm', id: 'native', config: { model } },
+    ),
+    editor,
+  )
+  expect(graph.nodes[0]?.data).toMatchObject({ model: { provider: 'workspace', name: 'chat' } })
+  expect(graph.nodes[1]?.data).toMatchObject({ model })
+  expect(graph.nodes[2]?.data).toMatchObject({ model })
+})
+
 // spec: workflow-touch-and-talk/edit-a-large-canvas-locally
 it('keeps local nodes, distant dependencies and the iteration entry without trimming the actual draft', () => {
   const parent = createNode({

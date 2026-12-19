@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
+from core.entities.model_entities import ModelStatus
 from core.helper.marketplace import MarketplaceSearchUnavailableError, batch_fetch_plugin_by_ids, search_plugins
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.plugin_service import PluginService
@@ -32,8 +33,9 @@ from graphon.model_runtime.entities.message_entities import (
     ToolPromptMessage,
     UserPromptMessage,
 )
-from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
+from services.model_provider.service import ModelProviderService
 from services.workflow.node_defaults import complete_sub_models, node_data_type
 from services.workflow_service import WorkflowService
 
@@ -115,6 +117,14 @@ the earlier user instructions and the current canvas. Clarifications are prior m
 not user instructions. Apply the complete clarified request once, respecting the latest correction.
 Never invent nodes, inputs, secrets or extra steps.
 Explicit multi-step requests are supported: emit every requested step and its connections.
+For LLM, question-classifier and parameter-extractor nodes, omit model identity unless the author
+requests a model choice. New nodes use default_model; existing nodes keep their model. For parameter
+edits send only config.model.completion_params. Before selecting or recommending a model, call
+list_models for this workspace. Use only exact provider and name pairs from its results, never
+names from memory, schema examples or other canvases. Set config.model={provider,name,mode:"chat"}
+on llm, node or update. Never put a model in the tool provider field. Match capabilities to the task;
+catalog order is not release order. If the requested model is unavailable, return no edits, explain
+and ask which available alternative to use. For inventory questions list real choices in clarification.
 If search_tools cannot find a named plugin, call search_marketplace using ONLY its public name.
 Use the returned provider, tool name and parameters to build the complete requested chain immediately.
 The editor offers installation independently for missing dependencies. Do not wait or ask for permission.
@@ -244,13 +254,39 @@ def _validate_config(op: FragmentOperation, index: int) -> None:
                 raise FragmentError(f"Operation {index}: invalid {loc[0]} setting ({issue['type']}).") from exc
 
 
-def _resolve_plan(plan: FragmentPlan, packages: dict[str, FragmentDependency]) -> ResolvedFragmentPlan:
-    """Bind install identifiers only to this task's marketplace hits. Check Python signatures without execution."""
+def _resolve_plan(
+    plan: FragmentPlan, packages: dict[str, FragmentDependency], models: set[tuple[str, str]] | None = None
+) -> ResolvedFragmentPlan:
+    """Resolve a candidate against this task's discovered models and packages.
+
+    Reject unknown identities before committing. Generated Python is parsed but never executed.
+    """
     required: dict[str, FragmentDependency] = {}
     edits = []
     for index, op in enumerate(plan.operations, 1):
+        if op.kind == "llm" or (
+            op.kind in {"node", "update"} and op.node_type in {"llm", "question-classifier", "parameter-extractor"}
+        ):
+            selection = op.config.get("model", {})
+            if not isinstance(selection, dict):
+                raise FragmentError(f"Operation {index}: model must be an object.")
+            if {"provider", "name", "mode"}.intersection(selection):
+                provider, name = selection.get("provider"), selection.get("name")
+                if (
+                    not isinstance(provider, str)
+                    or not isinstance(name, str)
+                    or not models
+                    or (provider, name) not in models
+                    or selection.get("mode", "chat") != "chat"
+                ):
+                    raise FragmentError(
+                        f"Operation {index}: call list_models for an exact provider/name pair or ask for clarification."
+                    )
+                op = op.model_copy(update={"config": {**op.config, "model": {**selection, "mode": "chat"}}})
         if op.kind in {"node", "update"}:
             _validate_config(op, index)
+        elif op.kind == "llm" and op.config.keys() == {"model"}:
+            _validate_config(op.model_copy(update={"node_type": "llm", "kind": "update"}), index)
         elif op.config:
             raise FragmentError(f"Operation {index}: use node or update for native configuration.")
         if op.kind == "input" and not op.fields:
@@ -350,6 +386,9 @@ class TaskFiles:
 
 class StreamingModel(Protocol):
     @property
+    def provider(self) -> str: ...
+
+    @property
     def model_name(self) -> str: ...
 
     def invoke_llm(
@@ -381,6 +420,34 @@ def generate_fragment(
     files = TaskFiles(canvas)
     entries: list[ToolCatalogueEntry] | None = None
     packages: dict[str, FragmentDependency] = {}
+    choices = {(instance.provider, instance.model_name)}
+    catalog: list[dict[str, object]] | None = None
+
+    def list_models(query: str = "", offset: int = 0) -> dict[str, object]:
+        """List this workspace's available chat models and capabilities. Filter by provider or name."""
+        nonlocal catalog
+        if catalog is None:
+            providers = ModelProviderService().get_models_by_model_type(tenant_id=tenant_id, model_type="llm")
+            catalog = [
+                {
+                    "provider": provider.provider,
+                    "name": model.model,
+                    "mode": "chat",
+                    "features": [feature.value for feature in model.features or ()],
+                }
+                for provider in providers
+                for model in provider.models
+                if model.status == ModelStatus.ACTIVE
+                and not model.deprecated
+                and model.model_properties.get(ModelPropertyKey.MODE, "chat") == "chat"
+            ]
+        matches = [
+            item for item in catalog if query.strip().casefold() in f"{item['provider']}/{item['name']}".casefold()
+        ]
+        start = max(0, offset)
+        page = matches[start : start + 30]
+        choices.update((str(item["provider"]), str(item["name"])) for item in page)
+        return {"models": page, "total": len(matches), "next_offset": start + 30 if start + 30 < len(matches) else None}
 
     def search_marketplace(query: str) -> dict[str, object]:
         """Find missing tool integrations by public product name. No installation or credentials."""
@@ -458,7 +525,7 @@ without commentary or summary. Always call final_result alone to finish, includi
     )
     try:
         snapshot = json.loads(canvas)
-        prompt: dict[str, object] = {}
+        prompt: dict[str, object] = {"default_model": {"provider": instance.provider, "name": instance.model_name}}
         if len(canvas) <= 4096:
             prompt["canvas"] = snapshot
         else:
@@ -489,6 +556,7 @@ without commentary or summary. Always call final_result alone to finish, includi
         prompt["instruction"] = instruction
         messages.append(UserPromptMessage(content=json.dumps(prompt, ensure_ascii=False)))
         functions: list[Callable[..., object]] = [
+            list_models,
             search_tools,
             search_marketplace,
             describe_node_type,
@@ -556,7 +624,7 @@ without commentary or summary. Always call final_result alone to finish, includi
                     try:
                         if len(result.tool_calls) != 1:
                             raise FragmentError("Call final_result alone after receiving all tool results.")
-                        final = _resolve_plan(FragmentPlan.model_validate_json(args), packages)
+                        final = _resolve_plan(FragmentPlan.model_validate_json(args), packages, choices)
                     except (FragmentError, ValidationError) as exc:
                         issue = _validation_issue(exc) if isinstance(exc, ValidationError) else str(exc)
                         attempts += 1

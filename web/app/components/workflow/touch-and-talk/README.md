@@ -8,6 +8,8 @@ If the model needs clarification, the panel shows your request and its question.
 
 ## Try it
 
+Ask “Which chat models can I use here?” or “Switch this node to the Pro model in my workspace.” The agent can look up active, non-deprecated chat models by provider or name. New nodes use the workspace default unless you ask for another model. Editing a prompt or temperature alone keeps the current model.
+
 With a Start node named `Start` and a text input named `question`, try:
 
 > Add a Tavily search here. Connect Start to it and use Start.question as its query. Pass the search text to an LLM that summarizes the results with structured fields summary (string) and confidence (number).

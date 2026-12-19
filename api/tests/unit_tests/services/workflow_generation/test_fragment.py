@@ -13,6 +13,7 @@ from graphon.model_runtime.entities.message_entities import (
     PromptMessageTool,
     ToolPromptMessage,
 )
+from services.entities.model_provider_entities import ProviderWithModelsResponse
 from services.workflow_generation import fragment
 
 
@@ -30,6 +31,100 @@ def generate(instance: ScriptedModel, instruction: str, canvas: str) -> fragment
     events = list(fragment.generate_fragment(instance, "tenant", instruction, canvas, is_chatflow=False))
     assert [done for _, done in events] == [False] * (len(events) - 1) + [True]
     return events[-1][0]
+
+
+# spec: workflow-touch-and-talk/choose-a-workspace-model
+def test_model_selection_uses_only_discovered_workspace_chat_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = "vendor/chat/chat"
+    selection = {"provider": provider, "name": "workspace-pro", "mode": "chat"}
+
+    def catalogue(*, tenant_id: str, model_type: str) -> list[ProviderWithModelsResponse]:
+        assert tenant_id == "tenant"
+        assert model_type == "llm"
+        return [
+            ProviderWithModelsResponse.model_validate(
+                {
+                    "tenant_id": tenant_id,
+                    "provider": provider,
+                    "label": {"en_US": "Chat"},
+                    "status": "active",
+                    "models": [
+                        {
+                            "model": name,
+                            "model_type": model_type,
+                            "label": {"en_US": name},
+                            "features": ["vision"],
+                            "fetch_from": "predefined-model",
+                            "status": status,
+                            "model_properties": {"mode": mode},
+                            "deprecated": deprecated,
+                        }
+                        for name, status, mode, deprecated in [
+                            ("workspace-pro", "active", "chat", False),
+                            ("old", "active", "chat", True),
+                            ("disabled", "disabled", "chat", False),
+                            ("legacy", "active", "completion", False),
+                        ]
+                    ],
+                }
+            )
+        ]
+
+    monkeypatch.setattr(fragment.ModelProviderService, "get_models_by_model_type", staticmethod(catalogue))
+    calls = iter(
+        [
+            ("list_models", {"query": ""}),
+            ("final_result", {"operations": [{"kind": "llm", "id": "a", "config": {"model": selection}}]}),
+        ]
+    )
+
+    def invoke(
+        messages: list[PromptMessage], _parameters: object, tools: list[PromptMessageTool], _stop: object, stream: bool
+    ) -> Iterator[LLMResultChunk]:
+        assert stream
+        name, args = next(calls)
+        assert name in {tool.name for tool in tools}
+        content = messages[-1].content
+        assert isinstance(content, str)
+        if name == "list_models":
+            assert json.loads(content)["default_model"] == {"provider": "plugin", "name": "demo"}
+        else:
+            assert json.loads(content)["models"] == [{**selection, "features": ["vision"]}]
+        call = AssistantPromptMessage.ToolCall(
+            id=name,
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=json.dumps(args)),
+        )
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(
+                index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
+            ),
+        )
+
+    plan = generate(ScriptedModel(invoke), "use the workspace pro model", "{}")
+    assert plan.operations[0].config["model"] == selection
+    with pytest.raises(fragment.FragmentError, match="list_models"):
+        fragment._resolve_plan(plan, {}, {("other-provider", "workspace-pro")})
+
+
+@pytest.mark.parametrize("node_type", ["llm", "question-classifier", "parameter-extractor"])
+# spec: workflow-touch-and-talk/choose-a-workspace-model
+def test_reject_unavailable_model_on_native_edits(node_type: str) -> None:
+    plan = fragment.FragmentPlan.model_validate(
+        {
+            "operations": [
+                {
+                    "kind": "update",
+                    "node_type": node_type,
+                    "id": "a",
+                    "config": {"model": {"provider": "vendor", "name": "retired"}},
+                }
+            ]
+        }
+    )
+    with pytest.raises(fragment.FragmentError, match="list_models"):
+        fragment._resolve_plan(plan, {}, {("vendor", "current")})
 
 
 # spec: workflow-touch-and-talk/append-a-clarification-without-rewriting-the-prefix

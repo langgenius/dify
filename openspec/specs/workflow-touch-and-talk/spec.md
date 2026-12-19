@@ -63,6 +63,13 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **THEN** visible candidates are presented nearest first by Euclidean distance to the node bounds, including children at their canvas positions
 - **AND** an explicit target takes precedence over proximity, which alone never requests deletion or exposes additional node settings
 
+#### Scenario: Choose a workspace model
+
+- **WHEN** an author asks which chat models are available or requests a particular model for an LLM, classifier or parameter extractor
+- **THEN** the agent consults active, non-deprecated workspace models and uses the exact provider and model name, without disclosing credentials
+- **AND** an unavailable choice requires clarification instead of silently substituting an unrelated model
+- **AND** without a model selection, new nodes use the workspace default and existing nodes retain their model when other settings change
+
 #### Scenario: Edit existing nodes
 
 - **WHEN** the author requests a move or connection between identified top-level nodes
@@ -127,7 +134,7 @@ The model input SHALL preserve a stable prefix across clarification turns to all
 The prompt is structured in this order:
 
 1. The same ordered tool declarations and schemas, and a system message with the editing rules, Workflow or Chatflow mode and tool instructions. No turn count, timestamps, task identifiers or user text enter this prefix.
-2. One user message with deterministic JSON: current canvas context followed by the original instruction. Small snapshots are inline; larger ones use the focused ID when present and the five nearest summaries, with the current snapshot available on demand.
+2. One user message with deterministic JSON: workspace default chat model, current canvas context and original instruction. Small snapshots are inline; larger ones use the focused ID when present and the five nearest summaries. The current snapshot and model catalog are available on demand.
 3. Alternating assistant clarification and user reply messages, oldest first, ending with the latest reply. Each message has one JSON field, `clarification` or `instruction`. The latest reply takes precedence over earlier instructions.
 
 Only the original exchange and five most recent additional exchanges are retained for follow-up requests. A changed canvas refreshes its context; changing mode, tools or retained history can shorten the reusable prefix. Tool calls and results are appended within a generation only. No prior scratch files, generated operations, provider state or audio are replayed across generations.

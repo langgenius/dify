@@ -296,12 +296,14 @@ function llmData(op: FragmentOperation, response: FragmentResult, values: Map<st
   const text = [op.prompt, ...Array.from(values, ([name, value]) => `${name}: ${value}`)]
     .filter(Boolean)
     .join('\n')
+  const selection = op.config?.model
+  check(selection === undefined || isPlainObject(selection))
   return {
     model: {
-      provider: response.provider,
-      name: response.model,
+      provider: selection?.provider ?? response.provider,
+      name: selection?.name ?? response.model,
       mode: 'chat',
-      completion_params: {},
+      completion_params: selection?.completion_params ?? {},
     },
     prompt_template: [{ role: PromptRole.user, text }],
     structured_output_enabled: fields.length > 0,
