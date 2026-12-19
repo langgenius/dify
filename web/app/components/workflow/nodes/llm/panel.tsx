@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
+import { isEqual } from 'es-toolkit/predicate'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -62,7 +63,6 @@ const getRemovedParametersForWarning = async (
   const previousRules = await fetchModelParameterRulesForModel(
     previousModel.provider,
     previousModel.name,
-    { silent: true },
   ).catch(() => [])
   // An empty response can also mean the previous model's rules are unavailable.
   if (!previousRules.length) return removed
@@ -163,10 +163,13 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
         modelSelectionRequestGenerationRef.current === requestGeneration &&
         modelSelectionKeyRef.current === baselineSelectionKey &&
         (!environmentSelector ||
-          getLLMEnvironmentModel(
-            environmentSelector,
-            workflowStore.getState().environmentVariables,
-          ) === targetEnvironmentModel)
+          isEqual(
+            getLLMEnvironmentModel(
+              environmentSelector,
+              workflowStore.getState().environmentVariables,
+            ),
+            targetEnvironmentModel,
+          ))
       try {
         const { params, removedDetails } = await fetchAndMergeValidCompletionParams(
           nextModel.provider,
@@ -277,7 +280,9 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
               provider={model?.provider}
               completionParams={model?.completion_params}
               modelId={model?.name}
-              setModel={handleModelChange}
+              setModel={(nextModel) => {
+                void handleModelChange(nextModel)
+              }}
               onCompletionParamsChange={handleCompletionParamsChange}
               hideDebugWithMultipleModel
               debugWithMultipleModel={false}
