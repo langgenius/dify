@@ -21,11 +21,13 @@ import {
   ComboboxTrigger,
 } from '@langgenius/dify-ui/combobox'
 import {
+  createDialogHandle,
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
+  DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -35,7 +37,13 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/me
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
-import { skipToken, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import {
+  skipToken,
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -147,22 +155,14 @@ function ImBindingEditor({
   contact,
   provider,
   binding,
-  saving,
-  unbinding,
-  error,
-  onSave,
-  onRestore,
-  onUnbind,
+  removing,
+  onClose,
 }: {
   contact: ContactView
   provider: string
   binding?: ImBinding
-  saving: boolean
-  unbinding: boolean
-  error: unknown
-  onSave: (identityId: string) => void
-  onRestore: () => void
-  onUnbind?: () => void
+  removing: boolean
+  onClose: () => void
 }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
@@ -171,6 +171,31 @@ function ImBindingEditor({
     return key ? t(($) => $[key]) : describeRequestError(error, fallback)
   }
   const { imCentrallyManaged: centrallyManaged } = useContactsFeatureContext()
+  const contactApi = consoleQuery.workspaces.current.humanInput.v2.contacts.byContactId
+  const defaultSave = useMutation(
+    contactApi.imBindings.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const overrideSave = useMutation(
+    contactApi.imOverride.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const save = centrallyManaged ? overrideSave : defaultSave
+  const remove = useMutation(
+    contactApi.imOverride.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const unbind = useMutation(
+    contactApi.imBindings.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const saving = save.isPending || remove.isPending || unbind.isPending || removing
+  const unbinding = unbind.isPending
+  const error = save.error || remove.error || unbind.error
   const providerLabel = getContactChannelLabel(provider)
   const boundIdentity = getBoundIMIdentity(contact, binding)
   const organizationIdentity = binding?.scope === 'organization' ? boundIdentity : undefined
@@ -208,13 +233,46 @@ function ImBindingEditor({
     : mode === 'workspace'
       ? identity !== null && (binding?.scope !== 'workspace' || identity.id !== boundIdentity?.id)
       : binding?.scope === 'workspace'
+  const canUnbind = centrallyManaged === false && Boolean(binding)
+
+  function handleSave(identityId: string) {
+    if (centrallyManaged === undefined) return
+    unbind.reset()
+    save.mutate(
+      {
+        params: { contact_id: contact.id },
+        body: { identity_id: identityId },
+      },
+      {
+        onSuccess: () => {
+          if (!centrallyManaged && binding?.scope === 'workspace') {
+            remove.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+          } else onClose()
+        },
+      },
+    )
+  }
+
+  function handleRestore() {
+    if (centrallyManaged && binding?.scope === 'workspace') {
+      remove.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+    }
+  }
+
+  function handleUnbind() {
+    if (saving) return
+    save.reset()
+    remove.reset()
+    unbind.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+  }
+
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
         if (!canSave || saving) return
-        if ((!centrallyManaged || mode === 'workspace') && identity) onSave(identity.id)
-        else if (mode === 'organization') onRestore()
+        if ((!centrallyManaged || mode === 'workspace') && identity) handleSave(identity.id)
+        else if (mode === 'organization') handleRestore()
       }}
       className="relative flex flex-col"
     >
@@ -432,14 +490,14 @@ function ImBindingEditor({
         )}
       </div>
       <div className="flex h-19 items-center justify-end gap-2 px-6 pt-4 pb-6">
-        {onUnbind && (
+        {canUnbind && (
           <Button
             className="me-auto"
             variant="ghost"
             tone="destructive"
             loading={unbinding}
             disabled={saving && !unbinding}
-            onClick={onUnbind}
+            onClick={handleUnbind}
           >
             {t(($) => $['imBinding.remove'])}
           </Button>
@@ -473,30 +531,15 @@ function ContactIMChannels({
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
-  const [editingProvider, setEditingProvider] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
+  const [editorDialog] = useState(() => createDialogHandle<string>())
   const api = consoleQuery.workspaces.current.humanInput.v2
-  const defaultSave = useMutation(
-    api.contacts.byContactId.imBindings.put.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const overrideSave = useMutation(
-    api.contacts.byContactId.imOverride.put.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const save = context.imCentrallyManaged ? overrideSave : defaultSave
-  const remove = useMutation(
-    api.contacts.byContactId.imOverride.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const unbind = useMutation(
-    api.contacts.byContactId.imBindings.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+  const contactApi = api.contacts.byContactId
+  const mutatingBinding =
+    useIsMutating({ mutationKey: contactApi.imBindings.put.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imOverride.put.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imOverride.delete.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imBindings.delete.key({ type: 'mutation' }) }) >
+    0
   const canBind =
     canManage && context.imCentrallyManaged !== undefined && contact.type !== 'external'
   const configured = useQuery(
@@ -507,7 +550,7 @@ function ContactIMChannels({
       meta: { errorToast: false },
     }),
   )
-  const busy = save.isPending || remove.isPending || unbind.isPending || removing
+  const busy = mutatingBinding || removing
   const bindings = contact.type === 'external' ? [] : (contact.im_bindings ?? [])
   const providers = [
     ...new Set([
@@ -516,14 +559,6 @@ function ContactIMChannels({
       ...(canBind ? (configured.data ?? []).map((channel) => channel.provider) : []),
     ]),
   ]
-  const editingBinding = bindings.find((binding) => binding.provider === editingProvider)
-  function openEditor(provider: string) {
-    save.reset()
-    remove.reset()
-    unbind.reset()
-    setEditingProvider(provider)
-    setOpen(true)
-  }
   return (
     <div className="p-4">
       <div className="mb-1 flex min-h-6 items-center gap-0.5">
@@ -586,27 +621,33 @@ function ContactIMChannels({
                 {provider !== 'email' &&
                   canBind &&
                   (unbound ? (
-                    <Button
-                      variant="ghost-accent"
-                      size="sm"
-                      aria-describedby={`contact-channel-${contact.id}-${provider}`}
-                      disabled={busy}
-                      onClick={() => openEditor(provider)}
+                    <DialogTrigger
+                      handle={editorDialog}
+                      payload={provider}
+                      render={
+                        <Button
+                          variant="ghost-accent"
+                          size="sm"
+                          aria-describedby={`contact-channel-${contact.id}-${provider}`}
+                          disabled={busy}
+                        />
+                      }
                     >
                       {t(($) => $['imBinding.bind'])}
-                    </Button>
+                    </DialogTrigger>
                   ) : (
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <IconButton
-                            aria-label={changeLabel}
-                            size="md"
-                            disabled={busy}
-                            onClick={() => openEditor(provider)}
-                          >
-                            <span aria-hidden className="i-ri-equalizer-2-line size-4" />
-                          </IconButton>
+                          <DialogTrigger
+                            handle={editorDialog}
+                            payload={provider}
+                            render={
+                              <IconButton aria-label={changeLabel} size="md" disabled={busy}>
+                                <span aria-hidden className="i-ri-equalizer-2-line size-4" />
+                              </IconButton>
+                            }
+                          />
                         }
                       />
                       <TooltipContent>{changeLabel}</TooltipContent>
@@ -641,71 +682,31 @@ function ContactIMChannels({
           {t(($) => $['imBinding.enterpriseReadOnly'])}
         </p>
       )}
-      <Dialog
-        open={open && canBind}
-        onOpenChange={(nextOpen) => {
-          if (!busy) setOpen(nextOpen)
-        }}
-      >
-        <DialogContent className="w-140">
-          {editingProvider && (
-            <ImBindingEditor
-              key={`${editingProvider}:${context.imCentrallyManaged}`}
-              contact={contact}
-              provider={editingProvider}
-              binding={editingBinding}
-              saving={busy}
-              unbinding={unbind.isPending}
-              error={save.error || remove.error || unbind.error}
-              onUnbind={
-                context.imCentrallyManaged === false && editingBinding
-                  ? () => {
-                      if (!canBind || busy) return
-                      save.reset()
-                      remove.reset()
-                      unbind.mutate(
-                        { params: { contact_id: contact.id } },
-                        { onSuccess: () => setOpen(false) },
-                      )
-                    }
-                  : undefined
-              }
-              onSave={(identityId) => {
-                if (!canBind || context.imCentrallyManaged === undefined) return
-                unbind.reset()
-                save.mutate(
-                  {
-                    params: { contact_id: contact.id },
-                    body: { identity_id: identityId },
-                  },
-                  {
-                    onSuccess: () => {
-                      if (!context.imCentrallyManaged && editingBinding?.scope === 'workspace') {
-                        remove.mutate(
-                          { params: { contact_id: contact.id } },
-                          { onSuccess: () => setOpen(false) },
-                        )
-                      } else setOpen(false)
-                    },
-                  },
-                )
-              }}
-              onRestore={() => {
-                if (
-                  canBind &&
-                  context.imCentrallyManaged &&
-                  editingBinding?.scope === 'workspace'
-                ) {
-                  remove.mutate(
-                    { params: { contact_id: contact.id } },
-                    { onSuccess: () => setOpen(false) },
-                  )
-                }
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {canBind && (
+        <Dialog
+          handle={editorDialog}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen && details.reason !== 'imperative-action' && busy) {
+              details.cancel()
+            }
+          }}
+        >
+          {({ payload: provider }) =>
+            provider && (
+              <DialogContent className="w-140">
+                <ImBindingEditor
+                  key={String(context.imCentrallyManaged)}
+                  contact={contact}
+                  provider={provider}
+                  binding={bindings.find((binding) => binding.provider === provider)}
+                  removing={removing}
+                  onClose={() => editorDialog.close()}
+                />
+              </DialogContent>
+            )
+          }
+        </Dialog>
+      )}
     </div>
   )
 }

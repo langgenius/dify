@@ -1,3 +1,4 @@
+import type { ComboboxChangeEventDetails, ComboboxProps } from '@langgenius/dify-ui/combobox'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Combobox,
@@ -30,11 +31,13 @@ const timezoneItems = createComboboxItems(timezones, {
   getLabel: (item) => item.name,
 })
 
-type TimezoneComboboxProps = {
+type TimezoneComboboxProps = Pick<
+  ComboboxProps<TimezoneValue, false, TimezoneOption>,
+  'readOnly'
+> & {
   label: string
   value: string | null | undefined
-  onValueChange: (value: string) => void
-  readOnly?: boolean
+  onValueChange: (value: TimezoneValue, eventDetails: ComboboxChangeEventDetails) => void
 }
 
 export function TimezoneCombobox({ label, value, onValueChange, readOnly }: TimezoneComboboxProps) {
@@ -52,8 +55,8 @@ export function TimezoneCombobox({ label, value, onValueChange, readOnly }: Time
           const search = query.trim()
           return contains(item.name, search) || contains(item.value, search)
         }}
-        onValueChange={(nextValue) => {
-          if (nextValue !== null && nextValue !== value) onValueChange(nextValue)
+        onValueChange={(nextValue, eventDetails) => {
+          if (nextValue !== null && nextValue !== value) onValueChange(nextValue, eventDetails)
         }}
       >
         <ComboboxLabel>

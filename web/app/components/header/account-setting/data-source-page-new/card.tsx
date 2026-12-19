@@ -73,7 +73,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
     setEditValues,
     openConfirm,
     closeConfirm,
-    pendingOperationCredentialId,
+    pendingOperationCredentialId: pendingOperationCredentialIdRef,
   } = usePluginAuthAction(pluginPayload, handleAuthUpdate)
   const changeCredentialIdRef = useRef<string | undefined>(undefined)
   const { mutateAsync: getPluginOAuthUrl } = useMutation(
@@ -195,7 +195,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
           pluginPayload={pluginPayload}
           onClose={() => {
             setEditValues(null)
-            pendingOperationCredentialId.current = null
+            pendingOperationCredentialIdRef.current = null
           }}
           onUpdate={handleAuthUpdate}
           formSchemas={credentialFormSchemas}
