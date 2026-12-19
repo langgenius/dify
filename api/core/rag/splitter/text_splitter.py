@@ -288,7 +288,7 @@ class RecursiveCharacterTextSplitter(TextSplitter):
         self._separators = separators or ["\n\n", "\n", " ", ""]
 
     def _split_text(self, text: str, separators: list[str]) -> list[str]:
-        final_chunks = []
+        """Split text with a nonempty separator list, propagating pattern and length errors."""
         separator = separators[-1]
         new_separators = []
 
@@ -302,30 +302,35 @@ class RecursiveCharacterTextSplitter(TextSplitter):
                 break
 
         splits = _split_text_with_regex(text, separator, self._keep_separator)
-        _good_splits = []
-        _good_splits_lengths = []  # cache the lengths of the splits
-        _separator = "" if self._keep_separator else separator
-        s_lens = self._length_function(splits)
-        for s, s_len in zip(splits, s_lens, strict=False):
-            if s_len < self._chunk_size:
-                _good_splits.append(s)
-                _good_splits_lengths.append(s_len)
+        return self._merge_or_recurse(splits, separator, new_separators)
+
+    def _merge_or_recurse(self, splits: list[str], separator: str, remaining_separators: list[str]) -> list[str]:
+        """Merge prepared splits in order, recursing at the chunk limit when separators remain.
+
+        The length function measures the batch once at this level. Length and recursive
+        splitting errors propagate without modifying the caller's lists.
+        """
+        final_chunks: list[str] = []
+        pending: list[str] = []
+        pending_lengths: list[int] = []
+        joiner = "" if self._keep_separator else separator
+        lengths = self._length_function(splits)
+        for split, length in zip(splits, lengths, strict=False):
+            if length < self._chunk_size:
+                pending.append(split)
+                pending_lengths.append(length)
             else:
-                if _good_splits:
-                    merged_text = self._merge_splits(_good_splits, _separator, _good_splits_lengths)
-                    final_chunks.extend(merged_text)
-                    _good_splits = []
-                    _good_splits_lengths = []
-                if not new_separators:
-                    final_chunks.append(s)
+                if pending:
+                    final_chunks.extend(self._merge_splits(pending, joiner, pending_lengths))
+                    pending = []
+                    pending_lengths = []
+                if remaining_separators:
+                    final_chunks.extend(self._split_text(split, remaining_separators))
                 else:
-                    other_info = self._split_text(s, new_separators)
-                    final_chunks.extend(other_info)
+                    final_chunks.append(split)
 
-        if _good_splits:
-            merged_text = self._merge_splits(_good_splits, _separator, _good_splits_lengths)
-            final_chunks.extend(merged_text)
-
+        if pending:
+            final_chunks.extend(self._merge_splits(pending, joiner, pending_lengths))
         return final_chunks
 
     @override
