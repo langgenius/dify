@@ -2,7 +2,6 @@
 import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectIcon,
@@ -109,7 +108,8 @@ const renderInputCell = (
   handleChange: (value: unknown) => void,
 ) => {
   return (
-    <Input
+    <input
+      type="text"
       aria-label={column.title}
       value={(value as string) || ''}
       onChange={(e) => {
@@ -125,14 +125,7 @@ const renderInputCell = (
       }}
       placeholder={column.placeholder}
       disabled={readonly}
-      className={cn(
-        // oxlint-disable-next-line shadcn/no-restyle -- The table cell input is a bare editor that fills its cell.
-        'h-6 min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none',
-        // oxlint-disable-next-line shadcn/no-restyle -- The table cell paints an inset focus outline around its full editable area.
-        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:outline-none',
-        // oxlint-disable-next-line shadcn/no-restyle -- The table cell input is a bare editor that fills its cell.
-        'system-sm-regular text-text-secondary placeholder:text-text-quaternary',
-      )}
+      className="h-6 w-full min-w-0 appearance-none bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled"
     />
   )
 }

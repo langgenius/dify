@@ -1,12 +1,10 @@
 'use client'
 
-import type { InputProps } from '@langgenius/dify-ui/input'
 import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
@@ -164,7 +162,8 @@ function EnvEditorInput({
   shouldFocus,
   value,
   onValueChange,
-}: Pick<InputProps, 'onValueChange'> & {
+}: {
+  onValueChange?: (value: string) => void
   'aria-label': string
   placeholder: string
   shouldFocus?: boolean
@@ -177,15 +176,15 @@ function EnvEditorInput({
   }, [shouldFocus])
 
   return (
-    <Input
+    <input
       ref={inputRef}
+      type="text"
       aria-label={ariaLabel}
       autoComplete="off"
-      // oxlint-disable-next-line shadcn/no-restyle -- The environment variable input is a bare editor that fills its table cell.
-      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
+      className="h-full w-full appearance-none border border-transparent bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-hidden -outline-offset-2 outline-state-accent-solid placeholder:text-components-input-text-placeholder hover:border-components-input-border-hover hover:bg-state-base-hover focus:border-transparent focus:bg-components-input-bg-active focus:outline-2 focus:outline-solid focus-visible:bg-state-base-hover"
       placeholder={placeholder}
       value={value}
-      onValueChange={onValueChange}
+      onChange={(event) => onValueChange?.(event.target.value)}
     />
   )
 }
@@ -206,9 +205,9 @@ function EnvEditorRow({
   editable?: boolean
   isHighlighted?: boolean
   onDelete: () => void
-  onKeyChange?: InputProps['onValueChange']
+  onKeyChange?: (value: string) => void
   onScopeChange: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
-  onValueChange?: InputProps['onValueChange']
+  onValueChange?: (value: string) => void
   showScope?: boolean
 }) {
   const { t } = useTranslation(['agentV2'])
