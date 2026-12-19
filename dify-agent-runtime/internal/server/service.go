@@ -528,11 +528,19 @@ func (s *Service) TailJob(jobID string, outputLimit int) (*JobResult, error) {
 	return s.jobResultFromView(view, row, window), nil
 }
 
-// GetJobStatus materializes the current status from SQLite + live tmux state.
+// GetJobStatus consults live tmux state only for non-terminal jobs.
 func (s *Service) GetJobStatus(jobID string) (*JobStatusView, error) {
+	return s.resolveJobStatus(jobID, false)
+}
+
+// Mutating operations must still surface tmux errors before cleaning up a job.
+func (s *Service) resolveJobStatus(jobID string, probeTerminal bool) (*JobStatusView, error) {
 	row, err := s.db.GetJob(jobID)
 	if err != nil {
 		return nil, err
+	}
+	if !probeTerminal && row.Status.IsTerminal() {
+		return s.materializeStatusView(row, false, nil)
 	}
 	sessionExists, pipeActive, err := s.liveRuntimeState(row)
 	if err != nil {
@@ -576,7 +584,7 @@ func (s *Service) ListJobs(status *JobStatusName, limit int) (*ListJobsResponse,
 
 // SendInput sends input to a running job and waits.
 func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, error) {
-	view, err := s.GetJobStatus(jobID)
+	view, err := s.resolveJobStatus(jobID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -594,7 +602,7 @@ func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, err
 	if err := s.tmux.SendInput(jobID, req.Text); err != nil {
 		// Check if job became terminal in the meantime
 		if se, ok := err.(*ServerError); ok && se.Code == "tmux_target_missing" {
-			view, _ = s.GetJobStatus(jobID)
+			view, _ = s.resolveJobStatus(jobID, true)
 			if view != nil && view.Done {
 				return nil, NewServerError(409, "job_not_running", fmt.Sprintf("Job %s is already terminal", jobID))
 			}
@@ -612,7 +620,7 @@ func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, err
 
 // TerminateJob terminates a running job.
 func (s *Service) TerminateJob(jobID string, graceSeconds float64) (*JobStatusView, error) {
-	view, err := s.GetJobStatus(jobID)
+	view, err := s.resolveJobStatus(jobID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -633,12 +641,12 @@ func (s *Service) TerminateJob(jobID string, graceSeconds float64) (*JobStatusVi
 	}
 	s.tmux.CleanupSession(jobID)
 
-	return s.GetJobStatus(jobID)
+	return s.resolveJobStatus(jobID, true)
 }
 
 // DeleteJob deletes a job and its artifacts.
 func (s *Service) DeleteJob(jobID string, force bool, graceSeconds float64) (*DeleteJobResponse, error) {
-	view, err := s.GetJobStatus(jobID)
+	view, err := s.resolveJobStatus(jobID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -664,7 +672,7 @@ func (s *Service) Reconcile() error {
 		return err
 	}
 	for _, row := range rows {
-		view, err := s.GetJobStatus(row.JobID)
+		view, err := s.resolveJobStatus(row.JobID, true)
 		if err != nil {
 			if isNotFound(err) {
 				continue
@@ -686,7 +694,7 @@ func (s *Service) GCOnce() error {
 		return err
 	}
 	for _, row := range rows {
-		view, err := s.GetJobStatus(row.JobID)
+		view, err := s.resolveJobStatus(row.JobID, true)
 		if err != nil {
 			if isNotFound(err) {
 				continue
@@ -715,7 +723,7 @@ func (s *Service) GCOnce() error {
 func (s *Service) CheckRunningJobsPipeHealth() {
 	rows, _ := s.db.ListJobs([]JobStatusName{StatusRunning})
 	for _, row := range rows {
-		_, _ = s.GetJobStatus(row.JobID)
+		_, _ = s.resolveJobStatus(row.JobID, true)
 	}
 }
 
