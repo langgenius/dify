@@ -815,14 +815,22 @@ class MCPToolManageService:
     def _process_credentials(
         self, authentication: MCPAuthentication, mcp_provider: MCPToolProvider, tenant_id: str
     ) -> str:
-        """Process credentials update, handling masked values."""
-        # Merge with existing credentials
-        final_client_id, final_client_secret = self._merge_credentials_with_masked(
-            authentication.client_id, authentication.client_secret, mcp_provider
-        )
+        """Process credentials update, handling masked values.
 
-        # Build and encrypt
-        return self._build_and_encrypt_credentials(final_client_id, final_client_secret, tenant_id)
+        Postcondition: the returned encrypted_credentials payload preserves the
+        stored OAuth client identity and any active OAuth tokens whenever the
+        incoming values are the masked echoes of the stored credentials, and
+        describes the new values otherwise.
+        """
+        client_information = self._merge_credentials_with_masked(
+            authentication.client_id, authentication.client_secret, mcp_provider, tenant_id
+        )
+        if client_information is None:
+            # Unchanged masked echo: keep the stored payload exactly as persisted
+            # instead of re-serializing client_information, which would drop the
+            # top-level OAuth tokens (access_token, refresh_token, ...).
+            return mcp_provider.encrypted_credentials or EMPTY_CREDENTIALS_JSON
+        return json.dumps({"client_information": client_information})
 
     def _merge_headers_with_masked(
         self, incoming_headers: dict[str, str], mcp_provider: MCPToolProvider
@@ -851,40 +859,85 @@ class MCPToolManageService:
         client_id: str,
         client_secret: str | None,
         mcp_provider: MCPToolProvider,
-    ) -> tuple[
-        str,
-        str | None,
-    ]:
+        tenant_id: str,
+    ) -> dict[str, Any] | None:
         """Merge incoming credentials with existing ones, preserving unchanged masked values.
 
+        The console echoes the masked client_id/client_secret back whenever the user
+        edits any provider parameter without retyping the OAuth credentials, so
+        values equal to the stored masks are restored from the decrypted nested
+        client_information instead of being persisted verbatim. Persisting the
+        masked echo would break every later OAuth authorization with
+        "Client not found" (issue #45210).
+
         Args:
-            client_id: Client ID from frontend (may be masked)
-            client_secret: Client secret from frontend (may be masked)
+            client_id: Client ID from the request (may be a masked echo)
+            client_secret: Client secret from the request (may be a masked echo or None)
             mcp_provider: The MCP provider instance
+            tenant_id: Tenant ID used to encrypt a newly entered client secret
 
         Returns:
-            Tuple of (final_client_id, final_client_secret)
+            The nested client_information mapping to persist: None when both
+            incoming values are unchanged echoes, telling the caller to keep the
+            stored encrypted_credentials verbatim (which also preserves active
+            OAuth tokens), or a fresh manually-registered record for the new
+            values otherwise.
         """
         mcp_provider_entity = mcp_provider.to_entity()
-        existing_decrypted = mcp_provider_entity.decrypt_credentials()
+        stored_client_information = mcp_provider_entity.decrypt_credentials().get("client_information")
+
+        # A nested record without a client_id cannot be restored from masks; rebuild it.
+        if not isinstance(stored_client_information, dict) or not stored_client_information.get("client_id"):
+            return self._build_client_information(client_id, client_secret, tenant_id)
+
+        existing_client_information = mcp_provider_entity.retrieve_client_information()
+        if existing_client_information is None:
+            return self._build_client_information(client_id, client_secret, tenant_id)
+
         existing_masked = mcp_provider_entity.masked_credentials()
 
         # Check if client_id is masked and unchanged
-        final_client_id = client_id
-        if existing_masked.get("client_id") and client_id == existing_masked["client_id"]:
-            # Use existing decrypted value
-            final_client_id = existing_decrypted.get("client_id", client_id)
+        client_id_unchanged = bool(existing_masked.get("client_id")) and client_id == existing_masked["client_id"]
+        if client_id_unchanged:
+            client_id = existing_client_information.client_id
 
-        # Check if client_secret is masked and unchanged
-        final_client_secret = client_secret
-        if existing_masked.get("client_secret") and client_secret == existing_masked["client_secret"]:
-            # Use existing decrypted value
-            final_client_secret = existing_decrypted.get("client_secret", client_secret)
+        # Check if client_secret is masked and unchanged. With no stored secret,
+        # the request counts as unchanged only when it sends no secret at all.
+        stored_masked_secret = existing_masked.get("client_secret")
+        client_secret_unchanged = (
+            client_secret == stored_masked_secret if stored_masked_secret else client_secret is None
+        )
+        if client_secret_unchanged:
+            client_secret = existing_client_information.client_secret
 
-        return final_client_id, final_client_secret
+        if client_id_unchanged and client_secret_unchanged:
+            # Nothing changed: signal the caller to keep the stored payload
+            # exactly as persisted so registration metadata (grant_types,
+            # redirect_uris, is_dynamic_registration) and active OAuth tokens
+            # are neither rewritten nor dropped.
+            return None
+
+        return self._build_client_information(client_id, client_secret, tenant_id)
 
     def _build_and_encrypt_credentials(self, client_id: str, client_secret: str | None, tenant_id: str) -> str:
         """Build credentials and encrypt sensitive fields."""
+        return json.dumps({"client_information": self._build_client_information(client_id, client_secret, tenant_id)})
+
+    def _build_client_information(self, client_id: str, client_secret: str | None, tenant_id: str) -> dict[str, Any]:
+        """Build a nested client_information record for manually entered credentials.
+
+        A fresh record always describes a manually registered client: its values
+        were typed by the user, so registration metadata from a previous dynamic
+        registration no longer describes this client.
+
+        Args:
+            client_id: Client ID to store in plaintext
+            client_secret: Client secret to encrypt, or None for no secret
+            tenant_id: Tenant ID used to encrypt the client secret
+
+        Returns:
+            The nested client_information mapping with the secret encrypted.
+        """
         # Create a flat structure with all credential data
         credentials_data = {
             "client_id": client_id,
@@ -895,5 +948,4 @@ class MCPToolManageService:
         if client_secret is not None:
             credentials_data["encrypted_client_secret"] = client_secret
             secret_fields = ["encrypted_client_secret"]
-        client_info = self._encrypt_dict_fields(credentials_data, secret_fields, tenant_id)
-        return json.dumps({"client_information": client_info})
+        return dict(self._encrypt_dict_fields(credentials_data, secret_fields, tenant_id))
