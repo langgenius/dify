@@ -81,9 +81,9 @@ class TestWorkflowResponseConverterCases:
                 storage_key="storage_key_123",
             )
 
-        def create_file_dict(self, file_id: str = "test_file_dict") -> dict[str, object]:
+        def create_file_dict(self, file_id: str = "test_file_dict") -> dict[str, int | str | None]:
             """Serialize a real File for the legacy mapping branch."""
-            return self.create_test_file(file_id).to_dict()
+            return dict(self.create_test_file(file_id).to_dict())
 
         def test_fetch_files_from_variable_value_with_none(self) -> None:
             """None is accepted and normalized to an empty file list."""
