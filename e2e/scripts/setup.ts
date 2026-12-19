@@ -20,6 +20,7 @@ import {
   middlewareEnvExampleFile,
   middlewareEnvFile,
   readSimpleDotenv,
+  retryAsync,
   rootDir,
   runCommand,
   runCommandOrThrow,
@@ -77,6 +78,17 @@ const composeArgs = [
   '--profile',
   'weaviate',
 ]
+
+const middlewareServices = [
+  'db_postgres',
+  'redis',
+  'weaviate',
+  'sandbox',
+  'ssrf_proxy',
+  'plugin_daemon',
+]
+const middlewareImagePullAttempts = 3
+const middlewareImagePullRetryDelayMs = 10_000
 
 const getApiEnvironment = async (): Promise<Record<string, string>> => {
   const envFromExample = await readSimpleDotenv(apiEnvExampleFile)
@@ -550,20 +562,27 @@ export const startMiddleware = async () => {
   await ensureFileExists(middlewareEnvFile, middlewareEnvExampleFile)
   await ensureLineInFile(middlewareEnvFile, 'COMPOSE_PROFILES=postgresql,weaviate')
 
+  console.log('Pulling middleware images...')
+  // Registry handshakes can time out transiently in CI; retry the pull before `up` so one
+  // network blip does not abort the whole E2E shard. `missing` keeps cached local images offline-safe.
+  await retryAsync(
+    () =>
+      runCommandOrThrow({
+        command: 'docker',
+        args: [...composeArgs, 'pull', '--policy', 'missing', ...middlewareServices],
+        cwd: dockerDir,
+      }),
+    {
+      attempts: middlewareImagePullAttempts,
+      delayMs: middlewareImagePullRetryDelayMs,
+      description: 'Middleware image pull',
+    },
+  )
+
   console.log('Starting middleware services...')
   await runCommandOrThrow({
     command: 'docker',
-    args: [
-      ...composeArgs,
-      'up',
-      '-d',
-      'db_postgres',
-      'redis',
-      'weaviate',
-      'sandbox',
-      'ssrf_proxy',
-      'plugin_daemon',
-    ],
+    args: [...composeArgs, 'up', '-d', ...middlewareServices],
     cwd: dockerDir,
   })
 
