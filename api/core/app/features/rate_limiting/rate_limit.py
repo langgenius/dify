@@ -7,6 +7,7 @@ from typing import Any
 
 from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 from extensions.ext_redis import redis_client
+from libs.stream import close_stream
 
 logger = logging.getLogger(__name__)
 
@@ -153,18 +154,29 @@ class RateLimitGenerator:
     def __iter__(self):
         return self
 
-    def __next__(self):
+    def __next__(self) -> str:
+        """Read the next chunk of an open stream, closing on exhaustion or failure."""
         if self.closed:
             raise StopIteration
         try:
             return next(self.generator)
-        except Exception:
+        except BaseException:
             self.close()
             raise
 
-    def close(self):
-        if not self.closed:
-            self.closed = True
-            self.rate_limit.exit(self.request_id)
-            if self.generator is not None and hasattr(self.generator, "close"):
-                self.generator.close()
+    def close(self) -> None:
+        """Release the slot and close the source at most once, logging errors to preserve the stream outcome."""
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            try:
+                self.rate_limit.exit(self.request_id)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to release rate limit slot for request %s (%s)",
+                    self.request_id,
+                    type(exc).__name__,
+                )
+        finally:
+            close_stream(self.generator)

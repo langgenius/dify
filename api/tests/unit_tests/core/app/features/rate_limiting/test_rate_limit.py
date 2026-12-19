@@ -1,11 +1,15 @@
 import threading
 import time
+from collections.abc import Generator
+from dataclasses import dataclass, field
 from datetime import timedelta
+from types import TracebackType
+from typing import override
 from unittest.mock import patch
 
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimit
+from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 
 
@@ -410,8 +414,96 @@ class TestRateLimitEnterExit:
             rate_limit.enter_with_wait(**kwargs)
 
 
+@dataclass
+class _FakeStream(Generator[str]):
+    iteration_error: BaseException = field(default_factory=StopIteration)
+    close_error: BaseException | None = None
+    calls: list[str] = field(default_factory=list)
+
+    @override
+    def send(self, value: None) -> str:
+        raise self.iteration_error
+
+    @override
+    def throw(
+        self,
+        typ: type[BaseException] | BaseException,
+        val: object = None,
+        tb: TracebackType | None = None,
+    ) -> str:
+        if isinstance(typ, BaseException):
+            raise typ
+        raise typ(val)
+
+    @override
+    def close(self) -> None:
+        self.calls.append("close")
+        if self.close_error is not None:
+            raise self.close_error
+
+
+def _wrap_stream(
+    monkeypatch: pytest.MonkeyPatch, source: _FakeStream, exit_error: BaseException | None
+) -> RateLimitGenerator:
+    limit = RateLimit("stream-cleanup", max_active_requests=0)
+
+    def exit_request(request_id: str) -> None:
+        source.calls.append(f"exit:{request_id}")
+        if exit_error is not None:
+            raise exit_error
+
+    monkeypatch.setattr(limit, "exit", exit_request)
+    return RateLimitGenerator(limit, source, "request")
+
+
 class TestRateLimitGenerator:
     """Rate limit generator wrapper tests."""
+
+    @pytest.mark.parametrize("failed_step", ["close", "exit"])
+    def test_cleanup_attempts_both_steps_once(
+        self, monkeypatch: pytest.MonkeyPatch, failed_step: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        source = _FakeStream(close_error=RuntimeError("close failed") if failed_step == "close" else None)
+        exit_error = ConnectionError("exit failed") if failed_step == "exit" else None
+        stream = _wrap_stream(monkeypatch, source, exit_error)
+
+        stream.close()
+        stream.close()
+
+        assert stream.closed
+        assert source.calls == ["exit:request", "close"]
+        if failed_step == "close":
+            assert "close failed" in caplog.text
+        else:
+            assert "ConnectionError" in caplog.text
+            assert "exit failed" not in caplog.text
+
+    @pytest.mark.parametrize("cancelled_step", ["close", "exit"])
+    def test_cancellation_during_cleanup_propagates(self, monkeypatch: pytest.MonkeyPatch, cancelled_step: str) -> None:
+        cancellation = GeneratorExit()
+        source = _FakeStream(close_error=cancellation if cancelled_step == "close" else None)
+        stream = _wrap_stream(monkeypatch, source, cancellation if cancelled_step == "exit" else None)
+
+        with pytest.raises(GeneratorExit) as raised:
+            stream.close()
+
+        assert raised.value is cancellation
+        assert source.calls == ["exit:request", "close"]
+
+    @pytest.mark.parametrize("error_type", [StopIteration, ValueError, GeneratorExit])
+    def test_exit_failure_preserves_iteration_outcome(
+        self, monkeypatch: pytest.MonkeyPatch, error_type: type[BaseException]
+    ) -> None:
+        original = error_type("stream ended")
+        source = _FakeStream(iteration_error=original)
+        stream = _wrap_stream(monkeypatch, source, ConnectionError("exit failed"))
+
+        with pytest.raises(error_type) as raised:
+            next(stream)
+
+        assert raised.value is original
+        assert stream.closed
+        assert source.calls == ["exit:request", "close"]
 
     def test_should_wrap_generator_and_iterate_normally(self, redis_patch, sample_generator):
         """Test normal generator iteration with rate limit wrapper."""
