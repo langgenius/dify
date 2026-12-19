@@ -8,7 +8,7 @@ import AppDetailSidebarLayout from '@/app/(console)/@detailSidebar/app/[appId]/l
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailLayout from '../layout'
 
@@ -271,6 +271,34 @@ describe('AppDetailLayout (RSC hydration)', () => {
     expect(await screen.findByText('App page content')).toBeInTheDocument()
     expect(mocks.getApp).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    ['http://api:5001/v1', 'http://api:5001'],
+    ['https://service.example.test/v1', 'http://api:5001'],
+    ['http://api:5001/v1', 'https://apps.example.test'],
+  ])(
+    'refetches app detail in the browser when %s or %s uses the SSR origin',
+    async (apiUrl, webUrl) => {
+      mocks.resolveServerApiUrl.mockReturnValue('http://api:5001/console/api/apps/app-1')
+      mocks.getApp.mockResolvedValueOnce(
+        createAppDetail({
+          api_base_url: apiUrl,
+          site: createAppSiteFixture({ app_base_url: webUrl }),
+        }),
+      )
+
+      const element = (await AppDetailLayout({
+        params: Promise.resolve({ appId: 'app-1' }),
+        children: <div>App page content</div>,
+      })) as ReactElement
+
+      expect(stateOf(element).queries).toEqual([])
+      isServerSpy.mockReturnValue(false)
+      renderHydrated(element)
+      expect(await screen.findByText('App page content')).toBeInTheDocument()
+      expect(mocks.getApp).toHaveBeenCalledTimes(2)
+    },
+  )
 
   it('renders cleanly and falls back to client fetching when the server console API URL is unavailable', async () => {
     mocks.resolveServerApiUrl.mockReturnValue(null)
