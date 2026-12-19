@@ -57,6 +57,23 @@ def test_scan_extensions(package: Path) -> None:
     assert instance.config == {"key": "value"}
 
 
+def test_local_extension_overrides_imported_parent_and_reexports_still_work(package: Path) -> None:
+    """An imported base implementation must not shadow the configured extension."""
+    (package / "shared.py").write_text(
+        "from runtime_contracts.code_based_extension import Extensible\nclass Shared(Extensible): pass\n"
+    )
+    for name in ("derived", "reexport"):
+        directory = _candidate(package, name)
+        (directory / "schema.json").write_text("{}")
+        body = "from ..shared import Shared\n"
+        if name == "derived":
+            body += "class Derived(Shared): pass\n"
+        (directory / f"{name}.py").write_text(body)
+
+    entries = scan_extensions(Extensible)
+    assert entries["derived"].implementation.__bases__ == (entries["reexport"].implementation,)
+
+
 def test_missing_package(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unavailable base package fails initialization."""
     monkeypatch.setattr(Extensible, "__module__", "unavailable_extension_package.base")

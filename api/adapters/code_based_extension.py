@@ -39,13 +39,15 @@ def _load(package: str, directory: Path, base: type[Extensible]) -> _Registratio
         raise ImportError(f"Failed to load module {module_name}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    implementation = next(
-        (obj for obj in vars(module).values() if isinstance(obj, type) and issubclass(obj, base) and obj is not base),
-        None,
-    )
-    if implementation is None:
+    implementations = [
+        obj for obj in vars(module).values() if isinstance(obj, type) and issubclass(obj, base) and obj is not base
+    ]
+    if not implementations:
         logger.warning("Missing subclass of %s in %s, Skip.", base.__name__, module_name)
         return None
+
+    # Prefer the extension defined here over its imported parent, but allow pure re-exports.
+    implementation = next((cls for cls in implementations if cls.__module__ == module_name), implementations[0])
 
     schema = {}
     if position is None:
