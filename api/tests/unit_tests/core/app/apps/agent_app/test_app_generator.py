@@ -595,7 +595,7 @@ class TestAppGeneratorCases:
             def record_commit(_session: Session) -> None:
                 events.append("commit")
 
-            def publish(event: object, *_args: object) -> None:
+            def publish(event: AppQueueEvent, _pub_from: PublishFrom) -> None:
                 if isinstance(event, QueueAnnotationReplyEvent):
                     events.append("publish")
 
