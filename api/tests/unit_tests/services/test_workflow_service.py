@@ -3196,7 +3196,9 @@ class TestWorkflowServiceCases:
 
             assert service._validate_llm_model_config("tenant-1", "openai", "gpt-4") is None
 
-        def test_validate_llm_model_config_should_reject_inactive_model(self, sqlite_engine: _workflow_service_Engine) -> None:
+        def test_validate_llm_model_config_should_reject_inactive_model(
+            self, sqlite_engine: _workflow_service_Engine
+        ) -> None:
             service = _workflow_service_for_test_model_runtime(
                 sqlite_engine,
                 model_manager=_WorkflowTestModelManager(),
