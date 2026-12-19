@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observability_service_InvokeFrom
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
-from fields.agent_fields import AgentLogListResponse, AgentLogMessageListResponse
+from fields.agent_fields import AgentLogListResponse, AgentLogMessageItemResponse, AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -53,7 +53,6 @@ from repositories.agent import agent_observability_repository as observability_r
 from repositories.agent.agent_observability_repository import (
     AgentLogQueryParams,
     AgentObservabilityQueries,
-    AgentSourceFilter,
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
@@ -182,6 +181,59 @@ def test_log_message_thoughts_are_page_scoped_batched_and_detached(
         event.remove(sqlite_engine, "before_cursor_execute", capture_thought_query)
 
 
+@pytest.mark.parametrize(
+    ("sort_by", "sort_order", "expected"),
+    [
+        ("created_at", "asc", ["c", "d"]),
+        ("created_at", "desc", ["c", "b"]),
+        ("updated_at", "asc", ["e", "a"]),
+        ("updated_at", "desc", ["e", "d"]),
+    ],
+)
+def test_log_message_page_loads_only_selected_messages_and_feedback(
+    sqlite_session_factory: sessionmaker[Session], sort_by: str, sort_order: str, expected: list[str]
+) -> None:
+    """Overlapping selectors and subsecond ties must not duplicate rows or hydrate other pages."""
+    start = datetime(2026, 1, 1)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([_agent_observability_service_app(), _agent_observability_service_conversation()])
+        for index, message_id in enumerate("abcde"):
+            # The old Console order used epoch seconds, so IDs win over reversed microseconds.
+            message = _agent_observability_service_message(
+                message_id=message_id, created_at=start + timedelta(microseconds=999999 - index)
+            )
+            message.updated_at = start + timedelta(seconds=[3, 4, 0, 1, 2][index])
+            session.add_all([message, _feedback(message_id=message_id, content=message_id)])
+        debugger = _agent_observability_service_message(message_id="debug", created_at=start)
+        debugger.invoke_from = InvokeFrom.DEBUGGER
+        session.add(debugger)
+
+    loaded_messages: list[str] = []
+    loaded_feedbacks: list[str] = []
+    with sqlite_session_factory() as session:
+
+        @event.listens_for(session, "loaded_as_persistent")
+        def record_loaded(_session: Session, row: object) -> None:
+            """Track ORM loads in this read session, including any later-discarded rows."""
+            if isinstance(row, Message):
+                loaded_messages.append(row.id)
+            elif isinstance(row, MessageFeedback):
+                loaded_feedbacks.append(row.message_id)
+
+        logs = AgentObservabilityQueries(session)
+        params = AgentLogQueryParams(
+            page=2, limit=2, sort_by=sort_by, sort_order=sort_order, sources=("console", "webapp", "explore")
+        )
+        page = logs.list_log_messages(
+            app=_agent_observability_service_app(), agent_id="agent-1", conversation_id="conversation-1", params=params
+        )
+    assert loaded_messages == expected
+    assert sorted(loaded_feedbacks) == sorted(expected)
+    assert (page.page, page.limit, page.total, page.has_more) == (2, 2, 5, True)
+    assert [row.message_id for row in page.data] == expected
+    assert [row.feedbacks[0].content for row in page.data] == expected
+
+
 def _seed_agent_log_pages(
     sqlite_session_factory: sessionmaker[Session],
 ) -> tuple[RequestContext, AgentLogQuery, Conversation, Message]:
@@ -250,6 +302,34 @@ def test_only_an_explicit_read_of_a_webapp_page_marks_the_conversation(
     commands.mark_console_read(context, webapp_page)
     with sqlite_session_factory() as session:
         assert session.get_one(Conversation, conversation.id).read_account_id == context.account_id
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_log_message_pages_include_a_workflow_execution_once(
+    sqlite_session_factory: sessionmaker[Session], descending: bool
+) -> None:
+    """An execution can share the timestamp of a message across a page boundary in either direction."""
+    context, query, conversation, message = _seed_agent_log_pages(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        execution = session.get_one(WorkflowNodeExecutionModel, conversation.id)
+        execution.finished_at = message.updated_at
+        for message_id, minutes in (("a", -1), ("b", 0), ("z", 1)):
+            session.add(
+                _agent_observability_service_message(
+                    message_id=message_id, created_at=message.updated_at + timedelta(minutes=minutes)
+                )
+            )
+
+    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+    query = replace(query, limit=2, sort_by="updated_at", sort_order="desc" if descending else "asc")
+    pages = [logs.list_log_messages(context, "agent-1", conversation.id, replace(query, page=n)) for n in range(1, 5)]
+    expected = ["a", "b", conversation.id, message.id, "z"]
+    if descending:
+        expected.reverse()
+    assert [row.message_id for page in pages for row in page.data] == expected
+    assert [(page.total, page.has_more) for page in pages] == [(5, True), (5, True), (5, False), (5, False)]
+    assert [len(page.data) for page in pages] == [2, 2, 1, 0]
+    assert not pages[-1].webapp_sources
 
 
 def test_log_detail_rejects_a_runtime_rebound_during_render(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -655,46 +735,37 @@ class TestAgentObservabilityQueriesCases:
         assert [row["id"] for row in filtered["data"]] == ["host-user"]
 
     @staticmethod
-    def test_list_log_messages_merges_deduplicates_and_sorts_sources(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    @pytest.mark.parametrize(
+        ("sources", "webapp_wins"),
+        [
+            ((), False),
+            (("webapp:app-1", "workflow:workflow-app-1"), False),
+            (("workflow", "webapp:app-1"), True),
+            (("web", "workflow", "console"), False),
+            (("workflow", "web", "workflow:other-app"), True),
+        ],
+    )
+    def test_list_log_messages_deduplicates_by_last_matching_source(
+        sqlite_session_factory: sessionmaker[Session], sources: tuple[str, ...], webapp_wins: bool
     ) -> None:
-        """The winning row supplies the invocation facts even when its serialized payload omits the source."""
-        service = AgentObservabilityQueries(sqlite_session)
-        webapp_message = _agent_observability_service_message(message_id="shared")
-        webapp_message.invoke_from = InvokeFrom.WEB_APP
-        webapp_row = {"id": "shared", "message_id": "shared", "created_at": 10, "updated_at": 30}
-        workflow_rows = [
-            {"id": "shared", "message_id": "shared", "created_at": 10, "updated_at": 20},
-            {"id": "workflow-only", "message_id": "workflow-only", "created_at": 20, "updated_at": 10},
-        ]
-        monkeypatch.setattr(service, "_list_webapp_messages", lambda **kwargs: [webapp_message])
-        monkeypatch.setattr(service, "_list_message_feedbacks", lambda **kwargs: {})
-        monkeypatch.setattr(service, "serialize_log_message", lambda message, feedbacks=(): webapp_row)
-        monkeypatch.setattr(service, "_list_workflow_messages", lambda **kwargs: workflow_rows)
+        """An execution and a message sharing an ID contribute only the winning source's data and receipt."""
+        context, query, conversation, message = _seed_agent_log_pages(sqlite_session_factory)
+        with sqlite_session_factory.begin() as session:
+            collision = _agent_observability_service_message(
+                message_id=conversation.id, created_at=message.created_at - timedelta(minutes=2)
+            )
+            collision.invoke_from = InvokeFrom.WEB_APP
+            session.add_all([collision, _feedback(message_id=collision.id)])
 
-        payload = service.list_log_messages(
-            app=_agent_observability_service_app(app_id="agent-app"),
-            agent_id="agent-1",
-            conversation_id="execution-1",
-            params=AgentLogQueryParams(
-                sources=("webapp:agent-app", "workflow:workflow-app"),
-                sort_by="created_at",
-                sort_order="asc",
-            ),
-        )
-
-        assert payload.data == tuple(row | {"agent_thoughts": []} for row in workflow_rows)
-        assert (payload.page, payload.limit, payload.total, payload.has_more) == (1, 20, 2, False)
-        assert not payload.webapp_sources
-
-        webapp_last = service.list_log_messages(
-            app=_agent_observability_service_app(app_id="agent-app"),
-            agent_id="agent-1",
-            conversation_id="execution-1",
-            params=AgentLogQueryParams(sources=("workflow:workflow-app", "webapp:agent-app")),
-        )
-        assert webapp_last.data[0] == webapp_row | {"agent_thoughts": []}
-        assert webapp_last.webapp_sources == {InvokeFrom.WEB_APP.value}
+        logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+        page = logs.list_log_messages(context, "agent-1", conversation.id, replace(query, sources=sources))
+        assert (page.page, page.limit, page.total, page.has_more) == (1, 1, 2, True)
+        assert page.webapp_sources == ({InvokeFrom.WEB_APP.value} if webapp_wins else set())
+        (winner,) = page.data
+        assert winner.message_id == conversation.id
+        assert winner.feedback_enabled is webapp_wins
+        assert bool(winner.feedbacks) is webapp_wins
+        assert winner.query == ("hello" if webapp_wins else "Agent")
 
     @staticmethod
     def test_count_export_logs_matches_both_sources_and_deduplicates_overlapping_filters(
@@ -1135,9 +1206,9 @@ class TestAgentObservabilityQueriesCases:
         )
 
         assert logs["total"] == messages.total == 1
-        assert logs["data"][0]["id"] == messages.data[0]["id"] == execution.id
+        assert logs["data"][0]["id"] == messages.data[0].message_id == execution.id
         assert logs["data"][0]["source"]["id"] == "workflow:workflow-app-1:workflow-1:v1:node-1"
-        assert messages.data[0]["total_tokens"] == 454_064
+        assert messages.data[0].total_tokens == 454_064
         for source_filter in ("workflow:caller-app", "workflow:workflow-app-1:workflow-1:v2:node-1"):
             params = AgentLogQueryParams(sources=(source_filter,))
             assert (
@@ -1219,32 +1290,32 @@ class TestAgentObservabilityQueriesCases:
         )
 
     @staticmethod
-    def test_list_workflow_messages_uses_node_execution_identity(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        node_execution = _agent_observability_service_node_execution()
+    def test_list_workflow_messages_uses_node_execution_identity(sqlite_session: Session) -> None:
+        """A selected execution is exactly one message even when two selectors address it."""
+        execution = _agent_observability_service_node_execution()
         sqlite_session.add_all(
             [
-                _agent_observability_service_app(app_id="workflow-app-1", name="Workflow App", mode=AppMode.WORKFLOW),
+                _agent_observability_service_app(app_id="workflow-app-1", mode=AppMode.WORKFLOW),
                 _agent_observability_service_workflow_run(),
-                node_execution,
+                execution,
                 _agent_observability_service_workflow_binding(),
             ]
         )
         sqlite_session.commit()
-        service = AgentObservabilityQueries(sqlite_session)
-        serialized = {"id": "node-execution-1", "conversation_id": "node-execution-1"}
-        monkeypatch.setattr(service, "serialize_workflow_node_message", lambda execution: serialized)
-
-        rows = service._list_workflow_messages(
-            app=_agent_observability_service_app(app_id="agent-app"),
-            agent_id="agent-1",
-            conversation_id="node-execution-1",
-            params=AgentLogQueryParams(),
-            source_filter=AgentObservabilityQueries.resolve_source_filter("workflow:workflow-app-1"),
+        logs = AgentObservabilityQueries(sqlite_session)
+        params = AgentLogQueryParams(sources=("workflow", "workflow:workflow-app-1"), limit=1)
+        app = _agent_observability_service_app(app_id="agent-app")
+        first = logs.list_log_messages(app=app, agent_id="agent-1", conversation_id=execution.id, params=params)
+        assert first.total == 1
+        assert not first.has_more
+        assert first.data[0].message_id == first.data[0].conversation_id == execution.id
+        assert not first.webapp_sources
+        second = logs.list_log_messages(
+            app=app, agent_id="agent-1", conversation_id=execution.id, params=replace(params, page=2)
         )
-
-        assert rows == [serialized]
+        assert second.total == 1
+        assert not second.has_more
+        assert not second.data
 
     @staticmethod
     def test_apply_workflow_node_filters_supports_time_keyword_and_status() -> None:
@@ -1351,7 +1422,6 @@ class TestAgentObservabilityQueriesCases:
         updated_at = datetime(2026, 6, 17, 1, 3, 3, tzinfo=UTC)
         message = _agent_observability_service_message(created_at=created_at)
         message.updated_at = updated_at
-        conversation = _agent_observability_service_conversation()
         feedbacks = [
             _feedback(),
             _feedback(
@@ -1361,22 +1431,21 @@ class TestAgentObservabilityQueriesCases:
             ),
         ]
 
-        payload = AgentObservabilityQueries.serialize_log_message(message, conversation, feedbacks)
+        record = AgentObservabilityQueries._webapp_message(message, feedbacks, ())
+        payload = AgentLogMessageItemResponse.model_validate(record).model_dump(mode="json")
 
         assert payload == {
             "id": "message-1",
             "message_id": "message-1",
             "conversation_id": "conversation-1",
-            "conversation_name": "Debug conversation",
             "query": "hello",
             "answer": "hi",
             "status": "success",
             "error": None,
-            "source": "explore",
-            "from_source": "console",
             "from_end_user_id": None,
             "from_account_id": "account-1",
             "feedback_enabled": True,
+            "agent_thoughts": [],
             "feedbacks": [
                 {"rating": "like", "content": "Useful", "from_source": "user"},
                 {"rating": "dislike", "content": "Needs more detail", "from_source": "admin"},
@@ -1430,7 +1499,8 @@ class TestAgentObservabilityQueriesCases:
         node_execution.created_at = created_at
         node_execution.finished_at = finished_at
 
-        payload = AgentObservabilityQueries.serialize_workflow_node_message(node_execution)
+        record = AgentObservabilityQueries._workflow_message(node_execution)
+        payload = AgentLogMessageItemResponse.model_validate(record).model_dump(mode="json")
 
         assert payload == {
             "id": "node-execution-1",
@@ -1443,6 +1513,7 @@ class TestAgentObservabilityQueriesCases:
             "from_end_user_id": "end-user-1",
             "from_account_id": None,
             "feedback_enabled": False,
+            "agent_thoughts": [],
             "feedbacks": [],
             "message_tokens": 10,
             "answer_tokens": 5,
@@ -1493,7 +1564,8 @@ class TestAgentObservabilityQueriesCases:
         node_execution.created_at = created_at
         node_execution.finished_at = None
 
-        payload = AgentObservabilityQueries.serialize_workflow_node_message(node_execution)
+        record = AgentObservabilityQueries._workflow_message(node_execution)
+        payload = AgentLogMessageItemResponse.model_validate(record).model_dump(mode="json")
 
         assert payload["query"] == "Fallback prompt"
         assert payload["answer"] == '{"output": {"structured": true}}'
@@ -1912,9 +1984,7 @@ class TestWorkflowToolAgentStatisticsCases:
         end = datetime(2026, 7, 24, 8, 0, tzinfo=UTC)
         params = AgentLogQueryParams(start=start, end=end)
 
-        message_stmt = AgentObservabilityQueries._apply_message_filters(
-            select(Message), params=params, source_filter=AgentSourceFilter(kind="all")
-        )
+        message_stmt = AgentObservabilityQueries._apply_message_filters(select(Message), params=params)
         node_stmt = AgentObservabilityQueries._apply_workflow_node_filters(
             select(WorkflowNodeExecutionModel), params=params, workflow_app=App
         )

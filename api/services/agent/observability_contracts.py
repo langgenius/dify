@@ -10,6 +10,7 @@ from uuid import UUID
 
 from machinery.context import RequestContext
 from services.entities.log_identity import ConsoleLogIdentity
+from services.entities.message_entities import MessageAgentThoughtRecord
 
 AGENT_LOG_DEBUGGER_SOURCE = "debugger"
 
@@ -52,6 +53,44 @@ class AgentLogQuery:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogFeedback:
+    """One user or operator rating, with optional written feedback."""
+
+    rating: str
+    content: str | None
+    from_source: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogMessage:
+    """A detached WebApp message or a Workflow execution identified by its execution ID.
+
+    The two optional actor IDs identify the caller when recorded. Successful
+    messages have no error. Only WebApp messages support feedback and thoughts.
+    """
+
+    message_id: str
+    conversation_id: str
+    query: str
+    answer: str
+    status: str
+    error: str | None
+    from_end_user_id: str | None
+    from_account_id: str | None
+    message_tokens: int
+    answer_tokens: int
+    total_tokens: int
+    total_price: str
+    currency: str
+    latency: float
+    created_at: datetime
+    updated_at: datetime
+    feedback_enabled: bool
+    feedbacks: tuple[AgentLogFeedback, ...]
+    agent_thoughts: tuple[MessageAgentThoughtRecord, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AgentLogMessagePage:
     """Detached messages and their runtime binding in the admitted workspace.
 
@@ -63,7 +102,7 @@ class AgentLogMessagePage:
     app_id: str
     conversation_id: str
     webapp_sources: frozenset[str]
-    data: tuple[dict[str, object], ...]
+    data: tuple[AgentLogMessage, ...]
     page: int
     limit: int
     total: int
@@ -176,6 +215,8 @@ class AgentObservability(Protocol):
     ) -> AgentLogMessagePage:
         """Return the admitted Agent's detached message page without recording a read.
 
+        Order by whole seconds and ID, counting each matching ID once. Read
+        feedback and tool activity only for the WebApp messages on this page.
         Raise AgentObservabilityNotFoundError for an unavailable Agent or runtime App.
         """
         ...
