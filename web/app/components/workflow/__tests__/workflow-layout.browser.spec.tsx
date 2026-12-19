@@ -19,7 +19,7 @@ import { BlockEnum, ControlMode, PromptRole } from '../types'
 import { createNode } from './fixtures'
 import { renderWorkflowBrowserComponent } from './workflow-browser-test-env'
 
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     apps: {
       byAppId: {
@@ -97,7 +97,7 @@ async function renderEditor({
       />
     </DatasetsDetailProvider>
   )
-  return renderWorkflowBrowserComponent(
+  const screen = await renderWorkflowBrowserComponent(
     <NavigationProvider>
       <NuqsTestingAdapter>
         <EventEmitterContextProvider>
@@ -136,6 +136,11 @@ async function renderEditor({
       historyStore: { nodes, edges: [] },
     },
   )
+  // Even a toolbar-only test must let the mount request reach this test's fake before teardown.
+  await expect
+    .poll(() => fake.console.apps.byAppId.workflows.draft.variables.get.mock.calls.length)
+    .toBeGreaterThan(0)
+  return screen
 }
 
 it('keeps Point and Talk visible and unavailable in comment mode', async () => {
