@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,7 +13,7 @@ from models.model import UploadFile
 from models.tools import ToolFile
 from services.entities.upload_file import UploadFileRecord
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_reference_parser import TextFileReferenceId, TextLinkedUploadFileId, added_trusted_upload_file_ids
+from services.file_reference_parser import TextFileReferenceId, TextLinkedUploadFileId, trusted_upload_file_ids
 
 
 def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
@@ -36,18 +37,64 @@ def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
     )
 
 
+def _decode_json_payload(payload: object) -> object:
+    if isinstance(payload, Mapping):
+        return {key: _decode_json_payload(value) for key, value in payload.items()}
+    if isinstance(payload, (list, tuple)):
+        return [_decode_json_payload(value) for value in payload]
+    if isinstance(payload, str):
+        try:
+            decoded = json.loads(payload)
+        except (TypeError, ValueError):
+            return payload
+        if decoded == payload:
+            return payload
+        return _decode_json_payload(decoded)
+    return payload
+
+
 def lock_added_upload_file_references(
     *,
     session: Session,
     tenant_id: str,
     previous: object = None,
     current: object = None,
+    previous_execution_results: object = (),
+    current_execution_results: object = (),
     image_icon_id: str | None = None,
 ) -> None:
-    """Lock new structured or textual file references in the owner transaction."""
-    file_ids = added_trusted_upload_file_ids(previous=previous, current=current)
+    """Lock new structured or textual file references in the owner transaction.
+
+    Preconditions: ``session`` is an active caller-owned transaction scoped to
+    ``tenant_id``; ``previous`` and ``current`` carry configuration payloads
+    whose canonical file references require a tenant ``UploadFile``, while
+    ``previous_execution_results`` and ``current_execution_results`` carry
+    execution or session-snapshot payloads (mappings or serialized JSON) whose
+    untyped canonical text references may also resolve to a tenant ``ToolFile``.
+    Postconditions: locks every newly added tenant ``UploadFile`` (including
+    when a prior text-only reference is promoted to an explicit upload
+    reference) and raises ``UploadFileReferenceNotFoundError`` for any
+    unresolved required reference.
+    """
+    previous_ids = trusted_upload_file_ids(
+        previous,
+        execution_results=_decode_json_payload(previous_execution_results),
+    )
+    current_ids = trusted_upload_file_ids(
+        current,
+        execution_results=_decode_json_payload(current_execution_results),
+    )
+    previous_checked = {file_id for file_id in previous_ids if not isinstance(file_id, TextLinkedUploadFileId)}
+    previous_required = {file_id for file_id in previous_checked if not isinstance(file_id, TextFileReferenceId)}
+    file_ids: list[str] = [
+        file_id
+        for file_id in current_ids
+        if file_id not in previous_required
+        and (not isinstance(file_id, TextFileReferenceId) or file_id not in previous_checked)
+        and (not isinstance(file_id, TextLinkedUploadFileId) or file_id not in previous_ids)
+    ]
     if image_icon_id:
-        file_ids.add(image_icon_id)
+        file_ids.append(image_icon_id)
     if file_ids:
         lock_and_validate_owned_upload_files_in_session(
             session,
