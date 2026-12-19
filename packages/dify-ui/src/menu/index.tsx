@@ -7,7 +7,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { cn } from '../cn'
 import { InputGroup } from '../input-group'
 import { focusRingClassName } from '../internal/focus'
-import { textControlGroupInputClassName } from '../internal/form-control'
+import { textControlGroupInputClassName, textControlTypeBySize } from '../internal/form-control'
 import {
   menuItemClassName,
   menuItemDestructiveClassName,
@@ -89,7 +89,7 @@ function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
   return (
     <InputGroup
       className={cn(
-        'mx-1 mb-1 w-auto min-w-48 gap-0.5 px-2 has-[>input:focus]:not-has-[>input[data-highlighted]]:outline-none',
+        'mx-1 mb-1 w-auto min-w-48 has-[>input:focus]:not-has-[>input[data-highlighted]]:outline-none',
         className,
       )}
       {...props}
@@ -104,7 +104,12 @@ function MenuInput({ className, ...props }: MenuInputProps) {
   return (
     <BaseMenu.Input
       className={(state) =>
-        cn(textControlGroupInputClassName, 'px-1', resolveClassName(className, state))
+        cn(
+          textControlGroupInputClassName,
+          textControlTypeBySize.md,
+          'px-1',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     />
