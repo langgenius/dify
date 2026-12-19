@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldError, FieldLabel } from '../../field'
+import { Input } from '../../input'
 import {
   PasswordField,
   PasswordFieldGroup,
@@ -61,6 +62,37 @@ describe('PasswordField', () => {
     expect(toggleRect.right).toBeLessThanOrEqual(inputRect.right)
     expect(textEnd).toBeLessThanOrEqual(toggleRect.left)
   })
+
+  it.each([{ size: 'sm' as const }, { size: 'md' as const }, { size: 'lg' as const }])(
+    'should match a standalone Input of size $size in height and text position',
+    async ({ size }) => {
+      const screen = await render(
+        <div className="grid w-80 gap-2">
+          <Input size={size} aria-label="Standalone" />
+          <PasswordField>
+            <PasswordFieldGroup size={size} data-testid="group">
+              <PasswordFieldInput aria-label="Password" autoComplete="current-password" />
+              <PasswordFieldToggle aria-label="Show password" />
+            </PasswordFieldGroup>
+          </PasswordField>
+        </div>,
+      )
+      const standalone = screen.getByRole('textbox', { name: 'Standalone' }).element()
+      const group = screen.getByTestId('group').element()
+      const password = screen.getByLabelText('Password').element()
+      const toggle = screen.getByRole('button', { name: 'Show password' }).element()
+      const textStart = (input: Element, surface: Element) =>
+        input.getBoundingClientRect().left +
+        Number.parseFloat(getComputedStyle(input).borderInlineStartWidth) +
+        Number.parseFloat(getComputedStyle(input).paddingInlineStart) -
+        surface.getBoundingClientRect().left
+
+      expect(group.getBoundingClientRect().height).toBe(standalone.getBoundingClientRect().height)
+      expect(textStart(password, group)).toBe(textStart(standalone, standalone))
+      expect(getComputedStyle(password).fontSize).toBe(getComputedStyle(standalone).fontSize)
+      expect(toggle.getBoundingClientRect().height).toBeLessThan(group.clientHeight)
+    },
+  )
 
   describe('accessibility', () => {
     it('has no axe violations across default, invalid, read-only, and disabled states in light and dark themes', async () => {

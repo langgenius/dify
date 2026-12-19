@@ -40,8 +40,12 @@ export function inputGroupTypeContracts(
   // @ts-expect-error InputGroupInput omits HTML input numeric size as well.
   const numericInputSize = <InputGroupInput size={12} />
 
+  // @ts-expect-error The group owns the size; addons follow it.
+  const addonSize = <InputGroupAddon size="sm">@</InputGroupAddon>
+
   return {
     composition,
+    addonSize,
     nullAddonAlign,
     customInputRender,
     stringInputSize,

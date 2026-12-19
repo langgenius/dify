@@ -104,7 +104,11 @@ function MenuInput({ className, ...props }: MenuInputProps) {
   return (
     <BaseMenu.Input
       className={(state) =>
-        cn(textControlGroupInputClassName, 'px-1', resolveClassName(className, state))
+        cn(
+          textControlGroupInputClassName,
+          'px-1 py-1.75 system-sm-regular',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     />
