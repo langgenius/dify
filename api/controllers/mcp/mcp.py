@@ -55,6 +55,15 @@ class MCPServerNotFoundError(MCPRequestError):
         super().__init__(mcp_types.INVALID_REQUEST, "Server Not Found")
 
 
+class MCPRequestPayloadInput(TypedDict, total=False):
+    """Raw JSON-RPC object before Pydantic validation at the controller boundary."""
+
+    jsonrpc: str
+    method: str
+    params: dict[str, object] | None
+    id: int | str | None
+
+
 class MCPRequestPayload(BaseModel):
     jsonrpc: str = Field(description="JSON-RPC version (should be '2.0')")
     method: str = Field(description="The method to invoke")
@@ -95,7 +104,7 @@ class _MCPRequestPayloadSource(Protocol):
     """The request payload capability consumed by the MCP controller."""
 
     @property
-    def payload(self) -> Mapping[str, object] | None: ...
+    def payload(self) -> MCPRequestPayloadInput | None: ...
 
 
 @mcp_ns.route("/server/<string:server_code>/mcp")

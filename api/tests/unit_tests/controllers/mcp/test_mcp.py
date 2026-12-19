@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from inspect import unwrap
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -41,7 +41,7 @@ def app(sqlite_engine: Engine) -> Iterator[Flask]:
 
 class FakeMCPRequestNamespace:
     def __init__(self) -> None:
-        self.payload: Mapping[str, object] | None = None
+        self.payload: module.MCPRequestPayloadInput | None = None
 
 
 _fake_mcp_namespace = FakeMCPRequestNamespace()
@@ -58,7 +58,7 @@ def flask_req_ctx(app: Flask) -> Iterator[None]:
         yield
 
 
-def fake_payload(data: Mapping[str, object]) -> None:
+def fake_payload(data: module.MCPRequestPayloadInput) -> None:
     _fake_mcp_namespace.payload = data
 
 
@@ -216,9 +216,10 @@ class TestMCPAppApi:
 
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
+        db.session.add_all([server, app])
+        db.session.commit()
 
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
         response = post_fn("server-1")
@@ -236,9 +237,10 @@ class TestMCPAppApi:
 
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
+        db.session.add_all([server, app])
+        db.session.commit()
 
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
 
         post_fn = unwrap(api.post)
 
@@ -269,7 +271,7 @@ class TestMCPAppApi:
         assert response.get_json()["error"]["message"] == "Server Not Found"
 
     def test_invalid_payload(self, mocker: MockerFixture) -> None:
-        fake_payload({"invalid": "data"})
+        fake_payload({})
 
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
         mocker.patch.object(
@@ -563,7 +565,7 @@ class TestMCPAppApi:
 _UNSUPPORTED_VERSION = "1999-01-01"
 
 
-def _initialize_payload(protocol_version: str = "2024-11-05") -> dict[str, object]:
+def _initialize_payload(protocol_version: str = "2024-11-05") -> module.MCPRequestPayloadInput:
     return {
         "jsonrpc": "2.0",
         "method": "initialize",
@@ -576,14 +578,14 @@ def _initialize_payload(protocol_version: str = "2024-11-05") -> dict[str, objec
     }
 
 
-def _tools_list_payload(request_id: int | None = 1) -> dict[str, object]:
-    payload: dict[str, object] = {"jsonrpc": "2.0", "method": "tools/list", "params": {}}
+def _tools_list_payload(request_id: int | None = 1) -> module.MCPRequestPayloadInput:
+    payload: module.MCPRequestPayloadInput = {"jsonrpc": "2.0", "method": "tools/list", "params": {}}
     if request_id is not None:
         payload["id"] = request_id
     return payload
 
 
-def _tools_call_payload() -> dict[str, object]:
+def _tools_call_payload() -> module.MCPRequestPayloadInput:
     return {
         "jsonrpc": "2.0",
         "method": "tools/call",
@@ -668,7 +670,11 @@ class TestMCPProtocolVersionNegotiationApi:
         return api
 
     def _post(
-        self, flask_app: Flask, api: module.MCPAppApi, payload: dict[str, object], headers: dict[str, str] | None = None
+        self,
+        flask_app: Flask,
+        api: module.MCPAppApi,
+        payload: module.MCPRequestPayloadInput,
+        headers: dict[str, str] | None = None,
     ) -> Response:
         fake_payload(payload)
         post_fn = unwrap(api.post)
