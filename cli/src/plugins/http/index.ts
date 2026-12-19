@@ -233,8 +233,14 @@ export const http = definePlugin({
       }
       if (res.ok) return res
 
-      const rawResponse = await res.text()
-      const serverError = parseServerErrorBody(rawResponse)
+      // The status still tells callers how to recover if the error body is unreadable.
+      let rawResponse: string | undefined
+      try {
+        rawResponse = await res.text()
+      } catch (cause) {
+        if (signal.aborted) throw cause
+      }
+      const serverError = parseServerErrorBody(rawResponse ?? '')
       const { code, hint, fallbackHint } = classifyStatus(res)
       throw new HttpClientError({
         code,
