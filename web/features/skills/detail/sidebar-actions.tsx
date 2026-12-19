@@ -23,11 +23,13 @@ export function SkillDetailSidebarActions({
   canDelete,
   canEdit,
   detail,
+  onBeforeExport,
   onRename,
 }: {
   canDelete: boolean
   canEdit: boolean
   detail: SkillDetailResponse
+  onBeforeExport?: () => Promise<unknown> | void
   onRename: () => void
 }) {
   const { t } = useTranslation(['skill'])
@@ -42,7 +44,10 @@ export function SkillDetailSidebarActions({
   )
   const exportMutation = useMutation({
     meta: { errorToast: false },
-    mutationFn: () => fetchSkillArchiveBlob(detail.id),
+    mutationFn: async () => {
+      await onBeforeExport?.()
+      return fetchSkillArchiveBlob(detail.id)
+    },
     onSuccess: (blob) => {
       downloadBlob({ data: blob, fileName: `${detail.name}.zip` })
     },
