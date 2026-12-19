@@ -2,6 +2,7 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import override
 from uuid import uuid4
 
 import pytest
@@ -83,6 +84,7 @@ class _RecordingDispatcher(HumanInputFormDeliveryDispatcher):
         self._expected_delivery_methods = expected_delivery_methods
         self._loading_sessions = loading_sessions
 
+    @override
     def load_form_contexts(
         self,
         *,
@@ -155,6 +157,7 @@ def _track_pool_events(engine: Engine) -> Generator[_PoolEventCounts]:
 )
 def test_delivery_task_dispatches_available_persisted_channels(
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
     email_only: bool,
     mail_inited: bool,
@@ -185,7 +188,6 @@ def test_delivery_task_dispatches_available_persisted_channels(
     sent: list[HumanInputFormDeliveryContext] = []
     loading_sessions: list[Session] = []
     feature_tenants: list[str] = []
-    injected_session_factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     mail_client = (
         Mail(client=_RecordingMailTransport(), default_send_from="noreply@example.com") if mail_inited else Mail()
     )
@@ -197,11 +199,12 @@ def test_delivery_task_dispatches_available_persisted_channels(
         return FeatureModel(human_input_email_delivery_enabled=feature_enabled)
 
     def load_variable_pool(
-        _run_id: str | None,
+        workflow_run_id: str | None,
         *,
         session_maker: sessionmaker[Session],
     ) -> VariablePool:
-        assert session_maker is injected_session_factory
+        assert workflow_run_id is None
+        assert session_maker is sqlite_session_factory
         return pool
 
     expected_delivery_methods = (
@@ -236,7 +239,7 @@ def test_delivery_task_dispatches_available_persisted_channels(
         task(
             form_id=form.id,
             node_title="Approve",
-            session_factory=injected_session_factory,
+            session_factory=sqlite_session_factory,
             mail_client=mail_client,
             get_features=features,
             dispatcher=dispatcher,

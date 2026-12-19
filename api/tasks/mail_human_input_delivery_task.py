@@ -43,6 +43,7 @@ class VariablePoolLoader(Protocol):
     def __call__(
         self,
         workflow_run_id: str | None,
+        /,
         *,
         session_maker: sessionmaker[Session],
     ) -> VariablePool | None: ...
