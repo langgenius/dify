@@ -4,10 +4,10 @@ from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 
 from flask import Response, request
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, Field, RootModel, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.common.access_response import mcp_server_not_found_response
@@ -111,20 +111,25 @@ class _MCPRequestPayloadSource(Protocol):
 class MCPAppApi(Resource):
     def __init__(
         self,
-        *,
+        api: Api | None = None,
+        *args: Any,
         request_namespace: _MCPRequestPayloadSource | None = None,
         request_handler: MCPRequestHandler | None = None,
+        session_maker: sessionmaker[Session] | None = None,
+        **kwargs: Any,
     ) -> None:
-        """Use production dependencies by default or explicitly injected request dependencies.
+        """Forward RESTX constructor arguments and select request dependencies.
 
-        Preconditions: An injected namespace exposes the current request payload, and an injected
-        handler accepts the resolved database and request values.
-        Postconditions: Request parsing reads from the selected namespace and dispatches through
-        the selected handler; omission of the handler preserves production behavior.
+        Preconditions: api is the Flask-RESTX API supplied during resource registration or None
+        for direct construction; injected dependencies satisfy their consumer contracts.
+        Postconditions: All RESTX constructor arguments are forwarded to Resource, request parsing
+        and dispatch use the selected dependencies, and the short identity read transaction remains
+        separate from the later execution session. Omitted dependencies preserve production behavior.
         """
-        super().__init__()
+        super().__init__(api, *args, **kwargs)
         self._request_namespace = mcp_ns if request_namespace is None else request_namespace
         self._request_handler = handle_mcp_request if request_handler is None else request_handler
+        self._session_maker = session_maker
 
     @mcp_ns.expect(mcp_ns.models[MCPRequestPayload.__name__], validate=False)
     @mcp_ns.doc("handle_mcp_request")
@@ -150,7 +155,9 @@ class MCPAppApi(Resource):
             ValidationError: Invalid request format or parameters
         """
         # response-contract:ignore MCP route returns Flask Response from JSON-RPC handler
-        sessions = session_factory.get_session_maker()
+        sessions = self._session_maker
+        if sessions is None:
+            sessions = session_factory.get_session_maker()
         try:
             # Resolve identity before parsing the body: missing identities have
             # one bounded response even for malformed or oversized JSON. Only

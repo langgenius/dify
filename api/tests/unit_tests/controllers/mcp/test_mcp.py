@@ -274,14 +274,17 @@ class TestMCPAppApi:
         assert response.status_code == 404
         assert response.get_json()["error"]["message"] == "Server Not Found"
 
-    def test_invalid_payload(self, mocker: MockerFixture) -> None:
+    def test_invalid_payload(self) -> None:
         fake_payload({})
 
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        mocker.patch.object(
-            api,
-            "_get_mcp_server_and_app",
-            return_value=(_server(module.AppMCPServerStatus.ACTIVE), _app(module.AppMode.WORKFLOW)),
+        server = _server(module.AppMCPServerStatus.ACTIVE)
+        app = _app(module.AppMode.WORKFLOW)
+        db.session.add_all([server, app])
+        db.session.commit()
+
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            session_maker=sessionmaker(bind=db.engine),
         )
         post_fn = unwrap(api.post)
 
@@ -299,10 +302,13 @@ class TestMCPAppApi:
 
         server = _server(module.AppMCPServerStatus.ACTIVE)
         app = _app(module.AppMode.WORKFLOW, workflow_variables=[])
+        db.session.add_all([server, app])
+        db.session.commit()
 
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            session_maker=sessionmaker(bind=db.engine),
+        )
         post_fn = unwrap(api.post)
 
         response = post_fn("server-1")
