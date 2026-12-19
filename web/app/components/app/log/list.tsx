@@ -9,15 +9,8 @@ import type {
   FeedbackStat,
   StatusCount,
 } from '@dify/contracts/api/console/apps/types.gen'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogPopup,
-  DialogPortal,
-  DialogTrigger,
-  DialogViewport,
-} from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useRef, useState } from 'react'
@@ -92,7 +85,7 @@ const ConversationList = ({
   const handleRowClick = (log: ConversationListItem) => {
     void setConversationIdInUrl(log.id, { history: 'push' })
   }
-  const onCloseDialog = () => {
+  const onCloseSheet = () => {
     void setConversationIdInUrl(null, { history: 'replace' })
   }
 
@@ -100,12 +93,12 @@ const ConversationList = ({
 
   return (
     <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
-      <Dialog
+      <Sheet
         open={!!conversationIdInUrl}
         modal={isBelowSm}
         disablePointerDismissal={!isBelowSm}
         onOpenChange={(open) => {
-          if (!open) onCloseDialog()
+          if (!open) onCloseSheet()
         }}
       >
         <LogTable
@@ -188,7 +181,7 @@ const ConversationList = ({
                     <LogTitleButton
                       value={leftValue}
                       fallbackId={log.id}
-                      render={<DialogTrigger onClick={() => handleRowClick(log)} />}
+                      render={<SheetTrigger onClick={() => handleRowClick(log)} />}
                       className={
                         'annotated' in log && log.annotated
                           ? 'bg-state-warning-hover-alt'
@@ -249,21 +242,10 @@ const ConversationList = ({
             })}
           </LogTableBody>
         </LogTable>
-        <DialogPortal>
-          {isBelowSm && <DialogBackdrop />}
-          <DialogViewport className="pointer-events-none">
-            <DialogPopup
-              ref={popupRef}
-              initialFocus={popupRef}
-              className="pointer-events-auto fixed inset-e-2 top-16 bottom-4 flex w-[calc(100%-1rem)] max-w-160 flex-col overflow-hidden rounded-xl bg-components-panel-bg shadow-xl outline-hidden"
-            >
-              <div className="flex min-h-0 flex-1 flex-col">
-                <ConversationSession appDetail={appDetail} conversationId={conversationIdInUrl} />
-              </div>
-            </DialogPopup>
-          </DialogViewport>
-        </DialogPortal>
-      </Dialog>
+        <SheetContent ref={popupRef} initialFocus={popupRef} className="w-160">
+          <ConversationSession appDetail={appDetail} conversationId={conversationIdInUrl} />
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }
@@ -277,7 +259,7 @@ function ConversationSession({
   appDetail: AppDetailWithSite
   conversationId: string | null
 }) {
-  // Keep the closing conversation mounted until the Dialog finishes its exit transition.
+  // Keep the closing conversation mounted until the Sheet finishes its exit transition.
   const [sessionId, setSessionId] = useState(conversationId)
   if (conversationId && conversationId !== sessionId) setSessionId(conversationId)
   return sessionId ? (
