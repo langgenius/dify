@@ -67,7 +67,7 @@ const AppsContent = () => {
     replace(query ? `?${query}` : window.location.pathname, { scroll: false })
   }, [searchParams, replace])
 
-  const appImport = useAppImport()
+  const appImport = useAppImport({ listMode: 'all' })
 
   const handleMarketplaceTemplateConfirm = async (dslContent: string) => {
     if (!canCreateApp) return

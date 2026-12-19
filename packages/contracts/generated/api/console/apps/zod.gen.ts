@@ -27,6 +27,18 @@ export const zAppImportPayload = z.object({
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
+  list_mode: z
+    .enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ])
+    .nullish(),
   mode: z.string(),
   name: z.string().nullish(),
   package_url: z.string().nullish(),
@@ -485,18 +497,6 @@ export const zNoAudioUploadedError = zErrorResponse.and(
 export const zProviderNotInitializeError = zErrorResponse.and(
   z.object({
     code: z.literal('provider_not_initialize'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
     status: z.literal(400),
   }),
 )
@@ -1021,18 +1021,6 @@ export const zTextToSpeechPayload = z.object({
   text: z.string(),
   voice: z.string().nullish(),
 })
-
-/**
- * ProviderNotSupportTextToSpeechError
- *
- * Provider does not support text to speech.
- */
-export const zProviderNotSupportTextToSpeechError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_text_to_speech'),
-    status: z.literal(400),
-  }),
-)
 
 /**
  * AppTraceResponse
@@ -1972,7 +1960,7 @@ export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'fa
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -2009,6 +1997,36 @@ export const zAppImportResponse = z.object({
   status: zImportStatus,
   warnings: z.array(zDslImportWarning).optional(),
 })
+
+/**
+ * AppImportListModeMismatchDetails
+ */
+export const zAppImportListModeMismatchDetails = z.object({
+  app_mode: zAppMode,
+  list_mode: z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'all',
+    'channel',
+    'chat',
+    'completion',
+    'workflow',
+  ]),
+})
+
+/**
+ * AppImportListModeMismatchError
+ *
+ * The imported app is not one the app list filtered by list_mode shows.
+ */
+export const zAppImportListModeMismatchError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_import_list_mode_mismatch'),
+    details: zAppImportListModeMismatchDetails.optional(),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * RecentAppResponse
@@ -5229,7 +5247,7 @@ export const zAppMetadataConditionPayload = z
     id: z.string().optional(),
     metadata_id: z.string().optional(),
     name: z.string(),
-    value: z.union([z.string(), z.array(z.string()), z.int(), z.number()]).nullish(),
+    value: z.union([z.string(), z.int(), z.number(), z.array(z.string())]).nullish(),
   })
   .catchall(z.json())
 
@@ -7451,6 +7469,18 @@ export const zPostAppsImportsBody = z.union([
     icon: z.string().optional(),
     icon_background: z.string().optional(),
     icon_type: z.string().optional(),
+    list_mode: z
+      .enum([
+        'advanced-chat',
+        'agent',
+        'agent-chat',
+        'all',
+        'channel',
+        'chat',
+        'completion',
+        'workflow',
+      ])
+      .optional(),
     name: z.string().optional(),
   }),
 ])
@@ -8755,7 +8785,9 @@ export const zPostAppsByAppIdTextToAudioPath = z.object({
 /**
  * Text to speech conversion successful
  */
-export const zPostAppsByAppIdTextToAudioResponse = z.record(z.string(), z.unknown())
+export const zPostAppsByAppIdTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetAppsByAppIdTextToAudioVoicesPath = z.object({
   app_id: z.uuid(),

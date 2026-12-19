@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Cần có mô tả",
   "auth.appUser.enterDescription": "Nhập mô tả kết nối.",
   "auth.appUser.oauth": "Ủy quyền bằng OAuth",
-  "auth.appUser.oauthClientDescription": "Một ứng dụng khách riêng được dùng để cấp quyền cho người dùng cuối.",
   "auth.appUser.oauthDescription": "Người dùng ứng dụng kết nối tài khoản của riêng mình.",
   "auth.appUser.selectMethod": "Chọn ít nhất một phương thức.",
   "auth.appUser.setupClient": "Thiết lập ứng dụng khách OAuth.",

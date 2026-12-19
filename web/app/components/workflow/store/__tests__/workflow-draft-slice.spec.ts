@@ -18,6 +18,18 @@ it('syncs only the latest draft after editing has stopped for five seconds', () 
   expect(first).not.toHaveBeenCalled()
 })
 
+it('saves the latest draft every ten seconds during continuous editing', () => {
+  const { debouncedSyncWorkflowDraft } = createTestWorkflowStore().getState()
+  const saved = vi.fn()
+  for (let second = 0; second <= 31; second++) {
+    debouncedSyncWorkflowDraft(() => saved(second))
+    vi.advanceTimersByTime(1000)
+  }
+  expect(saved.mock.calls).toEqual([[10], [20], [30]])
+  vi.advanceTimersByTime(4000)
+  expect(saved.mock.calls).toEqual([[10], [20], [30], [31]])
+})
+
 it('flushes the latest pending draft once without replaying it when the timer expires', () => {
   const store = createTestWorkflowStore()
   const first = vi.fn()

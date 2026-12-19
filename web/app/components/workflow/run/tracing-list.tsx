@@ -21,6 +21,7 @@ type TracingListProps = {
   onShowIterationDetail?: (nodeId: string) => void
   onShowLoopDetail?: (nodeId: string) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
+  onShowToolCalls?: (nodeId: string) => void
   onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
@@ -35,6 +36,7 @@ const TracingList = ({
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
+  onShowToolCalls,
   onShowAgentOrToolLog,
 }: TracingListProps) => {
   const { t } = useTranslation(['workflow'])
@@ -130,6 +132,7 @@ const TracingList = ({
           }
           onShowLoopDetail={onShowLoopDetail ? () => onShowLoopDetail(node.id) : undefined}
           onShowRetryDetail={onShowRetryDetail}
+          onShowToolCalls={onShowToolCalls ? () => onShowToolCalls(node.id) : undefined}
           onShowAgentOrToolLog={onShowAgentOrToolLog}
           hideInfo={hideNodeInfo}
           hideProcessDetail={hideNodeProcessDetail}

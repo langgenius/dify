@@ -50,7 +50,7 @@ const SingleRunButton = ({
     onClick: reason ? undefined : onClick,
   }
   const button = showLabel ? (
-    <Button {...actionProps} size="small">
+    <Button {...actionProps} size="sm">
       {icon}
       {actionLabel}
     </Button>

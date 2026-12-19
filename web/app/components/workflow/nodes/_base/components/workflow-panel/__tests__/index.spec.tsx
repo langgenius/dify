@@ -227,7 +227,7 @@ function renderPanel({
   )
   const view = renderWorkflowComponent(
     <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
-      <button>Before panel</button>
+      <button type="button">Before panel</button>
       <WorkflowWithDefaultContext nodes={[node, ...otherNodes]} edges={edges}>
         <Workflow nodes={[node, ...otherNodes]} edges={edges}>
           <SelectedPanel graphRef={graph} updateRef={updateNodeData} />
@@ -869,13 +869,16 @@ it('updates single-run authorization when a Reuse source is removed from and res
       <>
         <output aria-label="Run authorization">{disabledReason ?? 'Ready'}</output>
         <button
+          type="button"
           onClick={() => {
             graph.deleteElements({ nodes: [{ id: source.id }] })
           }}
         >
           Delete source
         </button>
-        <button onClick={() => graph.addNodes(source)}>Restore source</button>
+        <button type="button" onClick={() => graph.addNodes(source)}>
+          Restore source
+        </button>
       </>
     )
   }

@@ -12,6 +12,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -84,6 +85,7 @@ const WebhookMethodSelector = ({
     >
       <SelectTrigger aria-label={label}>
         <SelectValue>{selectedMethod?.name}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-26 min-w-26">
         {HTTP_METHODS.map((item) => (
@@ -181,7 +183,7 @@ const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
                     render={
                       <button
                         type="button"
-                        className="flex gap-1.5 rounded-lg px-1 py-1.5 text-start outline-hidden transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                        className="flex gap-1.5 rounded-lg px-1 py-1.5 text-start outline-hidden outline-offset-0 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid"
                         style={{ width: '368px', height: '38px' }}
                         onClick={() => {
                           copyDebugUrl(inputs.webhook_debug_url || '')
@@ -241,6 +243,7 @@ const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
             </SelectLabel>
             <SelectTrigger>
               <SelectValue>{selectedContentType?.name}</SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {CONTENT_TYPES.map((item) => (

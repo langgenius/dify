@@ -208,12 +208,82 @@ const nonBlockDisplays = [
   ...tableDisplays,
 ]
 
+const overlayBodyOverrides = [
+  'flex-1',
+  'flex-auto',
+  'flex-initial',
+  'flex-none',
+  'flex-[*]',
+  'grow',
+  'shrink',
+  'basis',
+  '[flex*]',
+  'overflow-*',
+  '[overflow*]',
+  'm',
+  'mx',
+  'my',
+  'ms',
+  'me',
+  'mbs',
+  'mbe',
+  'mt',
+  'mr',
+  'mb',
+  'ml',
+  '[margin*]',
+  'position',
+  'inset',
+  'inset-x',
+  'inset-y',
+  'inset-bs',
+  'inset-be',
+  'start',
+  'end',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'z',
+  '[position*]',
+  '[inset*]',
+  '[top*]',
+  '[right*]',
+  '[bottom*]',
+  '[left*]',
+  '[z-index*]',
+  'w',
+  'h',
+  'size',
+  'inline-size',
+  'block-size',
+  '[width*]',
+  '[height*]',
+  '[inline-size*]',
+  '[block-size*]',
+  'hidden',
+  'visibility',
+  'sr',
+  'contents',
+  'order',
+  '[order*]',
+  '[display*]',
+  '[visibility*]',
+  '[all*]',
+  '[--*]',
+  ...pseudoAndArbitrarySelectorOverrides,
+]
+
 /** Styling contract rules protecting shared `@langgenius/dify-ui` and `TextLink` primitives in Web and the Dify UI docs. */
 export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
     {
-      componentImports: ['^@langgenius/dify-ui/', '^@/app/components/base/text-link$'],
+      componentImports: [
+        '^@langgenius/dify-ui/',
+        '^@/app/components/base/date-time-picker/',
+        '^@/app/components/base/text-link$',
+      ],
       allow: ['*'],
       contracts: [
         {
@@ -308,11 +378,44 @@ export const stylingContractRules = {
         },
         {
           pattern:
-            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|SelectTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
+            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|SheetTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping. A different focus owner requires a documented local exception.',
+        },
+        {
+          pattern: '^SelectTrigger$',
+          allow: ['*'],
+          deny: [...focusIndicatorOverrides, ...pseudoAndArbitrarySelectorOverrides, '*:last:*'],
+          message:
+            '"{{className}}" is outside the SelectTrigger styling contract. Keep its focus indicator and avoid selector hacks targeting child elements; render SelectIcon explicitly or omit it in a custom trigger.',
+        },
+        {
+          pattern: '^(Select|Combobox|Autocomplete|DatePicker|TimePicker|DateTimePicker)Icon$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The icon owns its size, color, forced-colors handling, and trigger hover/open state; pass children on SelectIcon, ComboboxIcon, or AutocompleteIcon to swap the glyph, or omit it in a custom trigger.',
+        },
+        {
+          pattern:
+            '^(Select|MenuCheckbox|MenuRadio|ContextMenuCheckbox|ContextMenuRadio)ItemIndicator$',
+          allow: ['layout'],
+          deny: [...fixedPrimitiveOverrides, ...nonInlineFlexDisplays, 'hidden', 'visibility'],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The indicator owns its check icon, size, and accent color; callers may only adjust its placement inside the item.',
+        },
+        {
+          pattern: '^(Select|Combobox|Autocomplete|ContextMenu)Separator$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The separator owns its thickness, color, and vertical rhythm.',
+        },
+        {
+          pattern: '^(Select|ContextMenu)GroupLabel$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The group label owns its typography, color, and horizontal inset.',
         },
         {
           pattern: '^TabsIndicator$',
@@ -446,6 +549,8 @@ export const stylingContractRules = {
             'font-size',
             'font-weight',
             'leading',
+            'outline-offset-0',
+            'outline-state-accent-solid',
             'focus-visible:outline-2',
             'focus-visible:outline-offset-0',
             'focus-visible:outline-solid',
@@ -559,39 +664,93 @@ export const stylingContractRules = {
             'h-screen',
           ],
           message:
-            '"{{className}}" is outside the {{component}} styling contract. The surface owns position, chrome and scrolling, and keeps itself within the viewport. Size it with w-* and h-* (h-dvh fills the viewport). Change the viewport margin with max-w-[calc(100vw-Nrem)] or max-h-[calc(100dvh-Nrem)], and bound a height cap or floor by the viewport, e.g. max-h-[80dvh] or min-h-[min(20rem,calc(100dvh-2rem))]. Compose DialogPortal, DialogBackdrop and DialogPopup for a custom surface.',
+            '"{{className}}" is outside the {{component}} styling contract. The surface owns position, chrome and scrolling within the viewport. Size it with w-* and h-* (h-dvh fills the viewport), adjust margin with max-w-[calc(100vw-Nrem)] or max-h-[calc(100dvh-Nrem)], and bound height caps by the viewport (e.g. max-h-[80dvh]). Use Sheet for a side panel, or compose DialogPortal, DialogBackdrop and DialogPopup for a custom surface.',
+        },
+        {
+          pattern: '^SheetContent$',
+          allow: ['w-*'],
+          deny: ['w-[*]', 'w-(*)', ...pseudoAndArbitrarySelectorOverrides],
+          message:
+            '"{{className}}" is outside the SheetContent styling contract. The sheet owns its edge, inset, height, corner radius, chrome and motion, and keeps itself within the viewport; callers set only its width with w-*.',
         },
         {
           pattern: '^DialogPopup$',
           allow: ['*'],
-          deny: ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2'],
+          deny: ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2', 'inset-y'],
           message:
-            '"{{className}}" recreates the DialogContent centering. Use DialogContent for a centered dialog; DialogPopup is the bare dialog element for a surface that places and dresses itself.',
+            '"{{className}}" recreates DialogContent centering or Sheet edge docking. Use DialogContent for a centered dialog and Sheet for a side panel; DialogPopup is the bare dialog element for a surface that places, dresses and animates itself.',
         },
         {
-          pattern: '^(Dialog|AlertDialog)(Title|Description)$',
+          pattern: 'Backdrop$',
+          allow: ['*'],
+          deny: [
+            'position',
+            'inset',
+            'inset-x',
+            'inset-y',
+            'inset-bs',
+            'inset-be',
+            'start',
+            'end',
+            'top',
+            'right',
+            'bottom',
+            'left',
+            '[position*]',
+            '[inset*]',
+            '[top*]',
+            '[right*]',
+            '[bottom*]',
+            '[left*]',
+          ],
+          message:
+            '"{{className}}" changes the {{component}} position. The backdrop owns its viewport coverage, including iOS Safari; callers may change its color, opacity and motion.',
+        },
+        {
+          pattern: '^(Dialog|AlertDialog|Sheet)(Title|Description)$',
           allow: ['sr-only'],
           message:
             '"{{className}}" is outside the {{component}} styling contract. Use its default typography and colour; callers may only hide it visually.',
         },
         {
-          pattern: '^(DialogHeader|AlertDialogHeader|AlertDialogFooter)$',
+          pattern: '^(DialogHeader|AlertDialogHeader|AlertDialogFooter|SheetHeader)$',
           allow: [],
           message:
             '"{{className}}" is outside the {{component}} styling contract. The part owns its spacing and layout.',
         },
         {
-          pattern: '^DialogFooter$',
+          pattern: '^(Dialog|Sheet)Footer$',
           allow: ['flex-col', 'items-stretch'],
           message:
-            '"{{className}}" is outside the DialogFooter styling contract. The footer owns its spacing and alignment; callers may stack full-width actions.',
+            '"{{className}}" is outside the {{component}} styling contract. The footer owns its spacing and alignment; callers may stack full-width actions.',
         },
         {
           pattern: '^(Dialog|AlertDialog)Body$',
           allow: ['layout', 'gap-*', 'space-x-*', 'space-y-*'],
-          deny: ['flex-1', 'flex-auto', 'flex-initial', 'flex-none', 'overflow-*'],
+          deny: overlayBodyOverrides,
           message:
             '"{{className}}" is outside the {{component}} styling contract. The body owns the content gutter and scrolls between the header and footer; callers may lay out its content.',
+        },
+        {
+          pattern: '^SheetBody$',
+          allow: ['layout', 'gap-*', 'space-x-*', 'space-y-*'],
+          deny: [
+            ...overlayBodyOverrides,
+            'min-h',
+            'max-h',
+            'min-block-size',
+            'max-block-size',
+            '[min-height*]',
+            '[max-height*]',
+            '[min-block-size*]',
+            '[max-block-size*]',
+            'overscroll',
+            'overscroll-x',
+            'overscroll-y',
+            '[overscroll*]',
+          ],
+          message:
+            '"{{className}}" is outside the SheetBody styling contract. The body owns the content gutter, scroll containment and scrolling between the header and footer; callers may lay out its content.',
         },
       ],
     },

@@ -4,10 +4,13 @@ A tool call names an op and a flat input. This module turns that into one HTTP
 request against the same Flask app and returns the operation's own response, so
 guards, rate limits, the PAT audit record and error bodies run unchanged.
 
-Invariant: a call either runs exactly the op it names, or raises before any
-request is handled. Path values come from an agent, so two guards keep a value
-from steering the request to another op: no value may hold ``/``, ``?`` or ``#``,
-and the built path must resolve, in the app's url map, to the op's own rule.
+Invariant: a call either runs exactly the op it names, with exactly the path values
+given, or raises before any request is handled. Path values come from an agent, so
+the built path must resolve, in the app's url map, to the op's own rule and read
+back every path value unchanged. A ``/`` in a value therefore reaches only a
+placeholder that takes it (``<path:...>``, as in provider ids); anywhere else it
+moves the path to another rule or into another value and is refused. No value may
+hold ``?`` or ``#``.
 The proved path is percent-encoded for the inner request, because the WSGI
 environ decodes it once; the op therefore sees exactly the path that was proved
 (``%2F`` in a value reaches the op as text, never as a separator). Path and
@@ -55,7 +58,7 @@ AUTHORIZATION_HEADER: Final = "Authorization"
 TRACE_ID_HEADER: Final = "X-Trace-Id"
 ACCEPT_HEADER: Final = "Accept"
 JSON_CONTENT_TYPE: Final = "application/json"
-_UNSAFE_PATH_CHARS: Final = frozenset("/?#")
+_UNSAFE_PATH_CHARS: Final = frozenset("?#")
 _REMOTE_ADDR_KEY: Final = "REMOTE_ADDR"
 _URL_ENCODING: Final = "utf-8"
 _PLACEHOLDER_RE: Final = re.compile(r"\{(\w+)\}")
@@ -93,7 +96,7 @@ class UnknownOp(Exception):  # noqa: N818
 
 
 class UnsafePathValue(Exception):  # noqa: N818
-    """A path value is missing, is not a string, or holds ``/``, ``?`` or ``#``; or a
+    """A path value is missing, is not a string, or holds ``?`` or ``#``; or a
     path or query text does not encode as UTF-8, so it cannot be placed in the URL."""
 
 
@@ -102,15 +105,16 @@ class UnsafeHeaderValue(Exception):  # noqa: N818
 
 
 class RouteMismatch(Exception):  # noqa: N818
-    """The built path does not resolve to the op's own rule."""
+    """The built path does not resolve to the op's own rule with the given path values."""
 
 
 @dataclass(frozen=True, slots=True)
 class _Request:
-    """The inner request split by bind: the filled path, the query, the JSON body (None for query-bound methods)
-    and the input fields the op takes as headers, by header name."""
+    """The inner request split by bind: the filled path and the values it was filled with, the query, the JSON
+    body (None for query-bound methods) and the input fields the op takes as headers, by header name."""
 
     path: str
+    path_values: dict[str, str]
     query: dict[str, Any]
     body: dict[str, Any] | None
     headers: dict[str, str]
@@ -130,7 +134,7 @@ def call_op(call: OpCall) -> OpResult:
         raise UnknownOp(call.op)
     method = HTTPMethod(registered.entry["method"])
     built = _split_input(registered.entry, method, call.input)
-    _prove_route(registered, method, built.path)
+    _prove_route(registered, method, built)
     environ = _environ(call, method, built)
     response = contextvars.copy_context().run(_run, app_ctx.app, environ)
     return _result(response)
@@ -165,7 +169,7 @@ def _split_input(entry: CatalogOp, method: HTTPMethod, input: Mapping[str, Any])
     path = _PLACEHOLDER_RE.sub(lambda match: _safe_path_value(match.group(1), path_values), entry["path"])
     _check_query_text(parts[Bind.QUERY])
     body = parts[Bind.BODY] if body_bound else None
-    return _Request(path=path, query=parts[Bind.QUERY], body=body, headers=headers)
+    return _Request(path=path, path_values=path_values, query=parts[Bind.QUERY], body=body, headers=headers)
 
 
 def _header_value(name: str, value: Any) -> str:
@@ -185,14 +189,14 @@ def _header_value(name: str, value: Any) -> str:
 def _safe_path_value(name: str, values: Mapping[str, Any]) -> str:
     """The value for placeholder ``name``.
 
-    Postcondition: returns a ``str`` free of ``/``, ``?`` and ``#``; raises
+    Postcondition: returns a ``str`` free of ``?`` and ``#``; raises
     ``UnsafePathValue`` when it is absent, not a string, or holds one of them.
     """
     value = values.get(name)
     if not isinstance(value, str):
         raise UnsafePathValue(f"{name}: expected a string")
     if _UNSAFE_PATH_CHARS & set(value):
-        raise UnsafePathValue(f"{name}: may not contain '/', '?' or '#'")
+        raise UnsafePathValue(f"{name}: may not contain '?' or '#'")
     if not _is_utf8_text(value):
         raise UnsafePathValue(f"{name}: not valid UTF-8 text")
     return value
@@ -225,26 +229,30 @@ def _is_utf8_text(text: str) -> bool:
     return True
 
 
-def _prove_route(registered: RegisteredOp, method: HTTPMethod, path: str) -> None:
-    """Check that ``method path`` resolves to the op's own rule.
+def _prove_route(registered: RegisteredOp, method: HTTPMethod, built: _Request) -> None:
+    """Check that ``method built.path`` resolves to the op's own rule and reads back ``built.path_values``.
 
-    Precondition: an app context is pushed and ``path`` is the decoded path the
-    inner request will carry. Postcondition: returns when the url map picks the
-    op's rule; raises ``RouteMismatch`` for another rule, a redirect or no match.
+    Precondition: an app context is pushed and ``built.path`` is the decoded path the
+    inner request will carry. Postcondition: returns when the url map picks the op's
+    rule and its view args equal the given path values; raises ``RouteMismatch`` for
+    another rule, a redirect, no match, or a ``/`` that moved part of one value into another.
     """
+    path = built.path
     try:
-        matched, _ = current_app.url_map.bind("").match(path, method=method, return_rule=True)
+        matched, view_args = current_app.url_map.bind("").match(path, method=method, return_rule=True)
     except HTTPException as exc:
         raise RouteMismatch(f"{method} {path} resolves to no rule") from exc
     if matched is not registered.rule:
         raise RouteMismatch(f"{method} {path} resolves to {matched.rule}, not to {registered.spec.catalog.op}")
+    if view_args != built.path_values:
+        raise RouteMismatch(f"{method} {path} reads back different path values than were given")
 
 
 def _environ(call: OpCall, method: HTTPMethod, built: _Request) -> dict[str, Any]:
     """The WSGI environ for the inner request.
 
-    Precondition: runs inside the outer Flask request. Postcondition: ``PATH_INFO``
-    equals ``built.path`` (the builder decodes the encoded path once); a list query
+    Precondition: runs inside the outer Flask request. Postcondition: the app routes
+    exactly ``built.path`` (the builder encodes it; the WSGI decode undoes that once); a list query
     value becomes a repeated parameter; the body, when present, is JSON;
     ``REMOTE_ADDR`` is the outer request's, as already resolved by any proxy
     middleware (forwarding headers are not copied, so nothing resolves twice).

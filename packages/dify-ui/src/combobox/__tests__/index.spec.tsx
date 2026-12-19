@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, expectTypeOf, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
@@ -47,7 +47,7 @@ const resourceItems = createComboboxItems(resourceOptions, {
   getLabel: (item) => item.label,
 })
 
-function ComboboxTypeExamples() {
+export function ComboboxTypeExamples() {
   return (
     <React.Fragment>
       <Combobox<string, true, ResourceOption>
@@ -55,10 +55,7 @@ function ComboboxTypeExamples() {
         items={resourceItems}
         value={['workflow']}
         filter={(item, query) => item.label.includes(query)}
-        onValueChange={(value) => {
-          const selectedIds: string[] = value
-          void selectedIds
-        }}
+        onValueChange={(value) => expectTypeOf(value).toEqualTypeOf<string[]>()}
       >
         <ComboboxValue<string, true>>{(value) => value?.join(', ') ?? ''}</ComboboxValue>
         <ComboboxList<ResourceOption>>
@@ -77,8 +74,6 @@ function ComboboxTypeExamples() {
     </React.Fragment>
   )
 }
-
-void ComboboxTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -171,7 +166,31 @@ describe('Combobox wrappers', () => {
       await expect.element(screen.getByText('Resource type')).toBeInTheDocument()
       await expect
         .element(screen.getByRole('combobox', { name: 'Resource type' }))
-        .toBeInTheDocument()
+        .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type on a non-native trigger render', async () => {
+      const screen = await render(
+        <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
+          <ComboboxTrigger aria-label="Resource type" nativeButton={false} render={<div />}>
+            <ComboboxValue />
+          </ComboboxTrigger>
+          <ComboboxPortal>
+            <ComboboxPositioner>
+              <ComboboxPopup aria-label="Resource type">
+                <ComboboxInput aria-label="Filter resources" />
+                <ComboboxList>
+                  <ComboboxItem value="workflow">Workflow</ComboboxItem>
+                </ComboboxList>
+              </ComboboxPopup>
+            </ComboboxPositioner>
+          </ComboboxPortal>
+        </Combobox>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Resource type' })
+      expect(trigger.element().tagName).toBe('DIV')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
 
     it('should expose readonly styling state while allowing options to be inspected', async () => {
@@ -199,6 +218,54 @@ describe('Combobox wrappers', () => {
       await expect.element(screen.getByRole('option', { name: 'Dataset' })).toBeVisible()
       await screen.getByRole('option', { name: 'Dataset' }).click()
       await expect.element(trigger).toHaveTextContent('workflow')
+    })
+
+    it('should render ComboboxIcon with default chevron, support custom children, and react to open trigger state', async () => {
+      const screen = await renderWithSafeViewport(
+        <React.Fragment>
+          <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
+            <ComboboxTrigger aria-label="Default icon combobox">
+              <ComboboxValue />
+              <ComboboxIcon />
+            </ComboboxTrigger>
+            <ComboboxPortal>
+              <ComboboxPositioner>
+                <ComboboxPopup aria-label="Choose resource">
+                  <ComboboxInput aria-label="Filter resources" />
+                  <ComboboxList>
+                    <ComboboxItem value="workflow">Workflow</ComboboxItem>
+                  </ComboboxList>
+                </ComboboxPopup>
+              </ComboboxPositioner>
+            </ComboboxPortal>
+          </Combobox>
+          <Combobox defaultValue="workflow" items={['workflow']}>
+            <ComboboxTrigger aria-label="Custom icon combobox">
+              <ComboboxValue />
+              <ComboboxIcon>
+                <span data-testid="custom-combobox-icon">+</span>
+              </ComboboxIcon>
+            </ComboboxTrigger>
+          </Combobox>
+        </React.Fragment>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Default icon combobox' })
+      const triggerElement = trigger.element()
+      const icon = triggerElement.querySelector('[data-dify-combobox-icon]') as HTMLElement | null
+
+      expect(icon).not.toBeNull()
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
+
+      const restingColor = getComputedStyle(icon!).color
+      await trigger.click()
+      await expect.element(trigger).toHaveAttribute('data-popup-open')
+      await expect.poll(() => getComputedStyle(icon!).color).not.toBe(restingColor)
+
+      const customTrigger = screen.getByRole('combobox', { name: 'Custom icon combobox' }).element()
+      expect(customTrigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+      await expect.element(screen.getByTestId('custom-combobox-icon')).toBeVisible()
     })
   })
 
@@ -293,6 +360,33 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Trigger from label' }))
         .not.toHaveAttribute('aria-label')
+    })
+
+    it('should omit type when clear and input trigger render as non-native buttons', async () => {
+      const screen = await renderInputCombobox({
+        children: (
+          <ComboboxInputGroup>
+            <ComboboxInput aria-label="Search resources" />
+            <ComboboxClear nativeButton={false} render={<span />} />
+            <ComboboxInputTrigger
+              data-testid="input-trigger"
+              nativeButton={false}
+              render={<span />}
+            />
+          </ComboboxInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear combobox' })
+      const trigger = screen.getByTestId('input-trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open combobox options')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
   })
 
@@ -621,6 +715,35 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Remove selected item' }))
         .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type when chip remove renders as a non-native button', async () => {
+      const screen = await renderWithSafeViewport(
+        <Combobox multiple defaultValue={['maya']} items={['maya', 'nora']}>
+          <ComboboxInputGroup>
+            <ComboboxChips>
+              <ComboboxValue<string, true>>
+                {(selectedValue) => (
+                  <React.Fragment>
+                    {selectedValue?.map((item) => (
+                      <ComboboxChip key={item}>
+                        <span>{item}</span>
+                        <ComboboxChipRemove nativeButton={false} render={<span />} />
+                      </ComboboxChip>
+                    ))}
+                    <ComboboxInput aria-label="Reviewers" />
+                  </React.Fragment>
+                )}
+              </ComboboxValue>
+            </ComboboxChips>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+
+      const removeButton = screen.getByRole('button', { name: 'Remove selected item' })
+      expect(removeButton.element().tagName).toBe('SPAN')
+      await expect.element(removeButton).toHaveAttribute('role', 'button')
+      await expect.element(removeButton).not.toHaveAttribute('type')
     })
 
     it('should preserve chip remove aria-labelledby over fallback label', async () => {

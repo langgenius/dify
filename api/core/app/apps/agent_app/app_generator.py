@@ -315,6 +315,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                         if application_generate_entity.agent_config_version_kind == AgentConfigVersionKind.BUILD_DRAFT
                         else None
                     ),
+                    difyctl_pat_encrypted=agent.difyctl_pat_encrypted,
                 )
             except GenerateTaskStoppedError:
                 # The runner hands off only a runtime terminal it observed.

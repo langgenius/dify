@@ -100,7 +100,7 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
               >
                 {t(($) => $.learnMore)}
               </TextLink>
-              <Button ref={gotItRef} variant="primary" size="small" onClick={dismissGuide}>
+              <Button ref={gotItRef} variant="primary" size="sm" onClick={dismissGuide}>
                 {t(($) => $.gotIt)}
               </Button>
             </div>

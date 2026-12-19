@@ -3,6 +3,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -54,6 +55,7 @@ export function SelectGroupsDemo() {
         <SelectLabel>Default model</SelectLabel>
         <SelectTrigger>
           <SelectValue />
+          <SelectIcon />
         </SelectTrigger>
       </div>
       <SelectContent>

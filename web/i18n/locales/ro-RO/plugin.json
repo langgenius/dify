@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Este necesară o descriere",
   "auth.appUser.enterDescription": "Introdu o descriere a conexiunii.",
   "auth.appUser.oauth": "Autorizează prin OAuth",
-  "auth.appUser.oauthClientDescription": "Pentru autorizarea utilizatorilor finali se utilizează un client separat.",
   "auth.appUser.oauthDescription": "Utilizatorii aplicației își conectează propriul cont.",
   "auth.appUser.selectMethod": "Selectează cel puțin o metodă.",
   "auth.appUser.setupClient": "Configurează un client OAuth.",

@@ -57,13 +57,14 @@ def test_total_file_limit_fails_without_truncation() -> None:
     with pytest.raises(ExternalIOError) as error:
         build_input_parts(
             "Review",
-            [FileReference(file_id="a"), FileReference(file_id="a")],
+            [FileReference(file_id="a"), FileReference(file_id="a"), FileReference(file_id="a")],
             scope=SCOPE,
             reader=reader,
             agent_input_modes=["text/plain"],
             limits=FileLimits(max_total_bytes=6),
         )
     assert error.value.code == "file_total_too_large"
+    assert reader.calls == ["a", "a"]  # No subsequent raw file is read after the aggregate fails.
 
 
 def test_stricter_document_cap_does_not_shrink_the_independent_image_cap() -> None:

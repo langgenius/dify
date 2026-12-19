@@ -3,6 +3,7 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -34,7 +35,6 @@ import { RetrievalChangeTip, RetrievalSection } from './retrieval-section'
 
 type SettingsModalProps = {
   currentDataset: DatasetDetailWithPartialMembersResponse
-  height?: string
   onCancel: () => void
   onSave: (newDataset: DatasetDetailWithPartialMembersResponse) => void
 }
@@ -47,12 +47,7 @@ const labelClass = `
   flex w-[168px] shrink-0
 `
 
-const SettingsModal = ({
-  currentDataset,
-  height = 'calc(100vh - 72px)',
-  onCancel,
-  onSave,
-}: SettingsModalProps) => {
+const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps) => {
   const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
@@ -231,13 +226,15 @@ const SettingsModal = ({
     <div
       className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{
-        height,
+        height: 'calc(100vh - 72px)',
       }}
       ref={ref}
     >
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
         <div className="flex flex-col text-base font-semibold text-text-primary">
-          <div className="leading-6">{t(($) => $.title, { ns: 'datasetSettings' })}</div>
+          <DrawerTitle className="leading-6">
+            {t(($) => $.title, { ns: 'datasetSettings' })}
+          </DrawerTitle>
         </div>
         <div className="flex items-center">
           <button

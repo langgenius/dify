@@ -523,6 +523,25 @@ class TestAppGeneratorCases:
             assert runner.run.call_args.kwargs["agent_config_snapshot_id"] == "s"
             assert runner.run.call_args.kwargs["session_scope_snapshot_id"] is None
 
+        def test_worker_forwards_agent_difyctl_pat_encrypted_to_runner(
+            self, generator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+        ):
+            runner, _ = self._wire(generator, mocker)
+            agent_with_pat = _agent(agent_id="a")
+            agent_with_pat.difyctl_pat_encrypted = "enc:worker-pat"
+            resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
+            monkeypatch.setattr(
+                generator,
+                "_resolve_agent_by_id",
+                lambda *_args, **_kwargs: (agent_with_pat, resolved_config, AgentSoulConfig()),
+            )
+            queue_manager = _FakeQueueManager()
+
+            self._call(generator, mocker, queue_manager)
+
+            runner.run.assert_called_once()
+            assert runner.run.call_args.kwargs["difyctl_pat_encrypted"] == "enc:worker-pat"
+
         def test_worker_passes_files_to_backend_runner_without_rewriting_query(self, generator, mocker: MockerFixture):
             runner, _ = self._wire(generator, mocker, guard_query="你看得见这张图片吗")
             queue_manager = mocker.MagicMock()

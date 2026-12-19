@@ -21,6 +21,7 @@ import {
   getVariableCategory,
   getVariableDisplayName,
   normalizeSpecialVariableSelector,
+  resolveSelectedChildVar,
 } from './var-reference-vars.helpers'
 import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
@@ -323,12 +324,13 @@ const Item = ({
             }}
             payload={structuredOutput!}
             onHovering={setIsChildrenHovering}
-            onSelect={(valueSelector) => {
+            onSelect={(valueSelector, field) => {
               const selector = filterVar
                 ? normalizeSpecialVariableSelector(valueSelector)
                 : valueSelector
-              if (filterVar && !filterVar(itemData, selector)) return
-              onChange(selector, itemData)
+              const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+              if (filterVar && !filterVar(selectedItem, selector)) return
+              onChange(selector, selectedItem)
             }}
           />
         )}

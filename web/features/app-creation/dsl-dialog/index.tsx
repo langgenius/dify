@@ -3,6 +3,7 @@
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
+import type { AppImportListMode } from '../use-app-import'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -33,7 +34,16 @@ import DSLConfirmModal from '../dsl-version-confirm-dialog'
 import { useAppImport } from '../use-app-import'
 import { CreateFromDSLModalTab } from './types'
 
-type CreateFromDSLDialogProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
+export type CreateFromDSLDialogPayload = {
+  droppedFile?: File
+}
+
+type CreateFromDSLDialogProps = Pick<
+  DialogProps<CreateFromDSLDialogPayload>,
+  'handle' | 'open' | 'onOpenChange'
+> & {
+  /** The app list mode the import is for; the server rejects an app that list does not show. */
+  listMode: AppImportListMode
   /** Preselects a file dropped outside the dialog; read when the dialog content mounts. */
   droppedFile?: File
 }
@@ -45,58 +55,67 @@ type ImportFormValues = {
 const CREATE_FROM_DSL_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 export default function CreateFromDSLDialog({
+  handle,
   open,
   onOpenChange,
+  listMode,
   droppedFile,
 }: CreateFromDSLDialogProps) {
-  const appImport = useAppImport()
+  const appImport = useAppImport({ listMode })
   const actionsRef = useRef<DialogActions>(null)
   const browseButtonRef = useRef<HTMLButtonElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
   return (
-    <Dialog
-      open={open}
-      actionsRef={actionsRef}
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && details.reason !== 'imperative-action' && appImport.isImporting) {
-          details.cancel()
-          return
-        }
-        onOpenChange?.(nextOpen, details)
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) appImport.discardPendingImport()
-      }}
-    >
-      <DialogContent
-        initialFocus={browseButtonRef}
-        onKeyDown={(event) => {
-          if (
-            !open ||
-            event.defaultPrevented ||
-            event.nativeEvent.isComposing ||
-            !(event.target instanceof Node) ||
-            !event.currentTarget.contains(event.target) ||
-            !matchesKeyboardEvent(event.nativeEvent, CREATE_FROM_DSL_HOTKEY)
-          )
+    <>
+      <Dialog<CreateFromDSLDialogPayload>
+        handle={handle}
+        open={open}
+        actionsRef={actionsRef}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && details.reason !== 'imperative-action' && appImport.isImporting) {
+            details.cancel()
             return
-          event.preventDefault()
-          event.stopPropagation()
-          if (!event.repeat) formRef.current?.requestSubmit()
+          }
+          onOpenChange?.(nextOpen, details)
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) appImport.discardPendingImport()
         }}
       >
-        <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
-          <ImportSession
-            appImport={appImport}
-            browseButtonRef={browseButtonRef}
-            formRef={formRef}
-            droppedFile={droppedFile}
-            onCompleted={() => actionsRef.current?.close()}
-          />
-        </Suspense>
-      </DialogContent>
-    </Dialog>
+        {({ payload }) => (
+          <DialogContent
+            initialFocus={browseButtonRef}
+            onKeyDown={(event) => {
+              if (
+                open === false ||
+                (handle !== undefined && !handle.isOpen) ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing ||
+                !(event.target instanceof Node) ||
+                !event.currentTarget.contains(event.target) ||
+                !matchesKeyboardEvent(event.nativeEvent, CREATE_FROM_DSL_HOTKEY)
+              )
+                return
+              event.preventDefault()
+              event.stopPropagation()
+              if (!event.repeat) formRef.current?.requestSubmit()
+            }}
+          >
+            <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+              <ImportSession
+                appImport={appImport}
+                browseButtonRef={browseButtonRef}
+                formRef={formRef}
+                droppedFile={payload?.droppedFile ?? droppedFile}
+                onCompleted={() => actionsRef.current?.close()}
+              />
+            </Suspense>
+          </DialogContent>
+        )}
+      </Dialog>
+      <DSLConfirmModal {...appImport.versionConfirm} />
+    </>
   )
 }
 
@@ -237,7 +256,6 @@ function ImportSession({
           </KbdGroup>
         </Button>
       </DialogFooter>
-      <DSLConfirmModal {...appImport.versionConfirm} />
     </Form>
   )
 }

@@ -254,12 +254,6 @@ export default function Splash({ children }: PropsWithChildren) {
 
   if (!shareCode && redirectUrl === null && !isWebAppSigninPath(pathname)) return <>{children}</>
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
-  }
+  if (isLoading) return <LoadingPlaceholder />
   return <>{children}</>
 }

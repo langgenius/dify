@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "विवरण आवश्यक है",
   "auth.appUser.enterDescription": "कनेक्शन का विवरण दर्ज करें।",
   "auth.appUser.oauth": "OAuth से अधिकृत करें",
-  "auth.appUser.oauthClientDescription": "अंतिम उपयोगकर्ताओं को अनुमति देने के लिए एक अलग क्लाइंट का उपयोग किया जाता है।",
   "auth.appUser.oauthDescription": "ऐप उपयोगकर्ता अपना खाता जोड़ते हैं।",
   "auth.appUser.selectMethod": "कम से कम एक तरीका चुनें।",
   "auth.appUser.setupClient": "OAuth क्लाइंट सेट अप करें।",

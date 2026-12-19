@@ -26,15 +26,18 @@ from clients.agent_backend import (
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
+from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.agent.workspace import AgentWorkspaceNotFoundError
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.agent_log_events import (
     AgentLogEvent,
     NodeRunAgentLogEvent,
     node_run_agent_log_event,
 )
 from core.workflow.node_execution_process_data import (
+    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
@@ -78,6 +81,7 @@ from .runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
     WorkflowAgentRuntimeRequestBuildError,
+    WorkflowAgentTextTruncation,
 )
 from .session_store import WorkflowAgentSessionScope, WorkflowAgentWorkspaceStore
 from .tool_activity import (
@@ -236,17 +240,53 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             }
         }
         try:
-            yield from self._run_inner(inputs=inputs, process_data=process_data, metadata=metadata)
+            for event in self._run_inner(inputs=inputs, process_data=process_data, metadata=metadata):
+                yield self._carry_input_diagnostics_through_failure_strategy(event)
         except Exception as error:
             if not process_data:
                 raise
-            yield self._failure_event(
-                inputs=inputs,
-                process_data=process_data,
-                metadata=metadata,
-                error=str(error),
-                error_type="agent_workflow_node_runtime_error",
+            yield self._carry_input_diagnostics_through_failure_strategy(
+                self._failure_event(
+                    inputs=inputs,
+                    process_data=process_data,
+                    metadata=metadata,
+                    error=str(error),
+                    error_type="agent_workflow_node_runtime_error",
+                )
             )
+
+    def _carry_input_diagnostics_through_failure_strategy(
+        self, event: NodeEventPayload | NodeRunPauseRequestedEvent
+    ) -> NodeEventPayload | NodeRunPauseRequestedEvent:
+        """Carry accepted-request diagnostics across Graphon's metadata replacement on failure.
+
+        Only a failed terminal result with an error strategy uses this internal
+        Process Data entry. Other events keep their original payloads.
+        """
+        if (
+            self.error_strategy is not None
+            and isinstance(event, StreamCompletedEvent)
+            and event.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+        ):
+            result = event.node_run_result
+            agent_log = result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            truncations = (
+                agent_log.get(WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY) if isinstance(agent_log, Mapping) else None
+            )
+            if truncations:
+                return event.model_copy(
+                    update={
+                        "node_run_result": result.model_copy(
+                            update={
+                                "process_data": {
+                                    **result.process_data,
+                                    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY: truncations,
+                                }
+                            }
+                        )
+                    }
+                )
+        return event
 
     def _run_inner(
         self,
@@ -377,6 +417,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         )
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
+        first_input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
         current_session_snapshot = stored_session.session_snapshot
         accumulated_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
         retry_failures: tuple[FailedOutput, ...] = ()
@@ -424,9 +465,14 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             # node's "inputs" payload that ends up in the workflow detail view.
             if attempt == 0:
                 inputs["agent_backend_request"] = runtime_request.redacted_request
+            # Action history spans attempts, while usage describes the current run.
+            history = {key: metadata[key] for key in ("action_logs", "action_logs_truncated") if key in metadata}
             metadata.clear()
+            metadata.update(history)
             metadata.update(runtime_request.metadata)
             metadata["attempt"] = attempt
+            if first_input_text_truncations:
+                metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
             self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
             evaluation_trace_collector = self._build_evaluation_trace_collector(
                 enabled=dify_ctx.capture_agent_evaluation_trace,
@@ -445,6 +491,12 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 )
                 return
 
+            # Builder diagnostics describe the same first request shown in Input.
+            if attempt == 0 and dify_ctx.invoke_from == InvokeFrom.DEBUGGER:
+                first_input_text_truncations = runtime_request.input_text_truncations
+                if first_input_text_truncations:
+                    metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
+
             metadata["agent_backend"] = {
                 **dict(metadata.get("agent_backend") or {}),
                 "run_id": create_response.run_id,
@@ -461,6 +513,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
                 evaluation_trace_collector=evaluation_trace_collector,
                 tool_labels=runtime_request.tool_labels,
+                tool_icons=runtime_request.tool_icons,
             )
             if metadata.get("knowledge_fs_sources"):
                 yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
@@ -597,6 +650,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         stream_text: bool,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        tool_icons: Mapping[str, str | EmojiIconDict] | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -615,13 +669,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         the variable pool, so a configured fallback ``text`` would be dropped
         after a partial stream.
 
-        Tool lifecycle stream events are projected into ``AgentLogEvent``
-        payloads so chat UIs can render live tool activity, but only when
-        ``stream_text`` is set: structured-output, output-route, and
-        default-value runs stay fully buffered and do not project logs.
-        ``finish`` closes any still-started calls before this generator
-        returns. Prepared labels affect display only; native call/tool identities
-        remain unchanged, and unknown tools retain their technical name.
+        Every attempt records final tool calls in start order. Only plain
+        streaming runs yield live activity. Prepared labels and icons affect
+        display only. Native identifiers and terminal reservations remain intact.
 
         Returns a 2-tuple ``(terminal_event, transport_failure)``:
         - ``terminal_event``: the first non-stream/non-started internal event,
@@ -631,15 +681,12 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
           terminal may accompany it so the caller can persist the final session
           snapshot while preserving the original transport failure.
         """
-        projector = (
-            WorkflowAgentToolActivityProjector(
-                node_id=self._node_id,
-                node_execution_id=self.execution_id,
-                node_title=self.title,
-                tool_labels=tool_labels,
-            )
-            if stream_text
-            else None
+        projector = WorkflowAgentToolActivityProjector(
+            node_id=self._node_id,
+            node_execution_id=self.execution_id,
+            node_title=self.title,
+            tool_labels=tool_labels,
+            tool_icons=tool_icons,
         )
         terminal_event, transport_failure = yield from self._read_event_stream(
             run_id,
@@ -650,16 +697,22 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             evaluation_trace_collector=evaluation_trace_collector,
             projector=projector,
         )
-        if projector is not None:
-            finish_status, finish_error = self._tool_activity_finish(
-                terminal_event=terminal_event,
-                transport_failure=transport_failure,
-            )
-            for activity in projector.finish(
-                finish_status,
-                error=finish_error,
-                call_limits=terminal_event.tool_call_limits if terminal_event is not None else None,
-            ):
+        finish_status, finish_error = self._tool_activity_finish(
+            terminal_event=terminal_event,
+            transport_failure=transport_failure,
+        )
+        closed = projector.finish(
+            finish_status,
+            error=finish_error,
+            call_limits=terminal_event.tool_call_limits if terminal_event is not None else None,
+        )
+        projector.append_action_logs(metadata)
+        if transport_failure is not None:
+            # The transport failure was built before unfinished calls were closed.
+            result = transport_failure.node_run_result
+            result.metadata = {**result.metadata, WorkflowNodeExecutionMetadataKey.AGENT_LOG: metadata}
+        if stream_text:
+            for activity in closed:
                 yield self._agent_log_event(activity)
         if terminal_event is not None:
             self._record_tool_call_limits(metadata, terminal_event.tool_call_limits)
@@ -675,7 +728,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         process_data: dict[str, Any],
         metadata: dict[str, Any],
         stream_text: bool,
-        projector: WorkflowAgentToolActivityProjector | None,
+        projector: WorkflowAgentToolActivityProjector,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
@@ -684,8 +737,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
     ]:
         """Read one Agent backend SSE stream into workflow events.
 
-        ``projector=None`` disables tool-activity projection; raw backend
-        event consumption and stream metadata recording remain active.
+        Collect tool activity in all modes, emitting live snapshots only
+        when text streaming is enabled. The caller finalizes open calls.
         An evaluation trace collector observes every adapted internal event.
         """
         stream_event_count = 0
@@ -706,8 +759,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     if internal_event.type == AgentBackendInternalEventType.STREAM_EVENT:
                         if isinstance(internal_event, AgentBackendStreamInternalEvent):
                             self._record_stream_metadata(metadata, internal_event)
-                            if projector is not None:
-                                for activity in projector.handle(internal_event):
+                            activities = projector.handle(internal_event)
+                            if stream_text:
+                                for activity in activities:
                                     yield self._agent_log_event(activity)
                         continue
                     if internal_event.type == AgentBackendInternalEventType.AGENT_MESSAGE_DELTA:
@@ -973,7 +1027,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             error=activity.error,
             status=activity.status,
             data=activity.data.model_dump(mode="json"),
-            metadata=dict(activity.metadata),
+            metadata=activity.metadata.model_dump(mode="json"),
             node_id=activity.node_id,
         )
 
@@ -1021,11 +1075,12 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         node_id: str,
         node_data: DifyAgentNodeData,
     ) -> Mapping[str, Sequence[str]]:
-        """Reuse frontend workflow-marker parsing for graph variable loading.
+        """Map each task or enabled route dependency to one debug input key.
 
         Task mentions use the publish parser. Enabled route conditions use
         Graphon template selectors, including environment and system variables;
-        disabled jobs do not load their saved conditions.
+        disabled jobs do not load their saved conditions. Both parsers produce
+        selectors without loading or modifying the referenced values.
         """
         del graph_config
 
@@ -1042,4 +1097,4 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     tuple(selector.value_selector)
                     for selector in VariableTemplateParser(template=route.name).extract_variable_selectors()
                 )
-        return {f"{node_id}.{'.'.join(selector)}": list(selector) for selector in selectors}
+        return {f"{node_id}.#{'.'.join(selector)}#": list(selector) for selector in dict.fromkeys(selectors)}

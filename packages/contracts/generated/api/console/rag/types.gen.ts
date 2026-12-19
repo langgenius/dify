@@ -859,6 +859,7 @@ export type ToolParameter = {
   required?: boolean
   reset_on_change?: Array<string>
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -930,6 +931,7 @@ export type DatasourceParameter = {
   required?: boolean
   reset_on_change?: Array<string>
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: DatasourceParameterType
 }
@@ -962,7 +964,13 @@ export type ToolParameterForm = 'form' | 'llm' | 'schema'
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
 }
 
 export type PluginParameterTemplate = {

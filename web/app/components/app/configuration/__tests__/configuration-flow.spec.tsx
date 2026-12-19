@@ -618,7 +618,7 @@ it('opens and closes the mobile debug drawer while preserving the configuration 
   const openDebug = () =>
     user.click(screen.getByRole('button', { name: 'appDebug.operation.debugConfig' }))
   await openDebug()
-  const drawer = await screen.findByRole('dialog')
+  const drawer = await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })
   const composer = await within(drawer).findByRole('textbox')
   await user.type(composer, 'Try this draft')
   expect(composer).toHaveValue('Try this draft')

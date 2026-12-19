@@ -2,7 +2,7 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { ComponentProps } from 'react'
 import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
@@ -175,7 +175,10 @@ describe('dataset-config/card-item', () => {
     })
     await user.click(editButton)
 
-    const topK = await screen.findByRole('textbox', { name: 'appDebug.datasetConfig.top_k' })
+    const drawer = await screen.findByRole('dialog', { name: 'datasetSettings.title' })
+    const topK = await within(drawer).findByRole('textbox', {
+      name: 'appDebug.datasetConfig.top_k',
+    })
     await user.click(topK)
     await user.keyboard('{ControlOrMeta>}a{/ControlOrMeta}6{Tab}')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))

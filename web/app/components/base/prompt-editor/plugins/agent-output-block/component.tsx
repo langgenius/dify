@@ -6,11 +6,13 @@ import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { memo, use, useCallback, useEffect, useRef, useState } from 'react'
@@ -325,7 +327,8 @@ const AgentOutputBlockComponent = ({
           }}
           onClick={(event) => event.stopPropagation()}
         >
-          {selected.label}
+          <SelectValue>{selected.label}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className="w-40">
           {AGENT_OUTPUT_TYPE_OPTIONS.map((option) => (

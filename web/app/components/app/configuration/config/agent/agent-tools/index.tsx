@@ -380,7 +380,7 @@ const AgentTools = () => {
                     <Button
                       variant="secondary"
                       disabled={readonly}
-                      size="small"
+                      size="sm"
                       onClick={() => {
                         setCurrentTool(item)
                         setIsShowSettingTool(true)

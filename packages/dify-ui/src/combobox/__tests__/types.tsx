@@ -49,7 +49,7 @@ export function comboboxActionsTypeContract() {
   return <Combobox actionsRef={actionsRef} />
 }
 
-export function comboboxVariantTypeContracts(optionalSize?: 'small' | 'medium' | 'large') {
+export function comboboxVariantTypeContracts(optionalSize?: 'sm' | 'md' | 'lg') {
   const validSizes = (
     <React.Fragment>
       <ComboboxInputGroup size={undefined} />
@@ -147,7 +147,7 @@ export function comboboxSingleAndMultipleContracts(
     <Combobox<User>
       items={users}
       // @ts-expect-error Single-selection onValueChange must handle null when cleared.
-      onValueChange={(value: User) => void value}
+      onValueChange={(_value: User) => {}}
     />
   )
   // @ts-expect-error ComboboxItem value must match its explicit Value type.

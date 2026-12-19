@@ -176,11 +176,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -434,6 +429,20 @@ export type AgentDebugConversationRefreshResponse = {
   debug_conversation_message_count?: number
 }
 
+export type AgentDifyctlPatResponse = {
+  enabled: boolean
+  is_owner?: boolean | null
+  issuer_name?: string | null
+  last_used_at?: string | null
+  secret_last_four?: string | null
+  status?: AgentDifyctlPatHealth | null
+}
+
+export type AgentArchivedError = ErrorResponse & {
+  code: 'agent_archived_error'
+  status: 409
+}
+
 export type AgentAppFeaturesPayload = {
   opening_statement?: string | null
   retriever_resource?: AgentFeatureToggleConfig | null
@@ -667,11 +676,6 @@ export type TextToSpeechPayload = {
   streaming?: boolean | null
   text: string
   voice?: string | null
-}
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
 }
 
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
@@ -1221,6 +1225,8 @@ export type AgentConfigSkillMarkdownResponse = {
   truncated: boolean
 }
 
+export type AgentDifyctlPatHealth = 'access_issue' | 'active' | 'revoked'
+
 export type AgentFeatureToggleConfig = {
   enabled?: boolean
   [key: string]: unknown
@@ -1302,6 +1308,7 @@ export type AgentLogConversationItemResponse = {
   conversation_id: string
   created_at?: number | null
   end_user_id?: string | null
+  end_user_session_id?: string | null
   id: string
   message_count: number
   operation_rate?: number | null
@@ -3163,7 +3170,6 @@ export type PostAgentByAgentIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -4012,6 +4018,82 @@ export type PostAgentByAgentIdDebugConversationRefreshResponses = {
 export type PostAgentByAgentIdDebugConversationRefreshResponse =
   PostAgentByAgentIdDebugConversationRefreshResponses[keyof PostAgentByAgentIdDebugConversationRefreshResponses]
 
+export type DeleteAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type DeleteAgentByAgentIdDifyctlPatErrors = {
+  403: ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  409: AgentArchivedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteAgentByAgentIdDifyctlPatError =
+  DeleteAgentByAgentIdDifyctlPatErrors[keyof DeleteAgentByAgentIdDifyctlPatErrors]
+
+export type DeleteAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type DeleteAgentByAgentIdDifyctlPatResponse =
+  DeleteAgentByAgentIdDifyctlPatResponses[keyof DeleteAgentByAgentIdDifyctlPatResponses]
+
+export type GetAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type GetAgentByAgentIdDifyctlPatErrors = {
+  404: AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdDifyctlPatError =
+  GetAgentByAgentIdDifyctlPatErrors[keyof GetAgentByAgentIdDifyctlPatErrors]
+
+export type GetAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type GetAgentByAgentIdDifyctlPatResponse =
+  GetAgentByAgentIdDifyctlPatResponses[keyof GetAgentByAgentIdDifyctlPatResponses]
+
+export type PostAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type PostAgentByAgentIdDifyctlPatErrors = {
+  403: ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  409: AgentArchivedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdDifyctlPatError =
+  PostAgentByAgentIdDifyctlPatErrors[keyof PostAgentByAgentIdDifyctlPatErrors]
+
+export type PostAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type PostAgentByAgentIdDifyctlPatResponse =
+  PostAgentByAgentIdDifyctlPatResponses[keyof PostAgentByAgentIdDifyctlPatResponses]
+
 export type PostAgentByAgentIdFeaturesData = {
   body: AgentAppFeaturesPayload
   path: {
@@ -4621,7 +4703,6 @@ export type PostAgentByAgentIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: ErrorResponse
@@ -4633,7 +4714,7 @@ export type PostAgentByAgentIdTextToAudioError =
   PostAgentByAgentIdTextToAudioErrors[keyof PostAgentByAgentIdTextToAudioErrors]
 
 export type PostAgentByAgentIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostAgentByAgentIdTextToAudioResponse =

@@ -1,4 +1,6 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
@@ -10,10 +12,7 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-type UpgradeModalProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
+type UpgradeModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>>
 
 export function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) {
   const { t } = useTranslation(['billing', 'workflowHumanInput'])
@@ -42,11 +41,11 @@ export function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) {
       }}
       footer={
         <>
-          <Button className="w-18" onClick={() => onOpenChange(false)}>
+          <DialogClose render={<Button className="w-18" />}>
             {t(($) => $['nodes.humanInput.deliveryMethod.upgradeTipHide'], {
               ns: 'workflowHumanInput',
             })}
-          </Button>
+          </DialogClose>
           {deploymentEdition === 'CLOUD' && (
             <PremiumBadgeButton
               size="custom"

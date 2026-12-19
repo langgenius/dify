@@ -45,7 +45,7 @@ from core.workflow.system_variables import build_system_variables
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
 from graphon.entities.pause_reason import HitlRequired
-from graphon.enums import BuiltinNodeTypes
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import SecretSegment, SecretVariable, SegmentGroup
@@ -2112,3 +2112,21 @@ def test_stream_responses_mask_sensitive_segments() -> None:
     assert loop_done.data.inputs == {"auth": f"Bearer {secret_seg.log}"}
     assert loop_done.data.outputs == {"result": secret_seg.log}
     assert raw_secret not in loop_done.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.WEB_APP, InvokeFrom.DEBUGGER]
+)
+def test_agent_action_history_is_only_streamed_to_debugger(invoke_from: InvokeFrom) -> None:
+    """Given V2 metadata, only debug streams include history and persistence keeps the original."""
+    converter = _workflow_pause_events_build_converter(invoke_from=invoke_from)
+    key = WorkflowNodeExecutionMetadataKey.AGENT_LOG
+    history = [{"message_id": "run:call", "data": {"tool_input": "private"}}]
+    original = {key: {"attempt": 1, "action_logs": history, "action_logs_truncated": True}}
+
+    streamed = converter._merge_metadata(original, None)
+
+    assert streamed == (original if invoke_from == InvokeFrom.DEBUGGER else {key: {"attempt": 1}})
+    assert original[key]["action_logs"] == history
+    assert original[key]["action_logs_truncated"] is True
+    assert converter._merge_metadata({key: history}, None) == {key: history}

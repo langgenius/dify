@@ -33,8 +33,21 @@ export default function Filter({
 
   return (
     <>
+      <LogTimeRangePicker
+        variant="toolbar"
+        value={queryParams}
+        options={filterOptions.periods}
+        timezone={timezone}
+        allowCustom={filterOptions.allowCustom}
+        onChange={({ period, customRange }) =>
+          setQueryParams({ ...queryParams, period, customRange })
+        }
+      />
       <Chip
-        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        panelClassName="w-67.5"
+        placeholder={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        showLeftIcon={false}
+        emptyValue="all"
         value={queryParams.status ?? 'all'}
         onSelect={({ value: status }) => {
           setQueryParams({ ...queryParams, status })
@@ -42,19 +55,7 @@ export default function Filter({
             workflow_log_filter_status: status,
           })
         }}
-        onClear={() => setQueryParams({ ...queryParams, status: 'all' })}
         items={filterOptions.statuses.map(({ value, label }) => ({ value, name: label }))}
-      />
-      <LogTimeRangePicker
-        variant="toolbar"
-        value={queryParams}
-        options={filterOptions.periods}
-        clearedPeriod={filterOptions.clearedPeriod}
-        timezone={timezone}
-        allowCustom={filterOptions.allowCustom}
-        onChange={({ period, customRange }) =>
-          setQueryParams({ ...queryParams, period, customRange })
-        }
       />
       <LogIdentityField
         variant="toolbar"
@@ -65,7 +66,7 @@ export default function Filter({
         onChange={(identities) => setQueryParams({ ...queryParams, identities })}
       />
       <SearchInput
-        className="w-50"
+        className="max-w-50 min-w-24 flex-1"
         value={queryParams.keyword ?? ''}
         placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(keyword) => setQueryParams({ ...queryParams, keyword })}

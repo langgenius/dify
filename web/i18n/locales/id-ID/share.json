@@ -54,7 +54,7 @@
   "connections.setup.required_other": "Semua {{count}} koneksi diperlukan.",
   "connections.setup.selectConnection": "Pilih koneksi",
   "connections.setup.startUsingApp": "Mulai gunakan aplikasi",
-  "connections.setup.title": "Hubungkan layanan untuk mulai mengobrol",
+  "connections.setup.title": "Hubungkan layanan untuk mulai menggunakan aplikasi ini",
   "generation.batchFailed.info": "{{num}} eksekusi gagal",
   "generation.batchFailed.outputPlaceholder": "Tidak ada konten keluaran",
   "generation.batchFailed.retry": "Pengulangan",

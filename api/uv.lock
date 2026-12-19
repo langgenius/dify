@@ -1445,7 +1445,7 @@ wheels = [
 
 [[package]]
 name = "dify-agent"
-version = "1.20.0"
+version = "1.21.0"
 source = { editable = "../dify-agent" }
 dependencies = [
     { name = "httpx" },
@@ -1505,7 +1505,7 @@ docs = [
 
 [[package]]
 name = "dify-api"
-version = "1.20.0"
+version = "1.21.0"
 source = { virtual = "." }
 default-groups = ["kms", "storage", "tools", "trace-all", "vdb-all"]
 dependencies = [

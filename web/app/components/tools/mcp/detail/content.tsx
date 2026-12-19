@@ -12,6 +12,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -129,7 +130,9 @@ const MCPDetailContent = ({
           <Icon src={detail.icon} darkSrc={detail.icon_dark} category="mcp" />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
-              <div className="truncate system-md-semibold text-text-primary">{detail.name}</div>
+              <DrawerTitle className="truncate system-md-semibold text-text-primary">
+                {detail.name}
+              </DrawerTitle>
             </div>
             <div className="mt-0.5 flex items-center gap-1">
               <Tooltip>
@@ -138,7 +141,7 @@ const MCPDetailContent = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       className="h-auto shrink-0 rounded bg-transparent p-0 text-start system-xs-regular text-text-secondary hover:bg-transparent"
                       onClick={() => copy(detail.server_identifier || '')}
                     >
@@ -265,7 +268,7 @@ const MCPDetailContent = ({
               <div>
                 <Button
                   ref={updateButtonRef}
-                  size="small"
+                  size="sm"
                   onClick={() => setIsShowUpdateConfirm(true)}
                   disabled={!canManageMCP}
                 >

@@ -2,20 +2,22 @@
 
 ## Log in
 
-`login` uses the device flow: it prints a URL and a code, the human approves in a browser, and difyctl stores a token. One login at a time. A new login replaces the old one, and it replaces the code the human is looking at.
+`login` uses the device flow: it prints a URL and a code, the human approves in a browser, and difyctl stores a token. Each config dir holds one login, shared by every difyctl process that uses it. A new login replaces the old one, and it replaces the code the human is looking at.
 
-**Check first.** Run `difyctl login --resume`. If it prints an `email`, you are logged in: skip login. If it fails with `not_logged_in`, log in.
+**Parallel sessions.** Sessions on one machine share the default config dir and so share one login: log in once. For a different workspace per session, put `DIFY_WORKSPACE_ID=<id>` on each command instead of logging in again. One `login --no-wait` per config dir at a time: a second one replaces the first one's code.
 
 **Server.** Always pass `--server <url>`; `login` fails with `usage_missing_arg` without it. If the human has not named a server, ask which one. Never guess one.
 
 Log in only this way:
 
-1. `difyctl login --server <url> --no-browser --no-wait`. It saves a pending login and prints `verification_uri`, `user_code` and `expires_in` (seconds), then exits.
+1. `difyctl login --server <url> --no-browser --no-wait`. If the saved login to that server still works, it prints that login's `email` and a `login --force` hint, and starts nothing: you are logged in. Otherwise it saves a pending login and prints `verification_uri`, `user_code` and `expires_in` (seconds), then exits. Pass `--force` only when the human asks for a new login; it replaces the login of every difyctl that shares this config dir.
 2. Give the human the URL and the code. Ask them to reply when they have approved. Then end your turn. Do not poll, do not sleep, and do not start a background job.
 3. When the human replies, run `difyctl login --resume` once. If it prints the account `email`, you are logged in. If it prints `status: pending`, tell the human it is not approved yet and end your turn again.
 4. If the code expires or the human denies it, `--resume` fails. Start again from step 1.
 
 Never run `login` without `--no-wait`. It blocks until the human approves.
+
+**`auth_expired`.** The server no longer accepts the saved login. Retry the command once: another difyctl on this config dir may have just logged in again, and each command reads the saved login afresh. If it fails again, log in from step 1.
 
 A script that already has a token skips login: set `DIFY_SERVER` and `DIFY_TOKEN`. (v1's `DIFY_HOST` is not read.)
 
@@ -35,3 +37,5 @@ The token goes to the OS keyring by default. On Linux without a DBus session, di
 ## Files
 
 `DIFY_CONFIG_DIR` holds login, tokens and catalog. `DIFY_CACHE_DIR` is unused.
+
+For an independent login on another machine or in another sandbox, start from an empty config dir and log in there. If you copy a config dir, leave out `installation.yml`, `login.yml`, `login-pending.yml` and `tokens.yml`: `installation.yml` identifies the config dir to the server, and the others carry its login.

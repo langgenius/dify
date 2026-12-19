@@ -64,6 +64,7 @@ export function AppListCreationModals({
       )}
       <CreateFromDSLDialog
         open={dialog?.type === 'dsl'}
+        listMode="all"
         onOpenChange={onOpenChange}
         droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
       />

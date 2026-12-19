@@ -158,7 +158,7 @@ async function renderDetailPanel(messages: AgentLogMessageListResponse) {
             <DrawerViewport>
               <DrawerPopup className="h-200 w-150">
                 <DrawerContent>
-                  <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={webappLog} onClose={() => {}} />
+                  <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={webappLog} />
                 </DrawerContent>
               </DrawerPopup>
             </DrawerViewport>

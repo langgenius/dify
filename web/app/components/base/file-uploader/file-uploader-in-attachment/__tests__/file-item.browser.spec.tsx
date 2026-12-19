@@ -189,13 +189,13 @@ it('disables unavailable attachment actions through native keyboard focus', asyn
   const downloads = captureDownloads()
   await render(
     <>
-      <button>Before attachment</button>
+      <button type="button">Before attachment</button>
       <FileInAttachmentItem
         file={createFile({ supportFileType: 'image', url: undefined, base64Url: undefined })}
         canPreview
         previewMode={PreviewMode.NewPage}
       />
-      <button>After attachment</button>
+      <button type="button">After attachment</button>
     </>,
   )
   await expect.element(action('download')).toBeDisabled()

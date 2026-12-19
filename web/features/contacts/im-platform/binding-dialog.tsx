@@ -16,6 +16,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   DialogBody,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -51,7 +52,7 @@ export type ContactImBindingDialogProps = {
   provider: ContactImProviderDefinition
   replaceActiveProvider: boolean
   replacedIntegration?: ChannelSummary
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
 }
 
 export function ContactImBindingContent({
@@ -59,7 +60,7 @@ export function ContactImBindingContent({
   provider,
   replaceActiveProvider,
   replacedIntegration,
-  onOpenChange,
+  onClose,
 }: ContactImBindingDialogProps) {
   const { t } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
@@ -149,7 +150,7 @@ export function ContactImBindingContent({
 
   const closeDialog = () => {
     if (isPending) return
-    onOpenChange(false)
+    onClose()
   }
 
   const handleTestConnection = async () => {
@@ -179,7 +180,7 @@ export function ContactImBindingContent({
       setCredentialsEdited(false)
       clearSecrets()
       if (saved.webhook_url) setStep('callbacks')
-      else onOpenChange(false)
+      else onClose()
     } catch (error) {
       if (
         error instanceof ContactImRepositoryError &&
@@ -200,7 +201,7 @@ export function ContactImBindingContent({
   }
 
   const handleSave = () => {
-    return save(replaceTenant)
+    void save(replaceTenant)
   }
 
   const confirmReplacement = () => {
@@ -213,7 +214,7 @@ export function ContactImBindingContent({
         !required ||
         Boolean((field === ContactImProviderField.Secret ? secret : values[field])?.trim()),
     )
-    if (hasCompleteCredentials) return save(true)
+    if (hasCompleteCredentials) void save(true)
   }
 
   const fieldLabels: Record<ContactImProviderField, string> = {
@@ -358,7 +359,7 @@ export function ContactImBindingContent({
                     <FieldLabel>{fieldLabels[field]}</FieldLabel>
                     {isSecret && !required && canRetainField(field) && (
                       <Button
-                        size="small"
+                        size="sm"
                         variant="ghost"
                         disabled={credentialsDisabled}
                         aria-label={`${fieldLabels[field]}: ${
@@ -412,7 +413,9 @@ export function ContactImBindingContent({
               aria-labelledby={testLabelId}
               disabled={saveCredentials.isPending || savedDetailsUnavailable}
               loading={testConnection.isPending}
-              onClick={handleTestConnection}
+              onClick={() => {
+                void handleTestConnection()
+              }}
             >
               <span aria-hidden className="i-ri-send-plane-2-line size-4" />
               <span id={testLabelId}>
@@ -447,9 +450,9 @@ export function ContactImBindingContent({
                 {t(($) => $['imPlatform.bindingDialog.openSetupGuide'])}
               </TextLink>
               <div className="ms-auto flex gap-2">
-                <Button className="min-w-18" disabled={isPending} onClick={closeDialog}>
+                <DialogClose render={<Button className="min-w-18" disabled={isPending} />}>
                   {tCommon(($) => $['operation.cancel'])}
-                </Button>
+                </DialogClose>
                 <Button
                   aria-labelledby={saveLabelId}
                   type={canContinueWithoutSaving ? 'button' : 'submit'}

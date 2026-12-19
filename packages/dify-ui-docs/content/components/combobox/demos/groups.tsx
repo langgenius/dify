@@ -109,7 +109,7 @@ export function ComboboxGroupsDemo() {
         <ComboboxInputGroup>
           <ComboboxInput placeholder="e.g. Web search" />
           <ComboboxClear />
-          <ComboboxInputTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
+          <ComboboxInputTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../../icon-button'
@@ -70,6 +70,117 @@ describe('Drawer wrapper', () => {
     })
   })
 
+  describe('Rendering', () => {
+    it('should render the backdrop of a modal drawer opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Inspector</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Endpoint settings</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Endpoint settings' })).toBeVisible()
+      await expect.element(screen.getByTestId('nested-backdrop')).toBeInTheDocument()
+    })
+
+    it('should let an explicit forceRender of false keep the nested drawer backdrop hidden', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Inspector</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop forceRender={false} data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Endpoint settings</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Endpoint settings' })).toBeVisible()
+      expect(document.querySelector('[data-testid="nested-backdrop"]')).toBeNull()
+    })
+
+    it('should render only the parent backdrop when a modal drawer opens inside a modal drawer', async () => {
+      const screen = await render(
+        <Drawer open swipeDirection="right">
+          <DrawerPortal>
+            <DrawerBackdrop data-testid="parent-backdrop" />
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Parent drawer</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Nested drawer</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Nested drawer' })).toBeVisible()
+      await expect.element(screen.getByTestId('parent-backdrop')).toBeInTheDocument()
+      expect(document.querySelector('[data-testid="nested-backdrop"]')).toBeNull()
+    })
+
+    it('should size the backdrop to the viewport rather than a document taller than it', async () => {
+      const relativeBody = document.createElement('style')
+      relativeBody.textContent = 'body { position: relative }'
+      document.head.append(relativeBody)
+      onTestFinished(() => relativeBody.remove())
+      const screen = await render(
+        <div>
+          <div style={{ height: window.innerHeight * 3 }} />
+          <Drawer open>
+            <DrawerPortal>
+              <DrawerBackdrop data-testid="drawer-backdrop" />
+              <DrawerViewport>
+                <DrawerPopup>
+                  <DrawerTitle>Scrolled page</DrawerTitle>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        </div>,
+      )
+
+      expect(document.body.scrollHeight).toBeGreaterThan(window.innerHeight)
+      const backdrop = screen.getByTestId('drawer-backdrop').element()
+      expect(backdrop.getBoundingClientRect().height).toBe(window.innerHeight)
+    })
+  })
+
   describe('accessibility', () => {
     it('should have no violations in light and dark themes when open', async () => {
       await expectA11yThemes({
@@ -79,7 +190,7 @@ describe('Drawer wrapper', () => {
               Open drawer
             </DrawerTrigger>
             <DrawerPortal>
-              <DrawerBackdrop className="fixed" />
+              <DrawerBackdrop />
               <DrawerViewport>
                 <DrawerPopup>
                   <DrawerContent>

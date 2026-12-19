@@ -1,22 +1,4 @@
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
-
-export function LogListSkeleton({ columns }: { columns: number }) {
-  return (
-    <tr aria-busy="true">
-      <td colSpan={columns}>
-        <SkeletonContainer className="gap-3">
-          {Array.from({ length: 5 }, (_, index) => (
-            <SkeletonRow key={index} className="h-12 gap-8 px-3">
-              <SkeletonRectangle className="h-4 flex-1" />
-              <SkeletonRectangle className="h-4 flex-1" />
-              <SkeletonRectangle className="h-4 w-24" />
-            </SkeletonRow>
-          ))}
-        </SkeletonContainer>
-      </td>
-    </tr>
-  )
-}
+import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 
 export function ConversationSkeleton() {
   return (

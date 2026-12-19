@@ -9,6 +9,8 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportAccountId,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { MAX_LOG_IDENTITIES_PER_SOURCE } from '@/features/logs/filters/log-identity'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -54,6 +56,7 @@ const fake = setupFakeApi(() => {
   let task: WorkflowLogExportLatestTaskResponse | null = null
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           workflowAppLogs: {
@@ -120,7 +123,7 @@ async function renderLogs(
   { wrapper: UrlState } = createNuqsTestWrapper(),
 ) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { billing: { subscription: { plan: sandbox ? 'sandbox' : 'professional' } } },
@@ -177,7 +180,7 @@ it('copies Workflow list filters including custom time range into export and res
     .getByRole('combobox', { name: 'common.operation.search' })
     .fill('042')
   await page.getByRole('option', { name: /^customer-042\b/ }).click()
-  await page.getByText('appLog.workflowTitle', { exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: 'appLog.title' }).click()
   await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
   await expect.poll(() => latestListQuery()?.keyword).toBe('report')
   const listFilters = latestListQuery()
@@ -190,7 +193,7 @@ it('copies Workflow list filters including custom time range into export and res
 
   await screen.getByRole('button', { name: 'appLog.export.title' }).click()
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const timeRange = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const timeRange = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.custom')
   await expect.element(status).toHaveTextContent('appLog.status.succeeded')
@@ -217,17 +220,13 @@ it('copies Workflow list filters including custom time range into export and res
     .poll(() => latestPreviewQuery()?.created_at__before)
     .toBe('2026-11-22T23:59:59.999999Z')
 
-  await dialog
-    .getByRole('button', { name: 'appLog.export.clearFilter:{"label":"appLog.export.timeRange"}' })
-    .click()
+  await timeRange.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.last7days' }).click()
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.last7days')
   await expect.poll(latestPreviewQuery).toMatchObject(defaultRange)
 
-  await dialog
-    .getByRole('button', {
-      name: 'appLog.export.clearFilter:{"label":"appLog.table.header.status"}',
-    })
-    .click()
+  await status.click()
+  await page.getByRole('option', { name: 'appLog.status.all' }).click()
   await expect.element(status).toHaveTextContent('appLog.status.all')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('status')
   expect(latestPreviewQuery()).toMatchObject({
@@ -248,7 +247,7 @@ it('copies Workflow list filters including custom time range into export and res
   })
 
   const removeAccount = picker.getByRole('button', {
-    name: 'appLog.export.removeIdentity:{"name":"Mia Chen"}',
+    name: 'appLog.filter.removeItem:{"name":"Mia Chen"}',
   })
   await removeAccount.click()
   await expect.element(picker).toBeVisible()
@@ -280,14 +279,14 @@ it('clears export identities by keyboard and returns focus to the filter', async
   await userEvent.keyboard('{Escape}')
   await expect.element(identity).toHaveFocus()
   const clear = dialog.getByRole('button', {
-    name: `appLog.export.clearFilter:${JSON.stringify({ label: identityLabel })}`,
+    name: `appLog.filter.clearFilter:${JSON.stringify({ label: identityLabel })}`,
   })
   await userEvent.keyboard('{Tab}')
   await expect.element(clear).toHaveFocus()
   await userEvent.keyboard('{Enter}')
 
   await expect.element(identity).toHaveFocus()
-  await expect.element(identity).toHaveTextContent('appLog.export.identitiesAll')
+  await expect.element(identity).toHaveTextContent('appLog.filter.identitiesAll')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('end_user_ids')
   expect(latestPreviewQuery()).not.toHaveProperty('account_ids')
 })
@@ -378,7 +377,7 @@ it('lets Cloud Sandbox managers edit filters and open pricing without starting a
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
   await expect.element(dialog.getByText('appLog.export.upgradeTitle')).toBeVisible()
   await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }))
     .toBeEnabled()
   await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
