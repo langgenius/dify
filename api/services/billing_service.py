@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Literal
-from warnings import deprecated
+from typing import Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -12,6 +11,18 @@ from services.errors.billing import BillingUpstreamInvalidResponseError, Billing
 logger = logging.getLogger(__name__)
 
 EmailFreezeType = Literal["freeze", "email_domain_suspended"]
+
+
+class SubscriptionInfoClient(Protocol):
+    """Callable generated-client operation used to fetch tenant subscription info."""
+
+    def __call__(self, *, tenant_id: str, exclude_vector_space: bool) -> billing.GetSubscriptionInfoReply: ...
+
+
+class VectorSpaceClient(Protocol):
+    """Callable generated-client operation used to fetch vector-space quota."""
+
+    def __call__(self, *, tenant_id: str, bypass_cache: bool) -> billing.VectorSpaceQuota: ...
 
 
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
@@ -26,14 +37,34 @@ class BillingService:
     _PLAN_CACHE_TTL = 600
 
     @classmethod
-    def get_info(cls, tenant_id: str, exclude_vector_space: bool = False) -> billing.GetSubscriptionInfoReply:
-        return billing.subscription_get_subscription_info(
-            tenant_id=tenant_id, exclude_vector_space=exclude_vector_space
-        )
+    def get_info(
+        cls,
+        tenant_id: str,
+        exclude_vector_space: bool = False,
+        *,
+        subscription_info: SubscriptionInfoClient = billing.subscription_get_subscription_info,
+    ) -> billing.GetSubscriptionInfoReply:
+        """Fetch tenant subscription info through the generated billing operation.
+
+        The injected operation receives the tenant ID and vector-space exclusion flag;
+        its reply and errors pass through unchanged. The default preserves existing callers.
+        """
+        return subscription_info(tenant_id=tenant_id, exclude_vector_space=exclude_vector_space)
 
     @classmethod
-    def get_vector_space(cls, tenant_id: str, bypass_cache: bool = False) -> billing.VectorSpaceQuota:
-        return billing.subscription_get_subscription_vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
+    def get_vector_space(
+        cls,
+        tenant_id: str,
+        bypass_cache: bool = False,
+        *,
+        vector_space: VectorSpaceClient = billing.subscription_get_subscription_vector_space,
+    ) -> billing.VectorSpaceQuota:
+        """Fetch vector-space quota through the generated billing operation.
+
+        The injected operation receives the tenant ID and cache-bypass flag; its reply and errors
+        pass through unchanged. The default preserves existing callers.
+        """
+        return vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
 
     @classmethod
     def invalidate_vector_space_cache(cls, tenant_id: str) -> None:
@@ -157,10 +188,15 @@ class BillingService:
         )
 
     @classmethod
-    @deprecated("Only used by the deprecated model-provider checkout endpoint.")
     def get_model_provider_payment_link(
         cls, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
     ) -> billing.GetModelProviderPaymentLinkReply:
+        """Payment link for the deprecated model-provider checkout route.
+
+        The route keeps the deprecation itself (``console_openapi`` marks the endpoint deprecated); this
+        forwarding helper does not need a second marker, which would only make callers suppress a warning
+        about a route they cannot stop using.
+        """
         return billing.model_provider_get_model_provider_payment_link(
             provider_name=provider_name, tenant_id=tenant_id, account_id=account_id, prefilled_email=prefilled_email
         )
