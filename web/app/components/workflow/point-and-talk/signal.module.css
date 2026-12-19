@@ -7,8 +7,8 @@
 
 .surface {
   container-type: size;
-  --anchor-x: clamp(24px, var(--touch-x), 100cqw - 24px);
-  --anchor-y: clamp(28px, var(--touch-y), 100cqh - 28px);
+  --anchor-x: clamp(24px, var(--point-x), 100cqw - 24px);
+  --anchor-y: clamp(28px, var(--point-y), 100cqh - 28px);
 }
 
 .composer {
@@ -43,7 +43,7 @@
 
 .signal {
   position: absolute;
-  left: clamp(116px, var(--touch-x), 100% - 116px);
+  left: clamp(116px, var(--point-x), 100% - 116px);
   top: var(--anchor-y);
   pointer-events: none;
   display: grid;
@@ -60,7 +60,7 @@
 .activity {
   position: absolute;
   left: clamp(124px, var(--anchor-x), 100cqw - 124px);
-  /* Flip above the cancel button when the touch point is near the bottom edge. */
+  /* Flip above the cancel button when the chosen point is near the bottom edge. */
   top: calc(var(--anchor-y) + 54px - min(108px, round(down, var(--anchor-y) + 84px, 100cqh)));
   translate: -50% -50%;
   white-space: nowrap;

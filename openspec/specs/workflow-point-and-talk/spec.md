@@ -1,4 +1,4 @@
-# Workflow Touch and Talk
+# Workflow Point and Talk
 
 ## Purpose
 
@@ -49,16 +49,16 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **THEN** the AI sparkles entry remains available in both editors and a click on the canvas opens the text composer
 - **AND** the picker and composer offer only text input, including for clarifications, and holding never requests microphone access
 
-#### Scenario: Follow speech and processing at the touch point
+#### Scenario: Follow speech and processing at the chosen point
 
 - **WHEN** the author opens the picker with speech recognition configured, holds on the canvas and releases after speaking
 - **THEN** a microphone cursor gives way to a live spectrum that contracts to a circular loading indicator with a dotted ripple until processing finishes
-- **AND** the indicator stays at the touch point while edits and layout changes stream in; hovering or focusing the circle reveals its cancel action, which stops further edits
+- **AND** the indicator stays at the chosen point while edits and layout changes stream in; hovering or focusing the circle reveals its cancel action, which stops further edits
 
 #### Scenario: Inspect generation activity
 
 - **WHEN** an edit is being generated
-- **THEN** a compact waveform at the touch point reflects recent model output and falls quiet when output pauses
+- **THEN** a compact waveform at the chosen point reflects recent model output and falls quiet when output pauses
 - **AND** an output token rate appears only when the model reports token counts; stream updates are never counted as tokens
 - **AND** the author can inspect elapsed time and the last three authoring tool calls, including running state and completed durations, by hovering or focusing the activity indicator
 - **AND** a compact window shows recent recognized step types from validated edit calls; unsupported steps, private reasoning, tool arguments and results are never displayed
@@ -96,7 +96,7 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 
 - **WHEN** an author points near several nodes and refers to a nearby step
 - **THEN** visible candidates are presented nearest first by Euclidean distance to the node bounds, including children at their canvas positions
-- **AND** no selection is required; a distant selection does not outweigh a closer compatible match, and a touch can indicate space for creation
+- **AND** no selection is required; a distant selection does not outweigh a closer compatible match, and a click can indicate space for creation
 - **AND** an explicit target takes precedence over proximity, which alone never requests deletion or exposes additional node settings
 
 #### Scenario: Consult workflow guides and inspect the snapshot
@@ -138,10 +138,10 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **WHEN** the author requests a move or connection between identified top-level nodes
 - **THEN** the editor preserves their identities and unrelated content and records the edit as one undoable action
 
-#### Scenario: Edit a touched node in place
+#### Scenario: Edit a targeted node in place
 
-- **WHEN** an author touches a node and asks to change its settings
-- **THEN** the editor resolves “this node” to the touched node even when titles repeat and retains its identity, position, connections and unspecified settings
+- **WHEN** an author points at a node and asks to change its settings
+- **THEN** the editor resolves “this node” to the targeted node even when titles repeat and retains its identity, position, connections and unspecified settings
 - **AND** if another edit changes the target's settings during generation, the stale change is rejected
 
 #### Scenario: Edit the full node catalog
@@ -153,7 +153,7 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 
 - **WHEN** an author asks to map the top results to their content and combine them as Markdown
 - **THEN** the editor binds the current item inside the iteration, collects the child output and feeds the collected array to the external formatter
-- **AND** new children use the requested container-relative position or the touch point inside an existing container and the container expands to fit
+- **AND** new children use the requested container-relative position or the chosen point inside an existing container and the container expands to fit
 - **AND** a child of another container cannot consume the current item
 
 #### Scenario: Repair a container entry link
@@ -195,8 +195,8 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 #### Scenario: Ask the agent to repair a failed edit
 
 - **WHEN** the editor cannot apply a generated edit
-- **THEN** the author sees the failure at the touch point and can stop or send the diagnostic to the agent
-- **AND** stopping sends nothing; each repair requires an explicit choice and uses the same instruction, clarification context, touch point and a fresh canvas snapshot
+- **THEN** the author sees the failure at the chosen point and can stop or send the diagnostic to the agent
+- **AND** stopping sends nothing; each repair requires an explicit choice and uses the same instruction, clarification context, chosen point and a fresh canvas snapshot
 - **AND** the agent receives a bounded diagnostic identifying the failed check and relevant operation when known, without a raw stack trace or the rejected configuration
 - **AND** previously applied edits remain in the fresh snapshot and the agent corrects the outstanding work without repeating them
 
@@ -234,13 +234,13 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 
 ### Requirement: Independent tasks
 
-Each canvas interaction SHALL start a fresh task. A clarification belongs to the same interaction and uses its original touch point and a fresh canvas snapshot. Each generation MAY use temporary files. Task files and conversation history MUST NOT be accessible to another interaction.
+Each canvas interaction SHALL start a fresh task. A clarification belongs to the same interaction and uses its original chosen point and a fresh canvas snapshot. Each generation MAY use temporary files. Task files and conversation history MUST NOT be accessible to another interaction.
 
 #### Scenario: Clarify by voice or text
 
 - **WHEN** the model needs more information to perform an edit
 - **THEN** the author sees the submitted request and the model's explanation and can reply by text or, when configured, by voice in an empty composer without editing prior messages
-- **AND** the composer expands from the original touch point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or stops recording
+- **AND** the composer expands from the original chosen point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or stops recording
 - **AND** the model receives the original intent and subsequent clarifications with the current draft
 - **AND** cancelling discards the conversation and pending changes
 

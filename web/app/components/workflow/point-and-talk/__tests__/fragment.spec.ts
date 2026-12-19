@@ -50,7 +50,7 @@ const editor = {
   },
 }
 
-// spec: workflow-touch-and-talk/edit-and-validate-a-private-draft
+// spec: workflow-point-and-talk/edit-and-validate-a-private-draft
 it('rejects stale server data and preserves unrelated collaborative changes', () => {
   const node = createNode({ id: 'reply', data: { type: BlockEnum.Answer, answer: 'original' } })
   const other = createNode({ id: 'other', data: { type: BlockEnum.Answer, answer: 'old' } })
@@ -106,7 +106,7 @@ it('rejects stale server data and preserves unrelated collaborative changes', ()
   expect(node.data).toMatchObject({ answer: 'original' })
 })
 
-// spec: workflow-touch-and-talk/stream-edits-before-completion
+// spec: workflow-point-and-talk/stream-edits-before-completion
 it('aligns siblings on separate link frames without moving existing or explicitly placed nodes', () => {
   const state = { ...editor, aliases: new Map<string, string>(), autoPlaced: new Set<string>() }
   const existing = createNode({ id: 'old', position: context.origin, width: 240, height: 80 })
@@ -130,7 +130,7 @@ it('aligns siblings on separate link frames without moving existing or explicitl
   expect(d).toEqual({ x: 870, y: 500 })
 })
 
-// spec: workflow-touch-and-talk/choose-a-workspace-model
+// spec: workflow-point-and-talk/choose-a-workspace-model
 it('uses the workspace default unless a resolved model was selected for this node', () => {
   const model = {
     provider: 'vendor/chat/chat',
@@ -152,7 +152,7 @@ it('uses the workspace default unless a resolved model was selected for this nod
   expect(graph.nodes[2]?.data).toMatchObject({ model })
 })
 
-// spec: workflow-touch-and-talk/edit-a-large-canvas-locally
+// spec: workflow-point-and-talk/edit-a-large-canvas-locally
 it('keeps local nodes, distant dependencies and the iteration entry without trimming the actual draft', () => {
   const parent = createNode({
     id: 'it',
@@ -211,7 +211,7 @@ it('keeps local nodes, distant dependencies and the iteration entry without trim
   expect(next.edges).toEqual(edges)
 })
 
-// spec: workflow-touch-and-talk/edit-a-large-canvas-locally
+// spec: workflow-point-and-talk/edit-a-large-canvas-locally
 it('keeps the selected fallback and its last link ahead of dense unrelated wiring', () => {
   const nodes = Array.from({ length: 180 }, (_, i) =>
     createNode({ id: `n${i}`, position: { x: i * 300, y: 0 }, selected: i === 179 }),
@@ -228,7 +228,7 @@ it('keeps the selected fallback and its last link ahead of dense unrelated wirin
   expect(edges[0]?.source).toBe('n0')
 })
 
-// spec: workflow-touch-and-talk/resolve-nearby-references
+// spec: workflow-point-and-talk/resolve-nearby-references
 it('ranks visible bounds by Euclidean distance without focusing a near miss or leaking settings', () => {
   const far = createNode({ id: 'far', position: { x: 106, y: 100 } })
   const near = createNode({
@@ -252,8 +252,8 @@ it('ranks visible bounds by Euclidean distance without focusing a near miss or l
   expect(graph.nodes[0]).toBe(far)
 })
 
-// spec: workflow-touch-and-talk/resolve-nearby-references
-it('ranks a touched child before its container using canvas coordinates', () => {
+// spec: workflow-point-and-talk/resolve-nearby-references
+it('ranks a targeted child before its container using canvas coordinates', () => {
   const parent = createNode({
     id: 'parent',
     position: { x: 500, y: -100 },
@@ -270,7 +270,7 @@ it('ranks a touched child before its container using canvas coordinates', () => 
   expect(snapshot.focused_id).toBe('child')
 })
 
-// spec: workflow-touch-and-talk/edit-the-full-node-catalog
+// spec: workflow-point-and-talk/edit-the-full-node-catalog
 it.each(
   catalog
     .map((item) => item.metaData.type)
@@ -295,7 +295,7 @@ it.each(
   expect(created.data.title).not.toBe('Renamed')
 })
 
-// spec: workflow-touch-and-talk/edit-the-full-node-catalog
+// spec: workflow-point-and-talk/edit-the-full-node-catalog
 it.each(['loop', 'iteration'])('creates an entry and connected children inside %s', (type) => {
   const graph = stageFragment(
     { nodes: [], edges: [] },
@@ -320,7 +320,7 @@ it.each(['loop', 'iteration'])('creates an entry and connected children inside %
   expect(graph.edges[0]).toMatchObject({ source: entry?.id, target: child?.id })
 })
 
-// spec: workflow-touch-and-talk/repair-a-container-entry-link
+// spec: workflow-point-and-talk/repair-a-container-entry-link
 it.each([BlockEnum.Iteration, BlockEnum.Loop])(
   'repairs an existing %s entry link atomically',
   (type) => {
@@ -363,8 +363,8 @@ it.each([BlockEnum.Iteration, BlockEnum.Loop])(
   },
 )
 
-// spec: workflow-touch-and-talk/consult-workflow-guides-and-inspect-the-snapshot
-// spec: workflow-touch-and-talk/apply-dependent-edits-together
+// spec: workflow-point-and-talk/consult-workflow-guides-and-inspect-the-snapshot
+// spec: workflow-point-and-talk/apply-dependent-edits-together
 it('rewrites only the specified consumer and validates the new path before moving a step', () => {
   const parent = createNode({
     id: 'loop',
@@ -416,7 +416,7 @@ it('rewrites only the specified consumer and validates the new path before movin
   expect(graph.edges[0]?.source).toBe('search')
 })
 
-// spec: workflow-touch-and-talk/repair-a-branch-inside-a-loop
+// spec: workflow-point-and-talk/repair-a-branch-inside-a-loop
 it('repairs a true branch and its collected output together without changing other prompt text', () => {
   const parentId = '9149549a-8147-4abf-ba95-aac89430632e'
   const entry = getLoopStartNode(parentId)
@@ -526,7 +526,7 @@ it('repairs a true branch and its collected output together without changing oth
   expect(tool.parentId).toBeUndefined()
 })
 
-// spec: workflow-touch-and-talk/repair-a-container-entry-link
+// spec: workflow-point-and-talk/repair-a-container-entry-link
 it('places a newly streamed step in its entry scope and rejects unsafe placement', () => {
   const state = { ...editor, aliases: new Map<string, string>(), autoPlaced: new Set<string>() }
   const graph = stageFragment(
@@ -563,7 +563,7 @@ it('places a newly streamed step in its entry scope and rejects unsafe placement
   expect(result.edges).toMatchObject([{ source: entry!.id, target: target!.id }])
 })
 
-// spec: workflow-touch-and-talk/insert-a-guard-on-an-existing-path
+// spec: workflow-point-and-talk/insert-a-guard-on-an-existing-path
 it.each(['question-classifier', 'if-else'])(
   'replaces the bypass with a %s guard and preserves the normal chain',
   (node_type) => {
@@ -632,7 +632,7 @@ it.each(['question-classifier', 'if-else'])(
   },
 )
 
-// spec: workflow-touch-and-talk/edit-the-full-node-catalog
+// spec: workflow-point-and-talk/edit-the-full-node-catalog
 it('binds a native selector to an alias and changes only the requested HTTP setting', () => {
   const graph = stageFragment(
     { nodes: [], edges: [] },
@@ -675,8 +675,8 @@ it('binds a native selector to an alias and changes only the requested HTTP sett
   ).toThrow()
 })
 
-// spec: workflow-touch-and-talk/edit-a-touched-node-in-place
-it('targets a touched duplicate title and preserves sibling settings, position and wiring', () => {
+// spec: workflow-point-and-talk/edit-a-targeted-node-in-place
+it('targets a targeted duplicate title and preserves sibling settings, position and wiring', () => {
   const other = createNode({
     id: 'other',
     selected: true,
@@ -742,7 +742,7 @@ it('targets a touched duplicate title and preserves sibling settings, position a
   ).toThrow()
 })
 
-// spec: workflow-touch-and-talk/edit-the-full-node-catalog
+// spec: workflow-point-and-talk/edit-the-full-node-catalog
 it('replaces sample and stale code outputs only when a schema is supplied', () => {
   const defaults = {
     ...editor.defaults,
@@ -767,7 +767,7 @@ it('replaces sample and stale code outputs only when a schema is supplied', () =
   expect(changed.nodes[0]?.data).toHaveProperty('outputs', replacement)
 })
 
-// spec: workflow-touch-and-talk/map-results-inside-an-iteration
+// spec: workflow-point-and-talk/map-results-inside-an-iteration
 it('maps the current top-three item inside the container and merges the collected strings outside', () => {
   const rank = createNode({
     id: '123',
@@ -859,7 +859,7 @@ it('maps the current top-three item inside the container and merges the collecte
   ).toThrow()
 })
 
-// spec: workflow-touch-and-talk/remove-a-branch-and-reconnect-its-surviving-path
+// spec: workflow-point-and-talk/remove-a-branch-and-reconnect-its-surviving-path
 it('deletes only the review branch and reconnects start, including cleanup of an already disconnected branch', () => {
   const nodes = [
     createStartNode({ id: 'start', data: { variables: [] } }),
@@ -916,7 +916,7 @@ it('deletes only the review branch and reconnects start, including cleanup of an
   expect(edges).toHaveLength(4)
 })
 
-// spec: workflow-touch-and-talk/remove-a-branch-and-reconnect-its-surviving-path
+// spec: workflow-point-and-talk/remove-a-branch-and-reconnect-its-surviving-path
 it('deletes container children with their parent and distinguishes disconnecting from deleting', () => {
   const graph = stageFragment(
     { nodes: [], edges: [] },
@@ -942,7 +942,7 @@ it('deletes container children with their parent and distinguishes disconnecting
   ).toMatchObject([{ nodeId: entry!.id }])
 })
 
-// spec: workflow-touch-and-talk/install-a-missing-integration
+// spec: workflow-point-and-talk/install-a-missing-integration
 it('creates a missing tool with its declared defaults and bound input before installation', () => {
   const plan = response({
     kind: 'tool',
@@ -977,7 +977,7 @@ it('creates a missing tool with its declared defaults and bound input before ins
   })
 })
 
-// spec: workflow-touch-and-talk/search-with-a-structured-planning-result
+// spec: workflow-point-and-talk/search-with-a-structured-planning-result
 it('binds a loop search to a declared planning field regardless of creation order', () => {
   const build = (output: string, connected = true) =>
     stageFragment(
@@ -1013,7 +1013,7 @@ it('binds a loop search to a declared planning field regardless of creation orde
   expect(() => build('structured_output.__proto__')).toThrow('Unknown structured output')
 })
 
-// spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
+// spec: workflow-point-and-talk/configure-an-explicit-processing-chain
 it('turns a placeholder into an input and wires refinement, search, ranking and output', () => {
   const placeholder = createNode({ id: 'start', data: { type: BlockEnum.StartPlaceholder } })
   const code = `from collections import Counter
@@ -1076,8 +1076,8 @@ def main(rows):
   expect(result.edges).toHaveLength(4)
 })
 
-// spec: workflow-touch-and-talk/resolve-a-missing-link-alias-at-completion
-// spec: workflow-touch-and-talk/bind-variables-inside-a-prompt
+// spec: workflow-point-and-talk/resolve-a-missing-link-alias-at-completion
+// spec: workflow-point-and-talk/bind-variables-inside-a-prompt
 it('completes a pending link with an explicit alias and resolves inline bindings in place', () => {
   const start = createStartNode({ id: 's', data: { variables: [{ variable: 'query' }] } })
   const answer = createNode({ id: '1797676429369', data: { type: BlockEnum.Answer, answer: '' } })
@@ -1115,7 +1115,7 @@ it('completes a pending link with an explicit alias and resolves inline bindings
   ).toThrow('Missing upstream path')
 })
 
-// spec: workflow-touch-and-talk/repair-a-container-entry-link
+// spec: workflow-point-and-talk/repair-a-container-entry-link
 it.each(['loop', 'iteration'])(
   'resolves %s start handles and protects automatic entries',
   (node_type) => {
@@ -1142,7 +1142,7 @@ it.each(['loop', 'iteration'])(
   },
 )
 
-// spec: workflow-touch-and-talk/bind-the-current-chat-message
+// spec: workflow-point-and-talk/bind-the-current-chat-message
 it('only allows sys.query in Chatflow', () => {
   const plan = response({
     kind: 'llm',
@@ -1157,7 +1157,7 @@ it('only allows sys.query in Chatflow', () => {
   })
 })
 
-// spec: workflow-touch-and-talk/add-a-fragment
+// spec: workflow-point-and-talk/add-a-fragment
 it('anchors Tavily and binds the actual start and tool IDs into a structured LLM', () => {
   const start = createStartNode({
     id: '1',
@@ -1207,7 +1207,7 @@ it('anchors Tavily and binds the actual start and tool IDs into a structured LLM
   expect(search?.id).not.toBe(llm?.id)
 })
 
-// spec: workflow-touch-and-talk/edit-existing-nodes
+// spec: workflow-point-and-talk/edit-existing-nodes
 it('moves relative to a node and connects without changing the input graph', () => {
   const nodes = [createNode({ id: 'a' }), createNode({ id: 'b' })]
   const result = stageFragment(
@@ -1224,7 +1224,7 @@ it('moves relative to a node and connects without changing the input graph', () 
   expect(nodes[0]?.position).toEqual({ x: 0, y: 0 })
 })
 
-// spec: workflow-touch-and-talk/reject-invalid-edits
+// spec: workflow-point-and-talk/reject-invalid-edits
 it('validates against staged edges and rejects the entire plan on failure', () => {
   const graph = { nodes: [createNode({ id: 'a' }), createNode({ id: 'b' })], edges: [] }
   const move = { kind: 'move', id: 'a' }

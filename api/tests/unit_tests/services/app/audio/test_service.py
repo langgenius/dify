@@ -183,7 +183,7 @@ def test_asr_reads_upload_and_invokes_provider_after_releasing_session(
         assert session.scalar(select(AccountTrialAppRecord)) is None
 
 
-# spec: workflow-touch-and-talk/open-voice-input-in-either-editor
+# spec: workflow-point-and-talk/open-voice-input-in-either-editor
 def test_dictation_rechecks_editor_mode_before_transcribing(
     harness: _Harness, sqlite_session_factory: sessionmaker[Session]
 ) -> None:

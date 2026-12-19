@@ -95,12 +95,12 @@ import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import Operator from './operator'
 import Control from './operator/control'
 import { WorkflowLocalStorageBridge } from './persistence/local-storage-bridge'
+import PointAndTalk from './point-and-talk'
 import { WorkflowCanvas } from './shortcuts/workflow-canvas'
 import CustomSimpleNode from './simple-node'
 import { CUSTOM_SIMPLE_NODE } from './simple-node/constants'
 import { useStore, useWorkflowStore } from './store/workflow'
 import SyncingDataModal from './syncing-data-modal'
-import TouchAndTalk from './touch-and-talk'
 import { ControlMode, WorkflowRunningStatus } from './types'
 import { setupScrollToNodeListener } from './utils/node-navigation'
 import { WorkflowContextmenu } from './workflow-contextmenu'
@@ -518,16 +518,16 @@ export const Workflow = memo(
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
-    const [touchAndTalkApp, setTouchAndTalkApp] = useState<string>()
-    const canUseTouchAndTalk =
+    const [pointAndTalkApp, setPointAndTalkApp] = useState<string>()
+    const canUsePointAndTalk =
       resource.kind === 'app' &&
       !nodesReadOnly &&
       !workflowReadOnly &&
       controlMode !== ControlMode.Comment
     const { data: speechModel } = useDefaultModel(ModelTypeEnum.speech2text, {
-      enabled: canUseTouchAndTalk,
+      enabled: canUsePointAndTalk,
     })
-    const touchAndTalkActive = canUseTouchAndTalk && touchAndTalkApp === resource.appId
+    const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {
@@ -656,8 +656,8 @@ export const Workflow = memo(
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
           <WorkflowCommentLayer />
         </div>
-        {touchAndTalkActive && (
-          <TouchAndTalk
+        {pointAndTalkActive && (
+          <PointAndTalk
             appId={resource.appId}
             voiceEnabled={!!speechModel?.model}
             tools={[
@@ -666,16 +666,16 @@ export const Workflow = memo(
               ...(workflowTools ?? []),
               ...(mcpTools ?? []),
             ]}
-            close={() => setTouchAndTalkApp(undefined)}
+            close={() => setPointAndTalkApp(undefined)}
           />
         )}
         <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
           <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
             <Control
-              touchAndTalkActive={touchAndTalkActive}
-              onTouchAndTalkChange={
-                canUseTouchAndTalk
-                  ? (active) => setTouchAndTalkApp(active ? resource.appId : undefined)
+              pointAndTalkActive={pointAndTalkActive}
+              onPointAndTalkChange={
+                canUsePointAndTalk
+                  ? (active) => setPointAndTalkApp(active ? resource.appId : undefined)
                   : undefined
               }
             />

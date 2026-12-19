@@ -80,8 +80,8 @@ def generate(instance: ScriptedModel, instruction: str, canvas: str) -> fragment
     return events[-1][0]
 
 
-# spec: workflow-touch-and-talk/complete-a-simple-chain-in-one-response
-# spec: workflow-touch-and-talk/inspect-generation-activity
+# spec: workflow-point-and-talk/complete-a-simple-chain-in-one-response
+# spec: workflow-point-and-talk/inspect-generation-activity
 @pytest.mark.parametrize(("effort", "expected"), [("low", "low"), ("high", "high"), ("unsupported", "low")])
 def test_stream_native_edits_before_turn_completion(effort: str, expected: str) -> None:
     """A split response yields only a public outline and validated operations, without another invocation."""
@@ -125,7 +125,7 @@ def test_stream_native_edits_before_turn_completion(effort: str, expected: str) 
     assert invocations == 1
 
 
-# spec: workflow-touch-and-talk/complete-a-simple-chain-in-one-response
+# spec: workflow-point-and-talk/complete-a-simple-chain-in-one-response
 def test_text_cannot_issue_an_edit_or_outline() -> None:
     """Even a complete legacy text response is inert."""
 
@@ -141,13 +141,18 @@ def test_text_cannot_issue_an_edit_or_outline() -> None:
         next(frame for frame in stream if not isinstance(frame, fragment.FragmentProgress))
 
 
-# spec: workflow-touch-and-talk/inspect-generation-activity
+# spec: workflow-point-and-talk/inspect-generation-activity
 def test_stream_reports_only_measured_activity(monkeypatch: pytest.MonkeyPatch) -> None:
     """A provider with intermittent usage reveals only counts and approved tool metadata."""
-    from types import SimpleNamespace
+    class ActivityClock:
+        def __init__(self) -> None:
+            self.samples = iter([0, 0.5, 1, 1.125, 2, 3])
 
-    clock = iter([0, 0.5, 1, 1.125, 2, 3])
-    monkeypatch.setattr(fragment, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+        def monotonic(self) -> float:
+            """Return the next provider or lookup timestamp; fail on unexpected samples."""
+            return next(self.samples)
+
+    monkeypatch.setattr(fragment, "time", ActivityClock())
     first = tool_chunk(("read_file", '{"path":"/private"}'))
     first.delta.message.content = "private text"
     last = tool_chunk(("final_result", '{"clarification":"Where?"}'))
@@ -166,7 +171,7 @@ def test_stream_reports_only_measured_activity(monkeypatch: pytest.MonkeyPatch) 
     ]
 
 
-# spec: workflow-touch-and-talk/choose-a-workspace-model
+# spec: workflow-point-and-talk/choose-a-workspace-model
 def test_model_selection_uses_only_discovered_workspace_chat_models(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = "vendor/chat/chat"
     selection = {"provider": provider, "name": "workspace-pro", "mode": "chat"}
@@ -245,7 +250,7 @@ def test_model_selection_uses_only_discovered_workspace_chat_models(monkeypatch:
 
 
 @pytest.mark.parametrize("node_type", ["llm", "question-classifier", "parameter-extractor"])
-# spec: workflow-touch-and-talk/choose-a-workspace-model
+# spec: workflow-point-and-talk/choose-a-workspace-model
 def test_reject_unavailable_model_on_native_edits(node_type: str) -> None:
     plan = fragment.FragmentPlan.model_validate(
         {
@@ -263,7 +268,7 @@ def test_reject_unavailable_model_on_native_edits(node_type: str) -> None:
         fragment._resolve_plan(plan, {}, {("vendor", "current")})
 
 
-# spec: workflow-touch-and-talk/repair-a-branch-inside-a-loop
+# spec: workflow-point-and-talk/repair-a-branch-inside-a-loop
 def test_branch_repair_only_accepts_explicit_collection() -> None:
     link = fragment.FragmentOperation(
         kind="link", id="branch", handle="true", parent="loop", target="tool", config={"collect_via": "append"}
@@ -274,8 +279,8 @@ def test_branch_repair_only_accepts_explicit_collection() -> None:
             fragment._resolve_plan(fragment.FragmentPlan(operations=[link.model_copy(update=change)]), {})
 
 
-# spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
-# spec: workflow-touch-and-talk/append-a-clarification-without-rewriting-the-prefix
+# spec: workflow-point-and-talk/ask-the-agent-to-repair-a-failed-edit
+# spec: workflow-point-and-talk/append-a-clarification-without-rewriting-the-prefix
 def test_clarification_is_scoped_to_the_follow_up_request() -> None:
     prompts: list[list[PromptMessage]] = []
     declarations: list[list[PromptMessageTool]] = []
@@ -320,7 +325,7 @@ def test_clarification_is_scoped_to_the_follow_up_request() -> None:
     assert prompts[4][-1].content == '{"apply_error": "Unknown move target"}'
 
 
-# spec: workflow-touch-and-talk/resolve-nearby-references
+# spec: workflow-point-and-talk/resolve-nearby-references
 @pytest.mark.parametrize("focus", [None, "6"])
 def test_large_canvas_keeps_nearest_candidates_in_first_model_turn(focus: str | None) -> None:
     nodes = [{"id": str(i), "distance": i, "outputs": ["long" * 200]} for i in range(7)]
@@ -351,14 +356,14 @@ def test_large_canvas_keeps_nearest_candidates_in_first_model_turn(focus: str | 
         ({"kind": "code", "code": "pass"}, "requires def main"),
     ],
 )
-# spec: workflow-touch-and-talk/reject-invalid-edits
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_reject_invalid_edits_before_commit(operation: dict[str, object], reason: str) -> None:
     plan = fragment.FragmentPlan.model_validate({"operations": [{"id": "a", **operation}]})
     with pytest.raises(fragment.FragmentError, match=reason):
         fragment._resolve_plan(plan, {})
 
 
-# spec: workflow-touch-and-talk/reject-invalid-edits
+# spec: workflow-point-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(("finish", "turns"), [(None, 1), ("length", 1), ("stop", 3)])
 def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turns: int) -> None:
     count = 0
@@ -386,7 +391,7 @@ def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turn
         (["final_result", "list_files"], "alone"),
     ],
 )
-# spec: workflow-touch-and-talk/reject-invalid-edits
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_tool_rounds_are_bounded_and_mixed_results_do_not_commit(names: list[str], reason: str) -> None:
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
         calls = [
@@ -408,7 +413,7 @@ def test_tool_rounds_are_bounded_and_mixed_results_do_not_commit(names: list[str
         next(plans(ScriptedModel(invoke), "edit"))
 
 
-# spec: workflow-touch-and-talk/finish-after-discovery-is-exhausted
+# spec: workflow-point-and-talk/finish-after-discovery-is-exhausted
 @pytest.mark.parametrize("batch_size", [1, 4])
 def test_discovery_leaves_room_for_edits_and_final_repair(batch_size: int) -> None:
     """Serial or parallel lookups may run past twelve calls without losing the draft or repair turns."""
@@ -447,7 +452,7 @@ def test_discovery_leaves_room_for_edits_and_final_repair(batch_size: int) -> No
     assert calls <= fragment._MAX_LOOKUPS
 
 
-# spec: workflow-touch-and-talk/stream-edits-before-completion
+# spec: workflow-point-and-talk/stream-edits-before-completion
 def test_stream_batches_before_model_finishes() -> None:
     operations = [{"kind": "llm", "id": "a"}, {"kind": "llm", "id": "b"}, {"kind": "link", "id": "a", "target": "b"}]
     resumed = False
@@ -477,7 +482,7 @@ def test_stream_batches_before_model_finishes() -> None:
     assert [op.kind for op in final.operations] == ["llm", "llm", "link"]
 
 
-# spec: workflow-touch-and-talk/stream-edits-before-completion
+# spec: workflow-point-and-talk/stream-edits-before-completion
 def test_stream_split_operation_and_discard_on_clarification() -> None:
     turns = iter([True, False])
 
@@ -498,7 +503,7 @@ def test_stream_split_operation_and_discard_on_clarification() -> None:
     assert final.clarification == "Which node?"
 
 
-# spec: workflow-touch-and-talk/reject-invalid-edits
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_rejected_operation_blocks_partial_commit() -> None:
     calls = iter(
         [
@@ -519,7 +524,7 @@ def test_rejected_operation_blocks_partial_commit() -> None:
         next(stream)
 
 
-# spec: workflow-touch-and-talk/stream-edits-before-completion
+# spec: workflow-point-and-talk/stream-edits-before-completion
 @pytest.mark.parametrize("size", [64, 65])
 def test_operation_limit_across_serial_turns(size: int) -> None:
     """Accept 64 serial edits and reject the next one before publishing it."""
@@ -539,7 +544,7 @@ def test_operation_limit_across_serial_turns(size: int) -> None:
             generate(ScriptedModel(invoke), "move", "{}")
 
 
-# spec: workflow-touch-and-talk/stream-edits-before-completion
+# spec: workflow-point-and-talk/stream-edits-before-completion
 def test_full_batch_uses_the_entire_operation_budget() -> None:
     """A full batch fits in one frame and leaves no capacity for an additional edit."""
     batch = {"operations": [{"kind": "move", "id": str(index)} for index in range(64)]}
@@ -553,7 +558,7 @@ def test_full_batch_uses_the_entire_operation_budget() -> None:
         next(stream)
 
 
-# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+# spec: workflow-point-and-talk/repeat-dictation-on-a-changed-canvas
 def test_interleaved_greenlets_keep_independent_model_streams() -> None:
     started: list[str] = []
 
@@ -573,7 +578,7 @@ def test_interleaved_greenlets_keep_independent_model_streams() -> None:
     assert [job.get(timeout=5) for job in jobs] == ["one", "two"]
 
 
-# spec: workflow-touch-and-talk/install-a-missing-integration
+# spec: workflow-point-and-talk/install-a-missing-integration
 def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: pytest.MonkeyPatch) -> None:
     package = "vendor/tavily:1.0.0@digest"
     monkeypatch.setattr(fragment.dify_config, "MARKETPLACE_ENABLED", True)
@@ -658,7 +663,7 @@ def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: py
         generate(instance, "different request", "{}")
 
 
-# spec: workflow-touch-and-talk/edit-the-full-node-catalog
+# spec: workflow-point-and-talk/edit-the-full-node-catalog
 @pytest.mark.parametrize("name", [*fragment.get_node_type_classes_mapping(), "agent-v2", "human-input-v2"])
 def test_editor_node_schema_is_discoverable(name: str) -> None:
     result = fragment.describe_node_type(name)
@@ -666,7 +671,7 @@ def test_editor_node_schema_is_discoverable(name: str) -> None:
     assert isinstance(result["defaults"], dict)
 
 
-# spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
+# spec: workflow-point-and-talk/ask-the-agent-to-repair-a-failed-edit
 def test_config_repair_reports_the_actual_operation_and_only_editable_fields() -> None:
     schema = fragment.describe_node_type("llm")["schema"]
     assert isinstance(schema, dict)
@@ -686,7 +691,7 @@ def test_config_repair_reports_the_actual_operation_and_only_editable_fields() -
     assert "secret value" not in str(exc.value)
 
 
-# spec: workflow-touch-and-talk/edit-a-touched-node-in-place
+# spec: workflow-point-and-talk/edit-a-targeted-node-in-place
 def test_update_accepts_partial_nested_model_settings() -> None:
     operation = fragment.FragmentOperation(
         kind="update",
@@ -698,7 +703,7 @@ def test_update_accepts_partial_nested_model_settings() -> None:
     assert fragment._resolve_plan(plan, {}).operations == [operation]
 
 
-# spec: workflow-touch-and-talk/insert-a-guard-on-an-existing-path
+# spec: workflow-point-and-talk/insert-a-guard-on-an-existing-path
 def test_validate_native_decision_settings() -> None:
     guard = fragment.FragmentOperation(
         kind="node",
@@ -722,7 +727,7 @@ def test_validate_native_decision_settings() -> None:
             fragment._resolve_plan(plan, {})
 
 
-# spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
+# spec: workflow-point-and-talk/configure-an-explicit-processing-chain
 def test_repair_invalid_streamed_call_and_normalize_start_variables() -> None:
     calls = iter(
         [
@@ -741,7 +746,7 @@ def test_repair_invalid_streamed_call_and_normalize_start_variables() -> None:
     assert result.operations[0].inputs == []
 
 
-# spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
+# spec: workflow-point-and-talk/configure-an-explicit-processing-chain
 def test_code_uses_runtime_schema_and_checks_bindings_without_execution() -> None:
     schema = fragment.describe_node_type("code")["schema"]
     assert isinstance(schema, dict)
@@ -760,7 +765,7 @@ def test_code_uses_runtime_schema_and_checks_bindings_without_execution() -> Non
         fragment._resolve_plan(plan, {})
 
 
-# spec: workflow-touch-and-talk/add-a-fragment
+# spec: workflow-point-and-talk/add-a-fragment
 def test_plugin_agent_searches_installed_tools_before_returning_operations(monkeypatch: pytest.MonkeyPatch) -> None:
     requests: list[tuple[str, bool]] = []
 
@@ -812,7 +817,7 @@ def test_plugin_agent_searches_installed_tools_before_returning_operations(monke
     assert result.operations[0].tool == "search"
 
 
-# spec: workflow-touch-and-talk/reject-invalid-edits
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fragment, "build_tool_catalogue", lambda *_args, **_kwargs: [])
     calls = iter(
@@ -855,7 +860,7 @@ def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: p
     assert result.clarification == "Tool not installed"
 
 
-# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+# spec: workflow-point-and-talk/repeat-dictation-on-a-changed-canvas
 def test_task_files_are_bounded_and_isolated() -> None:
     first = fragment.TaskFiles('{"nodes":["first"]}')
     second = fragment.TaskFiles('{"nodes":["second"]}')
@@ -878,7 +883,7 @@ def test_task_files_are_bounded_and_isolated() -> None:
     assert first.read_file("/workflow/loop.md") == "File or offset unavailable"
 
 
-# spec: workflow-touch-and-talk/consult-workflow-guides-and-inspect-the-snapshot
+# spec: workflow-point-and-talk/consult-workflow-guides-and-inspect-the-snapshot
 def test_canvas_tools_report_only_the_original_snapshot() -> None:
     """Independent lookups may share a turn. Only the selected guide body enters model history."""
     canvas = {
@@ -913,7 +918,7 @@ def test_canvas_tools_report_only_the_original_snapshot() -> None:
     assert generate(ScriptedModel(invoke), "inspect", json.dumps(canvas)).clarification == "Which output?"
 
 
-# spec: workflow-touch-and-talk/apply-dependent-edits-together
+# spec: workflow-point-and-talk/apply-dependent-edits-together
 def test_edit_group_streams_once_and_preserves_call_order() -> None:
     """Only complete groups and validated standalone edit calls advance the accepted count."""
     group = {"operations": [{"kind": "unlink", "id": "a", "target": "b"}, {"kind": "link", "id": "a", "target": "c"}]}
@@ -939,7 +944,7 @@ def test_edit_group_streams_once_and_preserves_call_order() -> None:
     assert frames[-1][0].operations[-1].config == {"old": ["b", "text"], "new": ["a", "text"]}
 
 
-# spec: workflow-touch-and-talk/edit-and-validate-a-private-draft
+# spec: workflow-point-and-talk/edit-and-validate-a-private-draft
 def test_private_draft_repair_and_live_inspection() -> None:
     """Inspect applied changes, reject an incomplete finish, and publish only the missing link on repair."""
     draft = fragment.DraftGraph.model_validate(
@@ -1019,7 +1024,7 @@ def test_private_draft_repair_and_live_inspection() -> None:
     assert draft.nodes[1].data["answer"] == "private-literal"
 
 
-# spec: workflow-touch-and-talk/edit-and-validate-a-private-draft
+# spec: workflow-point-and-talk/edit-and-validate-a-private-draft
 def test_draft_atomicity_and_structural_checks() -> None:
     """Failed groups leave no aliases; temporary cycles and missing selectors can be fixed in place."""
     draft = fragment.DraftGraph.model_validate(
@@ -1064,7 +1069,7 @@ def test_draft_atomicity_and_structural_checks() -> None:
     assert editor.changes(final=True).removed == [editor.resolve("a")]
 
 
-# spec: workflow-touch-and-talk/update-loop-state-and-evaluate-exit-conditions
+# spec: workflow-point-and-talk/update-loop-state-and-evaluate-exit-conditions
 def test_loop_assignments_and_exit_conditions_use_distinct_scopes() -> None:
     """Allow local writes and exit reads while rejecting premature reads and invalid destinations."""
     draft = fragment.DraftGraph.model_validate(
@@ -1164,7 +1169,7 @@ def test_loop_assignments_and_exit_conditions_use_distinct_scopes() -> None:
     assert "reads missing" in str(editor.issues())
 
 
-# spec: workflow-touch-and-talk/search-with-a-structured-planning-result
+# spec: workflow-point-and-talk/search-with-a-structured-planning-result
 def test_draft_loop_search_uses_declared_field(monkeypatch: pytest.MonkeyPatch) -> None:
     """A discovered search tool reads the planner field through a real loop entry, without executing it."""
     monkeypatch.setattr(
@@ -1236,7 +1241,7 @@ def test_draft_loop_search_uses_declared_field(monkeypatch: pytest.MonkeyPatch) 
     )
 
 
-# spec: workflow-touch-and-talk/resolve-a-missing-link-alias-at-completion
+# spec: workflow-point-and-talk/resolve-a-missing-link-alias-at-completion
 def test_link_can_be_completed_by_late_binding() -> None:
     """Only completion reports a missing alias. Binding it later never duplicates the link."""
     canvas = json.dumps({"nodes": [{"id": "existing"}, {"id": "1797676429369"}]})
@@ -1256,7 +1261,7 @@ def test_link_can_be_completed_by_late_binding() -> None:
     assert [op.kind for op in result.operations] == ["link", "bind_alias"]
 
 
-# spec: workflow-touch-and-talk/remove-a-branch-and-reconnect-its-surviving-path
+# spec: workflow-point-and-talk/remove-a-branch-and-reconnect-its-surviving-path
 def test_entry_deletion_requires_container() -> None:
     """A standalone entry deletion cannot finish, while explicit container removal subsumes it."""
     nodes: dict[str, fragment._SnapshotNode] = {"it": {"type": "loop"}, "entry": {"type": "loop-start", "parent": "it"}}
@@ -1265,7 +1270,7 @@ def test_entry_deletion_requires_container() -> None:
     assert not fragment._completion_issue(nodes, [], [deletion, fragment.FragmentOperation(kind="delete", id="it")])
 
 
-# spec: workflow-touch-and-talk/check-references-at-completion
+# spec: workflow-point-and-talk/check-references-at-completion
 @pytest.mark.parametrize("finish_early", [True, False])
 def test_deletion_streams_across_turns_and_only_completion_reports_missing_bindings(finish_early: bool) -> None:
     """A later turn can complete the path normally or after explicit completion feedback."""
@@ -1319,7 +1324,7 @@ def test_deletion_streams_across_turns_and_only_completion_reports_missing_bindi
     assert turns == 2
 
 
-# spec: workflow-touch-and-talk/check-references-at-completion
+# spec: workflow-point-and-talk/check-references-at-completion
 @pytest.mark.parametrize("clarify", [True, False])
 def test_unresolved_deletion_cannot_finish(clarify: bool) -> None:
     """A streamed deletion can be clarified but cannot finish while a deleted child is still referenced."""
@@ -1353,7 +1358,7 @@ def test_unresolved_deletion_cannot_finish(clarify: bool) -> None:
         assert turns == 3
 
 
-# spec: workflow-touch-and-talk/apply-dependent-edits-together
+# spec: workflow-point-and-talk/apply-dependent-edits-together
 def test_invalid_group_never_streams_a_prefix() -> None:
     """Reject all members when a later operation fails server validation."""
 
@@ -1366,7 +1371,7 @@ def test_invalid_group_never_streams_a_prefix() -> None:
         next(plans(ScriptedModel(invoke), "group"))
 
 
-# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+# spec: workflow-point-and-talk/repeat-dictation-on-a-changed-canvas
 def test_agent_rounds_share_notes_only_within_one_request() -> None:
     calls = iter(
         [
@@ -1409,7 +1414,7 @@ def test_agent_rounds_share_notes_only_within_one_request() -> None:
     assert "new-node" in history[-1]
 
 
-# spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
+# spec: workflow-point-and-talk/repeat-dictation-on-a-changed-canvas
 def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyPatch) -> None:
     files = fragment.TaskFiles('{"nodes":["private"]}')
     files.write_file("/scratch/note", "discard me")

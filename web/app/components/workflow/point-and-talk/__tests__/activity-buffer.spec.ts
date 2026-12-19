@@ -1,6 +1,6 @@
 import { createActivity } from '../activity-buffer'
 
-// spec: workflow-touch-and-talk/inspect-generation-activity
+// spec: workflow-point-and-talk/inspect-generation-activity
 it('decays measured output during silence and isolates the next generation', () => {
   vi.useFakeTimers({ toFake: ['performance'] })
   try {

@@ -47,9 +47,9 @@ import styles from './signal.module.css'
 
 type Props = { appId: string; voiceEnabled: boolean; tools?: ToolWithProvider[]; close: () => void }
 type Phase = 'ready' | 'starting' | 'speaking' | 'converting' | 'planning' | 'review'
-const effortAtom = atomWithStorage('dify-touch-and-talk-reasoning-effort', 'low')
+const effortAtom = atomWithStorage('dify-point-and-talk-reasoning-effort', 'low')
 
-export default function TouchAndTalk(props: Props) {
+export default function PointAndTalk(props: Props) {
   const [dependencies, setDependencies] = useState<FragmentDependency[]>()
   return (
     <>
@@ -127,8 +127,8 @@ function VoiceTask({
   const limit = useTimeout()
   const params = { app_id: appId }
   const instruction = voiceEnabled
-    ? t(($) => $['touchAndTalk.hint'], { ns: 'workflow' })
-    : t(($) => $['touchAndTalk.textHint'], { ns: 'workflow' })
+    ? t(($) => $['pointAndTalk.hint'], { ns: 'workflow' })
+    : t(($) => $['pointAndTalk.textHint'], { ns: 'workflow' })
   const pickerCursor = voiceEnabled ? styles.picker : 'cursor-text'
   const failed = t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' })
 
@@ -510,7 +510,7 @@ function VoiceTask({
     <div
       className={`absolute inset-0 ${styles.surface}`}
       style={
-        marker && ({ '--touch-x': `${marker.x}px`, '--touch-y': `${marker.y}px` } as CSSProperties)
+        marker && ({ '--point-x': `${marker.x}px`, '--point-y': `${marker.y}px` } as CSSProperties)
       }
     >
       <button
@@ -712,7 +712,7 @@ function VoiceTask({
             )}
             <Button type="button" size="sm" onClick={cancelTask}>
               {applyError
-                ? t(($) => $['touchAndTalk.stop'], { ns: 'workflow' })
+                ? t(($) => $['pointAndTalk.stop'], { ns: 'workflow' })
                 : t(($) => $['operation.cancel'], { ns: 'common' })}
             </Button>
             {!dictating && (
@@ -723,7 +723,7 @@ function VoiceTask({
                 type="submit"
               >
                 {applyError
-                  ? t(($) => $['touchAndTalk.repair'], { ns: 'workflow' })
+                  ? t(($) => $['pointAndTalk.repair'], { ns: 'workflow' })
                   : followingUp
                     ? t(($) => $['operation.send'], { ns: 'common' })
                     : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}

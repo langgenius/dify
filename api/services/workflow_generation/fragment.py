@@ -158,7 +158,7 @@ No selection is required. Closer compatible nodes are more relevant (distance to
 Use type, outputs and wiring; focused_id is only a hint. Explicit targets take priority.
 Empty space can be a creation point. Proximity alone never requests a change.
 Use the inline canvas when present. Read /canvas.json only for missing details. At 150 nodes or 500
-links the snapshot may be partial: ask for a closer touch if necessary.
+links the snapshot may be partial: ask for a point closer to the target if necessary.
 
 Define aliases before use. Connect the control path AND bind inputs to upstream outputs.
 Reuse Start or its placeholder for Workflow inputs. Tool outputs: text/json; LLM: text/structured_output.
@@ -660,8 +660,8 @@ def _operation_tool() -> PromptMessageTool:
         "code": "Python def main with named inputs returning a dict matching fields.",
         "provider": "Discovered tool provider_name.",
         "tool": "Discovered tool_name.",
-        "dx": "Horizontal pixels from touch, move reference or parent origin.",
-        "dy": "Vertical pixels from touch, move reference or parent origin.",
+        "dx": "Horizontal pixels from the chosen point, move reference or parent origin.",
+        "dy": "Vertical pixels from the chosen point, move reference or parent origin.",
     }
     for key, hint in hints.items():
         schema["properties"][key]["description"] = hint

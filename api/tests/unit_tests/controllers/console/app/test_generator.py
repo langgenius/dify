@@ -880,7 +880,7 @@ def _read_sse_frames(response) -> list[dict]:
         (InvokeError("unavailable"), generator_module.CompletionRequestError),
     ],
 )
-# spec: workflow-touch-and-talk/reject-invalid-edits
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_fragment_provider_errors_precede_stream(
     monkeypatch: pytest.MonkeyPatch, cause: Exception, expected: type[Exception]
 ) -> None:
@@ -908,7 +908,7 @@ def test_fragment_provider_errors_precede_stream(
         generator_module.RejectedOperationError("invalid field"),
     ],
 )
-# spec: workflow-touch-and-talk/stream-edits-before-completion
+# spec: workflow-point-and-talk/stream-edits-before-completion
 def test_fragment_stream_only_commits_completed_edits(
     app: Flask, monkeypatch: pytest.MonkeyPatch, failure: ValueError | None
 ) -> None:

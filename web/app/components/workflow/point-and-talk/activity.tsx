@@ -35,7 +35,7 @@ export default function Activity({ activity }: { activity: ReturnType<typeof cre
   if (!sample) return null
   const { calls, bars, rate, elapsed, showTool } = sample
   const last = calls.at(-1)
-  const label = t(($) => $['touchAndTalk.activity'], { ns: 'workflow' })
+  const label = t(($) => $['pointAndTalk.activity'], { ns: 'workflow' })
   const steps = sample.outline.flatMap((step) => {
     switch (step) {
       case 'start':

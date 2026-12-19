@@ -23,13 +23,13 @@ import TipPopup from './tip-popup'
 import { toolbarClassName, toolbarModeToggleClassName } from './toolbar-styles'
 
 type ControlProps = {
-  touchAndTalkActive?: boolean
-  onTouchAndTalkChange?: (active: boolean) => void
+  pointAndTalkActive?: boolean
+  onPointAndTalkChange?: (active: boolean) => void
 }
 
-const Control = ({ touchAndTalkActive, onTouchAndTalkChange }: ControlProps) => {
+const Control = ({ pointAndTalkActive, onPointAndTalkChange }: ControlProps) => {
   const { t } = useTranslation(['workflow', 'billing'])
-  const aiLabel = t(($) => $['touchAndTalk.label'], { ns: 'workflow' })
+  const aiLabel = t(($) => $['pointAndTalk.label'], { ns: 'workflow' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const controlMode = useStore((s) => s.controlMode)
@@ -57,11 +57,11 @@ const Control = ({ touchAndTalkActive, onTouchAndTalkChange }: ControlProps) => 
   return (
     <div className={cn('pointer-events-auto', toolbarClassName)}>
       <AddBlock />
-      {onTouchAndTalkChange && (
+      {onPointAndTalkChange && (
         <TipPopup title={aiLabel}>
           <Toggle
-            pressed={touchAndTalkActive}
-            onPressedChange={onTouchAndTalkChange}
+            pressed={pointAndTalkActive}
+            onPressedChange={onPointAndTalkChange}
             className={toolbarModeToggleClassName}
             render={
               <IconButton size="lg" aria-label={aiLabel} className="rounded-md">

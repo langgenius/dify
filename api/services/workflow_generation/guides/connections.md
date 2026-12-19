@@ -1,8 +1,8 @@
 # Placement and wiring
 
 Use real IDs for existing nodes and fresh aliases for new nodes. The first creation is at the
-touch point; subsequent nodes normally continue right. `move` uses pixel offsets `dx,dy` from the
-touch or a `target` node. Positive values mean right/down. Moving coordinates preserves scope.
+chosen point; subsequent nodes normally continue right. `move` uses pixel offsets `dx,dy` from the
+chosen point or a `target` node. Positive values mean right/down. Moving coordinates preserves scope.
 
 Aliases last for one generation. For a missing link endpoint, supply a requested creation using
 that alias, or emit `bind_alias` with `id` equal to the missing alias and `target` equal to the

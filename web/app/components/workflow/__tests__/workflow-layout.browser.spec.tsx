@@ -138,7 +138,7 @@ async function renderEditor({
   )
 }
 
-// spec: workflow-touch-and-talk/type-without-speech-recognition
+// spec: workflow-point-and-talk/type-without-speech-recognition
 it.each(['workflow', 'advanced-chat'] as const)(
   'accepts typed instructions on the %s canvas without a speech model',
   async (mode) => {
@@ -146,15 +146,15 @@ it.each(['workflow', 'advanced-chat'] as const)(
       mode,
       nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start, variables: [] } })],
     })
-    await screen.getByRole('button', { name: 'workflow.touchAndTalk.label' }).click()
-    await screen.getByRole('button', { name: 'workflow.touchAndTalk.textHint' }).click()
-    const input = screen.getByRole('textbox', { name: 'workflow.touchAndTalk.textHint' })
+    await screen.getByRole('button', { name: 'workflow.pointAndTalk.label' }).click()
+    await screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }).click()
+    const input = screen.getByRole('textbox', { name: 'workflow.pointAndTalk.textHint' })
     await input.fill('Add a search node')
     await expect.element(input).toHaveValue('Add a search node')
   },
 )
 
-// spec: workflow-touch-and-talk/open-voice-input-in-either-editor
+// spec: workflow-point-and-talk/open-voice-input-in-either-editor
 it.each(['workflow', 'advanced-chat'] as const)(
   'opens voice input from the %s canvas',
   async (mode) => {
@@ -170,7 +170,7 @@ it.each(['workflow', 'advanced-chat'] as const)(
       }),
       { data: createDefaultModelFixture({ model: 'whisper-1', model_type: 'speech2text' }) },
     )
-    const button = screen.getByRole('button', { name: 'workflow.touchAndTalk.label' })
+    const button = screen.getByRole('button', { name: 'workflow.pointAndTalk.label' })
     await expect.element(button).toBeVisible()
     const note = screen.getByRole('button', { name: 'workflow.nodes.note.addNote' })
     const aiRect = button.element().getBoundingClientRect()
@@ -178,7 +178,7 @@ it.each(['workflow', 'advanced-chat'] as const)(
     expect(Math.abs(aiRect.left - noteRect.left)).toBeLessThan(3)
     expect(aiRect.top).toBeLessThan(noteRect.top)
     await button.click()
-    await expect.element(screen.getByText('workflow.touchAndTalk.hint')).toBeVisible()
+    await expect.element(screen.getByText('workflow.pointAndTalk.hint')).toBeVisible()
   },
 )
 

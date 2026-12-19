@@ -560,7 +560,7 @@ class TestConsoleAudioSessionBoundary:
         finally:
             event.remove(Session, "do_orm_execute", record_orm_execute)
 
-    # spec: workflow-touch-and-talk/open-voice-input-in-either-editor
+    # spec: workflow-point-and-talk/open-voice-input-in-either-editor
     @staticmethod
     @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT])
     def test_editor_dictation_before_publication(
