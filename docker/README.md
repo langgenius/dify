@@ -7,6 +7,7 @@ workers, and supporting services load automatically; additional files are option
 - [Start Dify](#start-dify)
 - [Configure Dify](#configure-dify)
 - [Troubleshoot setup and configuration](#troubleshoot-setup-and-configuration)
+- [Plan a Compose upgrade with an agent](#plan-a-compose-upgrade-with-an-agent)
 - [Review configuration after an upgrade](#review-configuration-after-an-upgrade)
 - [Run middleware for development](#run-middleware-for-development)
 - [Configure HTTPS and telemetry](#configure-https-and-telemetry)
@@ -325,6 +326,34 @@ not application readiness.
 | A port or profile change has no effect | Put the setting in root `.env`; these settings cannot be supplied through a service env file. |
 | Service overrides resolve unexpectedly | Check that Docker Compose is v2.35.0 or later and that container-variable mapping expressions are intact. |
 | Python sandbox code returns `operation not permitted` | Check the network-setting note in [sandbox.defaults](envs/core-services/sandbox.defaults). Sandbox 0.2.15 restricts the `epoll_pwait` syscall when networking is disabled on both ARM64 and AMD64. The runtime failure has been reproduced on ARM64. |
+
+## Plan a Compose upgrade with an agent
+
+Before changing a running deployment, generate a Markdown prompt for the exact
+versions you want to compare. From `docker/` in a separate Dify Git clone that
+contains the script, run the following with Python 3.10 or later. Replace the
+example tags with your installed and target stable releases, oldest first.
+
+```bash
+python3 dify-upgrade-plan.py 1.20.0 1.21.0
+```
+
+Both tags must be available locally. If they are missing, verify that `origin`
+points to the official Dify repository and fetch the tags in the planning clone
+with `git fetch origin tag 1.20.0 tag 1.21.0`. No checkout or running Docker
+daemon is needed. The script reads tagged files only and prints to stdout.
+
+Review the output yourself or paste it into an agent with read access to the
+linked release notes. For example, the comparison above points to the new
+guidance on draining RAG pipeline jobs. Check whether it applies to your workers
+before scheduling downtime.
+
+The prompt lists changes under `docker/` (excluding tests), API migration
+files and key names from single-line assignments in changed `.env.example`
+and `.defaults` templates. It does not evaluate Compose interpolation, inspect
+your deployment or run the upgrade. A key missing from a template can still
+be a valid local override. Keep secrets out of the conversation and verify
+the plan against all intervening release notes before applying it.
 
 ## Review configuration after an upgrade
 
