@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import click
 import sqlalchemy as sa
@@ -78,9 +78,41 @@ def _network_access_binding_cleanup_retry_delay(retries: int) -> int:
     )
 
 
+class _TaskRetry(Protocol):
+    """Reschedule the current Celery task.
+
+    Preconditions: ``exc`` is the failure being retried and ``countdown`` is the
+    delay in seconds. Postcondition: the call raises, which is how Celery
+    ``retry`` reports that another attempt was scheduled.
+    """
+
+    def __call__(self, *, exc: Exception, countdown: int) -> None: ...
+
+
+def _raise_retry_stand_in(retry: _TaskRetry, *, exc: Exception, countdown: int) -> None:
+    """Invoke a caller-supplied retry and refuse a stand-in that returns normally.
+
+    Preconditions: ``retry`` accepts the failure and delay. Postcondition: this
+    function raises. A stand-in that returns is reported as a programming error
+    instead of being mistaken for a completed cleanup.
+    """
+
+    retry(exc=exc, countdown=countdown)
+    raise RuntimeError("retry stand-in must raise")
+
+
 @shared_task(queue="app_deletion", bind=True, max_retries=24)
-def cleanup_app_network_access_group_binding_task(self, tenant_id: str, app_id: str) -> None:
-    """Reliably remove a SaaS binding after its owning App was committed deleted."""
+def cleanup_app_network_access_group_binding_task(
+    self,
+    tenant_id: str,
+    app_id: str,
+    *,
+    retry: _TaskRetry | None = None,
+) -> None:
+    """Reliably remove a SaaS binding after its owning App was committed deleted.
+
+    ``retry``, when passed, replaces Celery's ``self.retry``. Workers omit it.
+    """
 
     if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
         return
@@ -99,6 +131,8 @@ def cleanup_app_network_access_group_binding_task(self, tenant_id: str, app_id: 
             "Failed to clean up App network access group binding",
             extra={"tenant_id": tenant_id, "app_id": app_id, "retry_countdown": countdown},
         )
+        if retry is not None:
+            _raise_retry_stand_in(retry, exc=error, countdown=countdown)
         raise self.retry(exc=error, countdown=countdown) from error
 
 
@@ -206,12 +240,25 @@ class _AppCleanupRun:
 
 
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
-def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
+def remove_app_and_related_data_task(
+    self,
+    tenant_id: str,
+    app_id: str,
+    *,
+    retry: _TaskRetry | None = None,
+    schedule_binding_cleanup: Callable[[str, str], None] | None = None,
+    fence_external_parent: Callable[[str, ExternalDeletionKind, str], None] | None = None,
+) -> None:
     """Delete everything an already-deleted App owned.
 
     Precondition: the App row is committed deleted, so no later request can
     reach rows this task leaves behind. Cleanup starts only after the external
     invocation fence commits. If fencing fails, retry before any cleanup step.
+    ``retry``, when passed, replaces Celery's ``self.retry``. ``schedule_binding_cleanup``,
+    when passed, replaces binding-cleanup scheduling. ``fence_external_parent``
+    None means ``external_agent_lifecycle.fence_external_parent``, read on each
+    call. A caller passes a fence to record or fail that step directly. Workers
+    omit all three.
     Postconditions: after fencing, every cleanup step whose retry evidence is
     intact is attempted, even after earlier failures. Cleanup failures cause
     a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
@@ -222,21 +269,28 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     """
     logger.info(click.style(f"Start deleting app and related data: {tenant_id}:{app_id}", fg="green"))
     start_at = time.perf_counter()
-    from extensions.application_services.external_agent_lifecycle import fence_external_parent
+    if fence_external_parent is None:
+        from extensions.application_services import external_agent_lifecycle
+
+        fence_external_parent = external_agent_lifecycle.fence_external_parent
 
     # Every cleanup step depends on the external invocation fence being durable.
     try:
         fence_external_parent(tenant_id, ExternalDeletionKind.APP, app_id)
     except Exception as error:
         logger.exception("Failed to fence external invocations for app %s", app_id)
+        if retry is not None:
+            _raise_retry_stand_in(retry, exc=error, countdown=60)
         raise self.retry(exc=error, countdown=60) from error
 
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
     storage_evidence = ("app storage",)
-    run.step(
-        "network access group binding",
-        lambda: _schedule_app_network_access_group_binding_cleanup(tenant_id, app_id),
+    schedule = (
+        _schedule_app_network_access_group_binding_cleanup
+        if schedule_binding_cleanup is None
+        else schedule_binding_cleanup
     )
+    run.step("network access group binding", lambda: schedule(tenant_id, app_id))
     run.step("app storage", lambda: cleanup_app_storage(tenant_id, app_id))
     # Delete related data
     run.step("evaluation data", lambda: _delete_app_evaluation_data(tenant_id, app_id))
@@ -290,6 +344,8 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
         logger.error(
             click.style(f"Error occurred while deleting app {app_id} and related data: {error}", fg="red"),
         )
+        if retry is not None:
+            _raise_retry_stand_in(retry, exc=error, countdown=60)
         raise self.retry(exc=error, countdown=60)
     end_at = time.perf_counter()
     logger.info(click.style(f"App and related data deleted: {app_id} latency: {end_at - start_at}", fg="green"))
