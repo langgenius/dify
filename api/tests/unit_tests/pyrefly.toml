@@ -46,7 +46,6 @@ project-excludes = [
 
   "core/repositories/test_celery_workflow_node_execution_repository.py",
   "core/repositories/test_human_input_repository.py",
-  "core/tools/test_tool_manager.py",
   "services/workflow_generation/test_runner.py",
   "core/workflow/nodes/agent_v2/test_agent_node.py",
   "core/workflow/nodes/agent_v2/test_dify_tools_builder.py",
