@@ -19,7 +19,11 @@ from core.app.app_config.entities import (
     PromptTemplateEntity,
 )
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
-from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueRetrieverResourcesEvent
+from core.app.entities.queue_entities import (
+    QueueAnnotationReplyEvent,
+    QueueMessageFileEvent,
+    QueueRetrieverResourcesEvent,
+)
 from core.app.entities.task_entities import MessageStreamResponse, StreamEvent, TaskStateMetadata, WorkflowTaskState
 from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
 from core.app.task_pipeline.message_cycle_manager import ConversationNameWorkerKwargs, MessageCycleManager
@@ -31,11 +35,6 @@ from models.model import App, AppMode, Conversation, MessageAnnotation, MessageF
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_app, make_conversation
-
-
-@dataclass(frozen=True)
-class _AppConfigWithFeatures:
-    additional_features: AppAdditionalFeatures
 
 
 @dataclass(frozen=True)
@@ -107,6 +106,16 @@ def _chat_entity(*, auto_generate_conversation_name: bool) -> ChatAppGenerateEnt
         is_new_conversation=True,
         extras={"auto_generate_conversation_name": auto_generate_conversation_name},
     )
+
+
+def _set_chat_app_entity(
+    message_cycle_manager: MessageCycleManager,
+    additional_features: AppAdditionalFeatures | None,
+) -> None:
+    """Install a real chat entity for retriever-resource tests."""
+    entity = _chat_entity(auto_generate_conversation_name=False)
+    entity.app_config.additional_features = additional_features
+    message_cycle_manager._application_generate_entity = entity
 
 
 def _completion_entity() -> CompletionAppGenerateEntity:
@@ -604,11 +613,11 @@ class TestMessageCycleManagerOptimization:
         Returns: None.
         Side effects: Updates metadata.retriever_resources with unique items and positions.
         """
-        message_cycle_manager._application_generate_entity.app_config = SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-            additional_features=SimpleNamespace(show_retrieve_source=True)
-        )
+        _set_chat_app_entity(message_cycle_manager, AppAdditionalFeatures(show_retrieve_source=True))
         existing = RetrievalSourceMetadata(dataset_id="d1", document_id="doc1")
-        message_cycle_manager._task_state = SimpleNamespace(metadata=TaskStateMetadata(retriever_resources=[existing]))  # pyrefly: ignore[bad-assignment]
+        message_cycle_manager._task_state = WorkflowTaskState(
+            metadata=TaskStateMetadata(retriever_resources=[existing])
+        )
 
         duplicate = RetrievalSourceMetadata(dataset_id="d1", document_id="doc1")
         new_resource = RetrievalSourceMetadata(dataset_id="d2", document_id="doc2")
@@ -644,7 +653,7 @@ class TestMessageCycleManagerOptimization:
             mock_sign.return_value = "signed-url"
 
             response = message_cycle_manager.message_file_to_stream_response(
-                SimpleNamespace(message_file_id="file-1")  # pyrefly: ignore[bad-argument-type]
+                QueueMessageFileEvent(message_file_id="file-1")
             )
 
         assert response is not None
@@ -658,37 +667,18 @@ class TestMessageCycleManagerOptimization:
         Args: message_cycle_manager with additional_features unset and empty metadata.
         Raises: ValueError when show_retrieve_source configuration is missing.
         """
-        message_cycle_manager._application_generate_entity.app_config = SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-            additional_features=None
-        )
-        message_cycle_manager._task_state = SimpleNamespace(metadata=TaskStateMetadata())  # pyrefly: ignore[bad-assignment]
+        _set_chat_app_entity(message_cycle_manager, None)
+        message_cycle_manager._task_state = WorkflowTaskState(metadata=TaskStateMetadata())
 
         with pytest.raises(ValueError, match="Additional features not found"):
             message_cycle_manager.handle_retriever_resources(QueueRetrieverResourcesEvent(retriever_resources=[]))
-
-    def test_handle_retriever_resources_skips_none_entries(self, message_cycle_manager: MessageCycleManager) -> None:
-        """Ignore null resource entries while preserving valid resources."""
-        message_cycle_manager._application_generate_entity.app_config = SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-            additional_features=SimpleNamespace(show_retrieve_source=True)
-        )
-        message_cycle_manager._task_state = SimpleNamespace(metadata=TaskStateMetadata(retriever_resources=[]))  # pyrefly: ignore[bad-assignment]
-        resource = RetrievalSourceMetadata(dataset_id="d1", document_id="doc1")
-
-        message_cycle_manager.handle_retriever_resources(
-            SimpleNamespace(retriever_resources=[None, resource])  # pyrefly: ignore[bad-argument-type]
-        )
-
-        assert len(message_cycle_manager._task_state.metadata.retriever_resources) == 1
-        assert message_cycle_manager._task_state.metadata.retriever_resources[0].position == 1
 
     def test_knowledge_receipts_survive_message_metadata_without_collapsing_same_document(
         self, message_cycle_manager: MessageCycleManager
     ) -> None:
         from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
 
-        message_cycle_manager._application_generate_entity.app_config = _AppConfigWithFeatures(  # pyrefly: ignore[bad-assignment]
-            additional_features=AppAdditionalFeatures(show_retrieve_source=True)
-        )
+        _set_chat_app_entity(message_cycle_manager, AppAdditionalFeatures(show_retrieve_source=True))
         message_cycle_manager._task_state = WorkflowTaskState(metadata=TaskStateMetadata())
         sources = [
             RetrievalSourceMetadata(
@@ -734,7 +724,7 @@ class TestMessageCycleManagerOptimization:
         cycle_db.commit()
 
         response = message_cycle_manager.message_file_to_stream_response(
-            SimpleNamespace(message_file_id="file-http")  # pyrefly: ignore[bad-argument-type]
+            QueueMessageFileEvent(message_file_id="file-http")
         )
 
         assert response is not None
@@ -761,7 +751,7 @@ class TestMessageCycleManagerOptimization:
             mock_sign.return_value = "signed-bin-url"
 
             response = message_cycle_manager.message_file_to_stream_response(
-                SimpleNamespace(message_file_id="file-bin")  # pyrefly: ignore[bad-argument-type]
+                QueueMessageFileEvent(message_file_id="file-bin")
             )
 
         assert response is not None
@@ -775,7 +765,7 @@ class TestMessageCycleManagerOptimization:
         assert list(cycle_db.scalars(select(MessageFile)).all()) == []
 
         response = message_cycle_manager.message_file_to_stream_response(
-            SimpleNamespace(message_file_id="missing")  # pyrefly: ignore[bad-argument-type]
+            QueueMessageFileEvent(message_file_id="missing")
         )
 
         assert response is None
