@@ -1655,18 +1655,26 @@
       "summary": "Plugins installed in the workspace, with the provider ids each one adds"
     },
     "install.plugin": {
-      "bind": { "identifiers": "body", "workspace_id": "path" },
+      "bind": { "identifiers": "body", "package": "file", "workspace_id": "path" },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "identifiers": {}, "workspace_id": {} },
-        "required": ["workspace_id", "identifiers"]
+        "properties": {
+          "identifiers": {},
+          "package": {
+            "anyOf": [{ "format": "binary", "type": "string" }, { "type": "null" }],
+            "description": "A plugin package file (.difypkg) to install instead of marketplace identifiers; works without the marketplace",
+            "title": "Package"
+          },
+          "workspace_id": {}
+        },
+        "required": ["workspace_id"]
       },
       "internal": false,
       "kind": "object",
       "method": "POST",
       "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install",
-      "summary": "Start installing marketplace plugins; finishes in the background, check describe.plugin.task"
+      "summary": "Start installing marketplace plugins or a local plugin package; finishes in the background, check describe.plugin.task"
     },
     "describe.plugin.task": {
       "bind": { "task_id": "path", "workspace_id": "path" },
