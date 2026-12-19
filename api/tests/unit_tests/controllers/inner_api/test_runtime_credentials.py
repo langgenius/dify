@@ -2,7 +2,8 @@
 
 import inspect
 import json
-from unittest.mock import MagicMock, patch
+from collections.abc import Mapping
+from unittest.mock import patch
 
 import pytest
 from flask import Flask
@@ -13,11 +14,75 @@ from controllers.inner_api.runtime_credentials import (
     EnterpriseRuntimeCredentialsResolve,
     InnerRuntimeCredentialsResolvePayload,
 )
-from core.entities.provider_entities import ProviderConfig
-from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
-from models.provider import ProviderCredential
+from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_entities import (
+    BasicProviderConfig,
+    CustomConfiguration,
+    ProviderConfig,
+    SystemConfiguration,
+)
+from core.helper.provider_encryption import ProviderConfigCache
+from enums.credentials import CredentialType
+from graphon.model_runtime.entities.common_entities import I18nObject
+from graphon.model_runtime.entities.provider_entities import (
+    ConfigurateMethod,
+    CredentialFormSchema,
+    FormType,
+    ProviderCredentialSchema,
+    ProviderEntity,
+)
+from models.provider import ProviderCredential, ProviderType
 from models.tools import BuiltinToolProvider
 from tests.helpers.unit.config_override import config_overrides_context
+
+
+class _StubToolProviderController:
+    def __init__(self, schemas: list[ProviderConfig]) -> None:
+        self._schemas = schemas
+        self.requested_credential_types: list[CredentialType | str] = []
+
+    def get_credentials_schema_by_type(self, credential_type: CredentialType | str) -> list[ProviderConfig]:
+        self.requested_credential_types.append(credential_type)
+        return self._schemas
+
+
+class _RecordingProviderEncrypter:
+    def __init__(self, decrypted: dict[str, str]) -> None:
+        self._decrypted = decrypted
+        self.received: list[dict[str, object]] = []
+
+    def decrypt(self, data: Mapping[str, object]) -> Mapping[str, str]:
+        self.received.append(dict(data))
+        return dict(self._decrypted)
+
+
+def _make_model_configurations(tenant_id: str, provider: str, secret_variable: str) -> ProviderConfigurations:
+    provider_entity = ProviderEntity(
+        provider=provider,
+        label=I18nObject(en_US="OpenAI"),
+        supported_model_types=[],
+        configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+        provider_credential_schema=ProviderCredentialSchema(
+            credential_form_schemas=[
+                CredentialFormSchema(
+                    variable=secret_variable,
+                    label=I18nObject(en_US="API Key"),
+                    type=FormType.SECRET_INPUT,
+                )
+            ]
+        ),
+    )
+    configs = ProviderConfigurations(tenant_id=tenant_id)
+    configs[provider] = ProviderConfiguration(
+        tenant_id=tenant_id,
+        provider=provider_entity,
+        preferred_provider_type=ProviderType.CUSTOM,
+        using_provider_type=ProviderType.CUSTOM,
+        system_configuration=SystemConfiguration(enabled=False),
+        custom_configuration=CustomConfiguration(provider=None),
+        model_settings=[],
+    )
+    return configs
 
 
 def test_runtime_credentials_payload_accepts_items() -> None:
@@ -39,25 +104,20 @@ def test_runtime_credentials_payload_accepts_items() -> None:
     assert payload.credentials[0].kind == "model"
 
 
-@patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
-@patch("controllers.inner_api.runtime_credentials.create_plugin_provider_manager")
 def test_runtime_model_credentials_resolve_returns_decrypted_values(
-    mock_provider_manager_factory: MagicMock,
-    mock_decrypt_token: MagicMock,
     app: Flask,
     sqlite_session: Session,
 ) -> None:
-    credential_form_schemas: list[CredentialFormSchema] = []
-    provider_configuration = MagicMock()
-    provider_configuration.provider.provider_credential_schema.credential_form_schemas = credential_form_schemas
-    provider_configuration.extract_secret_variables.return_value = ["openai_api_key"]
-    provider_configuration._get_provider_names.return_value = ["langgenius/openai/openai", "openai"]
+    provider_configurations = _make_model_configurations(
+        tenant_id="tenant-1",
+        provider="langgenius/openai/openai",
+        secret_variable="openai_api_key",
+    )
+    decrypt_calls: list[tuple[str, str]] = []
 
-    provider_configurations = MagicMock()
-    provider_configurations.get.return_value = provider_configuration
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value = provider_configurations
-    mock_provider_manager_factory.return_value = provider_manager
+    def fake_decrypt_token(*, tenant_id: str, token: str) -> str:
+        decrypt_calls.append((tenant_id, token))
+        return "sk-test"
 
     credential = ProviderCredential(
         tenant_id="tenant-1",
@@ -68,9 +128,11 @@ def test_runtime_model_credentials_resolve_returns_decrypted_values(
     credential.id = "credential-1"
     sqlite_session.add(credential)
     sqlite_session.commit()
-    mock_decrypt_token.return_value = "sk-test"
 
-    handler = EnterpriseRuntimeCredentialsResolve()
+    handler = EnterpriseRuntimeCredentialsResolve(
+        load_model_configurations=lambda _tenant_id: provider_configurations,
+        decrypt_token=fake_decrypt_token,
+    )
     unwrapped = inspect.unwrap(handler.post)
     payload = {
         "tenant_id": "tenant-1",
@@ -91,22 +153,16 @@ def test_runtime_model_credentials_resolve_returns_decrypted_values(
     assert body["credentials"][0]["kind"] == "model"
     assert body["credentials"][0]["values"]["openai_api_key"] == "sk-test"
     assert body["credentials"][0]["values"]["api_base"] == "https://api.openai.com/v1"
-    mock_decrypt_token.assert_called_once_with(tenant_id="tenant-1", token="encrypted")
+    assert decrypt_calls == [("tenant-1", "encrypted")]
 
 
-@patch("controllers.inner_api.runtime_credentials.create_plugin_provider_manager")
 def test_runtime_model_credentials_resolve_rejects_unknown_provider(
-    mock_provider_manager_factory: MagicMock,
     app: Flask,
     unbound_session: Session,
 ) -> None:
-    provider_configurations = MagicMock()
-    provider_configurations.get.return_value = None
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value = provider_configurations
-    mock_provider_manager_factory.return_value = provider_manager
-
-    handler = EnterpriseRuntimeCredentialsResolve()
+    handler = EnterpriseRuntimeCredentialsResolve(
+        load_model_configurations=lambda tenant_id: ProviderConfigurations(tenant_id=tenant_id),
+    )
     unwrapped = inspect.unwrap(handler.post)
     payload = {
         "tenant_id": "tenant-1",
@@ -121,18 +177,22 @@ def test_runtime_model_credentials_resolve_rejects_unknown_provider(
     assert "provider" in body["message"]
 
 
-@patch("controllers.inner_api.runtime_credentials.create_provider_encrypter")
-@patch("controllers.inner_api.runtime_credentials.ToolManager")
 def test_runtime_tool_credentials_resolve_returns_decrypted_values(
-    mock_tool_manager: MagicMock,
-    mock_create_encrypter: MagicMock,
     app: Flask,
     sqlite_session: Session,
 ) -> None:
-    credentials_schema: list[ProviderConfig] = []
-    provider_controller = MagicMock()
-    provider_controller.get_credentials_schema_by_type.return_value = credentials_schema
-    mock_tool_manager.get_builtin_provider.return_value = provider_controller
+    provider_controller = _StubToolProviderController(schemas=[])
+    provider_encrypter = _RecordingProviderEncrypter({"tavily_api_key": "tvly-secret"})
+    factory_calls: list[tuple[str, list[BasicProviderConfig]]] = []
+
+    def fake_encrypter_factory(
+        *,
+        tenant_id: str,
+        config: list[BasicProviderConfig],
+        cache: ProviderConfigCache,
+    ) -> tuple[_RecordingProviderEncrypter, ProviderConfigCache]:
+        factory_calls.append((tenant_id, config))
+        return provider_encrypter, cache
 
     builtin_provider = BuiltinToolProvider(
         tenant_id="tenant-1",
@@ -145,11 +205,10 @@ def test_runtime_tool_credentials_resolve_returns_decrypted_values(
     sqlite_session.add(builtin_provider)
     sqlite_session.commit()
 
-    provider_encrypter = MagicMock()
-    provider_encrypter.decrypt.return_value = {"tavily_api_key": "tvly-secret"}
-    mock_create_encrypter.return_value = (provider_encrypter, MagicMock())
-
-    handler = EnterpriseRuntimeCredentialsResolve()
+    handler = EnterpriseRuntimeCredentialsResolve(
+        load_builtin_tool_provider=lambda _provider, _tenant_id: provider_controller,
+        provider_encrypter_factory=fake_encrypter_factory,
+    )
     unwrapped = inspect.unwrap(handler.post)
     payload = {
         "tenant_id": "tenant-1",
@@ -170,17 +229,14 @@ def test_runtime_tool_credentials_resolve_returns_decrypted_values(
     assert body["credentials"][0]["kind"] == "tool"
     assert body["credentials"][0]["provider"] == "langgenius/tavily/tavily"
     assert body["credentials"][0]["values"]["tavily_api_key"] == "tvly-secret"
-    provider_encrypter.decrypt.assert_called_once_with({"tavily_api_key": "encrypted"})
+    assert factory_calls == [("tenant-1", [])]
+    assert provider_encrypter.received == [{"tavily_api_key": "encrypted"}]
 
 
-@patch("controllers.inner_api.runtime_credentials.ToolManager")
 def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
-    mock_tool_manager: MagicMock,
     app: Flask,
     sqlite_session: Session,
 ) -> None:
-    mock_tool_manager.get_builtin_provider.return_value = MagicMock()
-
     # The requested id exists for another tenant, proving the resolver does not
     # expose a credential across workspace boundaries.
     builtin_provider = BuiltinToolProvider(
@@ -194,7 +250,9 @@ def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
     sqlite_session.add(builtin_provider)
     sqlite_session.commit()
 
-    handler = EnterpriseRuntimeCredentialsResolve()
+    handler = EnterpriseRuntimeCredentialsResolve(
+        load_builtin_tool_provider=lambda _provider, _tenant_id: _StubToolProviderController(schemas=[]),
+    )
     unwrapped = inspect.unwrap(handler.post)
     payload = {
         "tenant_id": "tenant-1",

@@ -6,10 +6,11 @@ returns decrypted model and tool credentials for in-memory runtime use only.
 
 import json
 import logging
+from collections.abc import Callable, Mapping
 from json import JSONDecodeError
-from typing import Any
+from typing import Any, Protocol
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,11 +25,13 @@ from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
 from core.entities.provider_configuration import ProviderConfigurations
+from core.entities.provider_entities import BasicProviderConfig, ProviderConfig
 from core.helper import encrypter
 from core.helper.provider_cache import ToolProviderCredentialsCache
-from core.helper.provider_encryption import create_provider_encrypter
+from core.helper.provider_encryption import ProviderConfigCache, create_provider_encrypter
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.tools.tool_manager import ToolManager
+from enums.credentials import CredentialType
 from fields.base import ResponseModel
 from models.provider import ProviderCredential
 from models.tools import BuiltinToolProvider
@@ -40,6 +43,28 @@ _KIND_TOOL = "tool"
 
 # (body, status) pair returned by a resolver helper when resolution fails.
 ResolveError = tuple[dict[str, str], int]
+
+
+class _TokenDecryptor(Protocol):
+    def __call__(self, *, tenant_id: str, token: str) -> str: ...
+
+
+class _ToolProviderController(Protocol):
+    def get_credentials_schema_by_type(self, credential_type: CredentialType | str) -> list[ProviderConfig]: ...
+
+
+class _ProviderEncrypter(Protocol):
+    def decrypt(self, data: Mapping[str, Any]) -> Mapping[str, Any]: ...
+
+
+class _ProviderEncrypterFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        config: list[BasicProviderConfig],
+        cache: ProviderConfigCache,
+    ) -> tuple[_ProviderEncrypter, ProviderConfigCache]: ...
 
 
 class InnerRuntimeCredentialResolveItem(BaseModel):
@@ -74,6 +99,21 @@ register_response_schema_models(inner_api_ns, InnerRuntimeCredentialResponse, In
 
 @inner_api_ns.route("/enterprise/credentials/resolve")
 class EnterpriseRuntimeCredentialsResolve(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        load_model_configurations: Callable[[str], ProviderConfigurations] | None = None,
+        decrypt_token: _TokenDecryptor | None = None,
+        load_builtin_tool_provider: Callable[[str, str], _ToolProviderController] | None = None,
+        provider_encrypter_factory: _ProviderEncrypterFactory | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._load_model_configurations = load_model_configurations
+        self._decrypt_token = decrypt_token
+        self._load_builtin_tool_provider = load_builtin_tool_provider
+        self._provider_encrypter_factory = provider_encrypter_factory
+
     @setup_required
     @enterprise_inner_api_only
     @inner_api_ns.doc("enterprise_runtime_credentials_resolve")
@@ -99,11 +139,26 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
         for item in args.credentials:
             if item.kind == _KIND_MODEL:
                 if model_configurations is None:
-                    provider_manager = create_plugin_provider_manager(tenant_id=args.tenant_id)
-                    model_configurations = provider_manager.get_configurations(args.tenant_id)
-                values, error = _resolve_model(session, args.tenant_id, model_configurations, item)
+                    if self._load_model_configurations is not None:
+                        model_configurations = self._load_model_configurations(args.tenant_id)
+                    else:
+                        provider_manager = create_plugin_provider_manager(tenant_id=args.tenant_id)
+                        model_configurations = provider_manager.get_configurations(args.tenant_id)
+                values, error = _resolve_model(
+                    session,
+                    args.tenant_id,
+                    model_configurations,
+                    item,
+                    decrypt_token=self._decrypt_token,
+                )
             elif item.kind == _KIND_TOOL:
-                values, error = _resolve_tool(session, args.tenant_id, item)
+                values, error = _resolve_tool(
+                    session,
+                    args.tenant_id,
+                    item,
+                    load_builtin_tool_provider=self._load_builtin_tool_provider,
+                    provider_encrypter_factory=self._provider_encrypter_factory,
+                )
             else:
                 return {"message": f"unsupported credential kind '{item.kind}'"}, 400
 
@@ -126,6 +181,8 @@ def _resolve_model(
     tenant_id: str,
     provider_configurations: ProviderConfigurations,
     item: InnerRuntimeCredentialResolveItem,
+    *,
+    decrypt_token: _TokenDecryptor | None = None,
 ) -> tuple[dict[str, Any] | None, ResolveError | None]:
     provider_configuration = provider_configurations.get(item.provider)
     if provider_configuration is None:
@@ -153,12 +210,13 @@ def _resolve_model(
     if not isinstance(values, dict):
         return None, ({"message": f"credential '{item.credential_id}' has invalid config"}, 400)
 
+    decrypt = decrypt_token or encrypter.decrypt_token
     for key in secret_variables:
         value = values.get(key)
         if value is None:
             continue
         try:
-            values[key] = encrypter.decrypt_token(tenant_id=tenant_id, token=value)
+            values[key] = decrypt(tenant_id=tenant_id, token=value)
         except Exception as exc:
             logger.warning(
                 "failed to resolve runtime model credential",
@@ -175,10 +233,16 @@ def _resolve_model(
 
 
 def _resolve_tool(
-    session: Session, tenant_id: str, item: InnerRuntimeCredentialResolveItem
+    session: Session,
+    tenant_id: str,
+    item: InnerRuntimeCredentialResolveItem,
+    *,
+    load_builtin_tool_provider: Callable[[str, str], _ToolProviderController] | None = None,
+    provider_encrypter_factory: _ProviderEncrypterFactory | None = None,
 ) -> tuple[dict[str, Any] | None, ResolveError | None]:
+    provider_loader = load_builtin_tool_provider or ToolManager.get_builtin_provider
     try:
-        provider_controller = ToolManager.get_builtin_provider(item.provider, tenant_id)
+        provider_controller = provider_loader(item.provider, tenant_id)
     except Exception as exc:
         logger.warning(
             "failed to load runtime tool provider",
@@ -196,10 +260,11 @@ def _resolve_tool(
     if builtin_provider is None:
         return None, ({"message": f"credential '{item.credential_id}' not found"}, 404)
 
+    encrypter_factory = provider_encrypter_factory or create_provider_encrypter
     try:
         # Tool credentials are stored as a single encrypted dict; the secret
         # fields are decided by the schema bound to this credential type.
-        provider_encrypter, _ = create_provider_encrypter(
+        provider_encrypter, _ = encrypter_factory(
             tenant_id=tenant_id,
             config=[
                 schema.to_basic_provider_config()
