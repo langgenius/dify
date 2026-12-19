@@ -591,7 +591,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               )}
               <AutocompleteInput
                 ref={inputRef}
-                size="md"
                 aria-label={pageOption?.title ?? scopeOption?.title ?? searchTitle}
                 aria-describedby={searchHintId}
                 placeholder={placeholder}

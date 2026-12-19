@@ -4776,11 +4776,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/llm/panel.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/llm/use-config.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1

@@ -1339,6 +1339,31 @@ describe('RetrievalTestPage', () => {
     expect(screen.getAllByText('knowledgeSpace.sources: 0').length).toBeGreaterThan(0)
   })
 
+  // spec: knowledge-retrieval/read-a-workflow-record-without-timing-data
+  it('keeps counts visible for workflow records without a measured duration', async () => {
+    apiMock.traces = [0, 2].map((count) => ({
+      completed: true,
+      created_at: '2026-07-29T00:00:00.000Z',
+      id: `workflow-${count}`,
+      mode: 'deep',
+      profile: {},
+      query: `Workflow query ${count}`,
+      result_count: count,
+      scores: {},
+      source: 'workflow',
+      stages: [],
+    }))
+
+    await renderPage()
+    for (const count of [0, 2]) {
+      const record = screen.getByRole('button', { name: new RegExp(`Workflow query ${count}`) })
+      expect(record).toHaveTextContent(
+        `knowledgeRetrieval.retrievalTest.recordCount:{"count":${count}}`,
+      )
+      expect(record).not.toHaveTextContent('0ms')
+    }
+  })
+
   it('replaces the just-now label after the first minute', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
