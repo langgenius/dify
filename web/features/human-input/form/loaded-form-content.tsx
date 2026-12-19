@@ -335,6 +335,7 @@ const FormBody = ({
                 data-testid="content-item-textarea"
                 size={compact ? 'md' : 'lg'}
                 data-layout={layout}
+                // oxlint-disable-next-line shadcn/no-restyle -- The end-user human input form uses its own reading type scale.
                 className="block h-28 text-[15px] leading-6 tracking-[-0.005em] data-[layout=workflow]:h-20"
                 value={typeof value === 'string' ? value : ''}
                 onValueChange={(nextValue) => changeInput(field.output_variable_name, nextValue)}

@@ -51,11 +51,11 @@ const InputCombined = ({
           readOnly={readOnly}
           onValueChange={(value) => onChange(value ?? 0)}
         >
-          <NumberFieldGroup>
-            <NumberFieldInput aria-label={label} className="h-6 grow rounded-s-md p-0.5 text-xs" />
-            <NumberFieldControls className="overflow-hidden">
-              <NumberFieldIncrement className="py-0" />
-              <NumberFieldDecrement className="py-0" />
+          <NumberFieldGroup size="sm">
+            <NumberFieldInput aria-label={label} />
+            <NumberFieldControls>
+              <NumberFieldIncrement />
+              <NumberFieldDecrement />
             </NumberFieldControls>
           </NumberFieldGroup>
         </NumberField>

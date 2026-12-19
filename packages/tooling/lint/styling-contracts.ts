@@ -385,7 +385,8 @@ export const stylingContractRules = {
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width, color and primary-button inner separator. Callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping; a different focus owner or a box-shadow animation requires a documented local exception.',
         },
         {
-          pattern: '^(Input|InputGroup|InputGroupInput|PasswordFieldGroup|PasswordFieldInput)$',
+          pattern:
+            '^(Input|InputGroup|InputGroupInput|PasswordFieldGroup|PasswordFieldInput|NumberFieldGroup|NumberFieldInput)$',
           allow: ['*'],
           deny: [
             ...focusIndicatorOverrides,
@@ -399,7 +400,14 @@ export const stylingContractRules = {
             ...textFieldSpacingAndTypeOverrides,
           ],
           message:
-            '"{{className}}" is outside the {{component}} styling contract. Use the size prop on Input, InputGroup or PasswordFieldGroup for height, padding, radius and type scale; the visible field owns focus and an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A bare table cell editor uses a native <input> instead.',
+            '"{{className}}" is outside the {{component}} styling contract. Use the size prop on Input, InputGroup, PasswordFieldGroup or NumberFieldGroup for height, padding, radius and type scale; the visible field owns focus and an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A bare table cell editor uses a native <input> instead.',
+        },
+        {
+          pattern: '^Textarea$',
+          allow: ['*'],
+          deny: [...focusIndicatorOverrides, ...textFieldSpacingAndTypeOverrides],
+          message:
+            '"{{className}}" is outside the Textarea styling contract. Use the size prop for padding, radius and type scale; callers set only the height. The textarea owns focus; use -outline-offset-2 for clipped edges. A borderless editor that fills its container uses a native <textarea> instead.',
         },
         {
           pattern: '^PasswordFieldToggle$',
@@ -433,7 +441,7 @@ export const stylingContractRules = {
         },
         {
           pattern:
-            '^(Textarea|NumberFieldGroup|NumberFieldInput|ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
+            '^(ComboboxInputGroup|ComboboxInput|AutocompleteInputGroup|AutocompleteInput|MenuInputGroup|MenuInput)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:

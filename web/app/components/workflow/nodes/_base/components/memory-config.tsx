@@ -188,6 +188,7 @@ const MemoryConfig = ({
                   disabled={readonly || !payload.window?.enabled}
                 >
                   <NumberFieldGroup>
+                    {/* oxlint-disable-next-line shadcn/no-restyle -- A three-digit window size fits the narrow field only without end padding. */}
                     <NumberFieldInput className="pe-0" />
                   </NumberFieldGroup>
                 </NumberField>
