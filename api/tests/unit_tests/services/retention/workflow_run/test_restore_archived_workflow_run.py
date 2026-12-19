@@ -68,11 +68,24 @@ def database(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator
     session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     with session_maker() as session:
         database = Database(engine=sqlite_engine, session=session, session_maker=session_maker)
-        monkeypatch.setattr(restore_module, "db", database)
         # Production constructs PostgreSQL's equivalent statement; SQLite's
         # dialect keeps the conflict behavior executable in these tests.
         monkeypatch.setattr(restore_module, "pg_insert", sqlite_insert)
         yield database
+
+
+def _create_restore(
+    database: Database,
+    *,
+    dry_run: bool = False,
+    workers: int = 1,
+) -> WorkflowRunRestore:
+    """Build a restore service using the real SQLite session maker for this test.
+
+    Preconditions: database.session_maker is bound to database.engine.
+    Postconditions: the returned service uses that maker and opens no session here.
+    """
+    return WorkflowRunRestore(dry_run=dry_run, workers=workers, session_maker=database.session_maker)
 
 
 class WorkflowRunRestoreTestDataFactory:
@@ -277,7 +290,7 @@ class TestGetWorkflowRunRepo:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.WorkflowRepositoryFactory")
     def test_first_call_creates_repo(self, mock_factory: Mock, database: Database) -> None:
         """First call should create and cache repository."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         mock_repo = Mock()
         mock_factory.create_api_workflow_run_repository.return_value = mock_repo
@@ -535,7 +548,7 @@ class TestRestoreTableRecords:
 
     def test_unknown_table_returns_zero(self, database: Database, caplog: pytest.LogCaptureFixture) -> None:
         """Should return 0 for unknown table."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
         records = [{"id": "test"}]
         caplog.set_level(logging.WARNING, logger="services.retention.workflow_run.restore_archived_workflow_run")
 
@@ -546,13 +559,13 @@ class TestRestoreTableRecords:
 
     def test_empty_records_returns_zero(self, database: Database) -> None:
         """Should return 0 for empty records list."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
         result = restore._restore_table_records(database.session, "workflow_runs", [], schema_version="1.0")
         assert result == 0
 
     def test_successful_restore(self, database: Database) -> None:
         """Should successfully restore records."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         records = [
             {
@@ -589,7 +602,7 @@ class TestRestoreTableRecords:
 
     def test_missing_required_columns_raises_error(self, database: Database) -> None:
         """Should raise ValueError for missing required columns."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         records = [{"id": "test"}]
 
@@ -608,7 +621,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_archive_storage_not_configured(self, mock_get_storage: Mock, database: Database) -> None:
         """Should handle ArchiveStorageNotConfiguredError."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
         mock_get_storage.side_effect = ArchiveStorageNotConfiguredError("Storage not configured")
 
         run = WorkflowRunRestoreTestDataFactory.create_workflow_run()
@@ -624,7 +637,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_archive_bundle_not_found(self, mock_get_storage: Mock, database: Database) -> None:
         """Should handle FileNotFoundError when archive bundle is missing."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
         mock_storage = Mock()
         mock_storage.get_object.side_effect = FileNotFoundError("Bundle not found")
         mock_get_storage.return_value = mock_storage
@@ -641,7 +654,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_dry_run_mode(self, mock_get_storage: Mock, database: Database) -> None:
         """Should handle dry run mode correctly."""
-        restore = WorkflowRunRestore(dry_run=True)
+        restore = _create_restore(database, dry_run=True)
 
         # Mock storage and archive data
         mock_storage = Mock()
@@ -660,7 +673,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_successful_restore(self, mock_get_storage: Mock, database: Database) -> None:
         """Should successfully restore from archive."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         # Mock storage and archive data
         mock_storage = Mock()
@@ -695,7 +708,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_insert_failure_rolls_back_all_tables(self, mock_get_storage: Mock, database: Database) -> None:
         """A later table failure must roll back earlier restored rows."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
         mock_storage = Mock()
         mock_storage.get_object.return_value = WorkflowRunRestoreTestDataFactory.create_archive_zip_mock()
         mock_get_storage.return_value = mock_storage
@@ -727,7 +740,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_invalid_archive_bundle(self, mock_get_storage: Mock, database: Database) -> None:
         """Should handle invalid archive bundle."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         # Mock storage with invalid zip data
         mock_storage = Mock()
@@ -747,7 +760,7 @@ class TestRestoreFromRun:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_workflow_archive_log_input(self, mock_get_storage: Mock, database: Database) -> None:
         """Should handle WorkflowArchiveLog input correctly."""
-        restore = WorkflowRunRestore(dry_run=True)
+        restore = _create_restore(database, dry_run=True)
 
         # Mock storage and archive data
         mock_storage = Mock()
@@ -776,7 +789,7 @@ class TestRestoreBatch:
 
     def test_empty_tenant_ids_returns_empty(self, database: Database) -> None:
         """Should return empty list when tenant_ids is empty list."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         result = restore.restore_batch(
             tenant_ids=[],
@@ -789,7 +802,7 @@ class TestRestoreBatch:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.ThreadPoolExecutor")
     def test_successful_batch_restore(self, mock_executor: Mock, database: Database) -> None:
         """Should successfully restore batch of workflow runs."""
-        restore = WorkflowRunRestore(workers=2)
+        restore = _create_restore(database, workers=2)
 
         # Mock repository and archive logs
         mock_repo = Mock()
@@ -826,7 +839,7 @@ class TestRestoreBatch:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.ThreadPoolExecutor")
     def test_dry_run_batch_restore(self, mock_executor: Mock, database: Database) -> None:
         """Should handle dry run mode for batch restore."""
-        restore = WorkflowRunRestore(dry_run=True)
+        restore = _create_restore(database, dry_run=True)
 
         mock_repo = Mock()
         archive_log = WorkflowRunRestoreTestDataFactory.create_workflow_archive_log()
@@ -882,7 +895,7 @@ class TestRestoreByRunId:
 
     def test_successful_restore_by_id(self, database: Database) -> None:
         """Should successfully restore by run ID."""
-        restore = WorkflowRunRestore()
+        restore = _create_restore(database)
 
         mock_repo = Mock()
         archive_log = WorkflowRunRestoreTestDataFactory.create_workflow_archive_log()
@@ -902,7 +915,7 @@ class TestRestoreByRunId:
 
     def test_dry_run_restore_by_id(self, database: Database) -> None:
         """Should handle dry run mode for restore by ID."""
-        restore = WorkflowRunRestore(dry_run=True)
+        restore = _create_restore(database, dry_run=True)
 
         mock_repo = Mock()
         archive_log = WorkflowRunRestoreTestDataFactory.create_workflow_archive_log()
@@ -1003,7 +1016,7 @@ class TestIntegration:
     @patch("services.retention.workflow_run.restore_archived_workflow_run.get_archive_storage")
     def test_full_restore_flow(self, mock_get_storage: Mock, database: Database) -> None:
         """Test complete restore flow with all components."""
-        restore = WorkflowRunRestore(workers=1)
+        restore = _create_restore(database, workers=1)
 
         # Mock storage
         mock_storage = Mock()

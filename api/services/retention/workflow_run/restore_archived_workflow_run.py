@@ -98,25 +98,32 @@ class WorkflowRunRestore:
     exist in the database.
     """
 
-    def __init__(self, dry_run: bool = False, workers: int = 1):
-        """
-        Initialize the restore service.
+    def __init__(
+        self,
+        dry_run: bool = False,
+        workers: int = 1,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+    ):
+        """Initialize restore behavior and its database session dependency.
 
-        Args:
-            dry_run: If True, only preview without making changes
-            workers: Number of concurrent workflow runs to restore
+        Preconditions: an injected session maker targets the database containing the workflow
+        and archive rows. When omitted, the Flask database engine is used lazily.
+        Postconditions: the service retains the selected dependency without opening a session;
+        all restore-owned sessions continue to use expire_on_commit=False by default.
         """
         self.dry_run = dry_run
         if workers < 1:
             raise ValueError("workers must be at least 1")
         self.workers = workers
+        self._session_maker = session_maker
         self.workflow_run_repo: APIWorkflowRunRepository | None = None
 
     def _restore_from_run(
         self,
         run: WorkflowRun | WorkflowArchiveLog,
         *,
-        session_maker: sessionmaker,
+        session_maker: sessionmaker[Session],
     ) -> RestoreResult:
         start_time = time.time()
         run_id = run.workflow_run_id if isinstance(run, WorkflowArchiveLog) else run.id
@@ -244,13 +251,21 @@ class WorkflowRunRestore:
         result.elapsed_time = time.time() - start_time
         return result
 
+    def _get_session_maker(self) -> sessionmaker[Session]:
+        """Return the injected session maker or one bound to the Flask database engine.
+
+        Preconditions: when injected, the session maker is bound to the workflow database.
+        Postconditions: returns a session maker without opening a session or transaction.
+        """
+        if self._session_maker is not None:
+            return self._session_maker
+        return sessionmaker(bind=db.engine, expire_on_commit=False)
+
     def _get_workflow_run_repo(self) -> APIWorkflowRunRepository:
         if self.workflow_run_repo is not None:
             return self.workflow_run_repo
 
-        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(
-            sessionmaker(bind=db.engine, expire_on_commit=False)
-        )
+        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._get_session_maker())
         return self.workflow_run_repo
 
     @staticmethod
@@ -339,7 +354,7 @@ class WorkflowRunRestore:
 
         stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
         result = session.execute(stmt)
-        return cast(CursorResult, result).rowcount or 0
+        return cast(CursorResult[Any], result).rowcount or 0
 
     def _convert_datetime_fields(
         self,
@@ -365,7 +380,6 @@ class WorkflowRunRestore:
         if not schema_version:
             logger.warning("Manifest missing schema_version; defaulting to 1.0")
             schema_version = "1.0"
-        schema_version = str(schema_version)
         if schema_version not in SCHEMA_MAPPERS:
             raise ValueError(f"Unsupported schema_version {schema_version}. Add a mapping before restoring.")
         return schema_version
@@ -424,7 +438,7 @@ class WorkflowRunRestore:
         results: list[RestoreResult] = []
         if tenant_ids is not None and not tenant_ids:
             return results
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = self._get_session_maker()
         repo = self._get_workflow_run_repo()
 
         with session_maker() as session:
@@ -495,7 +509,7 @@ class WorkflowRunRestore:
                 error=f"Workflow run archive {run_id} not found",
             )
 
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = self._get_session_maker()
         result = self._restore_from_run(archive_log, session_maker=session_maker)
         if self.dry_run and result.success:
             click.echo(
