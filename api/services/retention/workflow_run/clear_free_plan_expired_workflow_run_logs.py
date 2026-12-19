@@ -9,8 +9,9 @@ import datetime
 import logging
 import random
 import time
-from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, TypedDict
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import click
 from sqlalchemy.orm import Session, sessionmaker
@@ -18,13 +19,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_database import db
+from graphon.enums import WorkflowType
 from repositories.api_workflow_run_repository import (
-    APIWorkflowRunRepository,
     RunsWithRelatedCountsDict,
     WorkflowRunCleanupRef,
 )
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.billing_client.billing import SubscriptionPlanItem
 from services.billing_service import BillingService
 from services.external_agents.retention import ExternalDeletionKind
@@ -43,6 +43,23 @@ class RelatedCountsDict(TypedDict):
     trigger_logs: int
     pauses: int
     pause_reasons: int
+
+
+@dataclass(frozen=True)
+class WorkflowRunCleanupBatchMetrics:
+    batch_rows: int
+    targeted_runs: int
+    skipped_runs: int
+    deleted_runs: int
+    related_counts: RelatedCountsDict | None
+    related_action: str | None
+    batch_duration_seconds: float
+
+
+@dataclass(frozen=True)
+class WorkflowRunCleanupCompletionMetrics:
+    status: str
+    job_duration_seconds: float
 
 
 class WorkflowRunCleanupMetrics:
@@ -159,42 +176,194 @@ class WorkflowRunCleanupMetrics:
         except Exception:
             logger.exception("workflow_run_cleanup_metrics: failed to record histogram value")
 
-    def record_batch(
-        self,
-        *,
-        batch_rows: int,
-        targeted_runs: int,
-        skipped_runs: int,
-        deleted_runs: int,
-        related_counts: dict[str, int] | None,
-        related_action: str | None,
-        batch_duration_seconds: float,
-    ) -> None:
+    def record_batch(self, metrics: WorkflowRunCleanupBatchMetrics) -> None:
         attributes = self._attrs()
         self._add(self._batches_total, 1, attributes)
-        self._add(self._runs_scanned_total, batch_rows, attributes)
-        self._add(self._runs_targeted_total, targeted_runs, attributes)
-        self._add(self._runs_skipped_total, skipped_runs, attributes)
-        self._add(self._runs_deleted_total, deleted_runs, attributes)
-        self._record(self._batch_duration_seconds, batch_duration_seconds, attributes)
+        self._add(self._runs_scanned_total, metrics.batch_rows, attributes)
+        self._add(self._runs_targeted_total, metrics.targeted_runs, attributes)
+        self._add(self._runs_skipped_total, metrics.skipped_runs, attributes)
+        self._add(self._runs_deleted_total, metrics.deleted_runs, attributes)
+        self._record(self._batch_duration_seconds, metrics.batch_duration_seconds, attributes)
 
-        if not related_counts or not related_action:
+        if not metrics.related_counts or not metrics.related_action:
             return
 
-        for record_type, count in related_counts.items():
+        for record_type, count in metrics.related_counts.items():
             self._add(
                 self._related_records_total,
                 count,
-                self._attrs(action=related_action, record_type=record_type),
+                self._attrs(action=metrics.related_action, record_type=record_type),
             )
 
-    def record_completion(self, *, status: str, job_duration_seconds: float) -> None:
-        attributes = self._attrs(status=status)
+    def record_completion(self, metrics: WorkflowRunCleanupCompletionMetrics) -> None:
+        attributes = self._attrs(status=metrics.status)
         self._add(self._job_runs_total, 1, attributes)
-        self._record(self._job_duration_seconds, job_duration_seconds, attributes)
+        self._record(self._job_duration_seconds, metrics.job_duration_seconds, attributes)
 
 
-_RELATED_RECORD_KEYS = ("node_executions", "offloads", "app_logs", "trigger_logs", "pauses", "pause_reasons")
+class WorkflowRunCleanupMetricsRecorder(Protocol):
+    """
+    Metrics operations required by WorkflowRunCleanup.
+
+    WorkflowRunCleanupMetrics structurally satisfies this protocol. Tests may supply a lightweight fake
+    recording the emitted batch and completion metrics.
+    """
+
+    def record_batch(self, metrics: WorkflowRunCleanupBatchMetrics) -> None:
+        """Record one processed batch."""
+        ...
+
+    def record_completion(self, metrics: WorkflowRunCleanupCompletionMetrics) -> None:
+        """Record the terminal job outcome."""
+        ...
+
+
+class WorkflowRunCleanupRepository(Protocol):
+    """
+    Repository operations required by WorkflowRunCleanup.
+
+    APIWorkflowRunRepository structurally satisfies this protocol. Tests may supply a lightweight fake
+    implementing only these cleanup-facing methods.
+    """
+
+    def get_cleanup_refs_batch_by_time_range(
+        self,
+        start_from: datetime.datetime | None,
+        end_before: datetime.datetime,
+        last_seen: tuple[datetime.datetime, str] | None,
+        batch_size: int,
+        run_types: Sequence[WorkflowType] | None = None,
+        tenant_ids: Sequence[str] | None = None,
+        workflow_ids: Sequence[str] | None = None,
+        upper_bound: tuple[datetime.datetime, str] | None = None,
+    ) -> Sequence[WorkflowRunCleanupRef]:
+        """
+        Return lightweight ended workflow run refs in the time window for one cleanup batch.
+
+        Preconditions: batch_size is positive; start_from/end_before and last_seen/upper_bound, when supplied,
+        bound a consistent window and cursor.
+        Postconditions: the returned refs are ordered and bounded by batch_size.
+        """
+        ...
+
+    def delete_runs_with_related_by_ids(
+        self,
+        run_ids: Sequence[str],
+        delete_node_executions: Callable[[Session, Sequence[str]], tuple[int, int]] | None = None,
+        delete_trigger_logs: Callable[[Session, Sequence[str]], int] | None = None,
+    ) -> RunsWithRelatedCountsDict:
+        """
+        Delete the given workflow runs and their related records.
+
+        Preconditions: run_ids contains existing workflow run identifiers selected for cleanup.
+        Postconditions: returned counts summarize the deleted runs and related records.
+        """
+        ...
+
+    def count_runs_with_related_by_ids(
+        self,
+        run_ids: Sequence[str],
+        count_node_executions: Callable[[Session, Sequence[str]], tuple[int, int]] | None = None,
+        count_trigger_logs: Callable[[Session, Sequence[str]], int] | None = None,
+    ) -> RunsWithRelatedCountsDict:
+        """
+        Count the given workflow runs and their related records without deleting data.
+
+        Preconditions: run_ids contains existing workflow run identifiers selected for cleanup.
+        Postconditions: returned counts summarize the runs and related records.
+        """
+        ...
+
+
+class WorkflowRunCleanupTriggerLogRepository(Protocol):
+    """
+    Trigger log cleanup operations required by WorkflowRunCleanup.
+
+    SQLAlchemyWorkflowTriggerLogRepository structurally satisfies this protocol. Tests may supply a
+    lightweight fake implementing only these cleanup-facing methods.
+    """
+
+    def delete_by_run_ids(self, run_ids: Sequence[str]) -> int:
+        """
+        Delete trigger logs for the given workflow run identifiers.
+
+        Postconditions: returns the number of deleted trigger log rows.
+        """
+        ...
+
+    def count_by_run_ids(self, run_ids: Sequence[str]) -> int:
+        """
+        Count trigger logs for the given workflow run identifiers.
+
+        Postconditions: returns the number of matching trigger log rows.
+        """
+        ...
+
+
+class WorkflowRunCleanupNodeExecutionRepository(Protocol):
+    """
+    Node execution cleanup operations required by WorkflowRunCleanup.
+
+    The API workflow node execution repository structurally satisfies this protocol. Tests may
+    supply a lightweight fake implementing only these cleanup-facing methods.
+    """
+
+    def count_by_runs(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
+        """
+        Count node executions and offloads for the given workflow run identifiers.
+
+        Postconditions: returns (node_execution_count, offload_count).
+        """
+        ...
+
+    def delete_by_runs(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
+        """
+        Delete node executions and offloads for the given workflow run identifiers.
+
+        Postconditions: returns (deleted_node_execution_count, deleted_offload_count).
+        """
+        ...
+
+
+def _create_node_execution_repository(session: Session) -> WorkflowRunCleanupNodeExecutionRepository:
+    """
+    Build the default API workflow node execution repository for cleanup operations.
+
+    Preconditions: session is bound to a SQLAlchemy engine.
+    Postconditions: returns a repository whose session maker is bound to the same engine.
+    """
+    from repositories.workflow.factory import WorkflowRepositoryFactory
+
+    return WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
+        session_maker=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+    )
+
+
+class WorkflowRunCleanupBillingService(Protocol):
+    """
+    Billing operations required by WorkflowRunCleanup.
+
+    BillingService structurally satisfies this protocol. Tests may supply a lightweight fake
+    implementing only these cleanup-facing methods.
+    """
+
+    def get_expired_subscription_cleanup_whitelist(self) -> Sequence[str]:
+        """
+        Return tenant identifiers whose expired subscriptions are excluded from cleanup.
+
+        Postconditions: returns the tenant identifiers from the billing cleanup whitelist.
+        Failure behavior: exceptions propagate to the caller, which treats them as an empty whitelist.
+        """
+        ...
+
+    def get_plan_bulk_with_cache(self, tenant_ids: Sequence[str]) -> dict[str, SubscriptionPlanItem]:
+        """
+        Return subscription plans for the given tenants.
+
+        Postconditions: maps tenant identifiers to their subscription plans; tenants without billing
+        information are omitted from the mapping.
+        """
+        ...
 
 
 class WorkflowRunCleanup:
@@ -211,10 +380,32 @@ class WorkflowRunCleanup:
         batch_size: int,
         start_from: datetime.datetime | None = None,
         end_before: datetime.datetime | None = None,
-        workflow_run_repo: APIWorkflowRunRepository | None = None,
+        workflow_run_repo: WorkflowRunCleanupRepository | None = None,
         dry_run: bool = False,
         task_label: str = "custom",
+        free_tenant_filter: Callable[[Iterable[str]], set[str]] | None = None,
+        cleanup_whitelist: Callable[[], set[str]] | None = None,
+        billing_service: WorkflowRunCleanupBillingService | None = None,
+        trigger_log_repo_factory: Callable[[Session], WorkflowRunCleanupTriggerLogRepository] | None = None,
+        node_execution_repo_factory: Callable[[Session], WorkflowRunCleanupNodeExecutionRepository] | None = None,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        metrics_recorder: WorkflowRunCleanupMetricsRecorder | None = None,
     ):
+        """
+        Configure a cleanup run.
+
+        Preconditions: batch_size is positive; start_from and end_before are both set or both omitted,
+        with end_before greater than start_from when both are present. free_tenant_filter overrides tenant
+        eligibility, cleanup_whitelist overrides the whitelist source when supplied, billing_service
+        overrides the billing service used for cloud-edition eligibility decisions, trigger_log_repo_factory
+        and node_execution_repo_factory override the related-record repositories, sleep overrides
+        the wait function used between batches, and metrics_recorder overrides the metrics recorder.
+        Postconditions: the instance is bound to workflow_run_repo (or a default repository),
+        billing_service (or BillingService), the injected or default related-record repository factories,
+        sleep (or time.sleep), and the injected or default metrics recorder, with an unpopulated
+        whitelist cache.
+        """
         if (start_from is None) ^ (end_before is None):
             raise ValueError("start_from and end_before must be both set or both omitted.")
 
@@ -229,15 +420,35 @@ class WorkflowRunCleanup:
             raise ValueError("batch_size must be greater than 0.")
 
         self.batch_size = batch_size
+        self._free_tenant_filter = free_tenant_filter
+        self._cleanup_whitelist_loader = cleanup_whitelist
         self._cleanup_whitelist: set[str] | None = None
+        self._billing_service: WorkflowRunCleanupBillingService = (
+            billing_service if billing_service is not None else BillingService
+        )
+        self._trigger_log_repo_factory: Callable[[Session], WorkflowRunCleanupTriggerLogRepository] = (
+            trigger_log_repo_factory
+            if trigger_log_repo_factory is not None
+            else lambda session: SQLAlchemyWorkflowTriggerLogRepository(session)
+        )
+        self._node_execution_repo_factory: Callable[[Session], WorkflowRunCleanupNodeExecutionRepository] = (
+            node_execution_repo_factory
+            if node_execution_repo_factory is not None
+            else _create_node_execution_repository
+        )
+        self._sleep: Callable[[float], None] = sleep
         self.dry_run = dry_run
-        self._metrics = WorkflowRunCleanupMetrics(
-            dry_run=dry_run,
-            has_window=bool(start_from),
-            task_label=task_label,
+        self._metrics: WorkflowRunCleanupMetricsRecorder = (
+            metrics_recorder
+            if metrics_recorder is not None
+            else WorkflowRunCleanupMetrics(
+                dry_run=dry_run,
+                has_window=bool(start_from),
+                task_label=task_label,
+            )
         )
         self.free_plan_grace_period_days = dify_config.SANDBOX_EXPIRED_RECORDS_CLEAN_GRACEFUL_PERIOD
-        self.workflow_run_repo: APIWorkflowRunRepository
+        self.workflow_run_repo: WorkflowRunCleanupRepository
         if workflow_run_repo:
             self.workflow_run_repo = workflow_run_repo
         else:
@@ -338,13 +549,15 @@ class WorkflowRunCleanup:
                         )
                     )
                     self._metrics.record_batch(
-                        batch_rows=len(candidate_refs),
-                        targeted_runs=0,
-                        skipped_runs=paid_or_skipped,
-                        deleted_runs=0,
-                        related_counts=None,
-                        related_action=None,
-                        batch_duration_seconds=time.monotonic() - batch_start,
+                        WorkflowRunCleanupBatchMetrics(
+                            batch_rows=len(candidate_refs),
+                            targeted_runs=0,
+                            skipped_runs=paid_or_skipped,
+                            deleted_runs=0,
+                            related_counts=None,
+                            related_action=None,
+                            batch_duration_seconds=time.monotonic() - batch_start,
+                        )
                     )
                     continue
 
@@ -378,16 +591,22 @@ class WorkflowRunCleanup:
                         int((time.monotonic() - batch_start) * 1000),
                     )
                     self._metrics.record_batch(
-                        batch_rows=len(candidate_refs),
-                        targeted_runs=len(target_run_ids),
-                        skipped_runs=paid_or_skipped,
-                        deleted_runs=0,
-                        related_counts={
-                            k: batch_counts[k]  # type: ignore[literal-required]
-                            for k in _RELATED_RECORD_KEYS
-                        },
-                        related_action="would_delete",
-                        batch_duration_seconds=time.monotonic() - batch_start,
+                        WorkflowRunCleanupBatchMetrics(
+                            batch_rows=len(candidate_refs),
+                            targeted_runs=len(target_run_ids),
+                            skipped_runs=paid_or_skipped,
+                            deleted_runs=0,
+                            related_counts=RelatedCountsDict(
+                                node_executions=batch_counts["node_executions"],
+                                offloads=batch_counts["offloads"],
+                                app_logs=batch_counts["app_logs"],
+                                trigger_logs=batch_counts["trigger_logs"],
+                                pauses=batch_counts["pauses"],
+                                pause_reasons=batch_counts["pause_reasons"],
+                            ),
+                            related_action="would_delete",
+                            batch_duration_seconds=time.monotonic() - batch_start,
+                        )
                     )
                     continue
 
@@ -425,22 +644,28 @@ class WorkflowRunCleanup:
                     int((time.monotonic() - batch_start) * 1000),
                 )
                 self._metrics.record_batch(
-                    batch_rows=len(candidate_refs),
-                    targeted_runs=len(target_run_ids),
-                    skipped_runs=paid_or_skipped,
-                    deleted_runs=counts["runs"],
-                    related_counts={
-                        k: counts[k]  # type: ignore[literal-required]
-                        for k in _RELATED_RECORD_KEYS
-                    },
-                    related_action="deleted",
-                    batch_duration_seconds=time.monotonic() - batch_start,
+                    WorkflowRunCleanupBatchMetrics(
+                        batch_rows=len(candidate_refs),
+                        targeted_runs=len(target_run_ids),
+                        skipped_runs=paid_or_skipped,
+                        deleted_runs=counts["runs"],
+                        related_counts=RelatedCountsDict(
+                            node_executions=counts["node_executions"],
+                            offloads=counts["offloads"],
+                            app_logs=counts["app_logs"],
+                            trigger_logs=counts["trigger_logs"],
+                            pauses=counts["pauses"],
+                            pause_reasons=counts["pause_reasons"],
+                        ),
+                        related_action="deleted",
+                        batch_duration_seconds=time.monotonic() - batch_start,
+                    )
                 )
 
                 # Random sleep between batches to avoid overwhelming the database
                 sleep_ms = random.uniform(0, max_batch_interval_ms)  # noqa: S311
                 logger.info("workflow_run_cleanup (batch #%s): sleeping for %.2fms", batch_index, sleep_ms)
-                time.sleep(sleep_ms / 1000)
+                self._sleep(sleep_ms / 1000)
 
             if self.dry_run:
                 if self.window_start:
@@ -477,11 +702,16 @@ class WorkflowRunCleanup:
             raise
         finally:
             self._metrics.record_completion(
-                status=status,
-                job_duration_seconds=time.monotonic() - run_start,
+                WorkflowRunCleanupCompletionMetrics(
+                    status=status,
+                    job_duration_seconds=time.monotonic() - run_start,
+                )
             )
 
     def _filter_free_tenants(self, tenant_ids: Iterable[str]) -> set[str]:
+        if self._free_tenant_filter is not None:
+            return self._free_tenant_filter(tenant_ids)
+
         tenant_id_list = sorted(set(tenant_ids))
 
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
@@ -493,7 +723,7 @@ class WorkflowRunCleanup:
         cleanup_whitelist = self._get_cleanup_whitelist()
 
         try:
-            bulk_info = BillingService.get_plan_bulk_with_cache(tenant_id_list)
+            bulk_info = self._billing_service.get_plan_bulk_with_cache(tenant_id_list)
         except Exception:
             bulk_info = {}
             logger.exception("Failed to fetch billing plans in bulk for tenants: %s", tenant_id_list)
@@ -540,7 +770,18 @@ class WorkflowRunCleanup:
         return datetime.datetime.now(datetime.UTC) < grace_deadline
 
     def _get_cleanup_whitelist(self) -> set[str]:
+        """
+        Return the cleanup whitelist, resolving and caching it on first use.
+
+        Preconditions: none beyond a constructed instance.
+        Postconditions: after a return the whitelist cache holds a set; billing service failures yield an
+        empty set.
+        """
         if self._cleanup_whitelist is not None:
+            return self._cleanup_whitelist
+
+        if self._cleanup_whitelist_loader is not None:
+            self._cleanup_whitelist = set(self._cleanup_whitelist_loader())
             return self._cleanup_whitelist
 
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
@@ -548,7 +789,7 @@ class WorkflowRunCleanup:
             return self._cleanup_whitelist
 
         try:
-            whitelist_ids = BillingService.get_expired_subscription_cleanup_whitelist()
+            whitelist_ids = self._billing_service.get_expired_subscription_cleanup_whitelist()
         except Exception:
             logger.exception("Failed to fetch cleanup whitelist from billing service")
             whitelist_ids = []
@@ -557,12 +798,10 @@ class WorkflowRunCleanup:
         return self._cleanup_whitelist
 
     def _delete_trigger_logs(self, session: Session, run_ids: Sequence[str]) -> int:
-        trigger_repo = SQLAlchemyWorkflowTriggerLogRepository(session)
-        return trigger_repo.delete_by_run_ids(run_ids)
+        return self._trigger_log_repo_factory(session).delete_by_run_ids(run_ids)
 
     def _count_trigger_logs(self, session: Session, run_ids: Sequence[str]) -> int:
-        trigger_repo = SQLAlchemyWorkflowTriggerLogRepository(session)
-        return trigger_repo.count_by_run_ids(run_ids)
+        return self._trigger_log_repo_factory(session).count_by_run_ids(run_ids)
 
     @staticmethod
     def _empty_related_counts() -> RelatedCountsDict:
@@ -600,13 +839,7 @@ class WorkflowRunCleanup:
         return ref.created_at, ref.id
 
     def _count_node_executions_by_run_ids(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
-        repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-            session_maker=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        )
-        return repo.count_by_runs(session, run_ids)
+        return self._node_execution_repo_factory(session).count_by_runs(session, run_ids)
 
     def _delete_node_executions_by_run_ids(self, session: Session, run_ids: Sequence[str]) -> tuple[int, int]:
-        repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-            session_maker=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        )
-        return repo.delete_by_runs(session, run_ids)
+        return self._node_execution_repo_factory(session).delete_by_runs(session, run_ids)
