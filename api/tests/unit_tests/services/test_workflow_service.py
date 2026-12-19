@@ -21,8 +21,10 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 from typing_extensions import TypedDict
 
+from core.entities.provider_configuration import ProviderConfigurations
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.workflow.graph_config import (
     WorkflowGraphConfigDict,
@@ -42,6 +44,7 @@ from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
+from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
@@ -884,7 +887,6 @@ class TestWorkflowServiceCases:
         @pytest.mark.parametrize("access_allowed", [False, True])
         def test_sync_external_agent_rbac_controls_draft_persistence(
             self,
-            workflow_service: WorkflowService,
             sqlite_session: Session,
             access_allowed: bool,
         ) -> None:
@@ -921,11 +923,38 @@ class TestWorkflowServiceCases:
             }
             result: Workflow | None = None
 
-            with patch(
-                "services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=access_allowed
-            ) as check_access:
-                if access_allowed:
-                    result = workflow_service.sync_draft_workflow(
+            access_checks: list[tuple[str, str | None, str, str | None, str | None]] = []
+
+            def check_access(
+                tenant_id: str,
+                account_id: str | None,
+                *,
+                scene: str,
+                resource_type: str | None = None,
+                resource_id: str | None = None,
+            ) -> bool:
+                access_checks.append((tenant_id, account_id, scene, resource_type, resource_id))
+                return access_allowed
+
+            workflow_service = WorkflowService(
+                sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+                rbac_access_checker=check_access,
+            )
+            if access_allowed:
+                result = workflow_service.sync_draft_workflow(
+                    app_model=app,
+                    graph=graph,
+                    features={"file_upload": {"enabled": False}},
+                    unique_hash=None,
+                    account=account,
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                    sync_agent_bindings=True,
+                )
+            else:
+                with pytest.raises(ValueError, match="selected External Agent is not accessible"):
+                    workflow_service.sync_draft_workflow(
                         app_model=app,
                         graph=graph,
                         features={"file_upload": {"enabled": False}},
@@ -936,27 +965,16 @@ class TestWorkflowServiceCases:
                         session=sqlite_session,
                         sync_agent_bindings=True,
                     )
-                else:
-                    with pytest.raises(ValueError, match="selected External Agent is not accessible"):
-                        workflow_service.sync_draft_workflow(
-                            app_model=app,
-                            graph=graph,
-                            features={"file_upload": {"enabled": False}},
-                            unique_hash=None,
-                            account=account,
-                            environment_variables=[],
-                            conversation_variables=[],
-                            session=sqlite_session,
-                            sync_agent_bindings=True,
-                        )
 
-            check_access.assert_called_once_with(
-                app.tenant_id,
-                account.id,
-                scene=RBACPermission.AGENT_PREVIEW,
-                resource_type=RBACResourceScope.AGENT,
-                resource_id=external_agent_id,
-            )
+            assert access_checks == [
+                (
+                    app.tenant_id,
+                    account.id,
+                    RBACPermission.AGENT_PREVIEW,
+                    RBACResourceScope.AGENT,
+                    external_agent_id,
+                )
+            ]
             draft = sqlite_session.scalar(
                 select(Workflow).where(
                     Workflow.app_id == app.id,
@@ -3047,22 +3065,20 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Each agent tool with a provider should be checked for credential compliance."""
             # Arrange
-            nodes: list[WorkflowGraphNodeJSONDict] = [
-                {
-                    "id": "agent-node",
-                    "data": {
-                        "type": "agent",
-                        "agent_parameters": {
-                            "model": {"value": dict[str, object]()},  # no model config
-                            "tools": {
-                                "value": [
-                                    {"provider_name": "provider-a", "credential_id": "cred-a"},
-                                    {"provider_name": "provider-b"},  # uses default
-                                ]
-                            },
-                        },
-                    },
+            agent_node_data = AgentNodeData(
+                agent_parameters={
+                    "model": AgentNodeData.AgentInput(value={}, type="constant"),
+                    "tools": AgentNodeData.AgentInput(
+                        value=[
+                            {"provider_name": "provider-a", "credential_id": "cred-a"},
+                            {"provider_name": "provider-b"},  # uses default
+                        ],
+                        type="constant",
+                    ),
                 }
+            )
+            nodes: list[WorkflowGraphNodeJSONDict] = [
+                {"id": "agent-node", "data": agent_node_data.model_dump(mode="json")}
             ]
             workflow = self._make_workflow(nodes)
 
@@ -3114,17 +3130,25 @@ class TestWorkflowServiceCases:
                     model="gpt-4",
                 )
 
-        def test_validate_llm_model_config_model_not_found(self, service: WorkflowService) -> None:
+        def test_validate_llm_model_config_model_not_found(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """Test ValueError when model is not found in provider configurations."""
-            mock_configs = MagicMock()
-            mock_configs.get_models.return_value = list[object]()  # No models
-            assembly = MagicMock()
-            assembly.provider_manager.get_configurations.return_value = mock_configs
+            assembly = PluginModelAssembly(tenant_id="tenant-1")
+            provider_configurations = ProviderConfigurations(tenant_id="tenant-1")
 
             with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
-                # Act + Assert
-                with pytest.raises(ValueError, match="Model gpt-4 not found for provider openai"):
-                    service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+                with (
+                    patch.object(assembly.model_manager, "get_model_instance") as get_model_instance,
+                    patch.object(
+                        assembly.provider_manager, "get_configurations", return_value=provider_configurations
+                    ),
+                ):
+                    # Act + Assert
+                    with pytest.raises(ValueError, match="Model gpt-4 not found for provider openai"):
+                        service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+
+                get_model_instance.assert_called_once()
 
         # --- _check_default_tool_credential ---
 
@@ -3544,11 +3568,11 @@ class TestWorkflowServiceCases:
             node = MagicMock()
             exc = WorkflowNodeRunFailedError(node, "runtime failure")
 
-            def invoke_fn() -> None:
+            def invoke_fn() -> NoReturn:
                 raise exc
 
             # Act
-            out_node, out_result, run_succeeded, error = service._execute_node_safely(invoke_fn)  # pyrefly: ignore[bad-argument-type] - raises before returning.
+            out_node, out_result, run_succeeded, error = service._execute_node_safely(invoke_fn)
 
             # Assert
             assert out_node is node
@@ -4814,7 +4838,7 @@ class TestWorkflowServiceCases:
                 mock_val.assert_called_once()
 
         def test_validate_human_input_node_data_error(self, service: WorkflowService) -> None:
-            def invalid_validator(_node_data: object) -> HumanInputNodeData:
+            def invalid_validator(_node_data: dict[str, Any]) -> HumanInputNodeData:
                 raise ValueError("error")
 
             with pytest.raises(ValueError, match="Invalid HumanInput node data"):

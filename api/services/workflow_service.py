@@ -6,7 +6,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from pydantic import TypeAdapter
 from sqlalchemy import and_, exists, inspect, or_, select
@@ -231,6 +231,20 @@ def _send_draft_workflow_synced_event(app_model: App, workflow: Workflow) -> Non
     app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=workflow)
 
 
+class RBACAccessChecker(Protocol):
+    """Check whether a tenant account may access an RBAC resource."""
+
+    def __call__(
+        self,
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+    ) -> bool: ...
+
+
 class WorkflowService:
     """
     Workflow Service
@@ -241,11 +255,13 @@ class WorkflowService:
         session_maker: sessionmaker | None = None,
         *,
         draft_workflow_synced_callback: Callable[[App, Workflow], None] | None = None,
+        rbac_access_checker: RBACAccessChecker | None = None,
     ):
-        """Initialize WorkflowService with repository and event dependencies.
+        """Initialize WorkflowService with repository, event, and access-check dependencies.
 
-        Precondition: an injected callback accepts the app sender and synchronized draft.
-        Postcondition: repository and event dependencies are ready; the default callback dispatches the global signal.
+        Precondition: injected callbacks implement their declared contracts.
+        Postcondition: repository and event dependencies are ready; RBAC checks use the injected checker when provided,
+        and the default event callback dispatches the global signal.
         """
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
@@ -257,6 +273,7 @@ class WorkflowService:
             if draft_workflow_synced_callback is not None
             else _send_draft_workflow_synced_event
         )
+        self._rbac_access_checker = rbac_access_checker
 
     def get_node_last_run(self, app_model: App, workflow: Workflow, node_id: str) -> WorkflowNodeExecutionModel | None:
         """
@@ -532,10 +549,14 @@ class WorkflowService:
             from services.enterprise.rbac_service import RBACService
             from services.external_agents.workflow_portability import iter_external_nodes
 
+            access_checker = self._rbac_access_checker
+            if access_checker is None:
+                access_checker = RBACService.CheckAccess.check
+
             for _node_id, data in iter_external_nodes(workflow_graph_json):
                 binding = data.get("agent_binding") or {}
                 identifier = binding.get("agent_id") if isinstance(binding, Mapping) else None
-                if identifier and not RBACService.CheckAccess.check(
+                if identifier and not access_checker(
                     app_model.tenant_id,
                     account.id,
                     scene=RBACPermission.AGENT_PREVIEW,
@@ -2057,7 +2078,7 @@ class WorkflowService:
         *,
         node_config: NodeConfigDict,
         variable_pool: VariablePool,
-        node_data_validator: Callable[[object], HumanInputNodeData],
+        node_data_validator: Callable[[dict[str, Any]], HumanInputNodeData],
     ) -> _DebugHumanInputNode:
         node_data = node_data_validator(adapt_human_input_node_data_for_graph(node_config["data"]))
         return HumanInputNode(
@@ -2418,7 +2439,7 @@ class WorkflowService:
         self,
         node_data: dict[str, object],
         *,
-        node_data_validator: Callable[[object], HumanInputNodeData],
+        node_data_validator: Callable[[dict[str, Any]], HumanInputNodeData],
     ) -> None:
         """
         Validate HumanInput node data format.
