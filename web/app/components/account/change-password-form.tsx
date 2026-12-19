@@ -14,6 +14,7 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -42,8 +43,10 @@ function ChangePasswordField({ name, label, autoComplete, readOnly }: ChangePass
     <Field name={name}>
       <FieldLabel className="system-sm-semibold">{label}</FieldLabel>
       <PasswordField>
-        <PasswordFieldInput autoComplete={autoComplete} readOnly={readOnly} />
-        <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+        <PasswordFieldGroup>
+          <PasswordFieldInput autoComplete={autoComplete} readOnly={readOnly} />
+          <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+        </PasswordFieldGroup>
       </PasswordField>
       <FieldError />
     </Field>

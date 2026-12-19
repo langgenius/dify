@@ -1,5 +1,6 @@
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -7,8 +8,10 @@ import {
 export function passwordFieldTypeContracts() {
   const composition = (
     <PasswordField>
-      <PasswordFieldInput autoComplete="new-password" />
-      <PasswordFieldToggle aria-label="Show password" />
+      <PasswordFieldGroup>
+        <PasswordFieldInput autoComplete="new-password" />
+        <PasswordFieldToggle aria-label="Show password" />
+      </PasswordFieldGroup>
     </PasswordField>
   )
   // @ts-expect-error The caller states whether the value is a current or a new credential.
