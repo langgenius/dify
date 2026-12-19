@@ -161,3 +161,70 @@ after
         docs = extractor.extract()
 
         assert [doc.page_content for doc in docs] == ["plain", "\n\nHeader\nvalue"]
+
+
+class TestMarkdownExtractorListFencesAndIndentedHeadings:
+    """Regression cases for https://github.com/langgenius/dify/issues/48059."""
+
+    ISSUE_MARKDOWN = (
+        "Intro\n\n- ```sh\n  # This is a shell comment\n  ```\n\nOutside the list.\n\n   ## Details\nMore text.\n"
+    )
+
+    def test_extract_splits_at_indented_heading_after_list_contained_fence(self, tmp_path: Path) -> None:
+        markdown_file = tmp_path / "issue.md"
+        markdown_file.write_text(self.ISSUE_MARKDOWN, encoding="utf-8")
+
+        documents = MarkdownExtractor(
+            file_path=str(markdown_file), encoding="utf-8", autodetect_encoding=False
+        ).extract()
+
+        assert len(documents) == 2
+        assert "# This is a shell comment" in documents[0].page_content
+        assert "Details" not in documents[0].page_content
+        assert documents[1].page_content.startswith("\n\nDetails\n")
+
+    def test_list_contained_fence_does_not_hide_following_heading(self) -> None:
+        markdown = (
+            "Intro\n\n- ```sh\n  # This is a shell comment\n  ```\n\nOutside the list.\n\n## Details\nMore text.\n"
+        )
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert [header for header, _ in tups] == [None, "Details"]
+        assert "# This is a shell comment" in tups[0][1]
+
+    @pytest.mark.parametrize(
+        "opener",
+        ["1. ```", "* ~~~python", "  - ```", "- - ```"],
+    )
+    def test_fence_opened_after_list_markers_keeps_code_literal(self, opener: str) -> None:
+        markdown = f"{opener}\n    # not a heading\n    ```\n    ~~~\n\n## After\n"
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert [header for header, _ in tups if header is not None] == ["After"]
+
+    def test_unclosed_list_fence_ends_with_its_list_item(self) -> None:
+        markdown = "- ```\n  code\n\n## After\n"
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert [header for header, _ in tups] == [None, "After"]
+
+    def test_heading_may_be_indented_up_to_three_spaces(self) -> None:
+        markdown = "a\n   ## H\nb\n\n    ## code\n"
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert [header for header, _ in tups] == [None, "H"]
+        assert "    ## code" in tups[1][1]
+
+    def test_seven_hashes_is_not_a_heading(self) -> None:
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups("Intro\n####### not a heading\nmore\n")
+
+        assert [header for header, _ in tups] == [None]
+
+    def test_crlf_headings_are_still_headings(self) -> None:
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups("# A\r\nx\r\n## B\r\ny\r\n")
+
+        assert [header for header, _ in tups] == [None, "A", "B"]
