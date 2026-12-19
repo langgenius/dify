@@ -168,27 +168,7 @@ function MenuList({ className, ...props }: MenuListProps) {
 }
 type MenuRadioGroupChangeEventReason = BaseMenu.RadioGroup.ChangeEventReason
 type MenuRadioGroupChangeEventDetails = BaseMenu.RadioGroup.ChangeEventDetails
-type MenuRadioGroupProps<Value = unknown> = Omit<
-  BaseMenu.RadioGroup.Props,
-  'defaultValue' | 'onValueChange' | 'value'
-> & {
-  /**
-   * The uncontrolled value of the radio item that should be initially selected.
-   *
-   * To render a controlled radio group, use the `value` prop instead.
-   */
-  defaultValue?: Value
-  /**
-   * Callback fired when the selected value changes.
-   */
-  onValueChange?: (value: Value, eventDetails: MenuRadioGroupChangeEventDetails) => void
-  /**
-   * The controlled value of the radio item that should be currently selected.
-   *
-   * To render an uncontrolled radio group, use the `defaultValue` prop instead.
-   */
-  value?: Value
-}
+type MenuRadioGroupProps<Value = unknown> = BaseMenu.RadioGroup.Props<Value>
 type MenuItemVariant = SharedMenuItemVariant
 
 function MenuRadioGroup<Value = unknown>(props: MenuRadioGroupProps<Value>): React.JSX.Element {

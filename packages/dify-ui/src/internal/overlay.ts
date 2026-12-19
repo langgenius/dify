@@ -19,8 +19,9 @@ export const modalBackdropClassName = `${backdropPositionClassName} bg-backgroun
 export const modalSurfaceClassName =
   'rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl'
 export const modalTitleClassName = 'title-2xl-semi-bold wrap-break-word text-text-primary'
+export const nestedDialogVeilClassName =
+  'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-text-primary/5 after:opacity-0 after:transition-opacity after:duration-150 data-nested-dialog-open:after:opacity-100'
 // A parent surface steps back while a dialog opens on top of it; Base UI sets `--nested-dialogs`.
-export const modalStackClassName =
-  'scale-[calc(1-0.05*var(--nested-dialogs,0))] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-text-primary/5 after:opacity-0 after:transition-opacity after:duration-150 data-nested-dialog-open:after:opacity-100'
+export const modalStackClassName = `scale-[calc(1-0.05*var(--nested-dialogs,0))] ${nestedDialogVeilClassName}`
 export const modalPopupAnimationClassName =
   'transition-[transform,scale,opacity] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none'

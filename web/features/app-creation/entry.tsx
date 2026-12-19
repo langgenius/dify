@@ -5,7 +5,13 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactNode, Ref } from 'react'
 import type { PromptAppMode } from './prompt-dialog'
 import type { CreateAppTypeMenuProps } from './type-menu'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -70,7 +76,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
   )
   const [starter, setStarter] = useState<{ mode: PromptAppMode; open: boolean } | null>(null)
   const starterActionsRef = useRef<DialogActions>(null)
-  const [showQuota, setShowQuota] = useState(false)
+  const [quotaDialog] = useState(() => createDialogHandle())
   const [isRedirecting, setIsRedirecting] = useState(false)
   const isBusy = createMutation.isPending || isRedirecting
   const isMutating = () =>
@@ -132,7 +138,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
     if (unavailable || isMutating()) return
     createMutation.reset()
     if (isAppsFull) {
-      setShowQuota(true)
+      quotaDialog.open(null)
       return
     }
     if (isWorkflowAppMode(mode)) {
@@ -175,7 +181,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           error={error}
         />
       )}
-      <Dialog open={showQuota} onOpenChange={setShowQuota}>
+      <Dialog handle={quotaDialog}>
         <DialogContent>
           <DialogTitle className="sr-only">
             {t(($) => $['apps.fullTip1'], { ns: 'billing' })}
