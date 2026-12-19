@@ -11,6 +11,7 @@ import {
 } from '@/app/components/base/knowledge-card'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import { DOC_FORM_ICON_CLASS_WITH_BG, DOC_FORM_TEXT } from '@/models/datasets'
+import { isDatasetAvailable } from '../availability'
 
 const EXTERNAL_PROVIDER = 'external'
 const docModeInfoClassName =
@@ -36,7 +37,7 @@ type DocModeInfoProps = {
 const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocModeInfoProps) => {
   const { t } = useTranslation(['dataset'])
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
-  const isPipeline = dataset.embedding_available && dataset.runtime_mode === 'rag_pipeline'
+  const isPipeline = isDatasetAvailable(dataset) && dataset.runtime_mode === 'rag_pipeline'
   const docForm = isChunkingMode(dataset.doc_form) ? dataset.doc_form : null
   const retrievalSearchMethod =
     'search_method' in dataset.retrieval_model_dict
