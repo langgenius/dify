@@ -765,6 +765,8 @@
   "tabs.utilities": "Utilitaires",
   "tabs.workflowTool": "Workflow",
   "touchAndTalk.hint": "Maintenez l’appui sur le canevas pour parler ou cliquez pour écrire.",
+  "touchAndTalk.repair": "Envoyer l’erreur à l’agent pour correction",
+  "touchAndTalk.stop": "Arrêter",
   "tracing.errorCount_one": "{{count}} erreur",
   "tracing.errorCount_other": "{{count}} erreurs",
   "tracing.status.exception": "Exception",

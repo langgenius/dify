@@ -765,6 +765,8 @@
   "tabs.utilities": "工具",
   "tabs.workflowTool": "工作流",
   "touchAndTalk.hint": "在畫布上按住說話，放開生成；點一下可輸入文字。",
+  "touchAndTalk.repair": "將錯誤傳給 Agent 修復",
+  "touchAndTalk.stop": "停止",
   "tracing.errorCount_one": "{{count}} 個失敗",
   "tracing.errorCount_other": "{{count}} 個失敗",
   "tracing.status.exception": "異常",

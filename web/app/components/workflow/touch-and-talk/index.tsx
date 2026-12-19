@@ -26,7 +26,7 @@ import { useNodesMetaData } from '../hooks/use-nodes-meta-data'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../hooks/use-workflow-history'
-import { snapshotCanvas, stageFragment } from './fragment'
+import { ApplyError, snapshotCanvas, stageFragment } from './fragment'
 import Install from './install'
 import Playback from './playback'
 import Signal from './signal'
@@ -91,6 +91,7 @@ function VoiceTask({
   const composing = phase === 'review' || dictating
   const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
   const [error, setError] = useState('')
+  const [applyError, setApplyError] = useState('')
   const [operations, setOperations] = useState<FragmentOperation[]>([])
   const [marker, setMarker] = useState<XYPosition>()
   const sessionRef = useRef<AbortController | null>(null)
@@ -126,12 +127,13 @@ function VoiceTask({
     [],
   )
 
-  const plan = async (instruction: string, point = origin) => {
+  const plan = async (instruction: string, point = origin, diagnostic = '') => {
     if (!point) return
     sessionRef.current?.abort()
     const request = new AbortController()
     sessionRef.current = request
     setError('')
+    setApplyError('')
     setPhase('planning')
     try {
       const original = graph.getState()
@@ -140,6 +142,7 @@ function VoiceTask({
           params,
           body: {
             instruction: instruction.trim(),
+            ...(diagnostic && { apply_error: diagnostic }),
             ...(followingUp && {
               previous_turns: (turns.length <= 6 ? turns : [turns[0]!, ...turns.slice(-5)]).map(
                 ({ turn }) => turn,
@@ -265,13 +268,14 @@ function VoiceTask({
     point: XYPosition,
     original: { nodes: Node[]; edges: Edge[] },
   ) {
-    if (getNodesReadOnly()) {
-      setError(failed)
-      return
-    }
     const current = graph.getState()
+    let next: ReturnType<typeof stageFragment>
     try {
-      const next = stageFragment(current, result, {
+      if (getNodesReadOnly())
+        throw new ApplyError(
+          'Canvas is read-only. Ask the author to restore editing before retrying.',
+        )
+      next = stageFragment(current, result, {
         originalNodes: original.nodes,
         originalEdges: original.edges,
         isChatflow,
@@ -281,19 +285,24 @@ function VoiceTask({
         available,
         validate: validateGraphConnection,
       })
-      if (!current.applyGraphEdit(next.nodes, next.edges)) {
-        setError(failed)
-        return
-      }
-      saveStateToHistory(WorkflowHistoryEvent.NodeChange)
-      const survivors = new Set(next.nodes.map((n) => n.id))
-      for (const node of current.nodes)
-        if (!survivors.has(node.id)) void deleteNodeInspectorVars?.(node.id)
-      void handleSyncWorkflowDraft()
-      return true
-    } catch {
-      setError(failed)
+      if (!current.applyGraphEdit(next.nodes, next.edges))
+        throw new ApplyError(
+          'Collaborative editor rejected the edit. Check the edit lock before retrying.',
+        )
+    } catch (cause) {
+      setApplyError(
+        cause instanceof ApplyError
+          ? cause.message
+          : 'Editor could not construct the graph. Check node settings, bindings and connections.',
+      )
+      return false
     }
+    saveStateToHistory(WorkflowHistoryEvent.NodeChange)
+    const survivors = new Set(next.nodes.map((n) => n.id))
+    for (const node of current.nodes)
+      if (!survivors.has(node.id)) void deleteNodeInspectorVars?.(node.id)
+    void handleSyncWorkflowDraft()
+    return true
   }
 
   return (
@@ -372,17 +381,19 @@ function VoiceTask({
           aria-hidden={!composing}
           onSubmit={(event) => {
             event.preventDefault()
-            if (phase === 'review' && text.trim()) void plan(text)
+            if (phase === 'review' && text.trim()) void plan(text, origin, applyError)
           }}
           className={`${styles.composer} absolute flex w-96 flex-col gap-3 overflow-auto rounded-2xl border border-divider-subtle bg-components-panel-bg p-3 text-text-primary shadow-lg`}
         >
           <div className="flex items-center gap-2 system-sm-medium" role="status">
             <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
-            {dictating
-              ? t(($) => $[`voiceInput.${phase}`], { ns: 'common' })
-              : followingUp
-                ? replyLabel
-                : t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })}
+            {applyError
+              ? failed
+              : dictating
+                ? t(($) => $[`voiceInput.${phase}`], { ns: 'common' })
+                : followingUp
+                  ? replyLabel
+                  : t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })}
             {origin && phase === 'review' && !followingUp && (
               <span className="ms-auto system-xs-regular text-text-tertiary">
                 {Math.round(origin.x)}, {Math.round(origin.y)}
@@ -412,7 +423,16 @@ function VoiceTask({
                 .reverse()}
             </div>
           )}
-          {dictating ? (
+          {applyError ? (
+            <>
+              <p className="max-h-24 overflow-auto system-sm-regular wrap-anywhere whitespace-pre-wrap">
+                {text}
+              </p>
+              <div role="alert" className="system-sm-regular wrap-anywhere text-text-destructive">
+                {applyError}
+              </div>
+            </>
+          ) : dictating ? (
             <div className="relative min-h-16">
               <Signal inline phase={phase} recorderRef={recorderRef} />
             </div>
@@ -447,7 +467,7 @@ function VoiceTask({
             </div>
           )}
           <div className="flex justify-end gap-2">
-            {followingUp && (
+            {followingUp && !applyError && (
               <Button
                 type="button"
                 size="sm"
@@ -472,13 +492,17 @@ function VoiceTask({
               </Button>
             )}
             <Button type="button" size="sm" onClick={cancelTask}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
+              {applyError
+                ? t(($) => $['touchAndTalk.stop'], { ns: 'workflow' })
+                : t(($) => $['operation.cancel'], { ns: 'common' })}
             </Button>
             {!dictating && (
               <Button size="sm" variant="primary" disabled={!text.trim()} type="submit">
-                {followingUp
-                  ? t(($) => $['operation.send'], { ns: 'common' })
-                  : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
+                {applyError
+                  ? t(($) => $['touchAndTalk.repair'], { ns: 'workflow' })
+                  : followingUp
+                    ? t(($) => $['operation.send'], { ns: 'common' })
+                    : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
               </Button>
             )}
           </div>

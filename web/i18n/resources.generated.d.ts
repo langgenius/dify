@@ -8226,6 +8226,8 @@ export default interface Resources {
     'tabs.utilities': 'Utilities'
     'tabs.workflowTool': 'Workflow'
     'touchAndTalk.hint': 'Hold on the canvas to speak, or click to type.'
+    'touchAndTalk.repair': 'Send error to agent for repair'
+    'touchAndTalk.stop': 'Stop'
     'tracing.errorCount': '{{count}} error' | '{{count}} errors'
     'tracing.status.exception': 'Exception'
     'tracing.status.failed': 'Failed'

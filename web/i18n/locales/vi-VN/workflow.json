@@ -765,6 +765,8 @@
   "tabs.utilities": "Tiện ích",
   "tabs.workflowTool": "Quy trình làm việc",
   "touchAndTalk.hint": "Nhấn giữ trên bảng vẽ để nói hoặc nhấp để nhập văn bản.",
+  "touchAndTalk.repair": "Gửi lỗi cho tác tử để sửa",
+  "touchAndTalk.stop": "Dừng",
   "tracing.errorCount_one": "{{count}} lỗi",
   "tracing.errorCount_other": "{{count}} lỗi",
   "tracing.status.exception": "Ngoại lệ",

@@ -765,6 +765,8 @@
   "tabs.utilities": "유틸리티",
   "tabs.workflowTool": "워크플로",
   "touchAndTalk.hint": "캔버스를 길게 눌러 말하거나 클릭하여 입력하세요.",
+  "touchAndTalk.repair": "에이전트에 오류를 보내 수정 요청",
+  "touchAndTalk.stop": "중지",
   "tracing.errorCount_one": "{{count}} 오류",
   "tracing.errorCount_other": "{{count}} 오류",
   "tracing.status.exception": "예외",

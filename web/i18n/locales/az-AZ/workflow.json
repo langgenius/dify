@@ -765,6 +765,8 @@
   "tabs.utilities": "Köməkçi vasitələr",
   "tabs.workflowTool": "İş axını",
   "touchAndTalk.hint": "Danışmaq üçün kətanda basıb saxlayın, yazmaq üçün klikləyin.",
+  "touchAndTalk.repair": "Xətanı düzəltmək üçün agentə göndər",
+  "touchAndTalk.stop": "Dayandır",
   "tracing.errorCount_one": "{{count}} xəta",
   "tracing.errorCount_other": "{{count}} xəta",
   "tracing.status.exception": "İstisna",

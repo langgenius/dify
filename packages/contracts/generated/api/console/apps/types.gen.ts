@@ -1252,6 +1252,7 @@ export type WorkflowLogExportIdentitySearchResponse = {
 }
 
 export type FragmentPayload = {
+  apply_error?: string
   available_types?: Array<string>
   focused_id?: string
   focused_settings?: {

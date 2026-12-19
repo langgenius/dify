@@ -2740,6 +2740,7 @@ export const zClarificationTurn = z.object({
  * FragmentPayload
  */
 export const zFragmentPayload = z.object({
+  apply_error: z.string().max(1000).optional().default(''),
   available_types: z.array(z.string()).max(100).optional(),
   focused_id: z.string().max(128).optional().default(''),
   focused_settings: z.record(z.string(), z.unknown()).optional(),

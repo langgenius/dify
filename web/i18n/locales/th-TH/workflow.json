@@ -765,6 +765,8 @@
   "tabs.utilities": "สาธารณูปโภค",
   "tabs.workflowTool": "เวิร์กโฟลว์",
   "touchAndTalk.hint": "กดค้างบนพื้นที่ทำงานเพื่อพูด หรือคลิกเพื่อพิมพ์",
+  "touchAndTalk.repair": "ส่งข้อผิดพลาดให้เอเจนต์แก้ไข",
+  "touchAndTalk.stop": "หยุด",
   "tracing.errorCount_one": "{{count}} ข้อผิดพลาด",
   "tracing.errorCount_other": "{{count}} ข้อผิดพลาด",
   "tracing.status.exception": "ข้อยกเว้น",

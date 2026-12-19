@@ -765,6 +765,8 @@
   "tabs.utilities": "Utilitários",
   "tabs.workflowTool": "Fluxo de trabalho",
   "touchAndTalk.hint": "Pressione e segure na tela para falar ou clique para digitar.",
+  "touchAndTalk.repair": "Enviar erro ao agente para correção",
+  "touchAndTalk.stop": "Parar",
   "tracing.errorCount_one": "{{count}} erro",
   "tracing.errorCount_other": "{{count}} erros",
   "tracing.status.exception": "Exceção",

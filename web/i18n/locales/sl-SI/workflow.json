@@ -765,6 +765,8 @@
   "tabs.utilities": "Komunalne storitve",
   "tabs.workflowTool": "Potek dela",
   "touchAndTalk.hint": "Pridržite na platnu za govor ali kliknite za vnos besedila.",
+  "touchAndTalk.repair": "Pošlji napako agentu v odpravo",
+  "touchAndTalk.stop": "Ustavi",
   "tracing.errorCount_one": "{{count}} napaka",
   "tracing.errorCount_other": "Napake: {{count}}",
   "tracing.status.exception": "Izjema",

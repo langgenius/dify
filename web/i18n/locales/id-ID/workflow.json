@@ -765,6 +765,8 @@
   "tabs.utilities": "Utilitas",
   "tabs.workflowTool": "Alur kerja",
   "touchAndTalk.hint": "Tekan lama pada kanvas untuk berbicara atau klik untuk mengetik.",
+  "touchAndTalk.repair": "Kirim kesalahan ke agen untuk diperbaiki",
+  "touchAndTalk.stop": "Hentikan",
   "tracing.errorCount_one": "{{count}} kesalahan",
   "tracing.errorCount_other": "{{count}} kesalahan",
   "tracing.status.exception": "Pengecualian",

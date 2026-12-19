@@ -765,6 +765,8 @@
   "tabs.utilities": "Утилиты",
   "tabs.workflowTool": "Рабочий процесс",
   "touchAndTalk.hint": "Удерживайте на холсте, чтобы говорить, или нажмите для ввода текста.",
+  "touchAndTalk.repair": "Отправить ошибку агенту для исправления",
+  "touchAndTalk.stop": "Остановить",
   "tracing.errorCount_one": "{{count}} ошибка",
   "tracing.errorCount_other": "Ошибки: {{count}}",
   "tracing.status.exception": "Исключение",

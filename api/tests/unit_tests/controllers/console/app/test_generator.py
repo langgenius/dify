@@ -924,6 +924,7 @@ def test_fragment_stream_only_commits_completed_edits(
         *,
         is_chatflow: bool,
         previous_turns: list[dict[str, str]],
+        apply_error: str,
     ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool]]:
         assert instance.provider == "plugin"
         assert tenant_id == "tenant"
@@ -931,6 +932,8 @@ def test_fragment_stream_only_commits_completed_edits(
         assert is_chatflow
         assert "instruction" not in json.loads(canvas)
         assert "previous_turns" not in json.loads(canvas)
+        assert "apply_error" not in json.loads(canvas)
+        assert apply_error == "Unknown move target"
         assert previous_turns == [{"instruction": "move Search", "clarification": "Where?"}]
         plan = generator_module.ResolvedFragmentPlan.model_validate({"operations": [{"kind": "move", "id": "a"}]})
         yield plan, False
@@ -948,6 +951,7 @@ def test_fragment_stream_only_commits_completed_edits(
             "links": [],
             "origin": {"x": 0, "y": 0},
             "previous_turns": [{"instruction": "move Search", "clarification": "Where?"}],
+            "apply_error": "Unknown move target",
         }
     )
     with app.test_request_context("/", method="POST"):

@@ -27,6 +27,25 @@ class ScriptedModel:
         yield from self.invoke(*args, **kwargs)
 
 
+def tool_chunk(*calls: tuple[str, str], finish: bool = True) -> LLMResultChunk:
+    tools = [
+        AssistantPromptMessage.ToolCall(
+            id=f"call-{index}",
+            type="function",
+            function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=args),
+        )
+        for index, (name, args) in enumerate(calls)
+    ]
+    return LLMResultChunk(
+        model="demo",
+        delta=LLMResultChunkDelta(
+            index=0,
+            message=AssistantPromptMessage(content="", tool_calls=tools),
+            finish_reason="tool_calls" if finish else None,
+        ),
+    )
+
+
 def generate(instance: ScriptedModel, instruction: str, canvas: str) -> fragment.ResolvedFragmentPlan:
     events = list(fragment.generate_fragment(instance, "tenant", instruction, canvas, is_chatflow=False))
     assert [done for _, done in events] == [False] * (len(events) - 1) + [True]
@@ -74,7 +93,8 @@ def test_model_selection_uses_only_discovered_workspace_chat_models(monkeypatch:
     calls = iter(
         [
             ("list_models", {"query": ""}),
-            ("final_result", {"operations": [{"kind": "llm", "id": "a", "config": {"model": selection}}]}),
+            ("emit_operation", {"kind": "llm", "id": "a", "config": {"model": selection}}),
+            ("final_result", {"clarification": ""}),
         ]
     )
 
@@ -88,8 +108,10 @@ def test_model_selection_uses_only_discovered_workspace_chat_models(monkeypatch:
         assert isinstance(content, str)
         if name == "list_models":
             assert json.loads(content)["default_model"] == {"provider": "plugin", "name": "demo"}
-        else:
+        elif name == "emit_operation":
             assert json.loads(content)["models"] == [{**selection, "features": ["vision"]}]
+        else:
+            assert json.loads(content) == {"accepted": 1}
         call = AssistantPromptMessage.ToolCall(
             id=name,
             type="function",
@@ -127,6 +149,7 @@ def test_reject_unavailable_model_on_native_edits(node_type: str) -> None:
         fragment._resolve_plan(plan, {}, {("vendor", "current")})
 
 
+# spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
 # spec: workflow-touch-and-talk/append-a-clarification-without-rewriting-the-prefix
 def test_clarification_is_scoped_to_the_follow_up_request() -> None:
     prompts: list[list[PromptMessage]] = []
@@ -162,6 +185,14 @@ def test_clarification_is_scoped_to_the_follow_up_request() -> None:
     assert prompts[2][-1].content == '{"instruction": "Here"}'
     assert len(prompts[3]) == 2
     assert "Search" not in str(prompts[3][1])
+    with pytest.raises(RuntimeError, match="stop after prompt"):
+        next(
+            fragment.generate_fragment(
+                ScriptedModel(invoke), "tenant", "Here", "{}", previous_turns=turns, apply_error="Unknown move target"
+            )
+        )
+    assert prompts[4][:-1] == prompts[2]
+    assert prompts[4][-1].content == '{"apply_error": "Unknown move target"}'
 
 
 # spec: workflow-touch-and-talk/resolve-nearby-references
@@ -253,36 +284,92 @@ def test_tool_rounds_are_bounded_and_mixed_results_do_not_commit(names: list[str
 # spec: workflow-touch-and-talk/stream-edits-before-completion
 def test_stream_batches_before_model_finishes() -> None:
     operations = [{"kind": "llm", "id": "a"}, {"kind": "llm", "id": "b"}, {"kind": "link", "id": "a", "target": "b"}]
-    first, last = json.dumps({"operations": operations}).split('{"kind": "link"')
     resumed = False
 
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
         nonlocal resumed
-        for name, data in [("final_result", first), ("", '{"kind": "link"' + last)]:
-            call = AssistantPromptMessage.ToolCall(
-                id="call",
-                type="function",
-                function=AssistantPromptMessage.ToolCall.ToolCallFunction(name=name, arguments=data),
-            )
-            yield LLMResultChunk(
-                model="demo",
-                delta=LLMResultChunkDelta(
-                    index=0,
-                    message=AssistantPromptMessage(content="", tool_calls=[call]),
-                    finish_reason=None if name else "tool_calls",
-                ),
-            )
-            resumed = True
+        yield tool_chunk(("emit_operation", json.dumps(operations[0])), finish=False)
+        resumed = True
+        yield tool_chunk(
+            ("", " "),
+            ("emit_operation", json.dumps(operations[1])),
+            ("emit_operation", json.dumps(operations[2])),
+            ("final_result", "{}"),
+        )
 
     instance = ScriptedModel(invoke)
     stream = fragment.generate_fragment(instance, "tenant", "connect two LLMs", "{}", is_chatflow=False)
     batch, done = next(stream)
     assert not done
     assert not resumed
+    assert [op.id for op in batch.operations] == ["a"]
+    batch, done = next(stream)
+    assert not done
     assert [op.id for op in batch.operations] == ["a", "b"]
     final, done = list(stream)[-1]
     assert done
     assert [op.kind for op in final.operations] == ["llm", "llm", "link"]
+
+
+# spec: workflow-touch-and-talk/stream-edits-before-completion
+def test_stream_split_operation_and_discard_on_clarification() -> None:
+    turns = iter([True, False])
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        if next(turns):
+            yield tool_chunk(("emit_operation", '{"kind":"llm","id":"a","title":"First","prompt":"summ'), finish=False)
+            yield tool_chunk(("", 'arize"}'))
+        else:
+            yield tool_chunk(("final_result", '{"clarification":"Which node?"}'))
+
+    stream = fragment.generate_fragment(ScriptedModel(invoke), "tenant", "connect", "{}")
+    first, done = next(stream)
+    assert not done
+    assert [(op.id, op.title, op.prompt) for op in first.operations] == [("a", "First", "summarize")]
+    final, done = next(stream)
+    assert done
+    assert final.operations == []
+    assert final.clarification == "Which node?"
+
+
+# spec: workflow-touch-and-talk/reject-invalid-edits
+def test_rejected_operation_blocks_partial_commit() -> None:
+    calls = iter(
+        [
+            tool_chunk(("emit_operation", '{"kind":"move","id":"a"}'), ("emit_operation", '{"kind":"link"}')),
+            tool_chunk(("final_result", "{}")),
+            tool_chunk(("final_result", "{}")),
+        ]
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield next(calls)
+
+    stream = fragment.generate_fragment(ScriptedModel(invoke), "tenant", "move and link", "{}")
+    preview, done = next(stream)
+    assert not done
+    assert len(preview.operations) == 1
+    with pytest.raises(fragment.FragmentError, match="rejected operation"):
+        next(stream)
+
+
+# spec: workflow-touch-and-talk/stream-edits-before-completion
+@pytest.mark.parametrize("size", [48, 49])
+def test_operation_limit_across_serial_turns(size: int) -> None:
+    ids = iter(range(size))
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        index = next(ids, None)
+        if index is None:
+            yield tool_chunk(("final_result", "{}"))
+        else:
+            yield tool_chunk(("emit_operation", json.dumps({"kind": "move", "id": str(index)})))
+
+    if size == 48:
+        assert len(generate(ScriptedModel(invoke), "move", "{}").operations) == 48
+    else:
+        with pytest.raises(fragment.FragmentError, match="48 operation limit"):
+            generate(ScriptedModel(invoke), "move", "{}")
 
 
 # spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
@@ -294,20 +381,7 @@ def test_interleaved_greenlets_keep_independent_model_streams() -> None:
         def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
             started.append(node_id)
             gevent.sleep(0)
-            call = AssistantPromptMessage.ToolCall(
-                id="call",
-                type="function",
-                function=AssistantPromptMessage.ToolCall.ToolCallFunction(
-                    name="final_result",
-                    arguments=json.dumps({"operations": [{"kind": "move", "id": node_id}]}),
-                ),
-            )
-            yield LLMResultChunk(
-                model="demo",
-                delta=LLMResultChunkDelta(
-                    index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
-                ),
-            )
+            yield tool_chunk(("emit_operation", json.dumps({"kind": "move", "id": node_id})), ("final_result", "{}"))
 
         instance = ScriptedModel(invoke)
         result = generate(instance, "move here", "{}")
@@ -367,10 +441,12 @@ def test_install_binds_marketplace_result_from_this_request_only(monkeypatch: py
     calls = iter(
         [
             ("search_marketplace", {"query": "tavily"}),
-            ("final_result", {"operations": [tool, install]}),
-            ("final_result", {"operations": [install]}),
-            ("final_result", {"operations": [install]}),
-            ("final_result", {"operations": [install]}),
+            ("emit_operation", tool),
+            ("emit_operation", install),
+            ("final_result", {"clarification": ""}),
+            ("emit_operation", install),
+            ("emit_operation", install),
+            ("emit_operation", install),
         ]
     )
 
@@ -452,20 +528,8 @@ def test_repair_invalid_streamed_call_and_normalize_start_variables() -> None:
     )
 
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
-        operation = next(calls)
-        call = AssistantPromptMessage.ToolCall(
-            id="call",
-            type="function",
-            function=AssistantPromptMessage.ToolCall.ToolCallFunction(
-                name="final_result", arguments=json.dumps({"operations": [operation]})
-            ),
-        )
-        yield LLMResultChunk(
-            model="demo",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(content="", tool_calls=[call]), finish_reason="tool_calls"
-            ),
-        )
+        operation = next(calls, None)
+        yield tool_chunk(("emit_operation", json.dumps(operation)) if operation else ("final_result", "{}"))
 
     instance = ScriptedModel(invoke)
     result = generate(instance, "add query", "{}")
@@ -521,7 +585,8 @@ def test_plugin_agent_searches_installed_tools_before_returning_operations(monke
             name, args = "search_tools", {"query": "tavily"}
         else:
             assert "vendor/tavily/tavily" in str(messages)
-            name, args = "final_result", {"operations": operations}
+            yield tool_chunk(("emit_operation", json.dumps(operations[0])), ("final_result", "{}"))
+            return
         assert name in {tool.name for tool in tools}
         call = AssistantPromptMessage.ToolCall(
             id=name,
@@ -551,7 +616,7 @@ def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: p
             ("read_file", {"path": "/canvas.json"}),
             ("read_file", {"path": "/dsl.md"}),
             ("search_tools", {"query": "missing"}),
-            ("final_result", {"operations": list[object](), "clarification": "Tool not installed"}),
+            ("final_result", {"clarification": "Tool not installed"}),
         ]
     )
 
@@ -608,10 +673,10 @@ def test_agent_rounds_share_notes_only_within_one_request() -> None:
         [
             ("write_file", {"path": "/scratch/plan", "content": "previous-task-only"}),
             ("read_file", {"path": "/scratch/plan"}),
-            ("final_result", {"operations": list[object]()}),
+            ("final_result", {"clarification": "Which node?"}),
             ("read_file", {"path": "/scratch/plan"}),
             ("read_file", {"path": "/canvas.json"}),
-            ("final_result", {"operations": list[object]()}),
+            ("final_result", {"clarification": "Which node?"}),
         ]
     )
     history: list[str] = []
@@ -658,7 +723,7 @@ def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyP
                 id="call",
                 type="function",
                 function=AssistantPromptMessage.ToolCall.ToolCallFunction(
-                    name="final_result", arguments='{"operations":[{"kind":"move","id":"a"}]}'
+                    name="emit_operation", arguments='{"kind":"move","id":"a"}'
                 ),
             )
             yield LLMResultChunk(

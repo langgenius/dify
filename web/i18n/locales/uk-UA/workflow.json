@@ -765,6 +765,8 @@
   "tabs.utilities": "Утиліти",
   "tabs.workflowTool": "Робочий процес",
   "touchAndTalk.hint": "Утримуйте на полотні, щоб говорити, або клацніть, щоб ввести текст.",
+  "touchAndTalk.repair": "Надіслати помилку агенту для виправлення",
+  "touchAndTalk.stop": "Зупинити",
   "tracing.errorCount_one": "{{count}} помилка",
   "tracing.errorCount_other": "Помилки: {{count}}",
   "tracing.status.exception": "Виняток",

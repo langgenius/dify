@@ -765,6 +765,8 @@
   "tabs.utilities": "उपयोगिताएं",
   "tabs.workflowTool": "वर्कफ़्लो",
   "touchAndTalk.hint": "बोलने के लिए कैनवास पर दबाकर रखें या टाइप करने के लिए क्लिक करें।",
+  "touchAndTalk.repair": "सुधार के लिए एजेंट को त्रुटि भेजें",
+  "touchAndTalk.stop": "रोकें",
   "tracing.errorCount_one": "{{count}} त्रुटि",
   "tracing.errorCount_other": "{{count}} त्रुटियाँ",
   "tracing.status.exception": "अपवाद",

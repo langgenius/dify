@@ -32610,6 +32610,7 @@ Enum class for form type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| apply_error | string |  | No |
 | available_types | [ string ] |  | No |
 | focused_id | string |  | No |
 | focused_settings | object |  | No |

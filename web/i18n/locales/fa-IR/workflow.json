@@ -765,6 +765,8 @@
   "tabs.utilities": "ابزارهای کاربردی",
   "tabs.workflowTool": "گردش کار",
   "touchAndTalk.hint": "برای صحبت روی بوم فشار دهید و نگه دارید یا برای تایپ کلیک کنید.",
+  "touchAndTalk.repair": "ارسال خطا به عامل برای اصلاح",
+  "touchAndTalk.stop": "توقف",
   "tracing.errorCount_one": "{{count}} خطا",
   "tracing.errorCount_other": "{{count}} خطا",
   "tracing.status.exception": "استثنا",

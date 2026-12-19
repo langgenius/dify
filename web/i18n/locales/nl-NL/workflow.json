@@ -765,6 +765,8 @@
   "tabs.utilities": "Utilities",
   "tabs.workflowTool": "Workflow",
   "touchAndTalk.hint": "Houd het canvas ingedrukt om te spreken of klik om te typen.",
+  "touchAndTalk.repair": "Fout naar agent sturen voor herstel",
+  "touchAndTalk.stop": "Stoppen",
   "tracing.errorCount_one": "{{count}} fout",
   "tracing.errorCount_other": "{{count}} fouten",
   "tracing.status.exception": "Uitzondering",

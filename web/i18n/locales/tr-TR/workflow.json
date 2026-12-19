@@ -765,6 +765,8 @@
   "tabs.utilities": "Yardımcı Araçlar",
   "tabs.workflowTool": "İş akışı",
   "touchAndTalk.hint": "Konuşmak için tuvale basılı tutun veya yazmak için tıklayın.",
+  "touchAndTalk.repair": "Düzeltmesi için hatayı ajana gönder",
+  "touchAndTalk.stop": "Durdur",
   "tracing.errorCount_one": "{{count}} hata",
   "tracing.errorCount_other": "{{count}} hata",
   "tracing.status.exception": "İstisna",

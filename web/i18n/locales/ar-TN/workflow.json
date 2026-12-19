@@ -765,6 +765,8 @@
   "tabs.utilities": "الأدوات المساعدة",
   "tabs.workflowTool": "سير العمل",
   "touchAndTalk.hint": "اضغط مطولًا على اللوحة للتحدث أو انقر للكتابة.",
+  "touchAndTalk.repair": "إرسال الخطأ إلى الوكيل لإصلاحه",
+  "touchAndTalk.stop": "توقّف",
   "tracing.errorCount_one": "{{count}} خطأ",
   "tracing.errorCount_other": "{{count}} أخطاء",
   "tracing.status.exception": "استثناء",

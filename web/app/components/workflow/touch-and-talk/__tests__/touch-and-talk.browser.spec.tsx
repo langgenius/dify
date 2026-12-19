@@ -151,9 +151,67 @@ it('reacts to microphone levels and contracts into a loader until the plan arriv
     .poll(() => canvas.parentElement?.parentElement?.getBoundingClientRect().width)
     .toBe(48)
   pending.resolve({ text: 'move Search here' })
-  await expect.element(screen.getByRole('textbox')).toHaveValue('move Search here')
+  await expect.element(screen.getByText('move Search here')).toBeVisible()
+  await expect
+    .element(screen.getByRole('alert'))
+    .toHaveTextContent('move s: Unknown node or alias: s')
+  await screen.getByRole('button', { name: 'workflow.touchAndTalk.stop' }).click()
+  expect(fake.console.apps.byAppId.workflowFragment.post).toHaveBeenCalledOnce()
   expect(canvas.isConnected).toBe(false)
   microphone.level = 0
+})
+
+// spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
+it('sends only the displayed diagnostic on explicit repair and commits the corrected edit once', async () => {
+  const generate = fake.console.apps.byAppId.workflowFragment.post
+  generate.mockImplementationOnce(async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+    yield {
+      event: 'result',
+      model: 'demo',
+      provider: 'plugin',
+      plan: { operations: [], clarification: 'Which node?' },
+    }
+  })
+  generate.mockImplementationOnce(async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+    yield {
+      event: 'result',
+      model: 'demo',
+      provider: 'plugin',
+      plan: { operations: [{ kind: 'move', id: 'missing', config: { private: 'not exported' } }] },
+    }
+  })
+  const close = vi.fn()
+  const nodes = [createNode({ id: 's', data: { title: 'Search' } })]
+  const screen = await renderWorkflowBrowserComponent(
+    <div style={{ width: 900, height: 650, position: 'relative' }}>
+      <WorkflowCanvas defaultNodes={nodes} />
+      <TouchAndTalk appId={TEST_APP_ID} close={close} />
+    </div>,
+    { historyStore: { nodes, edges: [] } },
+  )
+  await screen
+    .getByRole('button', { name: 'workflow.touchAndTalk.hint' })
+    .click({ position: { x: 100, y: 440 } })
+  await screen.getByRole('textbox').fill('Move it')
+  await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await expect.element(screen.getByText('Which node?')).toBeVisible()
+  await screen.getByRole('textbox').fill('Search')
+  await screen.getByRole('button', { name: 'common.operation.send' }).click()
+  const error = screen.getByRole('alert')
+  await expect.element(error).toHaveTextContent('move missing: Unknown node or alias: missing')
+  const diagnostic = error.element().textContent
+  expect(diagnostic).not.toContain('not exported')
+  expect(generate).toHaveBeenCalledTimes(2)
+  expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
+  await screen.getByRole('button', { name: 'workflow.touchAndTalk.repair' }).click()
+  await expect.poll(() => close.mock.calls.length).toBe(1)
+  expect(generate.mock.calls[2]?.[0].body).toMatchObject({
+    instruction: 'Search',
+    origin: { x: 100, y: 440 },
+    apply_error: diagnostic,
+    previous_turns: [{ instruction: 'Move it', clarification: 'Which node?' }],
+  })
+  await expect.poll(() => screen.store.temporal.getState().pastStates.length).toBe(1)
 })
 
 // spec: workflow-touch-and-talk/clarify-by-voice-or-text
@@ -300,12 +358,20 @@ it('moves the node automatically at the zoom-adjusted point after dictation', as
 
 // spec: workflow-touch-and-talk/stream-edits-before-completion
 it.each(['cancel', 'disconnect'])(
-  'shows a batch immediately and discards it on %s',
+  'extends the preview one operation at a time and discards it on %s',
   async (reason) => {
     await page.viewport(1000, 750)
+    const nextOperation = createDeferred<void>()
     const pending = createDeferred<void>()
     fake.console.apps.byAppId.workflowFragment.post.mockImplementationOnce(
       async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+        yield {
+          event: 'plan',
+          model: 'demo',
+          provider: 'plugin',
+          plan: { operations: [{ kind: 'llm', id: 'a', title: 'First' }] },
+        }
+        await nextOperation.promise
         yield {
           event: 'plan',
           model: 'demo',
@@ -343,7 +409,10 @@ it.each(['cancel', 'disconnect'])(
       .getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' })
       .click()
     await expect.element(screen.getByText('First')).toBeVisible()
+    await expect.element(screen.getByText('Second')).not.toBeInTheDocument()
+    nextOperation.resolve()
     await expect.element(screen.getByText('Second')).toBeVisible()
+    await expect.element(screen.getByText('First')).toBeVisible()
     if (reason === 'cancel') {
       await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     }

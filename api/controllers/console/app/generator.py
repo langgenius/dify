@@ -81,6 +81,7 @@ class ClarificationTurn(BaseModel):
 
 
 class FragmentPayload(BaseModel):
+    apply_error: str = Field(default="", max_length=1000)
     previous_turns: list[ClarificationTurn] = Field(default_factory=list, max_length=6)
     focused_id: str = Field(default="", max_length=128)
     focused_settings: dict[str, object] = Field(default_factory=dict, max_length=20)
@@ -690,8 +691,9 @@ class WorkflowFragmentApi(Resource):
                     instance,
                     tenant_id,
                     req_data.instruction,
-                    req_data.model_dump_json(exclude={"instruction", "previous_turns"}),
+                    req_data.model_dump_json(exclude={"instruction", "previous_turns", "apply_error"}),
                     is_chatflow=is_chatflow,
+                    apply_error=req_data.apply_error,
                     previous_turns=[turn.model_dump() for turn in req_data.previous_turns],
                 ):
                     frame = FragmentResult if complete else FragmentBatch

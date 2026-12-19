@@ -765,6 +765,8 @@
   "tabs.utilities": "ເຄື່ອງມືອຳນວຍຄວາມສະດວກ",
   "tabs.workflowTool": "Workflow",
   "touchAndTalk.hint": "ກົດຄ້າງໄວ້ເທິງຜ້າໃບເພື່ອເວົ້າ ຫຼື ຄລິກເພື່ອພິມ.",
+  "touchAndTalk.repair": "ສົ່ງຂໍ້ຜິດພາດໃຫ້ເອເຈນແກ້ໄຂ",
+  "touchAndTalk.stop": "ຢຸດ",
   "tracing.errorCount_one": "{{count}} ຂໍ້ຜິດພາດ",
   "tracing.errorCount_other": "{{count}} ຂໍ້ຜິດພາດ",
   "tracing.status.exception": "ຂໍ້ຍົກເວັ້ນ",

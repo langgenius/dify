@@ -765,6 +765,8 @@
   "tabs.utilities": "ツール",
   "tabs.workflowTool": "ワークフロー",
   "touchAndTalk.hint": "キャンバスを長押しして話すか、クリックして文字を入力します。",
+  "touchAndTalk.repair": "エラーをエージェントに送って修正",
+  "touchAndTalk.stop": "停止",
   "tracing.errorCount_one": "{{count}} 件のエラー",
   "tracing.errorCount_other": "{{count}} 件のエラー",
   "tracing.status.exception": "例外",

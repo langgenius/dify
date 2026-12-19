@@ -242,8 +242,28 @@ function mergeSettings(current: unknown, patch: unknown): unknown {
   }
 }
 
-function check(valid: unknown): asserts valid {
-  if (!valid) throw new Error('Invalid canvas operation')
+// Only controlled diagnostics may leave the editor. Never forward arbitrary exceptions or node settings.
+export class ApplyError extends Error {}
+
+function check(
+  valid: unknown,
+  reason = 'Invalid operation settings',
+  op?: FragmentOperation,
+): asserts valid {
+  if (valid) return
+  const context =
+    op &&
+    [
+      op.kind,
+      op.node_type,
+      op.id,
+      op.handle && op.handle !== 'source' && `(${op.handle})`,
+      op.target && `→ ${op.target}`,
+      op.parent && `in ${op.parent}`,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  throw new ApplyError((context ? `${context}: ${reason}` : reason).slice(0, 1000))
 }
 
 function toolData(
@@ -255,13 +275,17 @@ function toolData(
   const matches = tools.filter((p) => p.name === op.provider || p.id === op.provider)
   const provider = matches[0]
   const dependency = dependencies?.find((dep) => dep.provider === op.provider)
-  check(matches.length <= 1 && (provider || dependency))
+  check(matches.length <= 1 && (provider || dependency), 'Missing or ambiguous tool provider', op)
   const tool = provider?.tools.find((t) => t.name === op.tool)
   const declared = dependency?.tools.find((t) => t.name === op.tool)
-  check(tool || (!provider && declared))
+  check(tool || (!provider && declared), 'Tool not found in provider', op)
   const parameters = tool?.parameters ?? declared?.parameters ?? []
   for (const name of values.keys())
-    check(parameters.some((p) => p.name === name && p.type === 'string' && p.form === 'llm'))
+    check(
+      parameters.some((p) => p.name === name && p.type === 'string' && p.form === 'llm'),
+      'Tool input must be a declared string parameter with form=llm',
+      op,
+    )
   const settings = (form: string) =>
     Object.fromEntries(
       parameters
@@ -290,14 +314,22 @@ function toolData(
 
 function llmData(op: FragmentOperation, response: FragmentResult, values: Map<string, string>) {
   const fields = op.fields ?? []
-  check(fields.every((field) => ['string', 'integer', 'number', 'boolean'].includes(field.type)))
+  check(
+    fields.every((field) => ['string', 'integer', 'number', 'boolean'].includes(field.type)),
+    'LLM outputs must be scalar',
+    op,
+  )
   const required = fields.map((f) => f.name)
-  check(new Set(required).size === fields.length && !required.includes('__proto__'))
+  check(
+    new Set(required).size === fields.length && !required.includes('__proto__'),
+    'Duplicate or reserved output field',
+    op,
+  )
   const text = [op.prompt, ...Array.from(values, ([name, value]) => `${name}: ${value}`)]
     .filter(Boolean)
     .join('\n')
   const selection = op.config?.model
-  check(selection === undefined || isPlainObject(selection))
+  check(selection === undefined || isPlainObject(selection), 'Invalid model selection', op)
   return {
     model: {
       provider: selection?.provider ?? response.provider,
@@ -342,7 +374,10 @@ export function creationType(kind: string, nodeType?: string) {
 }
 
 function fieldName(name: string) {
-  check(/^[a-z_]\w{0,63}$/i.test(name) && !['__proto__', 'prototype', 'constructor'].includes(name))
+  check(
+    /^[a-z_]\w{0,63}$/i.test(name) && !['__proto__', 'prototype', 'constructor'].includes(name),
+    'Invalid or reserved field name',
+  )
   return name
 }
 
@@ -352,6 +387,8 @@ function codeOutputs(op: FragmentOperation) {
     op.code?.trim() &&
       fields.length &&
       new Set(fields.map((field) => field.name)).size === fields.length,
+    'Code requires a body and unique output fields',
+    op,
   )
   return Object.fromEntries(
     fields.map((field) => [
@@ -375,11 +412,11 @@ function resolveConfig(value: unknown, ids: Map<string, string>, chat: boolean, 
   const lookup = (alias: string) => {
     if (alias === 'sys' || (alias === 'conversation' && chat)) return alias
     const id = ids.get(alias)
-    check(id)
+    check(id, `Unknown selector alias: ${alias.slice(0, 128)}`)
     return id
   }
   if (typeof value === 'string') {
-    check(chat || !value.includes('{{#sys.query#}}'))
+    check(chat || !value.includes('{{#sys.query#}}'), 'sys.query requires Chatflow')
     return value.replace(/\{\{#([^.#]+)\./g, (_, alias: string) => `{{#${lookup(alias)}.`)
   }
   if (Array.isArray(value)) {
@@ -390,7 +427,7 @@ function resolveConfig(value: unknown, ids: Map<string, string>, chat: boolean, 
         ['query', 'variable', 'variables', 'input_variable_selector'].includes(key) ||
         (key === 'value' && ids.has(value[0])))
     ) {
-      check(chat || value[0] !== 'sys' || value[1] !== 'query')
+      check(chat || value[0] !== 'sys' || value[1] !== 'query', 'sys.query requires Chatflow')
       return [lookup(value[0]), ...value.slice(1)]
     }
     return value.map((item) => resolveConfig(item, ids, chat, key))
@@ -407,6 +444,7 @@ function resolveConfig(value: unknown, ids: Map<string, string>, chat: boolean, 
             'api_key',
             'password',
           ].includes(name),
+          'Reserved or credential setting is not allowed',
         )
         return [name, resolveConfig(item, ids, chat, name)]
       }),
@@ -456,9 +494,18 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
   if (!removed.size) return removed
   for (const id of removed) {
     const node = graph.nodes.find((n) => n.id === id)
-    check(node && (node.type === CUSTOM_NODE || node.data.type === BlockEnum.LoopEnd))
-    check(!['start', 'start-placeholder', 'loop-start', 'iteration-start'].includes(node.data.type))
-    check(!context.defaults?.[getNodeCatalogType(node.data)]?.metaData?.isUndeletable)
+    check(
+      node && (node.type === CUSTOM_NODE || node.data.type === BlockEnum.LoopEnd),
+      `Unknown deletion target: ${id}`,
+    )
+    check(
+      !['start', 'start-placeholder', 'loop-start', 'iteration-start'].includes(node.data.type),
+      `Cannot delete entry node: ${id}`,
+    )
+    check(
+      !context.defaults?.[getNodeCatalogType(node.data)]?.metaData?.isUndeletable,
+      `Cannot delete protected node: ${id}`,
+    )
   }
   for (const node of graph.nodes)
     if (node.parentId && removed.has(node.parentId)) removed.add(node.id)
@@ -471,6 +518,7 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
           current &&
           before.parentId === current.parentId &&
           isEqual(before.data, current.data),
+        `Deletion target changed during generation: ${id}`,
       )
     }
   }
@@ -478,7 +526,11 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
     edges
       .filter((e) => removed.has(e.source) || removed.has(e.target))
       .map((e) => [e.id, e.source, e.sourceHandle, e.target, e.targetHandle])
-  if (context.originalEdges) check(isEqual(incident(graph.edges), incident(context.originalEdges)))
+  if (context.originalEdges)
+    check(
+      isEqual(incident(graph.edges), incident(context.originalEdges)),
+      'Connections changed during deletion',
+    )
   return removed
 }
 
@@ -500,7 +552,17 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   const ids = new Map(describeNodes(nodes).map((n) => [n.id, n.id]))
   const resolve = (key?: string) => {
     const node = nodes.find((n) => n.id === ids.get(key ?? ''))
-    check(node)
+    check(
+      node,
+      `Unknown node or alias: ${key?.slice(0, 128) || '(missing)'}`,
+      operations.find(
+        (op) =>
+          op.id === key ||
+          op.target === key ||
+          op.parent === key ||
+          op.inputs?.some((input) => input.source === key),
+      ),
+    )
     return node
   }
   for (const op of operations.filter((op) => op.kind === 'input')) {
@@ -509,12 +571,18 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     check(
       start.data.type === BlockEnum.Start ||
         (placeholder && !nodes.some((n) => n.data.type === BlockEnum.Start)),
+      'Input requires the existing Start node or placeholder',
+      op,
     )
     const variables = placeholder ? [] : [...(start.data as StartNodeType).variables]
-    check(op.fields?.length)
+    check(op.fields?.length, 'Missing input fields', op)
     for (const field of op.fields) {
       const variable = fieldName(field.name)
-      check(field.type === 'string' && !variables.some((v) => v.variable === variable))
+      check(
+        field.type === 'string' && !variables.some((v) => v.variable === variable),
+        'Input fields must be new and string typed',
+        op,
+      )
       variables.push({
         variable,
         label: variable,
@@ -549,14 +617,22 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         !['sys', 'env', 'conversation'].includes(op.id) &&
         !ids.has(op.id) &&
         !nodes.some((n) => n.id === op.id),
+      'Duplicate or reserved node alias',
+      op,
     )
     const type = creationType(op.kind, op.node_type)
     check(
       type &&
         !(type === BlockEnum.End && context.isChatflow) &&
         !(type === BlockEnum.Answer && !context.isChatflow),
+      'Node type incompatible with editor mode',
+      op,
     )
-    check(!context.available || context.available.includes(type))
+    check(
+      !context.available || context.available.includes(type),
+      'Node type unavailable in this editor',
+      op,
+    )
     check(
       ![
         'iteration-start',
@@ -566,18 +642,29 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         'datasource-empty',
         'knowledge-index',
       ].includes(type),
+      'Cannot create this internal node directly',
+      op,
     )
-    if (type === BlockEnum.Start) check(!nodes.some((n) => n.data.type === BlockEnum.Start))
+    if (type === BlockEnum.Start)
+      check(!nodes.some((n) => n.data.type === BlockEnum.Start), 'Start already exists', op)
     const parent = op.parent ? resolve(op.parent) : undefined
     const loop = parent?.data.type === BlockEnum.Loop
-    if (type === BlockEnum.LoopEnd) check(loop)
+    if (type === BlockEnum.LoopEnd) check(loop, 'Loop end requires loop parent', op)
     if (parent) {
-      check(loop || parent.data.type === BlockEnum.Iteration)
-      check(!['loop', 'iteration', 'start', 'end'].includes(type) && !type.startsWith('trigger-'))
+      check(
+        loop || parent.data.type === BlockEnum.Iteration,
+        'Parent must be a loop or iteration',
+        op,
+      )
+      check(
+        !['loop', 'iteration', 'start', 'end'].includes(type) && !type.startsWith('trigger-'),
+        'Node cannot be nested',
+        op,
+      )
       changed.add(parent.id)
     }
     const defaults = context.defaults?.[type]?.defaultValue
-    check(defaults)
+    check(defaults, 'Node defaults unavailable', op)
     const placeholder =
       type === BlockEnum.Start || type.startsWith('trigger-')
         ? nodes.find((n) => n.data.type === BlockEnum.StartPlaceholder)
@@ -638,7 +725,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     changed.add(id)
     const entry = newIterationStartNode ?? newLoopStartNode
     if (entry) {
-      check(!ids.has(`${op.id}.start`))
+      check(!ids.has(`${op.id}.start`), 'Container entry alias already exists', op)
       ids.set(`${op.id}.start`, entry.id)
       nodes.push(entry)
       changed.add(entry.id)
@@ -655,21 +742,25 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
           e.target === target.id &&
           (e.sourceHandle || 'source') === (op.handle || 'source'),
       )
-      check(index >= 0)
+      check(index >= 0, 'Cannot unlink a missing connection', op)
       edges.splice(index, 1)
       changed.add(source.id)
       changed.add(target.id)
     }
     if (op.kind !== 'node' && op.kind !== 'update') continue
     const node = resolve(op.id)
-    check(getNodeCatalogType(node.data) === op.node_type)
+    check(getNodeCatalogType(node.data) === op.node_type, 'Target node type mismatch', op)
     if (
       op.kind === 'update' &&
       context.originalNodes &&
       graph.nodes.some((n) => n.id === node.id)
     ) {
       const original = context.originalNodes.find((n) => n.id === op.id)
-      check(original && isEqual(original.data, graph.nodes.find((n) => n.id === op.id)?.data))
+      check(
+        original && isEqual(original.data, graph.nodes.find((n) => n.id === op.id)?.data),
+        'Target changed during generation',
+        op,
+      )
     }
     const config = op.config ?? {}
     check(
@@ -688,6 +779,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
             'isInLoop',
           ].includes(key),
       ),
+      'Cannot modify internal graph settings',
+      op,
     )
     const data = { ...node.data }
     if (op.title) data.title = op.title
@@ -727,7 +820,10 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       (n.parentId && changed.has(n.id))
     ) {
       const handles = branches(n)
-      check(handles.every(Boolean) && new Set(handles).size === handles.length)
+      check(
+        handles.every(Boolean) && new Set(handles).size === handles.length,
+        `Missing or duplicate branch handles: ${n.id}`,
+      )
       const index = nodes.findIndex((node) => node.id === n.id)
       check(index >= 0)
       // Initialization normalizes model providers on import. Existing settings
@@ -754,14 +850,22 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   }
   for (const edge of edges)
     if (configured.has(edge.source))
-      check(validHandle(resolve(edge.source), edge.sourceHandle || 'source'))
+      check(
+        validHandle(resolve(edge.source), edge.sourceHandle || 'source'),
+        `Update invalidates an existing branch: ${edge.source}`,
+      )
   for (const op of operations) {
     if (op.kind === 'delete' || op.kind === 'unlink') continue
     const source = resolve(op.id)
     if (op.kind === 'move') {
       const parent = source.parentId ? nodes.find((n) => n.id === source.parentId) : undefined
       const target = op.target ? resolve(op.target) : undefined
-      if (target) check(target.parentId === source.parentId || target === parent)
+      if (target)
+        check(
+          target.parentId === source.parentId || target === parent,
+          'Move crosses container boundary',
+          op,
+        )
       const base = target
         ? target === parent
           ? { x: 0, y: 0 }
@@ -778,7 +882,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     } else if (op.kind === 'link') {
       const target = resolve(op.target)
       const handle = op.handle || 'source'
-      check(validHandle(source, handle) && source.parentId === target.parentId)
+      check(validHandle(source, handle), 'Unknown source branch handle', op)
+      check(source.parentId === target.parentId, 'Link crosses container boundary', op)
       check(
         source !== target &&
           !edges.some(
@@ -787,6 +892,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
               e.target === target.id &&
               (e.sourceHandle || 'source') === handle,
           ),
+        'Duplicate link or self-link',
+        op,
       )
       const connection = {
         source: source.id,
@@ -794,7 +901,11 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         sourceHandle: handle,
         targetHandle: 'target',
       }
-      check(context.validate(connection, { nodes, edges }))
+      check(
+        context.validate(connection, { nodes, edges }),
+        'Editor rejected connection; check cycles, direction and compatible node types',
+        op,
+      )
       edges.push({
         ...connection,
         zIndex: source.parentId ? NESTED_ELEMENT_Z_INDEX : 0,
@@ -818,31 +929,39 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     const node = resolve(op.id)
     const values = new Map<string, string>()
     const variables: { variable: string; value_selector: string[] }[] = []
-    check(!op.prompt?.includes('{{'))
+    check(!op.prompt?.includes('{{'), 'Use inputs instead of inline prompt selectors', op)
     for (const input of op.inputs ?? []) {
       check(
         input.name &&
           !values.has(input.name) &&
           !input.name.includes('{{') &&
           !input.value?.includes('{{'),
+        'Input name missing or duplicated, or inline selector used',
+        op,
       )
       let value = input.value ?? ''
       if (input.source === 'sys') {
-        check(context.isChatflow && input.output === 'query' && !value)
+        check(
+          context.isChatflow && input.output === 'query' && !value,
+          'Only Chatflow supports sys.query without a literal',
+          op,
+        )
         value = '{{#sys.query#}}'
         variables.push({ variable: input.name, value_selector: ['sys', 'query'] })
       } else if (input.source) {
         const from = resolve(input.source)
         const output = input.output || 'text'
-        check(!value && /^[\w-]+$/.test(output))
+        check(!value && /^[\w-]+$/.test(output), 'Input needs a valid output and no literal', op)
         if (from.data.type === BlockEnum.Iteration && ['item', 'index'].includes(output))
-          check(node.parentId === from.id)
+          check(node.parentId === from.id, 'Iteration item/index outside its scope', op)
         else {
-          check(outputs(from).includes(output))
+          check(outputs(from).includes(output), `Unknown output: ${input.source}.${output}`, op)
           check(
             upstream(edges, from.id, node.id) ||
               (!!node.parentId && upstream(edges, from.id, node.parentId)) ||
               (from.data.type === BlockEnum.Loop && node.parentId === from.id),
+            `Missing upstream path from ${input.source} to ${op.id}`,
+            op,
           )
         }
         value = `{{#${from.id}.${output}#}}`
@@ -854,12 +973,12 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       Object.assign(node.data, toolData(op, context.tools, values, response.plan.dependencies))
     else if (op.kind === 'llm') Object.assign(node.data, llmData(op, response, values))
     else {
-      check(variables.length === values.size)
+      check(variables.length === values.size, 'Use variable bindings instead of literals', op)
       for (const variable of variables) fieldName(variable.variable)
       if (op.kind === 'code')
         Object.assign(node.data, { code: op.code, code_language: 'python3', variables })
       else {
-        check(variables.length)
+        check(variables.length, 'Output needs at least one bound variable', op)
         if (op.kind === 'end') Object.assign(node.data, { outputs: variables })
         else Object.assign(node.data, { answer: Array.from(values.values()).join('\n') })
       }
@@ -895,7 +1014,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     if (source && field && source.data.type === BlockEnum.Code) {
       const inputType = (source.data as CodeNodeType).outputs?.[field]?.type
       if (inputType) {
-        check(inputType.startsWith('array'))
+        check(inputType.startsWith('array'), 'Iteration input must be an array')
         data.iterator_input_type = inputType
       }
     }
@@ -905,6 +1024,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
           child.parentId === container.id &&
           output &&
           upstream(edges, data.start_node_id, child.id),
+        'Iteration output must reference a reachable child',
       )
       const type =
         child.data.type === BlockEnum.Code
@@ -923,29 +1043,51 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     for (const node of nodes) {
       if (node.type !== CUSTOM_NODE) continue
       for (const selector of getNodeUsedVars(node) ?? []) {
-        if (selector?.[0]) check(!removed.has(selector[0]))
+        if (selector?.[0])
+          check(
+            !removed.has(selector[0]),
+            `Node ${node.id} still references deleted node ${selector[0]}`,
+          )
       }
       if (node.data.type === BlockEnum.Iteration) {
         const output = (node.data as IterationNodeType).output_selector?.[0]
-        if (output) check(!removed.has(output))
+        if (output)
+          check(
+            !removed.has(output),
+            `Iteration ${node.id} still references deleted output ${output}`,
+          )
       }
     }
   }
   for (const op of creates.filter((op) => op.kind === 'fail')) {
     const stop = resolve(op.id)
     const incoming = edges.filter((e) => e.target === stop.id)
-    check(incoming.length && !edges.some((e) => e.source === stop.id))
+    check(
+      incoming.length && !edges.some((e) => e.source === stop.id),
+      'Failure node must be connected and terminal',
+      op,
+    )
     for (const edge of incoming) {
       const decision = nodes.find((n) => n.id === edge.source)
       if (!decision || !branches(decision).length) continue
       const routes = edges.filter((e) => e.source === decision.id)
-      check(routes.some((e) => e.sourceHandle !== edge.sourceHandle && e.target !== stop.id))
-      check(!routes.some((e) => e.sourceHandle === edge.sourceHandle && e.target !== stop.id))
+      check(
+        routes.some((e) => e.sourceHandle !== edge.sourceHandle && e.target !== stop.id),
+        'Decision requires a separate success branch',
+        op,
+      )
+      check(
+        !routes.some((e) => e.sourceHandle === edge.sourceHandle && e.target !== stop.id),
+        'Failure branch cannot also route to success',
+        op,
+      )
       for (const input of edges.filter((e) => e.target === decision.id))
         check(
           !routes.some((route) =>
             edges.some((e) => e.source === input.source && e.target === route.target),
           ),
+          'Connection bypasses the decision node',
+          op,
         )
     }
   }
