@@ -1989,3 +1989,62 @@ def test_async_home_snapshot_client_parses_null_snapshot_ref() -> None:
         await http_client.aclose()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
+def test_stream_events_read_timeout_is_capped_by_the_deadline(sync: bool) -> None:
+    captured: dict[str, float] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/runs/run-1/events/sse"
+        captured.update(cast(dict[str, float], request.extensions["timeout"]))
+        return httpx.Response(200, text="")
+
+    if sync:
+        http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        client = Client(base_url="http://testserver", sync_http_client=http_client)
+        list(client.stream_events_sync("run-1", timeout_seconds=1.0, reconnect=False))
+    else:
+
+        async def scenario() -> None:
+            async_http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            client = Client(base_url="http://testserver", async_http_client=async_http_client)
+            async for _event in client.stream_events("run-1", timeout_seconds=1.0, reconnect=False):
+                pass
+            await async_http_client.aclose()
+
+        asyncio.run(scenario())
+
+    # The read must not outlast the caller's deadline, or an idle stream would end at
+    # the next heartbeat instead of at the timeout the caller asked for.
+    assert captured["connect"] == 30.0
+    assert captured["write"] == 30.0
+    assert captured["pool"] == 30.0
+    assert 0.0 < captured["read"] <= 1.0
+
+
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
+def test_stream_events_keeps_the_configured_timeout_without_a_deadline(sync: bool) -> None:
+    captured: dict[str, float] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/runs/run-1/events/sse"
+        captured.update(cast(dict[str, float], request.extensions["timeout"]))
+        return httpx.Response(200, text="")
+
+    if sync:
+        http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        client = Client(base_url="http://testserver", sync_http_client=http_client)
+        list(client.stream_events_sync("run-1", reconnect=False))
+    else:
+
+        async def scenario() -> None:
+            async_http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            client = Client(base_url="http://testserver", async_http_client=async_http_client)
+            async for _event in client.stream_events("run-1", reconnect=False):
+                pass
+            await async_http_client.aclose()
+
+        asyncio.run(scenario())
+
+    assert captured == {"connect": 30.0, "read": 30.0, "write": 30.0, "pool": 30.0}
