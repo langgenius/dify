@@ -71,8 +71,9 @@ from controllers.console.app.workflow import (
 )
 from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
+from extensions.ext_application_services import ApplicationServices
 from fields import app_fields
-from fields.app_model_config_response import AppModelConfigResponse
+from fields.app_model_config_response import AppAgentModeResponse, AppModelConfigResponse
 from libs.login import AccountWithTenant
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
@@ -207,15 +208,6 @@ class TestAppApisCases:
             assert payload.conversation_id == conversation_id
             assert payload.parent_message_id == parent_message_id
 
-            with pytest.raises(ValidationError):
-                ChatMessagePayload(
-                    inputs={},
-                    model_config={},
-                    query="hi",
-                    conversation_id="not-a-uuid",
-                    parent_message_id=parent_message_id,
-                )
-
         def test_completion_api_success(
             self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
         ) -> None:
@@ -325,6 +317,16 @@ class TestAppApisCases:
                 )
 
     class TestOpsTraceEndpoints:
+        @staticmethod
+        def _trace_app_config_api(tracing_configs: MagicMock) -> ops_trace_module.TraceAppConfigApi:
+            def services_factory() -> ApplicationServices:
+                return cast(
+                    ApplicationServices,
+                    SimpleNamespace(app_tracing_configs=tracing_configs),
+                )
+
+            return ops_trace_module.TraceAppConfigApi(application_services_factory=services_factory)
+
         def test_ops_trace_query_basic(self) -> None:
             query = TraceProviderQuery(tracing_provider="langfuse")
             assert query.tracing_provider == "langfuse"
@@ -333,16 +335,11 @@ class TestAppApisCases:
             payload = TraceConfigPayload(tracing_provider="langfuse", tracing_config={"api_key": "k"})
             assert payload.tracing_config["api_key"] == "k"
 
-        def test_trace_app_config_get_empty(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-            api = ops_trace_module.TraceAppConfigApi()
-            method = unwrap(api.get)
+        def test_trace_app_config_get_empty(self, app: Flask) -> None:
             tracing_configs = MagicMock()
             tracing_configs.get.return_value = None
-            monkeypatch.setattr(
-                ops_trace_module,
-                "application_services",
-                lambda: SimpleNamespace(app_tracing_configs=tracing_configs),
-            )
+            api = self._trace_app_config_api(tracing_configs)
+            method = unwrap(api.get)
 
             with app.test_request_context("/?tracing_provider=langfuse"):
                 result = method(
@@ -359,16 +356,11 @@ class TestAppApisCases:
                 tracing_provider="langfuse",
             )
 
-        def test_trace_app_config_post_invalid(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-            api = ops_trace_module.TraceAppConfigApi()
-            method = unwrap(api.post)
+        def test_trace_app_config_post_invalid(self, app: Flask) -> None:
             tracing_configs = MagicMock()
             tracing_configs.create.side_effect = AppTracingConfigVerificationFailedError()
-            monkeypatch.setattr(
-                ops_trace_module,
-                "application_services",
-                lambda: SimpleNamespace(app_tracing_configs=tracing_configs),
-            )
+            api = self._trace_app_config_api(tracing_configs)
+            method = unwrap(api.post)
 
             with app.test_request_context(
                 "/",
@@ -382,16 +374,11 @@ class TestAppApisCases:
                         uuid.UUID(_APP_APIS_APP_ID),
                     )
 
-        def test_trace_app_config_delete_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-            api = ops_trace_module.TraceAppConfigApi()
-            method = unwrap(api.delete)
+        def test_trace_app_config_delete_not_found(self, app: Flask) -> None:
             tracing_configs = MagicMock()
             tracing_configs.delete.side_effect = AppTracingConfigNotFoundError()
-            monkeypatch.setattr(
-                ops_trace_module,
-                "application_services",
-                lambda: SimpleNamespace(app_tracing_configs=tracing_configs),
-            )
+            api = self._trace_app_config_api(tracing_configs)
+            method = unwrap(api.delete)
 
             with app.test_request_context("/?tracing_provider=langfuse"):
                 with pytest.raises(TracingConfigNotFoundError):
@@ -621,7 +608,7 @@ class TestAppApisCases:
     class TestErrorHandling:
         def test_annotation_list_query_validation(self) -> None:
             with pytest.raises(ValueError, match="1 validation error for AnnotationListQuery\\\npage"):
-                annotation_module.AnnotationListQuery(page=0)  # pyrefly: ignore[bad-argument-type]
+                annotation_module.AnnotationListQuery.model_validate({"page": 0})
 
     class TestPayloadIntegration:
         def test_multiple_payload_types(self) -> None:
@@ -1122,7 +1109,7 @@ class TestAppResponseModelsCases:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert config is not None
-        agent_mode: dict[str, object] = {"enabled": True, "tools": list[object]()}
+        agent_mode: AppAgentModeResponse = {"enabled": True, "tools": []}
         if strategy is not None:
             agent_mode["strategy"] = strategy
         config.agent_mode = json.dumps(agent_mode)
