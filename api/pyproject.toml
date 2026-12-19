@@ -36,14 +36,14 @@ dependencies = [
     "google-cloud-aiplatform>=2.7.0,<3.0.0",
     "httpx[socks]==0.28.1",
     "markdown-it-py>=4.0.0,<5.0.0",
-    "opentelemetry-distro==0.65b0",
-    "opentelemetry-exporter-otlp-proto-grpc>=1.44.0,<2.0.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.44.0,<2.0.0",
-    "opentelemetry-instrumentation-celery==0.65b0",
-    "opentelemetry-instrumentation-flask==0.65b0",
-    "opentelemetry-instrumentation-httpx==0.65b0",
-    "opentelemetry-instrumentation-redis==0.65b0",
-    "opentelemetry-instrumentation-sqlalchemy==0.65b0",
+    "opentelemetry-distro==0.66b2",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<2.0.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2.0.0",
+    "opentelemetry-instrumentation-celery==0.66b2",
+    "opentelemetry-instrumentation-flask==0.66b2",
+    "opentelemetry-instrumentation-httpx==0.66b2",
+    "opentelemetry-instrumentation-redis==0.66b2",
+    "opentelemetry-instrumentation-sqlalchemy==0.66b2",
     "opentelemetry-propagator-b3>=1.45.2,<2.0.0",
     "pydantic-settings>=2.16.3,<3.0.0",
     "readabilipy==0.3.0",
@@ -253,10 +253,10 @@ evaluation = [
     "langchain>=1.3.9,<2.0.0",
     "langchain-community>=0.4.2,<0.5.0",
     "langchain-core>=1.8.4,<2.0.0",
-    "langchain-openai>=1.1.10,<2.0.0",
+    "langchain-openai>=1.1.14,<2.0.0",
     "langchain-text-splitters>=1.1.2,<2.0.0",
-    # Keep the API SDK aligned with the version already locked by the main runtime.
-    "openai==2.24.0",
+    # Use the lowest OpenAI SDK version supported by langchain-openai 1.1.14.
+    "openai==2.26.0",
 ]
 
 ############################################################
