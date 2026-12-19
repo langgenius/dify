@@ -149,6 +149,9 @@ from rich import print
 response = httpx.get("https://example.com", timeout=10)
 print(f"[green]status:[/green] {response.status_code}")
 [end script]"""
+# shell_run gives commands a terminal, where pagers wait for a key and git waits for
+# credentials, with no one there to answer. Agent-configured variables take precedence.
+_NON_INTERACTIVE_ENV = {"PAGER": "cat", "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0"}
 _BUILD_DRAFT_WORKING_LOCATION_PROMPT = """Working location:
 
 - Prefer `$HOME` for work and changes intended for the system space.
@@ -410,7 +413,7 @@ class ShellSession:
             result = await self._require_resource().commands.run(
                 _wrap_user_script(script, self.config),
                 cwd=self._require_workspace_cwd(),
-                env=env,
+                env=_NON_INTERACTIVE_ENV | env,
                 timeout=timeout,
                 tunnel_id=tunnel_id,
             )
