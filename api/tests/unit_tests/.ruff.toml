@@ -214,6 +214,7 @@ extend-select = ["ANN401", "ARG"]
 "repositories/agent/test_agent_observability_repository.py" = ["ARG002", "ARG005"]
 "../helpers/unit/services/controller_api.py" = ["ARG002"]
 "../helpers/unit/services/dataset_service_test_helpers.py" = ["TID251"]
+"services/billing_client/test_transport.py" = ["TID251"] # Tests transport.request directly.
 "services/enterprise/test_account_deletion_sync.py" = ["ARG001"]
 "services/enterprise/test_base.py" = ["ARG002"]
 "../helpers/unit/services/hit_service.py" = ["TID251"]
@@ -263,11 +264,5 @@ extend-select = ["ANN401", "ARG"]
 "tasks/app_generate/test_workflow_execute_task.py" = ["ARG005"]
 "../e2e_tests/contracts/test_pytest_dify.py" = ["ARG001"]
 
-[lint.flake8-tidy-imports.banned-api."flask_restx.reqparse"]
-msg = "Use Pydantic payload/query models instead of reqparse."
-
-[lint.flake8-tidy-imports.banned-api."flask_restx.reqparse.RequestParser"]
-msg = "Use Pydantic payload/query models instead of reqparse."
-
-[lint.flake8-tidy-imports.banned-api."typing.Any"]
+[lint.flake8-tidy-imports.extend-banned-api."typing.Any"]
 msg = "Use object, Protocol, TypedDict, TypeVar, ParamSpec, or a localized cast instead."

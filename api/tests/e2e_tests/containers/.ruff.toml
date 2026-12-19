@@ -65,11 +65,5 @@ extend-select = ["ANN401", "ARG"]
 "trigger/conftest.py" = ["ANN401", "TID251"]
 "trigger/test_trigger_e2e.py" = ["ANN401", "ARG001", "TID251"]
 
-[lint.flake8-tidy-imports.banned-api."flask_restx.reqparse"]
-msg = "Use Pydantic payload/query models instead of reqparse."
-
-[lint.flake8-tidy-imports.banned-api."flask_restx.reqparse.RequestParser"]
-msg = "Use Pydantic payload/query models instead of reqparse."
-
-[lint.flake8-tidy-imports.banned-api."typing.Any"]
+[lint.flake8-tidy-imports.extend-banned-api."typing.Any"]
 msg = "Use object, Protocol, TypedDict, TypeVar, ParamSpec, or a localized cast instead."
