@@ -1,6 +1,6 @@
 # Dify through MCP tools
 
-Read this when the tools `dify_find`, `dify_read`, `dify_write` and `dify_destructive` are available.
+Read this when "Pick one way in" in [`SKILL.md`](../SKILL.md) sends you here: difyctl is not available and the MCP tools are.
 
 The server sent its usage rules when the tools connected, in its instructions and in each tool's description. Follow them. They match the server's version, so this page does not repeat them.
 
