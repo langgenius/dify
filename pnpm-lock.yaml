@@ -196,8 +196,8 @@ catalogs:
       specifier: 4.14.1
       version: 4.14.1
     '@base-ui/react':
-      specifier: 1.9.0
-      version: 1.9.0
+      specifier: 1.10.0
+      version: 1.10.0
     '@cloudflare/vite-plugin':
       specifier: 2.0.0-rc.9
       version: 2.0.0-rc.9
@@ -818,8 +818,8 @@ catalogs:
       version: 5.1.0
   public-dify-ui:
     '@base-ui/utils':
-      specifier: ^0.5.0
-      version: 0.5.0
+      specifier: ^0.6.0
+      version: 0.6.0
     '@date-fns/tz':
       specifier: ^1.5.0
       version: 1.5.0
@@ -1091,7 +1091,7 @@ importers:
     dependencies:
       '@base-ui/utils':
         specifier: catalog:public-dify-ui
-        version: 0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.6.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@date-fns/tz':
         specifier: catalog:public-dify-ui
         version: 1.5.0
@@ -1113,7 +1113,7 @@ importers:
         version: 0.18.5
       '@base-ui/react':
         specifier: 'catalog:'
-        version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@dify/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
@@ -1188,7 +1188,7 @@ importers:
     dependencies:
       '@base-ui/react':
         specifier: 'catalog:'
-        version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@langgenius/dify-ui':
         specifier: workspace:*
         version: link:../dify-ui
@@ -1609,7 +1609,7 @@ importers:
         version: 1.39.2(@amplitude/rrweb@2.1.8)
       '@base-ui/react':
         specifier: 'catalog:'
-        version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@daypicker/react':
         specifier: 'catalog:'
         version: 10.0.2(@types/react@19.3.3)(react@19.3.1)
@@ -2226,9 +2226,8 @@ packages:
     resolution: {integrity: sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q==}
     engines: {node: '>=6.9.0'}
 
-  '@base-ui/react@1.9.0':
-    resolution: {integrity: sha512-S8CSYosASBKtpL8SWUfS78rFElfLijiCgA7oHOK22jCJ95FULsYyKwBNFOgudt0RA+/7yNc7F81bOvQnRgbBiQ==}
-    engines: {node: '>=14.0.0'}
+  '@base-ui/react@1.10.0':
+    resolution: {integrity: sha512-2Q9d8oJc8kLosXENpQrEknEKWq21CRn/Ow9IPR1JeCWryZAse3mnfzLnKIhH4qbePSenfFP8rUuSG8lhCknBBg==}
     peerDependencies:
       '@date-fns/tz': ^1.2.0
       '@types/react': ^17 || ^18 || ^19
@@ -2243,8 +2242,8 @@ packages:
       date-fns:
         optional: true
 
-  '@base-ui/utils@0.5.0':
-    resolution: {integrity: sha512-dYGGcEttjkYiMoa5nHm8vLaJ2UcuTWxo3BFAwOYXeRg/q7UVVvA6cacEIXEs3FgBfK1CGtW1ptElqs7wsx+t9A==}
+  '@base-ui/utils@0.6.0':
+    resolution: {integrity: sha512-zLmpsv3so/UFg9AwCFWKUHKQFwltkotaozIlfOYgSqlyIwTyaMwHijpcLZicXcuxiz5hxeeIVBA4IGjoRQ/vhQ==}
     peerDependencies:
       '@types/react': ^17 || ^18 || ^19
       react: ^17 || ^18 || ^19
@@ -9766,10 +9765,10 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
-  '@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@base-ui/react@1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 7.29.7
-      '@base-ui/utils': 0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@base-ui/utils': 0.6.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/react-dom': 2.1.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/utils': 0.2.12
       react: 19.3.1
@@ -9780,7 +9779,7 @@ snapshots:
       '@types/react': 19.3.3
       date-fns: 4.4.0
 
-  '@base-ui/utils@0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@base-ui/utils@0.6.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 7.29.7
       '@floating-ui/utils': 0.2.12
@@ -17666,8 +17665,8 @@ time:
   '@amplitude/plugin-session-replay-browser@1.39.2': '2026-12-04T21:38:30.097Z'
   '@arethetypeswrong/core@0.18.5': '2026-07-09T22:24:26.774Z'
   '@axe-core/playwright@4.14.1': '2026-11-24T15:59:38.852Z'
-  '@base-ui/react@1.9.0': '2026-10-09T08:52:43.788Z'
-  '@base-ui/utils@0.5.0': '2026-10-09T08:50:42.770Z'
+  '@base-ui/react@1.10.0': '2026-12-18T12:50:31.446Z'
+  '@base-ui/utils@0.6.0': '2026-12-18T12:50:25.245Z'
   '@cloudflare/vite-plugin@2.0.0-rc.9': '2026-12-03T20:03:20.763Z'
   '@copilotkit/aimock@1.49.3': '2026-12-06T20:52:07.727Z'
   '@cucumber/cucumber@13.3.0': '2026-10-05T08:15:24.936Z'

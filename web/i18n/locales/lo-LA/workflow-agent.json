@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "ການຕັ້ງຄ່າພາຍໃນ (Inline)",
   "nodes.agent.roster.inlineSetup.type": "ສະເພາະໃນໂນດນີ້ເທົ່ານັ້ນ",
   "nodes.agent.roster.makeCopy": "ສ້າງສຳເນົາ",
-  "nodes.agent.roster.more": "ການດຳເນີນການ Agent ເພີ່ມເຕີມ",
   "nodes.agent.roster.openPanel": "ເປີດລາຍລະອຽດ {{name}}",
   "nodes.agent.roster.panelLabel": "ລາຍລະອຽດ {{name}}",
   "nodes.agent.sessionContinuity.description": "ເມື່ອເປີດ, Agent ຈະເກັບປະຫວັດໄວ້ພາຍໃນແຊັດນີ້. ເມື່ອປິດ, ຈະເລີ່ມເຊດຊັນໃໝ່ສຳລັບແຕ່ລະຂໍ້ຄວາມຂອງຜູ້ໃຊ້.",

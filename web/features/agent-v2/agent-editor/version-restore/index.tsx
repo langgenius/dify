@@ -11,6 +11,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -52,8 +53,10 @@ export function AgentVersionRestore({
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const [stage, setStage] = useState<'closed' | 'upgrade' | 'confirm'>('closed')
-  const [version, setVersion] = useState<AgentConfigSnapshotSummaryResponse | null>(null)
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
+  const [confirmDialog] = useState(() =>
+    createAlertDialogHandle<AgentConfigSnapshotSummaryResponse>(),
+  )
   const showUpgrade = deploymentEdition === 'CLOUD' && plan === 'sandbox'
   const disabled =
     externallyDisabled || !canRestore || (deploymentEdition === 'CLOUD' && plan === undefined)
@@ -72,37 +75,32 @@ export function AgentVersionRestore({
   const requestRestore = (selectedVersion: AgentConfigSnapshotSummaryResponse) => {
     if (disabled || mutation.isPending) return
     if (showUpgrade) {
-      setStage('upgrade')
+      setShowUpgradeModal(true)
       return
     }
-    setVersion(selectedVersion)
-    setStage('confirm')
+    confirmDialog.openWithPayload(selectedVersion)
   }
 
-  const confirmRestore = () => {
-    if (!version || disabled || mutation.isPending) return
+  const confirmRestore = (targetVersion: AgentConfigSnapshotSummaryResponse) => {
+    if (disabled || mutation.isPending) return
     if (showUpgrade) {
-      setStage('upgrade')
+      confirmDialog.close()
+      setShowUpgradeModal(true)
       return
     }
     // Per-call callbacks run after the restore policy has reloaded the agent and its
     // composer, so the editor rebases onto the restored config, not the old draft.
     mutation.mutate(
-      { params: { agent_id: agentId, version_id: version.id } },
+      { params: { agent_id: agentId, version_id: targetVersion.id } },
       {
         onSuccess: async () => {
           await onRestored?.()
-          setStage('closed')
+          confirmDialog.close()
           toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
         },
       },
     )
   }
-
-  const versionLabel = version
-    ? version.version_note ||
-      t(($) => $['agentDetail.versionHistory.versionName'], { version: version.version })
-    : ''
 
   return (
     <>
@@ -113,40 +111,54 @@ export function AgentVersionRestore({
         canRestore,
       })}
       <PlanUpgradeModal
-        show={stage === 'upgrade'}
-        onClose={() => setStage('closed')}
+        show={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
         title={t(($) => $['upgrade.agentRestore.title'], { ns: 'billing' })}
         description={t(($) => $['upgrade.agentRestore.description'], { ns: 'billing' })}
       />
       <AlertDialog
-        open={stage === 'confirm'}
-        onOpenChange={(open) => {
-          if (!mutation.isPending) setStage(open ? 'confirm' : 'closed')
+        handle={confirmDialog}
+        onOpenChange={(open, details) => {
+          if (!open && mutation.isPending && details.reason !== 'imperative-action')
+            details.cancel()
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {`${t(($) => $['agentDetail.versionHistory.restore'])} ${versionLabel}`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['versionHistory.restorationTip'], { ns: 'workflowHistory' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={mutation.isPending}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              tone="default"
-              disabled={disabled || mutation.isPending}
-              loading={mutation.isPending}
-              onClick={confirmRestore}
-            >
-              {t(($) => $['agentDetail.versionHistory.restore'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload }) => {
+          const versionLabel = payload
+            ? payload.version_note ||
+              t(($) => $['agentDetail.versionHistory.versionName'], { version: payload.version })
+            : ''
+
+          return (
+            <AlertDialogContent>
+              {payload && (
+                <>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      {`${t(($) => $['agentDetail.versionHistory.restore'])} ${versionLabel}`}
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {t(($) => $['versionHistory.restorationTip'], { ns: 'workflowHistory' })}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancelButton disabled={mutation.isPending}>
+                      {t(($) => $['operation.cancel'], { ns: 'common' })}
+                    </AlertDialogCancelButton>
+                    <AlertDialogConfirmButton
+                      tone="default"
+                      disabled={disabled || mutation.isPending}
+                      loading={mutation.isPending}
+                      onClick={() => confirmRestore(payload)}
+                    >
+                      {t(($) => $['agentDetail.versionHistory.restore'])}
+                    </AlertDialogConfirmButton>
+                  </AlertDialogFooter>
+                </>
+              )}
+            </AlertDialogContent>
+          )
+        }}
       </AlertDialog>
     </>
   )

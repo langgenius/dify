@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "インラインセットアップ",
   "nodes.agent.roster.inlineSetup.type": "このノード内のみ",
   "nodes.agent.roster.makeCopy": "コピーを作成",
-  "nodes.agent.roster.more": "Agent のその他の操作",
   "nodes.agent.roster.openPanel": "{{name}} の詳細を開く",
   "nodes.agent.roster.panelLabel": "{{name}} の詳細",
   "nodes.agent.sessionContinuity.description": "オンの場合、Agent はこのチャット内の履歴を保持します。オフの場合、ユーザーのメッセージごとに新しいセッションを開始します。",
