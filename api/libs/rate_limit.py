@@ -28,9 +28,20 @@ class RateLimitScope(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class RateLimit:
+    """One sliding-window limit.
+
+    ``bucket`` names the independent Redis budget the limit guards. Limits that
+    read the same scope keys can be independent (for example a public lookup and
+    a login-start endpoint both keyed by client IP), so each decorated limit
+    names its bucket; limits that intentionally count toward one budget share a
+    bucket name. Without a bucket, the scopes alone form the prefix, which keeps
+    imperative ``enforce`` callers compatible.
+    """
+
     limit: int
     window: timedelta
     scopes: tuple[RateLimitScope, ...]
+    bucket: str | None = None
 
 
 def _one_key(scope: RateLimitScope) -> str:
@@ -47,13 +58,14 @@ def _composite_key(scopes: tuple[RateLimitScope, ...]) -> str:
     return "|".join(_one_key(s) for s in scopes)
 
 
-def _limiter_prefix(scopes: tuple[RateLimitScope, ...]) -> str:
-    return "rl:" + "+".join(s.value for s in scopes)
+def _limiter_prefix(spec: RateLimit) -> str:
+    prefix = "rl:" + "+".join(s.value for s in spec.scopes)
+    return f"{prefix}:{spec.bucket}" if spec.bucket else prefix
 
 
 def build_limiter(spec: RateLimit) -> RateLimiter:
     return RateLimiter(
-        prefix=_limiter_prefix(spec.scopes),
+        prefix=_limiter_prefix(spec),
         max_attempts=spec.limit,
         time_window=int(spec.window.total_seconds()),
     )

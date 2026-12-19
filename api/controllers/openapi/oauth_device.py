@@ -53,12 +53,19 @@ LIMIT_DEVICE_CODE_PER_IP = RateLimit(
     limit=dify_config.DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR,
     window=timedelta(hours=1),
     scopes=(RateLimitScope.IP,),
+    bucket="device_flow_start",
 )
-LIMIT_LOOKUP_PUBLIC = RateLimit(60, timedelta(minutes=5), (RateLimitScope.IP,))
+LIMIT_LOOKUP_PUBLIC = RateLimit(
+    60,
+    timedelta(minutes=5),
+    (RateLimitScope.IP,),
+    bucket="device_lookup",
+)
 LIMIT_DEVICE_FLOW_APPROVE = RateLimit(
     limit=dify_config.DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR,
     window=timedelta(hours=1),
     scopes=(RateLimitScope.SESSION,),
+    bucket="device_flow_approve",
 )
 
 
