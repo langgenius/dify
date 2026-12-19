@@ -9,6 +9,7 @@ export const allowedInlineDisableRules = [
   'dify/no-focus-ring',
   // Multi-step orchestrations (several writes behind one mutation) have no single generated procedure.
   'dify/no-mutation-policy-bypass',
+  'dify/no-overlay-delay-override',
   'dify/no-query-data-type-parameters',
   'dify/no-raw-reactflow-graph-write',
   'dify/require-i18n-namespace',
@@ -74,6 +75,8 @@ export const restrictedDisableHints: Record<string, string> = {
     'Call React hooks unconditionally at the top level of components or custom hooks.',
   'dify/no-cross-domain-parent-imports':
     'Import modules outside the current feature, service, or component domain through the `@/` alias; run `vp lint --fix` to rewrite them.',
+  'dify/no-focus-outline-transition':
+    'Set the focus outline color at rest (for example `outline-state-accent-solid`) so `transition-colors`/`transition` does not animate `outline-color` from `currentColor`, or narrow the transition properties.',
   'dify/feature-boundary':
     'Import another feature only through a root-level `@/features/<name>/<file>` entrypoint, keep shared platform features and `app/components/base` free of product features, and inject product behavior from the caller.',
   'dify/no-test-imports-in-prod':

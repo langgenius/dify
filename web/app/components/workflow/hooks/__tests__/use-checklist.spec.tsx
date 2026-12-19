@@ -1366,10 +1366,20 @@ describe('useChecklistBeforePublish', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('does not reject valid saved App user authorization as missing Workspace authorization', async () => {
+  // spec: credential-management/workflow-checklist-identifies-missing-test-run-connections
+  it('allows publishing valid App user authorization without a test connection', async () => {
     const { nodes, edges, options } = buildUnauthorizedToolGraph()
     const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
-    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+    const { result } = renderHook(
+      () => {
+        const { needWarningNodes } = useChecklist(
+          useNodes<CommonNodeType>(),
+          useWorkflowConnections(),
+        )
+        return useChecklistBeforePublish({ hasUnresolvedItems: needWarningNodes.length > 0 })
+      },
+      { wrapper },
+    )
     act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
     await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
   })
@@ -1443,6 +1453,34 @@ describe('useChecklistBeforePublish', () => {
     await act(async () => {
       expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
     })
+  })
+
+  // spec: agent-v2-workflow-execution/correct-an-unsupported-task-reference
+  it('blocks preview and publication of unsupported built-in Agent task variables', async () => {
+    const data = {
+      type: BlockEnum.Agent,
+      agent_node_kind: 'dify_agent',
+      version: '2',
+      agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
+      agent_task: 'Review {{#sys.user_id#}}',
+    }
+    const { wrapper } = createChecklistWrapper({
+      nodes: [createInputNode(), createNode({ id: 'agent', data })],
+      edges: [createEdge({ source: 'start', target: 'agent' })],
+    })
+    const { result } = renderHook(
+      () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+      { wrapper },
+    )
+    const error = 'workflow.nodes.agent.task.unsupportedVariables:{"variables":"sys.user_id"}'
+    expect(
+      result.current.run.warningNodes.find((item) => item.id === 'agent')?.errorMessages,
+    ).toEqual([error])
+    await act(async () => {
+      expect(result.current.run.validateBeforeRun()).toBe(false)
+      expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+    })
+    expect(await screen.findByText(`[Node agent] ${error}`)).toBeVisible()
   })
 
   it('rejects an invalid legacy Agent using the real catalog and graph', async () => {

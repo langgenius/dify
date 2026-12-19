@@ -42,7 +42,7 @@ export function ExternalAgentWaitLimit({
   onChange: (changes: Partial<ExternalAgentWorkflowWaitLimit>) => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const titleId = useId()
   const helpId = useId()
   const isRetry = value.on_timeout === 'cancel_and_retry'

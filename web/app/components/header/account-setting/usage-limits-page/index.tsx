@@ -84,7 +84,7 @@ export default function UsageLimitsPage() {
 
       <div className="mt-6 flex justify-end">
         <Button
-          size="large"
+          size="lg"
           variant="primary"
           disabled={!canSave}
           loading={updateSettings.isPending}

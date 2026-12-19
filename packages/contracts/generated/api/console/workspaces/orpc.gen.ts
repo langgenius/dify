@@ -3094,7 +3094,10 @@ export const get47 = oc
     tags: ['console'],
   })
   .output(zGetWorkspacesCurrentPluginDebuggingKeyResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const debuggingKey = {
   get: get47,
@@ -3142,7 +3145,10 @@ export const post43 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginInstallGithubBody }))
   .output(zPostWorkspacesCurrentPluginInstallGithubResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const github = {
   post: post43,
@@ -3174,7 +3180,10 @@ export const post45 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginInstallPkgBody }))
   .output(zPostWorkspacesCurrentPluginInstallPkgResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const pkg = {
   post: post45,
@@ -3477,7 +3486,10 @@ export const post54 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUpgradeGithubBody }))
   .output(zPostWorkspacesCurrentPluginUpgradeGithubResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const github2 = {
   post: post54,
@@ -3514,6 +3526,7 @@ export const post56 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUploadBundleBody }))
   .output(zPostWorkspacesCurrentPluginUploadBundleResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bundle = {
   post: post56,
@@ -3529,7 +3542,10 @@ export const post57 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUploadGithubBody }))
   .output(zPostWorkspacesCurrentPluginUploadGithubResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const github3 = {
   post: post57,
@@ -3545,7 +3561,10 @@ export const post58 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentPluginUploadPkgBody }))
   .output(zPostWorkspacesCurrentPluginUploadPkgResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const pkg3 = {
   post: post58,

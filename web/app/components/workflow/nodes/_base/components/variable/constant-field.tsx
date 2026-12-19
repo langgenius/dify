@@ -1,4 +1,5 @@
 'use client'
+import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { ChangeEvent } from 'react'
 import type {
   CredentialFormSchema,
@@ -21,12 +22,11 @@ import { FormTypeEnum } from '@/app/components/header/account-setting/model-prov
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = {
+type Props = Pick<SelectProps<string>, 'onOpenChange'> & {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
   value: string
   onChange: (value: string | number, varKindType: VarKindType, varInfo?: Var) => void
-  onOpenChange?: (open: boolean) => void
   isLoading?: boolean
 }
 

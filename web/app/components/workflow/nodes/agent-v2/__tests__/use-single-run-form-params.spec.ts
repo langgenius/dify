@@ -3,6 +3,7 @@ import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import getAgentV2SingleRunFormParams from '../use-single-run-form-params'
 
 describe('Agent V2 single-run form dependencies', () => {
+  // spec: agent-v2-workflow-execution/reference-system-variables-in-routes-only
   it.each([true, false])('reads task markers and enabled route conditions (%s)', (enabled) => {
     const payload: AgentV2NodeType = {
       type: BlockEnum.Agent,
@@ -13,7 +14,7 @@ describe('Agent V2 single-run form dependencies', () => {
       agent_task: [
         '{{# producer . report . summary #}}',
         '{{#1794973025371.sys.files#}}',
-        '{{#sys.query#}} {{#env.secret#}} {{#conversation.state#}} {{#rag.result#}}',
+        '{{#sys.user_id#}} {{#sys.query#}} {{#sys.files#}} {{#env.secret#}} {{#conversation.state#}} {{#rag.result#}}',
         '{{#current.value#}} {{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}}',
         '{{#single#}} [§node_output:old.output:LEGACY§]',
       ].join(' '),

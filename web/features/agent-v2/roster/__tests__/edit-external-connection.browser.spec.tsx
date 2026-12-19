@@ -266,7 +266,9 @@ it('shows the referenced apps in the verified connection review before saving', 
   await verify().click()
   await expect.element(dialog().getByText('3 apps use this agent', { exact: true })).toBeVisible()
   await expect.element(dialog().getByText('Contract approval', { exact: true })).toBeVisible()
-  await expect.element(dialog().getByText('Legal assistant', { exact: true })).toBeVisible()
+  await expect
+    .element(dialog().getByRole('link', { name: 'Legal assistant', exact: true }))
+    .toHaveAttribute('href', '/app/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/workflow')
   await expect.element(dialog().getByText('Procurement review', { exact: true })).toBeVisible()
   expect(requests().references).toHaveBeenCalledWith({
     params: { agent_id: server.detail.asset.id },

@@ -6,6 +6,7 @@ import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+// oxlint-disable-next-line no-restricted-imports -- Mobile integrations navigation uses a swipe-left gesture drawer.
 import {
   Drawer,
   DrawerBackdrop,
@@ -383,7 +384,7 @@ export default function IntegrationsPage({
             </span>
           </DrawerTrigger>
           <DrawerPortal>
-            <DrawerBackdrop className="fixed" />
+            <DrawerBackdrop />
             <DrawerViewport>
               <DrawerPopup className="data-[swipe-direction=left]:w-80 data-[swipe-direction=left]:max-w-full">
                 <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">

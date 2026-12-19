@@ -1,6 +1,8 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +24,21 @@ type IChildSegmentDetailProps = {
   docForm: ChunkingMode
 }
 
+function ChildSegmentLoadingUpdates({
+  eventEmitter,
+  onLoadingChange,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onLoadingChange: (loading: boolean) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (event === 'update-child-segment') onLoadingChange(true)
+    if (event === 'update-child-segment-done') onLoadingChange(false)
+  })
+
+  return null
+}
+
 /**
  * Show all the contents of the segment
  */
@@ -40,11 +57,6 @@ const ChildSegmentDetail = ({
   const [loading, setLoading] = useState(false)
   const fullScreen = useSegmentListContext((s) => s.fullScreen)
   const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
-
-  eventEmitter?.useSubscription((v) => {
-    if (v === 'update-child-segment') setLoading(true)
-    if (v === 'update-child-segment-done') setLoading(false)
-  })
 
   const handleCancel = () => {
     onCancel()
@@ -69,6 +81,9 @@ const ChildSegmentDetail = ({
 
   return (
     <div ref={editorRef} className="flex h-full flex-col">
+      {eventEmitter && (
+        <ChildSegmentLoadingUpdates eventEmitter={eventEmitter} onLoadingChange={setLoading} />
+      )}
       <div
         className={cn(
           'flex items-center justify-between',
@@ -76,11 +91,11 @@ const ChildSegmentDetail = ({
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">
+          <DrawerTitle className="system-xl-semibold text-text-primary">
             {t(($) => $[canEdit ? 'segment.editChildChunk' : 'segment.chunkDetail'], {
               ns: 'datasetDocuments',
             })}
-          </div>
+          </DrawerTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={childChunkInfo?.position || ''}

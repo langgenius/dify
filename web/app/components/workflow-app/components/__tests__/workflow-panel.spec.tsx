@@ -114,10 +114,17 @@ function OpenPanels() {
 function setup(
   initialStoreState: Partial<Shape> = {},
   mode: 'workflow' | 'advanced-chat' = 'workflow',
+  {
+    appDetail,
+    features = {},
+  }: {
+    appDetail?: Parameters<typeof createAppDetailFixture>[0]
+    features?: NonNullable<Parameters<typeof createConsoleQueryWrapper>[0]>['features']
+  } = {},
 ) {
   const { queryClient } = createConsoleQueryWrapper({
     appDslVersion: '0.6.0',
-    features: {},
+    features,
     systemFeatures: { deployment_edition: 'COMMUNITY' },
   })
   seedModelProviderQueries(queryClient)
@@ -133,6 +140,7 @@ function setup(
       id: 'app-123',
       mode,
       workflow: { id: 'release-1', type: 'workflow' },
+      ...appDetail,
     }),
   )
   const rendered = renderWorkflowEditor(
@@ -365,4 +373,65 @@ it('exposes the system variables belonging to advanced-chat mode', async () => {
   expect(
     screen.queryByText('workflow.globalVar.fieldsDescription.triggerTimestamp'),
   ).not.toBeInTheDocument()
+})
+
+describe('Evaluation guidance after a succeeded test run', () => {
+  const openSucceededRun = async (options: Parameters<typeof setup>[2]) => {
+    setup(
+      {
+        showDebugAndPreviewPanel: true,
+        workflowRunningData: {
+          task_id: 'task-1',
+          tracing: [],
+          result: {
+            status: 'succeeded',
+            inputs_truncated: false,
+            process_data_truncated: false,
+            outputs_truncated: false,
+          },
+        },
+      },
+      'workflow',
+      options,
+    )
+    expect(await screen.findByRole('button', { name: 'runLog.detail' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  }
+  const viewer = { permission_keys: ['app.acl.view_layout', 'app.acl.test_and_run'] }
+
+  it.each([
+    ['is enabled', { evaluation_enabled: true }],
+    ['can be unlocked by upgrading', { evaluation_upgrade_available: true }],
+  ])('links to this app’s Evaluation when it %s', async (_, features) => {
+    await openSucceededRun({ appDetail: viewer, features })
+    expect(screen.getByRole('link', { name: 'evaluation.testRunGuidance.action' })).toHaveAttribute(
+      'href',
+      '/app/app-123/evaluation',
+    )
+  })
+
+  it.each([
+    ['Evaluation is unavailable', { appDetail: viewer }],
+    [
+      'the member can test but not view the app layout',
+      {
+        appDetail: { permission_keys: ['app.acl.test_and_run'] },
+        features: { evaluation_enabled: true },
+      },
+    ],
+    [
+      'the workflow is a Custom Evaluator',
+      {
+        appDetail: { ...viewer, workflow_kind: 'evaluation' as const },
+        features: { evaluation_enabled: true },
+      },
+    ],
+  ])('does not link to Evaluation when %s', async (_, options) => {
+    await openSucceededRun(options)
+    expect(
+      screen.queryByRole('link', { name: 'evaluation.testRunGuidance.action' }),
+    ).not.toBeInTheDocument()
+  })
 })

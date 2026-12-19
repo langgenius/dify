@@ -8,8 +8,8 @@ const part: ApiPart = {
   props: [
     {
       name: 'size',
-      type: "'small' | 'medium'",
-      default: "'medium'",
+      type: "'sm' | 'md'",
+      default: "'md'",
       description: [[{ type: 'text', value: 'The control height.' }]],
       required: false,
       deprecated: false,
@@ -52,8 +52,8 @@ describe('apiReferenceToMarkdown', () => {
   it('renders a part as a heading, Markdown tables and the inherited props', () => {
     const markdown = apiReferenceToMarkdown([part])
     expect(markdown).toContain('### SelectTrigger\n\nA button that opens the select popup.')
-    expect(markdown).toContain("`'small' \\| 'medium'`")
-    expect(markdown).toContain("`'medium'`")
+    expect(markdown).toContain("`'sm' \\| 'md'`")
+    expect(markdown).toContain("`'md'`")
     expect(markdown).toContain(
       'Inherits `className`, `render` from [Base UI Select.Trigger](https://base-ui.com/react/components/select#trigger).',
     )

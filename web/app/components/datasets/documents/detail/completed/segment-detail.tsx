@@ -1,6 +1,8 @@
 import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +36,21 @@ type ISegmentDetailProps = {
   onCancel: () => void
   isEditMode?: boolean
   docForm: ChunkingMode
+}
+
+function SegmentLoadingUpdates({
+  eventEmitter,
+  onLoadingChange,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onLoadingChange: (loading: boolean) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (event === 'update-segment') onLoadingChange(true)
+    if (event === 'update-segment-done') onLoadingChange(false)
+  })
+
+  return null
 }
 
 export function SegmentDetail({
@@ -76,11 +93,6 @@ export function SegmentDetail({
     (s) => s.dataset?.indexing_technique,
   )
   const runtimeMode = useDatasetDetailContextWithSelector((s) => s.dataset?.runtime_mode)
-
-  eventEmitter?.useSubscription((v) => {
-    if (v === 'update-segment') setLoading(true)
-    if (v === 'update-segment-done') setLoading(false)
-  })
 
   const handleCancel = useCallback(() => {
     onCancel()
@@ -131,6 +143,9 @@ export function SegmentDetail({
 
   return (
     <div ref={editorRef} className="flex h-full flex-col">
+      {eventEmitter && (
+        <SegmentLoadingUpdates eventEmitter={eventEmitter} onLoadingChange={setLoading} />
+      )}
       <div
         className={cn(
           'flex shrink-0 items-center justify-between',
@@ -138,7 +153,7 @@ export function SegmentDetail({
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">{titleText}</div>
+          <DrawerTitle className="system-xl-semibold text-text-primary">{titleText}</DrawerTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={segInfo?.position || ''}

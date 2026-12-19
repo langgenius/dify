@@ -2573,6 +2573,7 @@ export type LatestPluginCache = {
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
 }
 
@@ -3550,6 +3551,11 @@ export type PluginDeclarationResponse = {
   version: string
 }
 
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
+}
+
 export type PluginBundleDependencyType = 'github' | 'marketplace' | 'package'
 
 export type PluginBundleDependencyGithub = {
@@ -3642,6 +3648,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -3755,6 +3762,7 @@ export type AgentStrategyParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: AgentStrategyParameterType
 }
@@ -7334,6 +7342,7 @@ export type GetWorkspacesCurrentPluginDebuggingKeyData = {
 
 export type GetWorkspacesCurrentPluginDebuggingKeyErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7405,6 +7414,7 @@ export type PostWorkspacesCurrentPluginInstallGithubData = {
 
 export type PostWorkspacesCurrentPluginInstallGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7449,6 +7459,7 @@ export type PostWorkspacesCurrentPluginInstallPkgData = {
 
 export type PostWorkspacesCurrentPluginInstallPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7847,6 +7858,7 @@ export type PostWorkspacesCurrentPluginUpgradeGithubData = {
 
 export type PostWorkspacesCurrentPluginUpgradeGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7892,6 +7904,7 @@ export type PostWorkspacesCurrentPluginUploadBundleData = {
 }
 
 export type PostWorkspacesCurrentPluginUploadBundleErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7914,6 +7927,7 @@ export type PostWorkspacesCurrentPluginUploadGithubData = {
 
 export type PostWorkspacesCurrentPluginUploadGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7938,6 +7952,7 @@ export type PostWorkspacesCurrentPluginUploadPkgData = {
 
 export type PostWorkspacesCurrentPluginUploadPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 

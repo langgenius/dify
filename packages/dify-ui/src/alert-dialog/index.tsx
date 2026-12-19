@@ -14,7 +14,16 @@ import {
   modalSurfaceClassName,
   modalTitleClassName,
 } from '../internal/overlay'
+import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
+
+const createAlertDialogHandle = BaseAlertDialog.createHandle
+
+type AlertDialogActions = BaseAlertDialog.Root.Actions
+type AlertDialogChangeEventReason = BaseAlertDialog.Root.ChangeEventReason
+type AlertDialogChangeEventDetails = BaseAlertDialog.Root.ChangeEventDetails
+
+type AlertDialogProps<Payload = unknown> = BaseAlertDialog.Root.Props<Payload>
 
 /**
  * Groups all parts of a confirmation dialog that requires an explicit user response.
@@ -25,14 +34,13 @@ import { resolveClassName } from '../internal/resolve-class-name'
  *
  * Upstream: [Base UI Alert Dialog](https://base-ui.com/react/components/alert-dialog)
  */
-const AlertDialog = BaseAlertDialog.Root
-const createAlertDialogHandle = BaseAlertDialog.createHandle
-
-type AlertDialogActions = BaseAlertDialog.Root.Actions
-type AlertDialogChangeEventReason = BaseAlertDialog.Root.ChangeEventReason
-type AlertDialogChangeEventDetails = BaseAlertDialog.Root.ChangeEventDetails
-
-type AlertDialogProps<Payload = unknown> = BaseAlertDialog.Root.Props<Payload>
+function AlertDialog<Payload = unknown>(props: AlertDialogProps<Payload>) {
+  return (
+    <OverlayModalityProvider modal>
+      <BaseAlertDialog.Root {...props} />
+    </OverlayModalityProvider>
+  )
+}
 type AlertDialogHandle<Payload = unknown> = BaseAlertDialog.Handle<Payload>
 type AlertDialogTriggerProps<Payload = unknown> = BaseAlertDialog.Trigger.Props<Payload>
 
@@ -49,9 +57,12 @@ function AlertDialogTrigger<Payload = unknown>({
 }
 type AlertDialogBackdropProps = BaseAlertDialog.Backdrop.Props
 
-function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) {
+function AlertDialogBackdrop({ className, forceRender, ...props }: AlertDialogBackdropProps) {
+  const { nestedInNonModal } = useOverlayModality()
+
   return (
     <BaseAlertDialog.Backdrop
+      forceRender={forceRender ?? nestedInNonModal}
       {...props}
       className={(state) => cn(modalBackdropClassName, resolveClassName(className, state))}
     />

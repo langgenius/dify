@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import pytest
 from sqlalchemy import Engine, event
@@ -9,6 +10,7 @@ from enums import WebAppAccessMode
 from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, Site
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from services.web_passport_service import WebPassportAccessDeniedError
 from services.webapp_access_query_service import (
     WebAppAccessAppNotFoundError,
     WebAppAccessQueryService,
@@ -51,6 +53,9 @@ class AccessPolicyStub:
         if self.access_mode_error is not None:
             raise self.access_mode_error
         return self.access_mode
+
+    def sso_updated_at(self, *, external: bool) -> datetime:
+        pytest.fail(f"Unexpected SSO lookup: {external=}")
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
         self.permission_calls.append((user_id, app_id))
@@ -336,6 +341,9 @@ def test_app_code_lookup_releases_database_before_access_policy(sqlite_engine: E
             resolved.append(app_id)
             return WebAppAccessMode.PRIVATE
 
+        def sso_updated_at(self, *, external: bool) -> datetime:
+            pytest.fail(f"Unexpected SSO lookup: {external=}")
+
         def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
             raise AssertionError(f"Resolving access mode must not query user permissions: {user_id}, {app_id}")
 
@@ -391,6 +399,9 @@ class _BatchQueries:
 
     def get_access_mode(self, app_id: str) -> WebAppAccessMode:
         raise AssertionError(f"Batch queries must not use single-app lookups: {app_id}")
+
+    def sso_updated_at(self, *, external: bool) -> datetime:
+        pytest.fail(f"Unexpected SSO lookup: {external=}")
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
         raise AssertionError(f"Batch queries must not use single-app permissions: {user_id}, {app_id}")
@@ -470,3 +481,9 @@ def test_batch_callback_errors_propagate_without_wrapping(failure_stage: str, fa
         assert queries.mode_requests == []
         assert queries.permission_requests == [("viewer", ("app-1",))]
     assert raised.value is failure
+
+
+def test_enterprise_recheck_rejects_a_lost_grant() -> None:
+    service = _batch_service(_BatchQueries(), enabled=True)
+    with pytest.raises(WebPassportAccessDeniedError):
+        service.require_passport_access(app_id="app-1", grant=None)

@@ -5,6 +5,8 @@ import * as React from 'react'
 export function FileDropSingleFileDemo() {
   const [file, setFile] = React.useState<File | null>(null)
   const [error, setError] = React.useState<string | null>(null)
+  const errorId = React.useId()
+  const describedBy = error ? errorId : undefined
 
   return (
     <div className="flex w-full max-w-md flex-col gap-2">
@@ -21,7 +23,8 @@ export function FileDropSingleFileDemo() {
               : 'Annotations import only accepts .csv files.',
           )
         }}
-        render={<section aria-label="Annotation CSV upload" />}
+        role="group"
+        aria-label="Annotation CSV upload"
         className="flex min-h-20 items-center gap-3 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-4 transition-colors data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
       >
         <span
@@ -33,21 +36,27 @@ export function FileDropSingleFileDemo() {
             <span className="min-w-0 flex-1 truncate system-sm-medium text-text-secondary">
               {file.name}
             </span>
-            <FileDropTrigger render={<Button size="small" className="shrink-0" />}>
+            <FileDropTrigger
+              aria-describedby={describedBy}
+              render={<Button size="sm" className="shrink-0" />}
+            >
               Replace file
             </FileDropTrigger>
           </React.Fragment>
         ) : (
           <p className="flex-1 system-sm-regular text-text-tertiary">
             Drag a CSV of question and answer pairs here, or{' '}
-            <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80">
+            <FileDropTrigger
+              aria-describedby={describedBy}
+              className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80"
+            >
               browse
             </FileDropTrigger>
           </p>
         )}
       </FileDrop>
       {error && (
-        <p role="alert" className="system-xs-regular text-text-destructive">
+        <p id={errorId} role="alert" className="system-xs-regular text-text-destructive">
           {error}
         </p>
       )}

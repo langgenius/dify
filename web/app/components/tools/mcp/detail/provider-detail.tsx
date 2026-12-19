@@ -9,6 +9,7 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
+import { useState } from 'react'
 import MCPDetailContent from './content'
 
 type Props = {
@@ -30,7 +31,8 @@ const MCPDetailPanel = ({
   isTriggerAuthorize,
   onFirstCreate,
 }: Props) => {
-  if (!detail) return null
+  const [shownDetail, setShownDetail] = useState(detail)
+  if (detail && detail !== shownDetail) setShownDetail(detail)
 
   return (
     <Drawer
@@ -39,6 +41,9 @@ const MCPDetailPanel = ({
       swipeDirection="right"
       onOpenChange={(open) => {
         if (!open) onHide()
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setShownDetail(undefined)
       }}
     >
       <DrawerPortal>
@@ -50,9 +55,9 @@ const MCPDetailPanel = ({
             )}
           >
             <DrawerContent>
-              {detail && (
+              {shownDetail && (
                 <MCPDetailContent
-                  detail={detail}
+                  detail={shownDetail}
                   onHide={onHide}
                   onUpdate={onUpdate}
                   onEdit={onEdit}

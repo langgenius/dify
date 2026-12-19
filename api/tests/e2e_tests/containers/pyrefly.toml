@@ -12,7 +12,6 @@ project-excludes = [
   "controllers/console/app/test_workflow_draft_variable.py",
   "controllers/openapi/test_account_sessions.py",
   "controllers/openapi/test_workspaces.py",
-  "controllers/web/test_site.py",
   "controllers/web/test_wraps.py",
   "core/rag/pipeline/test_queue_integration.py",
   "core/rag/retrieval/test_dataset_retrieval_integration.py",
@@ -54,8 +53,6 @@ project-excludes = [
   "services/tools/test_workflow_tools_manage_service.py",
   "services/workflow/test_workflow_converter.py",
   "tasks/test_clean_dataset_task.py",
-  "tasks/test_clean_notion_document_task.py",
-  "tasks/test_create_segment_to_index_task.py",
   "tasks/test_dataset_indexing_task.py",
   "tasks/test_deal_dataset_vector_index_task.py",
   "tasks/test_delete_segment_from_index_task.py",
@@ -74,7 +71,6 @@ project-excludes = [
   "tasks/test_remove_app_and_related_data_task.py",
   "test_workflow_pause_integration.py",
   "trigger/conftest.py",
-  "trigger/test_trigger_e2e.py",
 ]
 
 [errors]
