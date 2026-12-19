@@ -5,12 +5,7 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { DataSourceProvider, NotionPage } from '@/models/common'
 import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  createDialogHandle,
-  Dialog,
-  DialogContent,
-  DialogTrigger,
-} from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
@@ -139,7 +134,7 @@ const StepOne = ({
   const emptyDatasetDialogActionsRef = useRef<DialogActions>(null)
   const isCreatingEmptyDatasetRef = useRef(false)
 
-  const [planUpgradeDialog] = useState(() => createDialogHandle())
+  const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Computed values
   const shouldShowDataSourceTypeList = !datasetId || (datasetId && !dataset?.data_source_type)
@@ -201,7 +196,7 @@ const StepOne = ({
     if (!supportBatchUpload && dataSourceType) {
       const checkFn = MULTIPLE_ITEMS_CHECK[dataSourceType]
       if (checkFn?.({ files, notionPages, websitePages })) {
-        planUpgradeDialog.open(null)
+        setIsShowPlanUpgradeModal(true)
         return
       }
     }
@@ -211,7 +206,6 @@ const StepOne = ({
     doOnStepChange,
     files,
     isPlanUnavailable,
-    planUpgradeDialog,
     supportBatchUpload,
     notionPages,
     websitePages,
@@ -417,7 +411,7 @@ const StepOne = ({
           hideWebsitePreview={hideWebsitePreview}
         />
       </div>
-      <Dialog handle={planUpgradeDialog}>
+      <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
         <PlanUpgradeModal
           title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}

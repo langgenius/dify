@@ -3,13 +3,8 @@
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose } from '@langgenius/dify-ui/dialog'
-import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
 import { UpgradeModal } from '@/app/components/base/upgrade-modal'
-import {
-  pricingQueryParamName,
-  pricingQueryParser,
-} from '@/app/components/billing/pricing/query-params'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
 type Props = {
@@ -30,12 +25,6 @@ export function PlanUpgradeModal({
   onUpgrade,
 }: Props) {
   const { t } = useTranslation(['billing'])
-  const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-
-  const handleUpgrade = () => {
-    onUpgrade?.()
-    void setPricing('open')
-  }
 
   return (
     <UpgradeModal
@@ -53,7 +42,7 @@ export function PlanUpgradeModal({
               <UpgradeBtn
                 size="custom"
                 isShort
-                onClick={handleUpgrade}
+                onClick={onUpgrade}
                 className="h-8! rounded-lg! px-2"
                 labelKey="triggerLimitModal.upgrade"
                 loc={loc}

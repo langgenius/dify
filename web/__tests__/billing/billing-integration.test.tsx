@@ -314,7 +314,7 @@ describe('Upgrade Flow Integration', () => {
       )
     })
 
-    it('should use custom onClick when provided instead of opening pricing', async () => {
+    it('should invoke custom onClick while still opening pricing', async () => {
       const customOnClick = vi.fn()
       const user = userEvent.setup()
 
@@ -324,7 +324,9 @@ describe('Upgrade Flow Integration', () => {
       await user.click(badgeText)
 
       expect(customOnClick).toHaveBeenCalledTimes(1)
-      expect(onPricingUrlUpdate).not.toHaveBeenCalled()
+      await waitFor(() =>
+        expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+      )
     })
 
     it('should fire gtag event with loc parameter when clicked', async () => {

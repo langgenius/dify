@@ -166,6 +166,17 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
     onRestoreSettled,
   ])
 
+  const restoreButton = (
+    <Button
+      onClick={requiresUpgrade ? undefined : handleRestore}
+      disabled={isPlanUnavailable || !canRestore}
+      variant="primary"
+      className="rounded-lg inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
+    >
+      {t(($) => $['common.restore'], { ns: 'workflow' })}
+    </Button>
+  )
+
   return (
     <>
       <div>
@@ -174,31 +185,14 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
       <div className="flex items-center justify-end gap-x-2">
         {requiresUpgrade ? (
           <Dialog>
-            <DialogTrigger
-              disabled={isPlanUnavailable || !canRestore}
-              render={
-                <Button
-                  variant="primary"
-                  className="rounded-lg inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
-                >
-                  {t(($) => $['common.restore'], { ns: 'workflow' })}
-                </Button>
-              }
-            />
+            <DialogTrigger disabled={isPlanUnavailable || !canRestore} render={restoreButton} />
             <PlanUpgradeModal
               title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
               description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
             />
           </Dialog>
         ) : (
-          <Button
-            onClick={handleRestore}
-            disabled={isPlanUnavailable || !canRestore}
-            variant="primary"
-            className="rounded-lg inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
-          >
-            {t(($) => $['common.restore'], { ns: 'workflow' })}
-          </Button>
+          restoreButton
         )}
         <Button
           onClick={handleCancelRestore}

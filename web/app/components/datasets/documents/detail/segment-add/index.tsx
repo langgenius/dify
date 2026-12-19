@@ -2,7 +2,7 @@
 import type { SegmentImportResult } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { cn } from '@langgenius/dify-ui/cn'
-import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -40,7 +40,6 @@ export function SegmentAdd({
     }),
   )
   const isPlanUnavailable = deploymentEdition === 'CLOUD' && plan === undefined
-  const requiresUpgrade = deploymentEdition === 'CLOUD' && plan === 'sandbox'
 
   const textColor = embedding
     ? 'text-components-button-secondary-accent-text-disabled'
@@ -48,25 +47,13 @@ export function SegmentAdd({
 
   const openSegmentDialog = (openDialog: () => void) => {
     if (isPlanUnavailable) return
-    if (requiresUpgrade) {
+    if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
       upgradeDialog.open(null)
       return
     }
 
     openDialog()
   }
-
-  const addButtonClassName =
-    'inline-flex items-center rounded-s-lg border-0 border-e border-e-divider-subtle bg-transparent px-2.5 py-2 text-start hover:bg-state-base-hover disabled:cursor-not-allowed disabled:hover:bg-transparent'
-
-  const addButtonContent = (
-    <>
-      <span aria-hidden className={cn('i-ri-add-line size-4', textColor)} />
-      <span className={cn('ms-0.5 px-0.5 text-[13px] leading-4 font-medium capitalize', textColor)}>
-        {t(($) => $['list.action.addButton'], { ns: 'datasetDocuments' })}
-      </span>
-    </>
-  )
 
   const hasErrors = importStatus === segmentImportStatus.error || !!result?.errors.length
 
@@ -150,24 +137,19 @@ export function SegmentAdd({
           'border-components-button-secondary-border-disabled bg-components-button-secondary-bg-disabled',
       )}
     >
-      {requiresUpgrade ? (
-        <DialogTrigger
-          handle={upgradeDialog}
-          className={addButtonClassName}
-          disabled={embedding || isPlanUnavailable}
+      <button
+        type="button"
+        className="inline-flex items-center rounded-s-lg border-0 border-e border-e-divider-subtle bg-transparent px-2.5 py-2 text-start hover:bg-state-base-hover disabled:cursor-not-allowed disabled:hover:bg-transparent"
+        onClick={() => openSegmentDialog(showNewSegmentModal)}
+        disabled={embedding || isPlanUnavailable}
+      >
+        <span aria-hidden className={cn('i-ri-add-line size-4', textColor)} />
+        <span
+          className={cn('ms-0.5 px-0.5 text-[13px] leading-4 font-medium capitalize', textColor)}
         >
-          {addButtonContent}
-        </DialogTrigger>
-      ) : (
-        <button
-          type="button"
-          className={addButtonClassName}
-          onClick={() => openSegmentDialog(showNewSegmentModal)}
-          disabled={embedding || isPlanUnavailable}
-        >
-          {addButtonContent}
-        </button>
-      )}
+          {t(($) => $['list.action.addButton'], { ns: 'datasetDocuments' })}
+        </span>
+      </button>
       <Menu>
         <MenuTrigger
           aria-label={t(($) => $['list.action.batchAdd'], { ns: 'datasetDocuments' })}

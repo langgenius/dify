@@ -47,12 +47,9 @@ const UpgradeBtn = ({
 
   if (deploymentEdition !== 'CLOUD') return null
 
-  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
-    if (_onClick) _onClick(event)
-    else setPricing('open')
-  }
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
-    handleClick(event)
+    _onClick?.(event)
+    void setPricing('open')
     const gtag = (window as Window & { gtag?: GtagHandler }).gtag
     if (loc && gtag) {
       gtag('event', 'click_upgrade_btn', {
