@@ -43,7 +43,7 @@ from core.app.entities.app_invoke_entities import (
     WorkflowAppGenerateEntity,
 )
 from core.app.entities.queue_entities import QueueTextChunkEvent, QueueWorkflowPausedEvent, QueueWorkflowStartedEvent
-from core.app.entities.task_entities import WorkflowStartStreamResponse
+from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
     WorkflowResumptionContext,
@@ -1239,17 +1239,16 @@ def test_publish_streaming_response_publishes_failed_terminal_on_exhaustion_with
     caplog.set_level(logging.WARNING, logger="tasks.app_generate.workflow_execute_task")
     response_stream = iter(
         [
-            {
-                "event": "workflow_started",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {
-                    "id": "workflow-run-id",
-                    "workflow_id": "workflow-id",
-                    "inputs": dict[str, object](),
-                    "created_at": 1,
-                },
-            }
+            WorkflowStartStreamResponse(
+                task_id="task-id",
+                workflow_run_id="workflow-run-id",
+                data=WorkflowStartStreamResponse.Data(
+                    id="workflow-run-id",
+                    workflow_id="workflow-id",
+                    inputs={},
+                    created_at=1,
+                ),
+            )
         ]
     )
 
@@ -1308,37 +1307,31 @@ def test_publish_streaming_response_does_not_publish_synthetic_failure_after_ter
 ) -> None:
     response_stream = iter(
         [
-            {
-                "event": "workflow_started",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {
-                    "id": "workflow-run-id",
-                    "workflow_id": "workflow-id",
-                    "inputs": dict[str, object](),
-                    "created_at": 1,
-                },
-            },
-            {
-                "event": "workflow_finished",
-                "task_id": "task-id",
-                "workflow_run_id": "workflow-run-id",
-                "data": {
-                    "id": "workflow-run-id",
-                    "workflow_id": "workflow-id",
-                    "status": WorkflowExecutionStatus.SUCCEEDED,
-                    "outputs": dict[str, object](),
-                    "error": None,
-                    "elapsed_time": 0.1,
-                    "total_tokens": 1,
-                    "total_steps": 1,
-                    "created_by": dict[str, object](),
-                    "created_at": 1,
-                    "finished_at": 2,
-                    "exceptions_count": 0,
-                    "files": list[object](),
-                },
-            },
+            WorkflowStartStreamResponse(
+                task_id="task-id",
+                workflow_run_id="workflow-run-id",
+                data=WorkflowStartStreamResponse.Data(
+                    id="workflow-run-id",
+                    workflow_id="workflow-id",
+                    inputs={},
+                    created_at=1,
+                ),
+            ),
+            WorkflowFinishStreamResponse(
+                task_id="task-id",
+                workflow_run_id="workflow-run-id",
+                data=WorkflowFinishStreamResponse.Data(
+                    id="workflow-run-id",
+                    workflow_id="workflow-id",
+                    status=WorkflowExecutionStatus.SUCCEEDED,
+                    outputs={},
+                    elapsed_time=0.1,
+                    total_tokens=1,
+                    total_steps=1,
+                    created_at=1,
+                    finished_at=2,
+                ),
+            ),
         ]
     )
 

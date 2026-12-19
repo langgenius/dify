@@ -612,7 +612,7 @@ class TestDocumentAdmissionPolicies:
         assert policy.billing_resources == ("vector_space", "documents")
 
     def test_delete_declares_rate_limit(self) -> None:
-        policy = DocumentApi.delete.__dataset_admission_policy__  # pyrefly: ignore[missing-attribute]
+        policy = vars(DocumentApi.delete)["__dataset_admission_policy__"]
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ()
