@@ -5,14 +5,61 @@
     crosshair;
 }
 
+.surface {
+  container-type: size;
+  --anchor-x: clamp(24px, var(--touch-x), 100cqw - 24px);
+  --anchor-y: clamp(28px, var(--touch-y), 100cqh - 28px);
+}
+
+.composer {
+  /* Percentages track the panel's live size; container units track the canvas. */
+  --pivot-x: clamp(100% + var(--anchor-x) - 100cqw + 12px, 50%, var(--anchor-x) - 12px);
+  --pivot-y: clamp(100% + var(--anchor-y) - 100cqh + 12px, 50%, var(--anchor-y) - 12px);
+  left: var(--anchor-x);
+  top: var(--anchor-y);
+  max-width: calc(100% - 24px);
+  max-height: min(75%, 100% - 24px);
+  translate: calc(-1 * var(--pivot-x)) calc(-1 * var(--pivot-y));
+  transform-origin: var(--pivot-x) var(--pivot-y);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms;
+}
+
+.composer[inert] {
+  transform: scale(0.12);
+  opacity: 0;
+  transition:
+    transform 180ms ease-in,
+    opacity 110ms 70ms;
+}
+
+@starting-style {
+  .composer {
+    transform: scale(0.12);
+    opacity: 0;
+  }
+}
+
 .signal {
   position: absolute;
+  left: clamp(116px, var(--touch-x), 100% - 116px);
+  top: var(--anchor-y);
   pointer-events: none;
   display: grid;
   place-items: center;
   translate: -50% -50%;
   transition: left 260ms ease-out;
   color: var(--color-text-accent);
+}
+
+.signal[data-loading='true'] {
+  left: var(--anchor-x);
+}
+
+.signal[data-inline='true'] {
+  left: 50%;
+  top: 50%;
 }
 
 .capsule {
@@ -124,6 +171,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .composer,
+  .composer[inert],
   .signal,
   .capsule,
   .spinner,

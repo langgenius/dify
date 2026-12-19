@@ -1,16 +1,15 @@
 import type { RefObject } from 'react'
-import type { XYPosition } from 'reactflow'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { useEffect, useRef } from 'react'
 import styles from './signal.module.css'
 
 type SignalProps = {
-  point: XYPosition
+  inline?: boolean
   recorderRef: RefObject<VoiceRecorder | null>
   phase: 'ready' | 'starting' | 'speaking' | 'converting' | 'planning'
 }
 
-export default function Signal({ point, phase, recorderRef }: SignalProps) {
+export default function Signal({ inline, phase, recorderRef }: SignalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const loading = phase === 'converting' || phase === 'planning'
   useEffect(() => {
@@ -53,17 +52,7 @@ export default function Signal({ point, phase, recorderRef }: SignalProps) {
   }, [phase, recorderRef])
 
   return (
-    <div
-      aria-hidden="true"
-      className={styles.signal}
-      data-loading={loading}
-      style={{
-        left: loading
-          ? `clamp(24px, ${point.x}px, 100% - 24px)`
-          : `clamp(116px, ${point.x}px, 100% - 116px)`,
-        top: `clamp(28px, ${point.y}px, 100% - 28px)`,
-      }}
-    >
+    <div aria-hidden="true" className={styles.signal} data-loading={loading} data-inline={inline}>
       {loading && <div className={styles.ripple} />}
       <div className={styles.capsule}>
         <div className={styles.spectrum}>

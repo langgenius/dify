@@ -4,6 +4,7 @@ import type {
   FragmentOperation,
   FragmentResult,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { CSSProperties } from 'react'
 import type { XYPosition } from 'reactflow'
 import type { Edge, Node, ToolWithProvider } from '../types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
@@ -86,7 +87,8 @@ function VoiceTask({
   const [turns, setTurns] = useState<{ id: string; turn: ClarificationTurn }[]>([])
   const followingUp = turns.length > 0
   const recording = phase === 'starting' || phase === 'speaking' || phase === 'converting'
-  const composing = phase === 'review' || (followingUp && recording)
+  const dictating = followingUp && (phase === 'starting' || phase === 'speaking')
+  const composing = phase === 'review' || dictating
   const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
   const [error, setError] = useState('')
   const [operations, setOperations] = useState<FragmentOperation[]>([])
@@ -295,7 +297,12 @@ function VoiceTask({
   }
 
   return (
-    <div className="absolute inset-0">
+    <div
+      className={`absolute inset-0 ${styles.surface}`}
+      style={
+        marker && ({ '--touch-x': `${marker.x}px`, '--touch-y': `${marker.y}px` } as CSSProperties)
+      }
+    >
       <button
         type="button"
         aria-label={instruction}
@@ -339,129 +346,144 @@ function VoiceTask({
       {origin && operations.length > 0 && (
         <Playback operations={operations} nodes={graph.getState().nodes} origin={origin} />
       )}
-      {marker && phase !== 'review' && !operations.length && (
-        <Signal point={marker} phase={phase} recorderRef={recorderRef} />
+      {marker && phase !== 'review' && !dictating && !operations.length && (
+        <Signal phase={phase} recorderRef={recorderRef} />
       )}
-      {marker && phase === 'review' && (
-        <span
-          className="pointer-events-none absolute size-4 -translate-1/2 rounded-full border-2 border-background-default bg-text-accent shadow-md"
-          style={{ left: marker.x, top: marker.y }}
-        ></span>
-      )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (phase === 'review' && text.trim()) void plan(text)
-        }}
-        className={`absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-3 border border-divider-subtle bg-components-panel-bg text-text-primary shadow-lg ${composing ? 'max-h-[75%] w-96 max-w-[95%] flex-col items-stretch overflow-auto rounded-2xl p-3' : 'rounded-full py-1.5 ps-4 pe-2'}`}
-      >
-        <div className="flex items-center gap-2 system-sm-medium" role="status">
-          <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
-          {phase === 'ready'
-            ? instruction
-            : phase === 'review'
-              ? followingUp
-                ? replyLabel
-                : t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })
+      {!composing && (
+        <div
+          className={`absolute ${marker && marker.y < 144 ? 'bottom-16' : 'top-16'} left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-divider-subtle bg-components-panel-bg py-1.5 ps-4 pe-2 text-text-primary shadow-lg`}
+        >
+          <div className="flex items-center gap-2 system-sm-medium" role="status">
+            <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
+            {phase === 'ready'
+              ? instruction
               : phase === 'planning'
                 ? t(($) => $.loading, { ns: 'common' })
                 : t(($) => $[`voiceInput.${phase}`], { ns: 'common' })}
-          {origin && phase === 'review' && !followingUp && (
-            <span className="ms-auto system-xs-regular text-text-tertiary">
-              {Math.round(origin.x)}, {Math.round(origin.y)}
-            </span>
-          )}
-        </div>
-        {composing && followingUp && (
-          <div
-            className="flex min-h-20 flex-col-reverse gap-3 overflow-y-auto system-sm-regular"
-            aria-live="polite"
-          >
-            {turns
-              .map(({ id, turn: { instruction, clarification } }) => (
-                <div key={id} className="flex flex-col gap-2 wrap-anywhere whitespace-pre-wrap">
-                  <p className="max-w-[85%] self-end rounded-xl bg-background-default-subtle px-3 py-2 text-text-secondary">
-                    {instruction}
-                  </p>
-                  <div className="flex gap-2">
-                    <span
-                      aria-hidden
-                      className="mt-0.5 i-ri-sparkling-2-fill size-4 shrink-0 text-text-accent"
-                    />
-                    <p>{clarification}</p>
-                  </div>
-                </div>
-              ))
-              .reverse()}
           </div>
-        )}
-        {composing && (
-          <textarea
-            className="min-h-16 rounded-lg bg-components-input-bg-normal p-2 system-sm-regular"
-            aria-label={followingUp ? replyLabel : instruction}
-            placeholder={followingUp ? replyLabel : undefined}
-            disabled={recording}
-            onKeyDown={(event) => {
-              if (
-                followingUp &&
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-            maxLength={3000}
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value)
-              setError('')
-            }}
-          />
-        )}
-        {error && (
-          <div role="alert" className="system-sm-regular text-text-destructive">
-            {error}
-          </div>
-        )}
-        <div className="flex justify-end gap-2">
-          {followingUp && composing && (
-            <Button
-              type="button"
-              size="sm"
-              className="me-auto"
-              disabled={phase === 'starting' || phase === 'converting' || !!text.trim()}
-              onClick={() => {
-                if (phase === 'speaking') void finish()
-                else if (phase === 'review' && origin) void record(origin)
-              }}
-            >
-              <span
-                aria-hidden
-                className={
-                  phase === 'speaking'
-                    ? 'i-ri-stop-circle-fill size-4 text-text-destructive'
-                    : 'i-ri-mic-line size-4'
-                }
-              />
-              {phase === 'speaking'
-                ? t(($) => $['voiceInput.stop'], { ns: 'common' })
-                : t(($) => $['voiceInput.start'], { ns: 'common' })}
-            </Button>
-          )}
           <Button type="button" size="sm" onClick={cancelTask}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
-          {phase === 'review' && (
-            <Button size="sm" variant="primary" disabled={!text.trim()} type="submit">
-              {followingUp
-                ? t(($) => $['operation.send'], { ns: 'common' })
-                : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
-            </Button>
-          )}
         </div>
-      </form>
+      )}
+      {marker && (
+        <form
+          inert={!composing}
+          aria-hidden={!composing}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (phase === 'review' && text.trim()) void plan(text)
+          }}
+          className={`${styles.composer} absolute flex w-96 flex-col gap-3 overflow-auto rounded-2xl border border-divider-subtle bg-components-panel-bg p-3 text-text-primary shadow-lg`}
+        >
+          <div className="flex items-center gap-2 system-sm-medium" role="status">
+            <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
+            {dictating
+              ? t(($) => $[`voiceInput.${phase}`], { ns: 'common' })
+              : followingUp
+                ? replyLabel
+                : t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })}
+            {origin && phase === 'review' && !followingUp && (
+              <span className="ms-auto system-xs-regular text-text-tertiary">
+                {Math.round(origin.x)}, {Math.round(origin.y)}
+              </span>
+            )}
+          </div>
+          {followingUp && (
+            <div
+              className="flex min-h-20 flex-col-reverse gap-3 overflow-y-auto system-sm-regular"
+              aria-live="polite"
+            >
+              {turns
+                .map(({ id, turn: { instruction, clarification } }) => (
+                  <div key={id} className="flex flex-col gap-2 wrap-anywhere whitespace-pre-wrap">
+                    <p className="max-w-[85%] self-end rounded-xl bg-background-default-subtle px-3 py-2 text-text-secondary">
+                      {instruction}
+                    </p>
+                    <div className="flex gap-2">
+                      <span
+                        aria-hidden
+                        className="mt-0.5 i-ri-sparkling-2-fill size-4 shrink-0 text-text-accent"
+                      />
+                      <p>{clarification}</p>
+                    </div>
+                  </div>
+                ))
+                .reverse()}
+            </div>
+          )}
+          {dictating ? (
+            <div className="relative min-h-16">
+              <Signal inline phase={phase} recorderRef={recorderRef} />
+            </div>
+          ) : (
+            <textarea
+              className="min-h-16 rounded-lg bg-components-input-bg-normal p-2 system-sm-regular"
+              aria-label={followingUp ? replyLabel : instruction}
+              placeholder={followingUp ? replyLabel : undefined}
+              disabled={recording}
+              onKeyDown={(event) => {
+                if (
+                  followingUp &&
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault()
+                  event.currentTarget.form?.requestSubmit()
+                }
+              }}
+              maxLength={3000}
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value)
+                setError('')
+              }}
+            />
+          )}
+          {error && (
+            <div role="alert" className="system-sm-regular text-text-destructive">
+              {error}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            {followingUp && (
+              <Button
+                type="button"
+                size="sm"
+                className="me-auto"
+                disabled={phase === 'starting' || phase === 'converting' || !!text.trim()}
+                onClick={() => {
+                  if (phase === 'speaking') void finish()
+                  else if (phase === 'review' && origin) void record(origin)
+                }}
+              >
+                <span
+                  aria-hidden
+                  className={
+                    phase === 'speaking'
+                      ? 'i-ri-stop-circle-fill size-4 text-text-destructive'
+                      : 'i-ri-mic-line size-4'
+                  }
+                />
+                {phase === 'speaking'
+                  ? t(($) => $['voiceInput.stop'], { ns: 'common' })
+                  : t(($) => $['voiceInput.start'], { ns: 'common' })}
+              </Button>
+            )}
+            <Button type="button" size="sm" onClick={cancelTask}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+            {!dictating && (
+              <Button size="sm" variant="primary" disabled={!text.trim()} type="submit">
+                {followingUp
+                  ? t(($) => $['operation.send'], { ns: 'common' })
+                  : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
     </div>
   )
 }

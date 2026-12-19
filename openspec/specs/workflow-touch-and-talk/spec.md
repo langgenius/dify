@@ -118,6 +118,7 @@ Each canvas interaction SHALL start a fresh task. A clarification belongs to the
 
 - **WHEN** the model needs more information to perform an edit
 - **THEN** the author sees the submitted request and the model's explanation and can reply by voice or text in an empty composer without editing prior messages
+- **AND** the composer expands from the original touch point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or stops recording
 - **AND** the model receives the original intent and subsequent clarifications, and only a completed edit changes the draft
 - **AND** cancelling discards the conversation and any provisional changes
 

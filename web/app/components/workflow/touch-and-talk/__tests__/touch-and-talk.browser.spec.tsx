@@ -216,6 +216,7 @@ it('keeps questions and replies separate and commits once after a typed and a sp
 
 // spec: workflow-touch-and-talk/clarify-by-voice-or-text
 it('discards a late voice reply when the author cancels clarification', async () => {
+  await page.viewport(1000, 750)
   const endpoints = fake.console.apps.byAppId
   const pending = createDeferred<{ text: string }>()
   endpoints.workflowDictation.post.mockReturnValueOnce(pending.promise)
@@ -236,14 +237,28 @@ it('discards a late voice reply when the author cancels clarification', async ()
       <TouchAndTalk appId={TEST_APP_ID} close={close} />
     </div>,
   )
-  await screen
-    .getByRole('button', { name: 'workflow.touchAndTalk.hint' })
-    .click({ position: { x: 100, y: 440 } })
+  const picker = screen.getByRole('button', { name: 'workflow.touchAndTalk.hint' })
+  const bounds = picker.element().getBoundingClientRect()
+  await picker.click({ position: { x: 850, y: 600 } })
   await screen.getByRole('textbox').fill('Move it')
   await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await expect.element(screen.getByText('Which node?')).toBeVisible()
+  const panel = screen.getByRole('textbox').element().closest('form')!
+  await expect.poll(() => panel.getBoundingClientRect().width).toBe(panel.offsetWidth)
+  const rect = panel.getBoundingClientRect()
+  expect(rect.right).toBeLessThanOrEqual(bounds.right)
+  expect(rect.bottom).toBeLessThanOrEqual(bounds.bottom)
+  expect(rect.right).toBeGreaterThan(bounds.left + 850)
+  expect(rect.bottom).toBeGreaterThan(bounds.top + 600)
   await screen.getByRole('button', { name: 'common.voiceInput.start' }).click()
   await screen.getByRole('button', { name: 'common.voiceInput.stop' }).click()
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
+  await expect.poll(() => panel.getBoundingClientRect().width).toBeLessThan(48)
+  const dot = document
+    .querySelector('[data-loading="true"] canvas')!
+    .parentElement!.parentElement!.getBoundingClientRect()
+  expect(dot.left + dot.width / 2).toBeCloseTo(bounds.left + 850)
+  expect(dot.top + dot.height / 2).toBeCloseTo(bounds.top + 600)
   await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
   pending.resolve({ text: 'Search' })
   await pending.promise
