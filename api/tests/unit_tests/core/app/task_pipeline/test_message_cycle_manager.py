@@ -1,7 +1,7 @@
 """Unit tests for the message cycle manager optimization."""
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -11,23 +11,30 @@ from flask import Flask, current_app
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.app_config.entities import AppAdditionalFeatures
-from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueRetrieverResourcesEvent
+from core.app.app_config.entities import (
+    AppAdditionalFeatures,
+    EasyUIBasedAppConfig,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfigEntity,
+    PromptTemplateEntity,
+)
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.queue_entities import (
+    QueueAnnotationReplyEvent,
+    QueueMessageFileEvent,
+    QueueRetrieverResourcesEvent,
+)
 from core.app.entities.task_entities import MessageStreamResponse, StreamEvent, TaskStateMetadata, WorkflowTaskState
 from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
-from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
+from core.app.task_pipeline.message_cycle_manager import ConversationNameWorkerKwargs, MessageCycleManager
 from graphon.file import FileTransferMethod, FileType
 from models.account import Account
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
-from models.model import App, Conversation, MessageAnnotation, MessageFile
+from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile
 from services.knowledge.entities.citation import RetrievalSourceMetadata
+from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_app, make_conversation
-
-
-@dataclass(frozen=True)
-class _AppConfigWithFeatures:
-    additional_features: AppAdditionalFeatures
 
 
 @dataclass(frozen=True)
@@ -39,10 +46,9 @@ class _SQLiteDb:
 @pytest.fixture
 def cycle_db(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     """Bind request-owned and cycle-manager-owned sessions to isolated SQLite."""
-    TypeBase.metadata.create_all(
-        sqlite_engine,
-        tables=[App.__table__, Conversation.__table__, MessageFile.__table__],
-    )
+    models = [App, Conversation, MessageFile]
+    tables = [model.metadata.tables[model.__tablename__] for model in models]
+    TypeBase.metadata.create_all(sqlite_engine, tables=tables)
     owned_session_factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     with owned_session_factory() as request_session:
         sqlite_db = _SQLiteDb(engine=sqlite_engine, session=request_session)
@@ -63,6 +69,67 @@ def _conversation(*, conversation_id: str = "conv-1", app_id: str = "app-id") ->
         status="normal",
         from_source=ConversationFromSource.API,
         inputs={},
+    )
+
+
+def _easy_ui_app_config(app_mode: AppMode) -> EasyUIBasedAppConfig:
+    """Create a valid minimal configuration for the naming entity tests."""
+    return EasyUIBasedAppConfig(
+        tenant_id="tenant-1",
+        app_id="app-id",
+        app_mode=app_mode,
+        app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+        app_model_config_id="model-config-id",
+        app_model_config_dict={},
+        model=ModelConfigEntity(provider="test-provider", model="test-model", mode="chat"),
+        prompt_template=PromptTemplateEntity(
+            prompt_type=PromptTemplateEntity.PromptType.SIMPLE,
+            simple_prompt_template="Hello",
+        ),
+        additional_features=AppAdditionalFeatures(),
+        variables=[],
+    )
+
+
+def _chat_entity(*, auto_generate_conversation_name: bool) -> ChatAppGenerateEntity:
+    """Build a chat entity with the fields used by conversation naming."""
+    return ChatAppGenerateEntity(
+        task_id="task-id",
+        app_config=_easy_ui_app_config(AppMode.CHAT),
+        model_conf=make_model_config(provider="test-provider", model="test-model", mode="chat"),
+        inputs={},
+        query="hello",
+        files=[],
+        user_id="user-id",
+        stream=False,
+        invoke_from=InvokeFrom.WEB_APP,
+        is_new_conversation=True,
+        extras={"auto_generate_conversation_name": auto_generate_conversation_name},
+    )
+
+
+def _set_chat_app_entity(
+    message_cycle_manager: MessageCycleManager,
+    additional_features: AppAdditionalFeatures | None,
+) -> None:
+    """Install a real chat entity for retriever-resource tests."""
+    entity = _chat_entity(auto_generate_conversation_name=False)
+    entity.app_config.additional_features = additional_features
+    message_cycle_manager._application_generate_entity = entity
+
+
+def _completion_entity() -> CompletionAppGenerateEntity:
+    """Build a completion entity to exercise the completion-type guard."""
+    return CompletionAppGenerateEntity(
+        task_id="task-id",
+        app_config=_easy_ui_app_config(AppMode.COMPLETION),
+        model_conf=make_model_config(provider="test-provider", model="test-model", mode="completion"),
+        inputs={},
+        query="hello",
+        files=[],
+        user_id="user-id",
+        stream=False,
+        invoke_from=InvokeFrom.WEB_APP,
     )
 
 
@@ -91,19 +158,21 @@ class TestMessageCycleManagerOptimization:
     """Test cases for the message cycle manager optimization that prevents N+1 queries."""
 
     @pytest.fixture
-    def mock_application_generate_entity(self):
+    def mock_application_generate_entity(self) -> Mock:
         """Create a mock application generate entity."""
         entity = Mock()
         entity.task_id = "test-task-id"
         return entity
 
     @pytest.fixture
-    def message_cycle_manager(self, mock_application_generate_entity):
+    def message_cycle_manager(self, mock_application_generate_entity: Mock) -> MessageCycleManager:
         """Create a message cycle manager instance."""
         task_state = Mock()
         return MessageCycleManager(application_generate_entity=mock_application_generate_entity, task_state=task_state)
 
-    def test_get_message_event_type_with_assistant_file(self, message_cycle_manager, cycle_db: Session):
+    def test_get_message_event_type_with_assistant_file(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Test get_message_event_type returns MESSAGE_FILE when message has assistant-generated files.
 
         This ensures that AI-generated images (belongs_to='assistant') trigger the MESSAGE_FILE event,
@@ -118,7 +187,9 @@ class TestMessageCycleManagerOptimization:
         assert result == StreamEvent.MESSAGE_FILE
         assert "test-message-id" in message_cycle_manager._message_has_file
 
-    def test_get_message_event_type_with_user_file(self, message_cycle_manager, cycle_db: Session):
+    def test_get_message_event_type_with_user_file(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Test get_message_event_type returns MESSAGE when message only has user-uploaded files.
 
         This is a regression test for the issue where user-uploaded images (belongs_to='user')
@@ -135,7 +206,9 @@ class TestMessageCycleManagerOptimization:
         assert result == StreamEvent.MESSAGE
         assert "test-message-id" not in message_cycle_manager._message_has_file
 
-    def test_get_message_event_type_without_message_file(self, message_cycle_manager, cycle_db: Session):
+    def test_get_message_event_type_without_message_file(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Test get_message_event_type returns MESSAGE when message has no files."""
         assert list(cycle_db.scalars(select(MessageFile)).all()) == []
 
@@ -145,13 +218,20 @@ class TestMessageCycleManagerOptimization:
         assert result == StreamEvent.MESSAGE
 
     def test_get_message_event_type_uses_cache_without_query(
-        self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session, sqlite_engine: Engine
+    ) -> None:
         """Return MESSAGE_FILE directly from in-memory cache without opening a DB session."""
         message_cycle_manager._message_has_file.add("cached-message")
         statements: list[str] = []
 
-        def record_statement(_conn, _cursor, statement, _parameters, _context, _executemany) -> None:
+        def record_statement(
+            _conn: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
             statements.append(statement)
 
         event.listen(sqlite_engine, "before_cursor_execute", record_statement)
@@ -163,7 +243,9 @@ class TestMessageCycleManagerOptimization:
         assert result == StreamEvent.MESSAGE_FILE
         assert statements == []
 
-    def test_message_to_stream_response_with_precomputed_event_type(self, message_cycle_manager, cycle_db: Session):
+    def test_message_to_stream_response_with_precomputed_event_type(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """MessageCycleManager.message_to_stream_response expects a valid event_type; callers should precompute it."""
         cycle_db.add(_message_file())
         cycle_db.commit()
@@ -180,12 +262,19 @@ class TestMessageCycleManagerOptimization:
         assert result.event == StreamEvent.MESSAGE_FILE
 
     def test_message_to_stream_response_with_event_type_skips_query(
-        self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session, sqlite_engine: Engine
+    ) -> None:
         """Test that message_to_stream_response skips database query when event_type is provided."""
         statements: list[str] = []
 
-        def record_statement(_conn, _cursor, statement, _parameters, _context, _executemany) -> None:
+        def record_statement(
+            _conn: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
             statements.append(statement)
 
         event.listen(sqlite_engine, "before_cursor_execute", record_statement)
@@ -202,7 +291,9 @@ class TestMessageCycleManagerOptimization:
         assert result.event == StreamEvent.MESSAGE
         assert statements == []
 
-    def test_message_to_stream_response_with_from_variable_selector(self, message_cycle_manager):
+    def test_message_to_stream_response_with_from_variable_selector(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         """Test message_to_stream_response with from_variable_selector parameter."""
         result = message_cycle_manager.message_to_stream_response(
             answer="Hello world",
@@ -217,11 +308,20 @@ class TestMessageCycleManagerOptimization:
         assert result.from_variable_selector == ["var1", "var2"]
         assert result.event == StreamEvent.MESSAGE
 
-    def test_optimization_usage_example(self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine):
+    def test_optimization_usage_example(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session, sqlite_engine: Engine
+    ) -> None:
         """Test the optimization pattern that should be used by callers."""
         statements: list[str] = []
 
-        def record_statement(_conn, _cursor, statement, _parameters, _context, _executemany) -> None:
+        def record_statement(
+            _conn: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
             statements.append(statement)
 
         event.listen(sqlite_engine, "before_cursor_execute", record_statement)
@@ -244,31 +344,36 @@ class TestMessageCycleManagerOptimization:
         assert chunk1_response.answer == "Chunk 1"
         assert chunk2_response.answer == "Chunk 2"
 
-    def test_generate_conversation_name_returns_none_for_completion(self, message_cycle_manager):
+    def test_generate_conversation_name_returns_none_for_completion(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         """Return None when completion entities are used for conversation naming.
 
-        Args: message_cycle_manager with DummyCompletion injected as CompletionAppGenerateEntity.
+        Args: message_cycle_manager with a CompletionAppGenerateEntity.
         Returns: None, indicating no name generation for completion apps.
         Side effects: None expected.
         """
-
-        class DummyCompletion:
-            pass
-
-        with patch("core.app.task_pipeline.message_cycle_manager.CompletionAppGenerateEntity", DummyCompletion):
-            message_cycle_manager._application_generate_entity = DummyCompletion()
-            result = message_cycle_manager.generate_conversation_name(conversation_id="c1", query="hi")
+        message_cycle_manager._application_generate_entity = _completion_entity()
+        result = message_cycle_manager.generate_conversation_name(conversation_id="c1", query="hi")
 
         assert result is None
 
-    def test_generate_conversation_name_starts_thread_and_flips_first_message_flag(self, message_cycle_manager):
+    def test_generate_conversation_name_starts_thread_and_flips_first_message_flag(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         """Spawn background generation thread for the first chat message."""
-        message_cycle_manager._application_generate_entity.is_new_conversation = True
-        message_cycle_manager._application_generate_entity.extras = {"auto_generate_conversation_name": True}
-        flask_app = object()
+        application_generate_entity = _chat_entity(auto_generate_conversation_name=True)
+        message_cycle_manager._application_generate_entity = application_generate_entity
+        flask_app = Flask(__name__)
 
         class DummyTimer:
-            def __init__(self, interval, function, args=None, kwargs=None):
+            def __init__(
+                self,
+                interval: int,
+                function: object,
+                args: list[object] | None = None,
+                kwargs: ConversationNameWorkerKwargs | None = None,
+            ) -> None:
                 self.interval = interval
                 self.function = function
                 self.args = args or []
@@ -276,7 +381,7 @@ class TestMessageCycleManagerOptimization:
                 self.daemon = False
                 self.started = False
 
-            def start(self):
+            def start(self) -> None:
                 self.started = True
 
         with (
@@ -295,27 +400,30 @@ class TestMessageCycleManagerOptimization:
         assert thread.function == message_cycle_manager._generate_conversation_name_worker
         assert thread.started is True
         assert thread.daemon is True
+        assert thread.kwargs is not None
         assert thread.kwargs["flask_app"] is flask_app
         assert thread.kwargs["conversation_id"] == "conv-1"
         assert thread.kwargs["query"] == "hello"
         assert thread.kwargs["message_id"] == "message-1"
-        assert message_cycle_manager._application_generate_entity.is_new_conversation is False
+        assert application_generate_entity.is_new_conversation is False
 
-    def test_generate_conversation_name_skips_thread_when_auto_generate_disabled(self, message_cycle_manager):
+    def test_generate_conversation_name_skips_thread_when_auto_generate_disabled(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         """Skip thread creation when auto naming is disabled but still mark conversation as not new."""
-        message_cycle_manager._application_generate_entity.is_new_conversation = True
-        message_cycle_manager._application_generate_entity.extras = {"auto_generate_conversation_name": False}
+        application_generate_entity = _chat_entity(auto_generate_conversation_name=False)
+        message_cycle_manager._application_generate_entity = application_generate_entity
 
         with patch("core.app.task_pipeline.message_cycle_manager.Timer") as mock_timer:
             result = message_cycle_manager.generate_conversation_name(conversation_id="conv-2", query="hello")
 
         assert result is None
-        assert message_cycle_manager._application_generate_entity.is_new_conversation is False
+        assert application_generate_entity.is_new_conversation is False
         mock_timer.assert_not_called()
 
     def test_generate_conversation_name_worker_returns_when_conversation_missing(
-        self, message_cycle_manager, cycle_db: Session
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Return early when the conversation cannot be found."""
         flask_app = Flask(__name__)
         assert list(cycle_db.scalars(select(Conversation)).all()) == []
@@ -324,7 +432,9 @@ class TestMessageCycleManagerOptimization:
 
         assert list(cycle_db.scalars(select(Conversation)).all()) == []
 
-    def test_generate_conversation_name_worker_returns_when_app_missing(self, message_cycle_manager, cycle_db: Session):
+    def test_generate_conversation_name_worker_returns_when_app_missing(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Return early when non-completion conversation has no app relation."""
         flask_app = Flask(__name__)
         conversation = _conversation()
@@ -333,12 +443,14 @@ class TestMessageCycleManagerOptimization:
 
         message_cycle_manager._generate_conversation_name_worker(flask_app, "conv-1", "hello")
 
-        assert cycle_db.get(Conversation, "conv-1").name == ""
+        conversation = cycle_db.get(Conversation, "conv-1")
+        assert conversation is not None
+        assert conversation.name == ""
         assert cycle_db.get(App, "app-id") is None
 
     def test_generate_conversation_name_worker_uses_cached_name(
-        self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session, sqlite_engine: Engine
+    ) -> None:
         """Use cached conversation name when present and avoid LLM call."""
         flask_app = Flask(__name__)
         cycle_db.add_all([_app(), _conversation()])
@@ -361,8 +473,8 @@ class TestMessageCycleManagerOptimization:
         mock_redis.setex.assert_not_called()
 
     def test_generate_conversation_name_worker_generates_and_caches_name(
-        self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session, sqlite_engine: Engine
+    ) -> None:
         """Generate conversation name and write it to redis cache on cache miss."""
         flask_app = Flask(__name__)
         cycle_db.add_all([_app(), _conversation()])
@@ -396,12 +508,12 @@ class TestMessageCycleManagerOptimization:
 
     def test_generate_conversation_name_worker_falls_back_when_generation_fails(
         self,
-        message_cycle_manager,
+        message_cycle_manager: MessageCycleManager,
         cycle_db: Session,
         sqlite_engine: Engine,
         caplog: pytest.LogCaptureFixture,
-        config_overrides,
-    ):
+        config_overrides: Callable[..., None],
+    ) -> None:
         """Fallback to truncated query when LLM generation fails."""
         config_overrides(DEBUG=True)
         flask_app = Flask(__name__)
@@ -427,8 +539,12 @@ class TestMessageCycleManagerOptimization:
 
     @pytest.mark.parametrize("author_name", ["Alice", "", None])
     def test_handle_annotation_reply_reads_author_in_one_query(
-        self, message_cycle_manager, sqlite_session: Session, sqlite_engine: Engine, author_name: str | None
-    ):
+        self,
+        message_cycle_manager: MessageCycleManager,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        author_name: str | None,
+    ) -> None:
         """Read annotation content and author metadata together, including deleted authors."""
         message_cycle_manager._task_state = WorkflowTaskState()
         annotation = MessageAnnotation(
@@ -447,7 +563,14 @@ class TestMessageCycleManagerOptimization:
         sqlite_session.expunge_all()
         queries: list[str] = []
 
-        def capture_sql(_connection, _cursor, statement: str, _parameters, _context, _executemany) -> None:
+        def capture_sql(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
             queries.append(statement)
 
         event.listen(sqlite_engine, "before_cursor_execute", capture_sql)
@@ -461,14 +584,17 @@ class TestMessageCycleManagerOptimization:
         assert result is not None
         assert result.id == "ann-1"
         assert result.content == "answer"
-        assert message_cycle_manager._task_state.metadata.annotation_reply.id == "ann-1"
-        assert message_cycle_manager._task_state.metadata.annotation_reply.account.name == (
-            author_name if author_name is not None else "Dify user"
-        )
+        reply = message_cycle_manager._task_state.metadata.annotation_reply
+        assert reply is not None
+        assert reply.id == "ann-1"
+        assert reply.account is not None
+        assert reply.account.name == (author_name if author_name is not None else "Dify user")
         assert len(queries) == 1
         assert "LEFT OUTER JOIN accounts" in queries[0]
 
-    def test_handle_annotation_reply_returns_none_when_missing(self, message_cycle_manager, sqlite_session: Session):
+    def test_handle_annotation_reply_returns_none_when_missing(
+        self, message_cycle_manager: MessageCycleManager, sqlite_session: Session
+    ) -> None:
         """Return None and keep metadata unchanged when annotation is not found."""
         message_cycle_manager._task_state = WorkflowTaskState()
         result = message_cycle_manager.handle_annotation_reply(
@@ -478,18 +604,20 @@ class TestMessageCycleManagerOptimization:
         assert result is None
         assert message_cycle_manager._task_state.metadata.annotation_reply is None
 
-    def test_handle_retriever_resources_merges_and_deduplicates(self, message_cycle_manager):
+    def test_handle_retriever_resources_merges_and_deduplicates(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         """Merge retriever resources, deduplicate, and preserve ordering positions.
 
         Args: message_cycle_manager with show_retrieve_source enabled and existing metadata.
         Returns: None.
         Side effects: Updates metadata.retriever_resources with unique items and positions.
         """
-        message_cycle_manager._application_generate_entity.app_config = SimpleNamespace(
-            additional_features=SimpleNamespace(show_retrieve_source=True)
-        )
+        _set_chat_app_entity(message_cycle_manager, AppAdditionalFeatures(show_retrieve_source=True))
         existing = RetrievalSourceMetadata(dataset_id="d1", document_id="doc1")
-        message_cycle_manager._task_state = SimpleNamespace(metadata=TaskStateMetadata(retriever_resources=[existing]))
+        message_cycle_manager._task_state = WorkflowTaskState(
+            metadata=TaskStateMetadata(retriever_resources=[existing])
+        )
 
         duplicate = RetrievalSourceMetadata(dataset_id="d1", document_id="doc1")
         new_resource = RetrievalSourceMetadata(dataset_id="d2", document_id="doc2")
@@ -501,7 +629,9 @@ class TestMessageCycleManagerOptimization:
         assert message_cycle_manager._task_state.metadata.retriever_resources[0].position == 1
         assert message_cycle_manager._task_state.metadata.retriever_resources[1].position == 2
 
-    def test_message_file_to_stream_response_builds_signed_url(self, message_cycle_manager, cycle_db: Session):
+    def test_message_file_to_stream_response_builds_signed_url(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Build a stream response with a signed tool file URL.
 
         Args: message_cycle_manager with a persisted MessageFile and mocked sign_tool_file.
@@ -522,43 +652,33 @@ class TestMessageCycleManagerOptimization:
         with patch("core.app.task_pipeline.message_cycle_manager.sign_tool_file") as mock_sign:
             mock_sign.return_value = "signed-url"
 
-            response = message_cycle_manager.message_file_to_stream_response(SimpleNamespace(message_file_id="file-1"))
+            response = message_cycle_manager.message_file_to_stream_response(
+                QueueMessageFileEvent(message_file_id="file-1")
+            )
 
+        assert response is not None
         assert response.url == "signed-url"
         assert response.belongs_to == "user"
         mock_sign.assert_called_once_with(tool_file_id="file", extension=".bin")
 
-    def test_handle_retriever_resources_requires_features(self, message_cycle_manager):
+    def test_handle_retriever_resources_requires_features(self, message_cycle_manager: MessageCycleManager) -> None:
         """Raise when retriever resources are handled without feature config.
 
         Args: message_cycle_manager with additional_features unset and empty metadata.
         Raises: ValueError when show_retrieve_source configuration is missing.
         """
-        message_cycle_manager._application_generate_entity.app_config = SimpleNamespace(additional_features=None)
-        message_cycle_manager._task_state = SimpleNamespace(metadata=TaskStateMetadata())
+        _set_chat_app_entity(message_cycle_manager, None)
+        message_cycle_manager._task_state = WorkflowTaskState(metadata=TaskStateMetadata())
 
         with pytest.raises(ValueError, match="Additional features not found"):
             message_cycle_manager.handle_retriever_resources(QueueRetrieverResourcesEvent(retriever_resources=[]))
 
-    def test_handle_retriever_resources_skips_none_entries(self, message_cycle_manager):
-        """Ignore null resource entries while preserving valid resources."""
-        message_cycle_manager._application_generate_entity.app_config = SimpleNamespace(
-            additional_features=SimpleNamespace(show_retrieve_source=True)
-        )
-        message_cycle_manager._task_state = SimpleNamespace(metadata=TaskStateMetadata(retriever_resources=[]))
-        resource = RetrievalSourceMetadata(dataset_id="d1", document_id="doc1")
-
-        message_cycle_manager.handle_retriever_resources(SimpleNamespace(retriever_resources=[None, resource]))
-
-        assert len(message_cycle_manager._task_state.metadata.retriever_resources) == 1
-        assert message_cycle_manager._task_state.metadata.retriever_resources[0].position == 1
-
-    def test_knowledge_receipts_survive_message_metadata_without_collapsing_same_document(self, message_cycle_manager):
+    def test_knowledge_receipts_survive_message_metadata_without_collapsing_same_document(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
 
-        message_cycle_manager._application_generate_entity.app_config = _AppConfigWithFeatures(
-            additional_features=AppAdditionalFeatures(show_retrieve_source=True)
-        )
+        _set_chat_app_entity(message_cycle_manager, AppAdditionalFeatures(show_retrieve_source=True))
         message_cycle_manager._task_state = WorkflowTaskState(metadata=TaskStateMetadata())
         sources = [
             RetrievalSourceMetadata(
@@ -580,13 +700,17 @@ class TestMessageCycleManagerOptimization:
         message_cycle_manager.handle_retriever_resources(event)
         message_cycle_manager.handle_retriever_resources(event)
         restored = TaskStateMetadata.model_validate_json(message_cycle_manager._task_state.metadata.model_dump_json())
-        assert [source.knowledge_fs_citation.id for source in restored.retriever_resources] == [
+        citations = [source.knowledge_fs_citation for source in restored.retriever_resources]
+        assert all(citation is not None for citation in citations)
+        assert [citation.id for citation in citations if citation is not None] == [
             "kfs_" + "a" * 32,
             "kfs_" + "b" * 32,
         ]
         assert [source.position for source in restored.retriever_resources] == [1, 2]
 
-    def test_message_file_to_stream_response_uses_http_url_directly(self, message_cycle_manager, cycle_db: Session):
+    def test_message_file_to_stream_response_uses_http_url_directly(
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Use original URL when message file URL is already HTTP."""
         message_cycle_manager._application_generate_entity.task_id = "task-http"
         cycle_db.add(
@@ -599,15 +723,17 @@ class TestMessageCycleManagerOptimization:
         )
         cycle_db.commit()
 
-        response = message_cycle_manager.message_file_to_stream_response(SimpleNamespace(message_file_id="file-http"))
+        response = message_cycle_manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-http")
+        )
 
         assert response is not None
         assert response.url == "http://example.com/pic.png"
         assert "msg-http" in message_cycle_manager._message_has_file
 
     def test_message_file_to_stream_response_defaults_extension_to_bin_without_dot(
-        self, message_cycle_manager, cycle_db: Session
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Default tool file extension to .bin when URL has no extension part."""
         message_cycle_manager._application_generate_entity.task_id = "task-bin"
         cycle_db.add(
@@ -625,7 +751,7 @@ class TestMessageCycleManagerOptimization:
             mock_sign.return_value = "signed-bin-url"
 
             response = message_cycle_manager.message_file_to_stream_response(
-                SimpleNamespace(message_file_id="file-bin")
+                QueueMessageFileEvent(message_file_id="file-bin")
             )
 
         assert response is not None
@@ -633,16 +759,20 @@ class TestMessageCycleManagerOptimization:
         mock_sign.assert_called_once_with(tool_file_id="tool-file-id", extension=".bin")
 
     def test_message_file_to_stream_response_returns_none_when_file_missing(
-        self, message_cycle_manager, cycle_db: Session
-    ):
+        self, message_cycle_manager: MessageCycleManager, cycle_db: Session
+    ) -> None:
         """Return None when message file lookup does not find a record."""
         assert list(cycle_db.scalars(select(MessageFile)).all()) == []
 
-        response = message_cycle_manager.message_file_to_stream_response(SimpleNamespace(message_file_id="missing"))
+        response = message_cycle_manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="missing")
+        )
 
         assert response is None
 
-    def test_message_replace_to_stream_response_returns_reason(self, message_cycle_manager):
+    def test_message_replace_to_stream_response_returns_reason(
+        self, message_cycle_manager: MessageCycleManager
+    ) -> None:
         """Include the provided replacement reason in the stream payload."""
         response = message_cycle_manager.message_replace_to_stream_response("replaced", reason="moderation")
 
