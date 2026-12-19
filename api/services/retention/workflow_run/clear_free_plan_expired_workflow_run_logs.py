@@ -11,7 +11,7 @@ import random
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, TypedDict
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
 import click
 from sqlalchemy.orm import Session, sessionmaker
@@ -191,7 +191,7 @@ class WorkflowRunCleanupMetrics:
         for record_type, count in metrics.related_counts.items():
             self._add(
                 self._related_records_total,
-                count,
+                cast(int, count),
                 self._attrs(action=metrics.related_action, record_type=record_type),
             )
 
