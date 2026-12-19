@@ -58,14 +58,16 @@ const Moderation = ({ disabled, onChange }: Props) => {
       )
   }, [codeBasedExtensionList?.data, locale, moderation?.type, t])
 
+  const inputsEnabled = moderation?.config?.inputs_config?.enabled
+  const outputsEnabled = moderation?.config?.outputs_config?.enabled
   const enableContent = useMemo(() => {
-    if (moderation?.config?.inputs_config?.enabled && moderation.config?.outputs_config?.enabled)
+    if (inputsEnabled && outputsEnabled)
       return t(($) => $['feature.moderation.allEnabled'], { ns: 'appDebug' })
-    else if (moderation?.config?.inputs_config?.enabled)
+    else if (inputsEnabled)
       return t(($) => $['feature.moderation.inputEnabled'], { ns: 'appDebug' })
-    else if (moderation?.config?.outputs_config?.enabled)
+    else if (outputsEnabled)
       return t(($) => $['feature.moderation.outputEnabled'], { ns: 'appDebug' })
-  }, [moderation?.config?.inputs_config?.enabled, moderation?.config?.outputs_config?.enabled, t])
+  }, [inputsEnabled, outputsEnabled, t])
 
   return (
     <>

@@ -1,4 +1,7 @@
-import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
+import type {
+  AutocompleteChangeEventDetails,
+  AutocompleteProps,
+} from '@langgenius/dify-ui/autocomplete'
 import {
   Autocomplete,
   AutocompleteCollection,
@@ -26,9 +29,8 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 const EDUCATION_AUTOCOMPLETE_PAGE_SIZE = 40
 
-type InstitutionFieldProps = {
+type InstitutionFieldProps = Required<Pick<AutocompleteProps<string>, 'onValueChange'>> & {
   value: string
-  onValueChange: (value: string) => void
 }
 
 const InstitutionField = ({ value, onValueChange }: InstitutionFieldProps) => {
@@ -77,7 +79,7 @@ const InstitutionField = ({ value, onValueChange }: InstitutionFieldProps) => {
   const canLoadMore = shouldOpenPopup && hasNextPage && !isLoading && !isError
 
   const handleValueChange = (inputValue: string, eventDetails: AutocompleteChangeEventDetails) => {
-    onValueChange(inputValue)
+    onValueChange(inputValue, eventDetails)
     if (eventDetails.reason === 'item-press') {
       setSearchQuery('')
       setIsPopupOpen(false)

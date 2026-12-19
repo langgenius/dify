@@ -1,4 +1,5 @@
 'use client'
+import type { TextareaProps } from '@langgenius/dify-ui/textarea'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
@@ -16,7 +17,7 @@ type Props = {
   valueSelector?: ValueSelector
   onValueSelectorChange?: (valueSelector: ValueSelector | string) => void
   value?: string
-  onValueChange?: (value: string) => void
+  onValueChange?: TextareaProps['onValueChange']
 }
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
@@ -132,7 +133,7 @@ const PrePopulate = ({
         value={value || ''}
         // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus outline around the textarea and type switch.
         className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:outline-none"
-        onValueChange={(value) => onValueChange?.(value)}
+        onValueChange={(nextValue, eventDetails) => onValueChange?.(nextValue, eventDetails)}
         onFocus={() => {
           setOnPlaceholderClicked(true)
           setIsFocus(true)

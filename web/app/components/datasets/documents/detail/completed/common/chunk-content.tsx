@@ -8,7 +8,7 @@ import { Markdown } from '@/app/components/base/markdown'
 import { ChunkingMode } from '@/models/datasets'
 type IAutoResizeTextAreaProps = Omit<TextareaProps, 'defaultValue' | 'onValueChange' | 'value'> & {
   value: string
-  onValueChange: (value: string) => void
+  onValueChange: NonNullable<TextareaProps['onValueChange']>
   containerRef: RefObject<HTMLDivElement | null>
   labelRef: RefObject<HTMLDivElement | null>
   focusOnMount?: boolean
@@ -88,8 +88,8 @@ AutoResizeTextArea.displayName = 'AutoResizeTextArea'
 type IQATextAreaProps = {
   question: string
   answer?: string
-  onQuestionChange: (question: string) => void
-  onAnswerChange?: (answer: string) => void
+  onQuestionChange: NonNullable<TextareaProps['onValueChange']>
+  onAnswerChange?: TextareaProps['onValueChange']
   isEditMode?: boolean
 }
 
@@ -115,7 +115,7 @@ const QATextArea = memo(
           value={question}
           aria-labelledby={questionLabelId}
           placeholder={t(($) => $['segment.questionPlaceholder'], { ns: 'datasetDocuments' })}
-          onValueChange={(value) => onQuestionChange(value)}
+          onValueChange={onQuestionChange}
           disabled={!isEditMode}
           containerRef={containerRef}
           labelRef={labelRef}
@@ -128,7 +128,7 @@ const QATextArea = memo(
           value={answer ?? ''}
           aria-labelledby={answerLabelId}
           placeholder={t(($) => $['segment.answerPlaceholder'], { ns: 'datasetDocuments' })}
-          onValueChange={(value) => onAnswerChange?.(value)}
+          onValueChange={(value, eventDetails) => onAnswerChange?.(value, eventDetails)}
           disabled={!isEditMode}
           focusOnMount
           containerRef={containerRef}
@@ -144,8 +144,8 @@ QATextArea.displayName = 'QATextArea'
 type IChunkContentProps = {
   question: string
   answer?: string
-  onQuestionChange: (question: string) => void
-  onAnswerChange?: (answer: string) => void
+  onQuestionChange: NonNullable<TextareaProps['onValueChange']>
+  onAnswerChange?: TextareaProps['onValueChange']
   isEditMode?: boolean
   docForm: ChunkingMode
 }
@@ -194,7 +194,7 @@ const ChunkContent = ({
       value={question}
       aria-label={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
       placeholder={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
-      onValueChange={(value) => onQuestionChange(value)}
+      onValueChange={onQuestionChange}
       disabled={!isEditMode}
     />
   )

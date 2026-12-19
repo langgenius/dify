@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
@@ -27,8 +28,7 @@ import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
 const SPACE_PAGE_SIZE = 50
 const MAX_CONTROL_SPACES = 10
 
-type Props = {
-  modal?: boolean
+type Props = Pick<DialogProps, 'modal'> & {
   onChange: (spaces: KnowledgeRetrievalV2SpaceSummary[]) => void
   selectedSpaces: KnowledgeRetrievalV2SpaceSummary[]
 }

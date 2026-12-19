@@ -9,17 +9,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogPopup,
-  DialogPortal,
-  DialogTitle,
-  DialogTrigger,
-  DialogViewport,
-} from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -91,16 +90,16 @@ const HeaderInMobile = () => {
 
   return (
     <>
-      <Dialog>
+      <Sheet>
         <div className="flex shrink-0 items-center gap-1 bg-mask-top2bottom-gray-50-to-transparent px-2 py-3">
-          <DialogTrigger
+          <SheetTrigger
             render={
               <IconButton
                 aria-label={t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
                 size="lg"
                 className="shrink-0"
               >
-                <div aria-hidden="true" className="i-ri-menu-line h-4.5 w-4.5" />
+                <div aria-hidden="true" className="i-ri-menu-line size-4.5" />
               </IconButton>
             }
           />
@@ -133,59 +132,29 @@ const HeaderInMobile = () => {
             resetDisabled={signInRequired}
           />
         </div>
-        <DialogPortal>
-          <DialogBackdrop />
-          <DialogViewport className="flex p-1">
-            <DialogPopup className="flex h-full w-[calc(100vw-40px)] flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl backdrop-blur-xs">
-              <DialogTitle className="sr-only">
-                {appData?.site.title || t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
-              </DialogTitle>
-              <DialogClose
-                render={
-                  <IconButton
-                    className="m-2 self-end"
-                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                  >
-                    <span aria-hidden="true" className="i-ri-close-line size-4" />
-                  </IconButton>
-                }
-              />
-              <div className="flex min-h-0 flex-1">
-                <Sidebar />
-              </div>
-            </DialogPopup>
-          </DialogViewport>
-        </DialogPortal>
-      </Dialog>
-      <Dialog open={showChatSettings} onOpenChange={setShowChatSettings}>
-        <DialogPortal>
-          <DialogBackdrop />
-          <DialogViewport className="flex justify-end p-1">
-            <DialogPopup className="flex h-full w-[calc(100vw-40px)] flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl backdrop-blur-xs">
-              <div className="flex items-center gap-3 rounded-t-2xl border-b border-divider-subtle px-4 py-3">
-                <div
-                  aria-hidden="true"
-                  className="i-custom-public-other-message-3-fill size-6 shrink-0"
-                />
-                <DialogTitle>{t(($) => $['chat.chatSettingsTitle'], { ns: 'share' })}</DialogTitle>
-                <DialogClose
-                  render={
-                    <IconButton
-                      className="ms-auto"
-                      aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                    >
-                      <span aria-hidden="true" className="i-ri-close-line size-4" />
-                    </IconButton>
-                  }
-                />
-              </div>
-              <div className="overflow-y-auto p-4">
-                <InputsFormContent />
-              </div>
-            </DialogPopup>
-          </DialogViewport>
-        </DialogPortal>
-      </Dialog>
+        <SheetContent side="start" className="w-80">
+          <SheetHeader>
+            <SheetTitle className="sr-only">
+              {appData?.site.title || t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
+            </SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1">
+            <Sidebar />
+          </div>
+        </SheetContent>
+      </Sheet>
+      <Sheet open={showChatSettings} onOpenChange={setShowChatSettings}>
+        <SheetContent side="end" className="w-96">
+          <SheetHeader>
+            <SheetTitle>{t(($) => $['chat.chatSettingsTitle'], { ns: 'share' })}</SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <SheetBody>
+            <InputsFormContent />
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
       <AlertDialog open={!!showConfirm} onOpenChange={(open) => !open && handleCancelConfirm()}>
         <AlertDialogContent>
           <AlertDialogHeader>
