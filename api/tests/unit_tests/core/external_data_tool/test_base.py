@@ -3,8 +3,8 @@ from typing import Any, override
 
 import pytest
 
-from core.extension.extensible import ExtensionModule
 from core.external_data_tool.base import ExternalDataTool
+from runtime_contracts.code_based_extension import ExtensionModule
 
 
 class TestExternalDataTool:

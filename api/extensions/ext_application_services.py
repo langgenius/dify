@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
@@ -81,6 +80,11 @@ from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
+from extensions.application_services.system import (
+    build_code_based_extension_service,
+    build_feature_queries,
+    build_version_service,
+)
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
@@ -202,6 +206,7 @@ from services.app_task_service import AppTaskControlService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
+from services.code_based_extension_service import CodeBasedExtensionService
 from services.compliance_download_service import ComplianceDownloadService
 from services.consumer_service import ConsumerService
 from services.conversation_command_service import ConversationCommandService
@@ -333,6 +338,7 @@ from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.workflow_dispatch_gateway import AppScopedTriggerEndUsers
 from services.upload_file_delivery_service import UploadFileDeliveryService
+from services.version_service import VersionService
 from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,
@@ -452,6 +458,7 @@ class ApplicationServices:
     agent_log_commands: AgentLogCommandService
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
     advanced_prompt_templates: AdvancedPromptTemplateService
+    code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
     workflow_test_credentials: WorkflowTestCredentialService
@@ -494,6 +501,7 @@ class ApplicationServices:
     explore_banner_queries: ExploreBannerQueryService
     schema_definitions: SchemaDefinitionService
     setup: SetupService
+    versions: VersionService
     feature_queries: FeatureQueryService
     file_grants: FileGrantService
     files: FileService
@@ -1203,10 +1211,8 @@ def build_application_services(
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,
         ),
-        feature_queries=FeatureQueryService(
-            features=feature_gateway,
-            app_dsl_version=CURRENT_APP_DSL_VERSION,
-        ),
+        versions=build_version_service(),
+        feature_queries=build_feature_queries(feature_gateway),
         file_grants=_build_file_grant_service(repository=file_grant_repository, files=file_service),
         files=file_service,
         human_input_file_uploads=HumanInputFileUploadService(
@@ -1359,6 +1365,7 @@ def build_application_services(
         end_user_connection_preflight=end_user_connection_preflight,
         end_user_connection_oauth=end_user_connection_oauth,
         web_passport=web_passport,
+        code_based_extensions=build_code_based_extension_service(),
         api_based_extensions=APIBasedExtensionApplicationService(
             extensions=APIBasedExtensionRepository(session_factory=database_client),
             secrets=WorkspaceTokenCipher(),

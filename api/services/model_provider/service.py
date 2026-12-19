@@ -25,10 +25,10 @@ from core.plugin.impl.model_runtime_factory import create_plugin_model_provider_
 from core.plugin.plugin_service import PluginService
 from core.provider_manager import ProviderManager
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions import ext_hosting_provider
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
-from models.enums import ProviderQuotaType
 from models.provider import (
     Provider,
     ProviderCredential,
