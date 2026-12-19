@@ -109,7 +109,7 @@ describe('PasswordField', () => {
             <InputGroupAddon align="inline-end">
               <span
                 data-testid="end-icon"
-                className="i-dify-ui-ri-eye-line size-3.5"
+                className="i-dify-ui-ri-eye-line size-4"
                 aria-hidden="true"
               />
             </InputGroupAddon>
@@ -142,6 +142,7 @@ describe('PasswordField', () => {
       expect(group.getBoundingClientRect().height).toBe(standalone.getBoundingClientRect().height)
       expect(textStart(password, group)).toBe(textStart(standalone, standalone))
       expect(getComputedStyle(password).fontSize).toBe(getComputedStyle(standalone).fontSize)
+      expect(toggleIcon.getBoundingClientRect().width).toBe(endIcon.getBoundingClientRect().width)
       expect(toggleIcon.getBoundingClientRect().right).toBe(endIcon.getBoundingClientRect().right)
       expect(textEnd).toBeLessThanOrEqual(toggleIcon.getBoundingClientRect().left)
     },

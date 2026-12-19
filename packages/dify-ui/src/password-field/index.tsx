@@ -124,7 +124,7 @@ const passwordFieldToggleVariants = cva('absolute top-1/2 -translate-y-1/2 *:[gr
   variants: {
     size: {
       sm: [iconButtonVariants({ size: 'sm' }), 'end-0.5 -outline-offset-2 *:size-3.5'],
-      md: [iconButtonVariants({ size: 'md' }), 'end-0.75 *:size-3.5'],
+      md: [iconButtonVariants({ size: 'md' }), 'end-1 *:size-4'],
       lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 *:size-4'],
     } satisfies Record<PasswordFieldSize, string[]>,
   },
