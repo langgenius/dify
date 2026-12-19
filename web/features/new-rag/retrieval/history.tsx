@@ -613,6 +613,11 @@ export function RecordButton({
                 count: record.resultCount,
                 duration: formatRetrievalDuration(record.durationMs, i18n.language),
               })
+            ) : record.kind === 'trace' && record.resultCount !== undefined ? (
+              t(($) => $['retrievalTest.recordCount'], {
+                ns: 'knowledgeRetrieval',
+                count: record.resultCount,
+              })
             ) : (
               t(($) => $[`settings.retrievalMode.${record.mode}`], { ns: 'knowledgeSpace' })
             )}

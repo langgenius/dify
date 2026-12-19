@@ -5,7 +5,14 @@ import type { PairGroup } from './review'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import { Checklist, DocumentHeading, FindingShell, MatchMeter, Passage } from './card-parts'
-import { disablePlan, evidenceOf, newestDocument, relativeTime } from './review'
+import {
+  disablePlan,
+  evidenceOf,
+  matchPercent,
+  newestDocument,
+  overlapLabelKey,
+  relativeTime,
+} from './review'
 
 /**
  * Everything two documents disagree on, in one card. Each difference is settled on its own (the
@@ -39,11 +46,11 @@ export function PairGroupCard({
   const stale = group.findings.some((finding) => finding.stale)
   const editable = canManage && !stale
   const semantic = group.similar?.reason === 'semantic_overlap'
-  // Documents that disagree are not identical, however much of their text matches.
-  const percent = Math.min(semantic ? 100 : 99, Math.round((group.similar?.similarity ?? 0) * 100))
-  const overlapLabel = semantic
-    ? t(($) => $['tidy.semanticCoverage'], { percent })
-    : t(($) => $['tidy.overlap'], { percent })
+  const percent = group.similar ? matchPercent(group.similar) : 0
+  const overlapLabel = t(($) => $[overlapLabelKey(group.similar)], { percent })
+  const overlapHints = semantic
+    ? [overlapLabel, t(($) => $['tidy.semanticReason'])]
+    : [t(($) => $['tidy.pairAlsoSimilar'], { percent })]
   const disable = (documentId: string) => {
     const plan = disablePlan(group, documentId)
     onConfirm({
@@ -63,11 +70,7 @@ export function PairGroupCard({
         left: titleOf(leftId),
         right: titleOf(rightId),
       })}
-      meter={
-        group.similar ? (
-          <MatchMeter value={group.similar.similarity ?? 0} label={overlapLabel} />
-        ) : undefined
-      }
+      meter={group.similar ? <MatchMeter percent={percent} label={overlapLabel} /> : undefined}
       stale={stale}
       onDismiss={
         editable
@@ -85,7 +88,7 @@ export function PairGroupCard({
                 title: titleOf(newest),
                 time: relativeTime(cards[newest]?.publishedAt, i18n.language),
               }),
-              ...(group.similar ? [t(($) => $['tidy.pairAlsoSimilar'], { percent })] : []),
+              ...(group.similar ? overlapHints : []),
             ]}
           />
           {editable && complete && (
