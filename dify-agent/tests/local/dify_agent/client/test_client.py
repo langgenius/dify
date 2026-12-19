@@ -863,6 +863,47 @@ def test_sync_binding_file_methods_map_invalid_json_to_validation_error() -> Non
     assert http_error.value.status_code == 404
 
 
+def _redirect_response(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(307, headers={"Location": "/moved"}, stream=httpx.ByteStream(b"redirected"))
+
+
+@pytest.mark.parametrize("operation", ["destroy_binding", "delete_snapshot", "stream_events"])
+def test_sync_client_rejects_unfollowed_redirect(operation: str) -> None:
+    with httpx.Client(transport=httpx.MockTransport(_redirect_response)) as http_client:
+        client = Client(base_url="http://testserver", sync_http_client=http_client)
+        with pytest.raises(DifyAgentHTTPError) as error:
+            if operation == "destroy_binding":
+                client.destroy_execution_binding_sync(
+                    DestroyExecutionBindingRequest(binding_ref="binding-1", destroy_workspace=False)
+                )
+            elif operation == "delete_snapshot":
+                client.delete_home_snapshot_sync("home-1")
+            else:
+                next(client.stream_events_sync("run-1", max_reconnects=0))
+        assert error.value.status_code == 307
+        assert error.value.detail == "redirected"
+
+
+@pytest.mark.parametrize("operation", ["destroy_binding", "delete_snapshot", "stream_events"])
+def test_async_client_rejects_unfollowed_redirect(operation: str) -> None:
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_redirect_response)) as http_client:
+            client = Client(base_url="http://testserver", async_http_client=http_client)
+            with pytest.raises(DifyAgentHTTPError) as error:
+                if operation == "destroy_binding":
+                    await client.destroy_execution_binding(
+                        DestroyExecutionBindingRequest(binding_ref="binding-1", destroy_workspace=False)
+                    )
+                elif operation == "delete_snapshot":
+                    await client.delete_home_snapshot("home-1")
+                else:
+                    await anext(client.stream_events("run-1", max_reconnects=0))
+            assert error.value.status_code == 307
+            assert error.value.detail == "redirected"
+
+    asyncio.run(scenario())
+
+
 def test_error_mapping_and_create_run_input_validation() -> None:
     responses = iter(
         [
