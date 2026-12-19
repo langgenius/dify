@@ -174,6 +174,7 @@ from services.agent.resource_collection_service import AgentResourceCollectionSe
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.runtime_usage_service import SandboxUsageService
+from services.agent.statistics_service import AgentStatisticsService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
@@ -450,6 +451,7 @@ class ApplicationServices:
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
     agent_log_commands: AgentLogCommandService
+    agent_statistics: AgentStatisticsService
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
     advanced_prompt_templates: AdvancedPromptTemplateService
     api_based_extensions: APIBasedExtensionApplicationService
@@ -931,7 +933,9 @@ def build_application_services(
             include_evaluation=dify_config.ENABLE_EVALUATION,
         ),
     )
-    agent_observability, agent_log_commands = build_agent_observability(database_client=database_client)
+    agent_observability, agent_log_commands, agent_statistics = build_agent_observability(
+        database_client=database_client
+    )
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
     personal_access_tokens = build_personal_access_token_service(
         database_client=database_client, apps=apps.console, datasets=knowledge.datasets
@@ -1090,6 +1094,7 @@ def build_application_services(
         ),
         agent_observability=agent_observability,
         agent_log_commands=agent_log_commands,
+        agent_statistics=agent_statistics,
         agent_log_exports=LogExportTaskService(
             task_type=AgentLogExportTask,
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
