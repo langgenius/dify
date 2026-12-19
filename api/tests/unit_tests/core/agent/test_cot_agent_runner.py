@@ -12,7 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.agent.cot_agent_runner import CotAgentRunner
+from core.agent.cot_agent_runner import CotAgentRequestMetadata, CotAgentRunner
 from core.agent.entities import AgentEntity, AgentScratchpadUnit
 from core.agent.errors import AgentMaxIterationError
 from core.app.app_config.easy_ui_based_app.model_config.converter import CompletionParameters
@@ -415,9 +415,8 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        fake_prompt_tool = MagicMock()
-        fake_prompt_tool.name = "tool"
-        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))  # pyrefly: ignore[method-assign] - test double.
+        prompt_tool = PromptMessageTool(name="tool", description="A test tool", parameters={})
+        mocker.patch.object(runner, "_init_prompt_tools", return_value=({"tool": MagicMock()}, [prompt_tool]))
 
         results = list(runner.run(runner.session, message, "query", {}))
         final_usage = results[-1].delta.usage
@@ -455,7 +454,7 @@ class TestRun:
 
         def invoke_llm(
             prompt_messages: Sequence[PromptMessage],
-            model_parameters: dict[str, object] | None = None,
+            model_parameters: Mapping[str, object] | None = None,
             tools: Sequence[PromptMessageTool] | None = None,
             stop: Sequence[str] | None = None,
             stream: bool = True,
@@ -474,11 +473,12 @@ class TestRun:
 
         results = list(runner.run(session, message, "query", {}))
         assert events == ["commit", "close", "first-chunk"]
-        assert received_request_metadata == {
+        expected_request_metadata: CotAgentRequestMetadata = {
             "app_id": "app",
             "app_type": CreditUsageAppType.AGENT,
-            "created_by": CreditUsageCreatedBy.APP.value,
+            "created_by": CreditUsageCreatedBy.APP,
         }
+        assert received_request_metadata == expected_request_metadata
         assert results[-1].delta.message.content == ""
 
     def test_run_usage_missing_key_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
