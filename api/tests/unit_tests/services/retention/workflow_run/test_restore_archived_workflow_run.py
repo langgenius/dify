@@ -41,6 +41,7 @@ from services.retention.workflow_run.restore_archived_workflow_run import (
     SCHEMA_MAPPERS,
     TABLE_MODELS,
     ArchiveManifest,
+    ArchiveTableRecord,
     RestoreResult,
     WorkflowRunRestore,
 )
@@ -170,7 +171,7 @@ class WorkflowRunRestoreTestDataFactory:
     @staticmethod
     def create_archive_zip_mock(
         manifest: ArchiveManifest | None = None,
-        tables_data: dict[str, list[dict[str, object]]] | None = None,
+        tables_data: dict[str, list[ArchiveTableRecord]] | None = None,
     ) -> bytes:
         """
         Create a mock archive zip file in memory.
@@ -324,7 +325,7 @@ class TestLoadManifestFromZip:
 
     def test_load_valid_manifest(self) -> None:
         """Should load manifest from valid zip."""
-        manifest_data: dict[str, object] = {"schema_version": "1.0", "tables": dict[str, object]()}
+        manifest_data: ArchiveManifest = {"schema_version": "1.0", "tables": {}}
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w") as zip_file:
             zip_file.writestr("manifest.json", json.dumps(manifest_data))
@@ -567,7 +568,7 @@ class TestRestoreTableRecords:
         """Should successfully restore records."""
         restore = _create_restore(database)
 
-        records = [
+        records: list[ArchiveTableRecord] = [
             {
                 "id": "test1",
                 "tenant_id": "tenant-123",
@@ -604,7 +605,7 @@ class TestRestoreTableRecords:
         """Should raise ValueError for missing required columns."""
         restore = _create_restore(database)
 
-        records = [{"id": "test"}]
+        records: list[ArchiveTableRecord] = [{"id": "test"}]
 
         with pytest.raises(ValueError, match="Missing required columns for workflow_runs"):
             restore._restore_table_records(database.session, "workflow_runs", records, schema_version="1.0")
@@ -1026,7 +1027,7 @@ class TestIntegration:
                 "workflow_runs": {"row_count": 1},
             },
         }
-        tables_data: dict[str, list[dict[str, object]]] = {
+        tables_data: dict[str, list[ArchiveTableRecord]] = {
             "workflow_runs": [
                 {
                     "id": "run-123",

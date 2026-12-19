@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, TypedDict
+from typing import Any, NotRequired
 
 import click
 from pydantic import TypeAdapter
@@ -23,6 +23,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from typing_extensions import TypedDict
 
 from extensions.ext_database import db
 from libs.archive_storage import (
@@ -54,7 +55,19 @@ class ArchiveManifest(TypedDict, total=False):
     schema_version: str
 
 
+class ArchiveTableRecord(TypedDict, extra_items=Any):
+    """One archived table row as stored in a JSONL table payload.
+
+    Each table has its own columns; ``id`` is the only column every table shares
+    and is what restore uses for idempotency. Unknown JSON columns stay legal
+    through ``extra_items``.
+    """
+
+    id: NotRequired[str]
+
+
 _manifest_adapter: TypeAdapter[ArchiveManifest] = TypeAdapter(ArchiveManifest)
+_table_records_adapter: TypeAdapter[list[ArchiveTableRecord]] = TypeAdapter(list[ArchiveTableRecord])
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +212,7 @@ class WorkflowRunRestore:
                             result.restored_counts[table_name] = 0
                             continue
 
-                        records = ArchiveStorage.deserialize_from_jsonl(data)
+                        records = _table_records_adapter.validate_python(ArchiveStorage.deserialize_from_jsonl(data))
                         restored = self._restore_table_records(
                             session,
                             table_name,
@@ -280,7 +293,7 @@ class WorkflowRunRestore:
         self,
         session: Session,
         table_name: str,
-        records: list[dict[str, Any]],
+        records: list[ArchiveTableRecord],
         *,
         schema_version: str,
     ) -> int:
