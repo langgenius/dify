@@ -609,3 +609,114 @@ paths:
     assert schema_type == ApiProviderSchemaType.SWAGGER
     assert [bundle.server_url for bundle in bundles] == ["https://petstore.example.com/v2/pet/{petId}"]
     assert bundles[0].operation_id == "getPetById"
+
+
+def test_auto_parse_swagger_2_turns_body_and_form_data_into_request_bodies() -> None:
+    """Swagger 2.0 carries request payloads as ``in: body`` and ``in: formData`` parameters."""
+    swagger = """
+swagger: "2.0"
+info: {title: Petstore, version: "1.0"}
+host: petstore.example.com
+basePath: /v2
+schemes: [https]
+consumes: [application/json]
+paths:
+  /pet:
+    post:
+      operationId: addPet
+      summary: Add a pet
+      parameters:
+        - {name: dryRun, in: query, type: boolean}
+        - {name: body, in: body, required: true, schema: {$ref: "#/definitions/Pet"}}
+      responses: {200: {description: ok}}
+  /login:
+    post:
+      operationId: login
+      summary: Log in
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - {name: username, in: formData, required: true, type: string}
+        - {name: remember, in: formData, type: boolean}
+      responses: {200: {description: ok}}
+  /pet/{petId}/uploadImage:
+    post:
+      operationId: uploadFile
+      summary: Upload an image
+      consumes: [multipart/form-data]
+      parameters:
+        - {name: petId, in: path, required: true, type: integer}
+        - {name: file, in: formData, required: true, type: file}
+      responses: {200: {description: ok}}
+definitions:
+  Pet:
+    type: object
+    required: [name]
+    properties:
+      name: {type: string}
+      age: {type: integer}
+"""
+
+    bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(swagger)
+
+    assert schema_type == ApiProviderSchemaType.SWAGGER
+    add_pet, login, upload = bundles
+    assert [(p.name, p.type, p.required) for p in add_pet.parameters or []] == [
+        ("dryRun", ToolParameter.ToolParameterType.BOOLEAN, False),
+        ("name", ToolParameter.ToolParameterType.STRING, True),
+        ("age", ToolParameter.ToolParameterType.NUMBER, False),
+    ]
+    assert [p["in"] for p in add_pet.openapi["parameters"]] == ["query"]
+    assert list(add_pet.openapi["requestBody"]["content"]) == ["application/json"]
+
+    assert [(p.name, p.type, p.required) for p in login.parameters or []] == [
+        ("username", ToolParameter.ToolParameterType.STRING, True),
+        ("remember", ToolParameter.ToolParameterType.BOOLEAN, False),
+    ]
+    assert login.openapi["parameters"] == []
+    assert list(login.openapi["requestBody"]["content"]) == ["application/x-www-form-urlencoded"]
+
+    assert [(p.name, p.type) for p in upload.parameters or []] == [
+        ("petId", ToolParameter.ToolParameterType.NUMBER),
+        ("file", ToolParameter.ToolParameterType.FILE),
+    ]
+    assert list(upload.openapi["requestBody"]["content"]) == ["multipart/form-data"]
+
+
+def _convert_swagger_post(parameters: list[dict[str, Any]], **swagger: object) -> dict[str, Any]:
+    document = {
+        "swagger": "2.0",
+        "info": {"title": "API", "version": "1.0"},
+        "host": "api.example.com",
+        "paths": {"/items": {"post": {"operationId": "add_item", "summary": "Add", "parameters": parameters}}},
+        **swagger,
+    }
+    return ApiBasedToolSchemaParser.parse_swagger_to_openapi(document)["paths"]["/items"]["post"]
+
+
+@pytest.mark.parametrize(
+    ("parameter", "consumes", "expected"),
+    [
+        ({"in": "body", "schema": {}}, ["application/xml", "application/json; charset=utf-8"], "application/json"),
+        ({"in": "body", "schema": {}}, ["*/*"], "application/json"),
+        ({"in": "body", "schema": {}}, ["application/xml"], "application/xml"),
+        ({"in": "formData", "type": "string"}, [], "application/x-www-form-urlencoded"),
+        ({"in": "formData", "type": "string"}, ["multipart/form-data"], "multipart/form-data"),
+    ],
+)
+def test_parse_swagger_to_openapi_takes_the_request_body_media_type_from_consumes(
+    parameter: dict[str, Any], consumes: list[str], expected: str
+) -> None:
+    operation = _convert_swagger_post([{"name": "item", **parameter}], consumes=consumes)
+
+    assert list(operation["requestBody"]["content"]) == [expected]
+    assert operation["requestBody"]["required"] is False
+    assert "required" not in operation["requestBody"]["content"][expected]["schema"]
+
+
+@pytest.mark.parametrize("ref", ["common.yaml#/Pet", "#/definitions/Missing"])
+def test_parse_swagger_to_openapi_keeps_a_body_it_cannot_resolve(ref: str) -> None:
+    """The import must not fail on a body reference that the converter cannot follow."""
+    operation = _convert_swagger_post([{"name": "body", "in": "body", "schema": {"$ref": ref}}])
+
+    assert "requestBody" not in operation
+    assert [parameter["name"] for parameter in operation["parameters"]] == ["body"]
