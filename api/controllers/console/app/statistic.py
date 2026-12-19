@@ -1,7 +1,8 @@
-from collections.abc import Callable
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from http import HTTPStatus
+from typing import Protocol
 from uuid import UUID
 
 from flask_restx import Resource
@@ -153,12 +154,23 @@ def _resolve_statistic_time_range(
     return start_date, end_date, timezone
 
 
+class _StatisticQueryFn(Protocol):
+    def __call__(
+        self,
+        *,
+        app_id: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> Sequence[object]: ...
+
+
 def _get_app_statistic_response(
     *,
     req_data: StatisticTimeRangeQuery,
     request_context: RequestContext,
     app_id: UUID,
-    fetch_statistics: Callable[..., object],
+    fetch_statistics: _StatisticQueryFn,
     response_model: type[ResponseModel],
     supported_modes: tuple[AppMode, ...] | None = None,
 ) -> dict[str, object]:
