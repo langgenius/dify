@@ -292,7 +292,7 @@ describe('InputGroup interactive flows', () => {
         <FieldLabel>Repository URL</FieldLabel>
         <InputGroup>
           <InputGroupInput defaultValue="invalid repository" />
-          <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+          <InputGroupAddon>https://</InputGroupAddon>
         </InputGroup>
         <FieldError match>Please enter a valid repository URL.</FieldError>
       </Field>,
@@ -395,7 +395,7 @@ describe('accessibility', () => {
           <FieldLabel>Repository URL</FieldLabel>
           <InputGroup>
             <InputGroupInput placeholder="github.com/langgenius/dify" />
-            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+            <InputGroupAddon>https://</InputGroupAddon>
           </InputGroup>
           <FieldDescription>Fixed prefix is not part of the input value.</FieldDescription>
         </Field>
@@ -414,7 +414,7 @@ describe('accessibility', () => {
           <FieldLabel>Invalid URL</FieldLabel>
           <InputGroup>
             <InputGroupInput defaultValue="invalid repository" />
-            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+            <InputGroupAddon>https://</InputGroupAddon>
           </InputGroup>
           <FieldError match>Please enter a valid repository URL.</FieldError>
         </Field>
