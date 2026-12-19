@@ -2895,6 +2895,7 @@ export const zToolParameter = z.object({
   placeholder: zI18nObject.nullish(),
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
+  reset_on_change: z.array(z.string()).optional(),
   scope: z.string().nullish(),
   show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),

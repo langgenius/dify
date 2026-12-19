@@ -2108,6 +2108,7 @@ export type ToolParameter = {
   placeholder?: I18nObject | null
   precision?: number | null
   required?: boolean
+  reset_on_change?: Array<string>
   scope?: string | null
   show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null

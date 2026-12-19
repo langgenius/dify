@@ -34,6 +34,7 @@ export type ToolFormSchema = {
   default?: ToolParameter['default']
   tooltip?: TypeWithI18N
   show_on: ToolParameterShowOnCondition[]
+  reset_on_change: string[]
   options?: ToolFormOption[]
   placeholder?: TypeWithI18N
   min?: number
@@ -82,6 +83,7 @@ export const toolParametersToFormSchemas = (parameters: ToolParameter[]): ToolFo
       type: toType(parameter.type),
       _type: parameter.type,
       show_on: parameter.show_on ?? [],
+      reset_on_change: parameter.reset_on_change ?? [],
       options: parameter.options?.map((option) => {
         return {
           ...option,
@@ -161,7 +163,7 @@ const correctInitialData = (
  */
 export function resetToolSettingFieldValue(schema: {
   type: string
-  default?: string
+  default?: unknown
 }): ResourceVarInputs[string] {
   const defaultSource = schema.default
   const initialValue: FormValueInput = {

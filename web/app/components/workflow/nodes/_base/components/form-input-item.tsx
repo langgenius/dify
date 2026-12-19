@@ -38,6 +38,7 @@ import {
   filterVisibleOptions,
   getCheckboxListOptions,
   getCheckboxListValue,
+  getDynamicOptionsResetKey,
   getFilterVar,
   getFormInputState,
   getSelectedLabels,
@@ -121,6 +122,10 @@ const FormInputItem = ({
     variable,
   } = formState
   const varInput = value[variable]
+  const dynamicOptionsResetKey = useMemo(
+    () => getDynamicOptionsResetKey(value, schema.reset_on_change),
+    [schema.reset_on_change, value],
+  )
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
@@ -179,6 +184,8 @@ const FormInputItem = ({
 
   // Fetch dynamic options for tools only (triggers use hook directly)
   useEffect(() => {
+    let ignoreResult = false
+
     const fetchPanelDynamicOptions = async () => {
       if (
         !staticSchema &&
@@ -187,20 +194,27 @@ const FormInputItem = ({
         hasCurrentProvider &&
         providerType === PluginCategoryEnum.tool
       ) {
+        setToolsOptions(null)
         setIsLoadingToolsOptions(true)
         try {
           const data = await fetchDynamicOptions()
-          setToolsOptions(data?.options || [])
+          if (!ignoreResult) setToolsOptions(data?.options || [])
         } catch (error) {
-          console.error('Failed to fetch dynamic options:', error)
-          setToolsOptions([])
+          if (!ignoreResult) {
+            console.error('Failed to fetch dynamic options:', error)
+            setToolsOptions([])
+          }
         } finally {
-          setIsLoadingToolsOptions(false)
+          if (!ignoreResult) setIsLoadingToolsOptions(false)
         }
       }
     }
 
     fetchPanelDynamicOptions()
+
+    return () => {
+      ignoreResult = true
+    }
   }, [
     staticSchema,
     isDynamicSelect,
@@ -211,6 +225,7 @@ const FormInputItem = ({
     variable,
     extraParams,
     providerType,
+    dynamicOptionsResetKey,
     fetchDynamicOptions,
   ])
 
