@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
-from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_storage import storage
 from machinery.context import AppRequestContext, RequestContext
@@ -510,12 +510,16 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
                 opened[-1].execute(select(App))
             return f"kind: app\napp: {{mode: {mode}}}"
 
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
         agent_packages=RosterAgentPackageExporter(
-            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=factory)
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=factory),
         ),
         agent_importer=build_roster_agent_package_importer(
             database_client=factory, repository=build_agent_app_repository(database_client=factory)
@@ -626,12 +630,16 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         return []
 
     monkeypatch.setattr(PluginInstaller, "fetch_plugin_installation_by_ids", fetch_plugins)
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
         agent_packages=RosterAgentPackageExporter(
-            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=factory)
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=factory),
         ),
         agent_importer=build_roster_agent_package_importer(
             database_client=factory, repository=build_agent_app_repository(database_client=factory)
@@ -973,12 +981,16 @@ def test_import_creator_access_runs_after_successful_commit(
         events.append("sync")
 
     monkeypatch.setattr("services.enterprise.rbac_service.try_sync_creator_access_policy_member_bindings", sync)
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
         agent_packages=RosterAgentPackageExporter(
-            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ),
         agent_importer=build_roster_agent_package_importer(
             database_client=sqlite_session_factory,

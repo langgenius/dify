@@ -70,14 +70,14 @@ describe('AgentDetailLayout', () => {
     },
   )
 
-  it('redirects unpublished Agent evaluation back to configure', async () => {
+  it('allows authorized users to preview evaluation for an unpublished Agent', () => {
     location.pathname = '/agents/agent-1/evaluation'
     const { wrapper, queryClient } = setup()
     queryClient.setQueryData(detailKey, createAgentFixture({ access_ready: false }))
     render(content, { wrapper })
 
-    expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/agents/agent-1/configure'))
+    expect(screen.getByText('Agent detail content')).toBeInTheDocument()
+    expect(router.replace).not.toHaveBeenCalled()
   })
 
   it('unmounts protected content when resource permissions are revoked', async () => {

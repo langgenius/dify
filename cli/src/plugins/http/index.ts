@@ -3,7 +3,7 @@ import type { ServerErrorBody } from '@/errors/base'
 import type { ErrorCodeValue } from '@/errors/codes'
 import type { CatalogService } from '@/plugins/catalog'
 import { Agent, fetch, Headers } from 'undici'
-import { BaseError, HttpClientError, LOGIN_HINT, unknownError } from '@/errors/base'
+import { BaseError, HttpClientError, LOGIN_REJECTED_HINT, unknownError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
 import { definePlugin } from '@/kernel/plugin'
@@ -62,8 +62,8 @@ const PERMISSION_DENIED_HINT = 'permission denied: this account may not do this'
 type StatusMapping = Readonly<{ code: ErrorCodeValue; hint?: string; fallbackHint?: string }>
 
 const STATUS_MAPPINGS: Readonly<Record<number, StatusMapping>> = {
-  [HttpStatus.Unauthorized]: { code: ErrorCode.AuthExpired, hint: LOGIN_HINT },
-  // Logging in again does not grant a permission, and `login` revokes the session first.
+  [HttpStatus.Unauthorized]: { code: ErrorCode.AuthExpired, hint: LOGIN_REJECTED_HINT },
+  // Logging in again does not grant a permission.
   [HttpStatus.Forbidden]: { code: ErrorCode.AccessDenied, fallbackHint: PERMISSION_DENIED_HINT },
   [HttpStatus.TooManyRequests]: { code: ErrorCode.RateLimited },
 }

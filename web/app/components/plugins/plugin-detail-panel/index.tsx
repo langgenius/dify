@@ -8,8 +8,9 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { useGetLanguage } from '@/context/i18n'
 import { ReadmeEntrance } from '../readme-panel/entrance'
 import ActionList from './action-list'
 import AgentStrategyList from './agent-strategy-list'
@@ -44,24 +45,26 @@ const PluginDetailPanel = ({
     [onHide, onUpdate],
   )
 
+  const locale = useGetLanguage()
+  const [shownDetail, setShownDetail] = useState(detail)
+  if (detail && detail !== shownDetail) setShownDetail(detail)
+
   const { setDetail } = usePluginStore()
 
   useEffect(() => {
     setDetail(
-      !detail
+      !shownDetail
         ? undefined
         : {
-            plugin_id: detail.plugin_id,
-            provider: `${detail.plugin_id}/${detail.declaration.name}`,
-            plugin_unique_identifier: detail.plugin_unique_identifier || '',
-            declaration: detail.declaration,
-            name: detail.name,
-            id: detail.id,
+            plugin_id: shownDetail.plugin_id,
+            provider: `${shownDetail.plugin_id}/${shownDetail.declaration.name}`,
+            plugin_unique_identifier: shownDetail.plugin_unique_identifier || '',
+            declaration: shownDetail.declaration,
+            name: shownDetail.name,
+            id: shownDetail.id,
           },
     )
-  }, [detail, setDetail])
-
-  if (!detail) return null
+  }, [shownDetail, setDetail])
 
   return (
     <Drawer
@@ -72,19 +75,23 @@ const PluginDetailPanel = ({
       onOpenChange={(open) => {
         if (!open) onHide()
       }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setShownDetail(undefined)
+      }}
     >
       <DrawerPortal>
         <DrawerViewport className="pointer-events-none">
           <DrawerPopup
+            aria-label={shownDetail?.declaration.label[locale]}
             className={cn(
               'pointer-events-auto touch-auto justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
             )}
           >
             <DrawerContent>
-              {detail && (
+              {shownDetail && (
                 <>
                   <DetailHeader
-                    detail={detail}
+                    detail={shownDetail}
                     onUpdate={handleUpdate}
                     onHide={onHide}
                     canDeletePlugin={canDeletePlugin}
@@ -93,23 +100,25 @@ const PluginDetailPanel = ({
                   <div className="grow overflow-y-auto">
                     <div className="flex min-h-full flex-col">
                       <div className="flex-1">
-                        {detail.declaration.category === PluginCategoryEnum.trigger && (
+                        {shownDetail.declaration.category === PluginCategoryEnum.trigger && (
                           <>
-                            <SubscriptionList pluginDetail={detail} />
+                            <SubscriptionList pluginDetail={shownDetail} />
                             <TriggerEventsList />
                           </>
                         )}
-                        {!!detail.declaration.tool && <ActionList detail={detail} />}
-                        {!!detail.declaration.agent_strategy && (
-                          <AgentStrategyList detail={detail} />
+                        {!!shownDetail.declaration.tool && <ActionList detail={shownDetail} />}
+                        {!!shownDetail.declaration.agent_strategy && (
+                          <AgentStrategyList detail={shownDetail} />
                         )}
-                        {!!detail.declaration.endpoint && <EndpointList detail={detail} />}
-                        {!!detail.declaration.model && <ModelList detail={detail} />}
-                        {!!detail.declaration.datasource && (
-                          <DatasourceActionList detail={detail} />
+                        {!!shownDetail.declaration.endpoint && (
+                          <EndpointList detail={shownDetail} />
+                        )}
+                        {!!shownDetail.declaration.model && <ModelList detail={shownDetail} />}
+                        {!!shownDetail.declaration.datasource && (
+                          <DatasourceActionList detail={shownDetail} />
                         )}
                       </div>
-                      <ReadmeEntrance pluginDetail={detail} className="mt-auto" />
+                      <ReadmeEntrance pluginDetail={shownDetail} className="mt-auto" />
                     </div>
                   </div>
                 </>

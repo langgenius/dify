@@ -49,6 +49,8 @@ from controllers.console.wraps import (
     rbac_permission_required,
     validate_request,
 )
+from enums import IconType
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import (
     AgentConfigDraftSummaryResponse,
@@ -70,8 +72,6 @@ from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from models.model import IconType
 from services.agent.agent_app_contracts import (
     AgentAppCopy,
     AgentAppDetail,
@@ -106,9 +106,8 @@ from services.agent.version_store import (
     AgentVersionUnavailableError,
     VersionAgentNotFoundError,
 )
-from services.app_service import CreateAppParams
 from services.entities.agent_entities import RosterListQuery
-from services.entities.app_entities import AppListParams, UpdateAppParams
+from services.entities.app_entities import AppListParams, CreateAppParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
@@ -831,15 +830,20 @@ class AgentLogMessagesApi(Resource):
     def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query(AgentLogMessagesQuery)
+        services = application_services()
         try:
-            payload = application_services().agent_observability.list_log_messages(
-                context, str(agent_id), str(conversation_id), query
-            )
+            try:
+                page = services.agent_observability.list_log_messages(
+                    context, str(agent_id), str(conversation_id), query
+                )
+            except ValueError as exc:
+                abort(HTTPStatus.BAD_REQUEST, description=str(exc))
+            # Record a read only after the response has been serialized successfully.
+            response = dump_response(AgentLogMessageListResponse, page)
+            services.agent_log_commands.mark_console_read(context, page)
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
-        except ValueError as exc:
-            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentLogMessageListResponse, payload)
+        return response
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")

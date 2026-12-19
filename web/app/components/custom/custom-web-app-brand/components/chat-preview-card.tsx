@@ -74,7 +74,7 @@ const ChatPreviewCard = ({
             <div className="mb-1 body-md-regular text-text-primary">
               Hello! How can I assist you today?
             </div>
-            <div aria-hidden="true" className={buttonVariants({ size: 'small' })}>
+            <div aria-hidden="true" className={buttonVariants({ size: 'sm' })}>
               <div className="h-2 w-36 rounded-xs bg-text-quaternary opacity-20"></div>
             </div>
           </div>

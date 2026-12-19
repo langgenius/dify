@@ -22,8 +22,7 @@ from services.web_authentication_service import (
     WebEmailDeliveryRateLimitError,
 )
 from services.web_identity_service import WebIdentityService
-from services.web_passport_gateways import resolve_web_app_auth_type
-from services.web_passport_service import WebAppAuthType
+from services.web_passport_service import WebAppAuthType, resolve_web_app_auth_type
 from tasks.mail_email_code_login import send_email_code_login_mail_task
 from tasks.mail_reset_password_task import send_reset_password_mail_task
 
@@ -245,7 +244,7 @@ class PassportWebAppSessionGateway(WebAppSessionGateway):
             user_id = decoded.get("user_id")
             if not isinstance(user_id, str):
                 return False
-            if self._app_access.requires_permission_check(app_id) and not self._app_access.is_user_allowed(
+            if expected_auth_type == WebAppAuthType.INTERNAL and not self._app_access.is_user_allowed(
                 user_id=user_id,
                 app_id=app_id,
             ):

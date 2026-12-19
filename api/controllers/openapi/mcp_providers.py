@@ -13,6 +13,7 @@ from flask_restx import Resource
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
+from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACPermission
@@ -172,6 +173,7 @@ class McpProvidersApi(Resource):
 class McpProviderApi(Resource):
     @endpoint(
         op="describe.mcp_provider",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="One MCP provider",

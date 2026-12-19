@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Təsvir tələb olunur",
   "auth.appUser.enterDescription": "Bağlantı təsvirini daxil edin.",
   "auth.appUser.oauth": "OAuth ilə icazə ver",
-  "auth.appUser.oauthClientDescription": "Son istifadəçilərin avtorizasiyası üçün ayrıca müştəri istifadə olunur.",
   "auth.appUser.oauthDescription": "Tətbiq istifadəçiləri öz hesablarını qoşurlar.",
   "auth.appUser.selectMethod": "Ən azı bir üsul seçin.",
   "auth.appUser.setupClient": "OAuth müştərisini qurun.",

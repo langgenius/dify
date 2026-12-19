@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import { PluginUpgradeBadge } from '../plugin-page/plugin-upgrade-badge'
 import { PluginSource } from '../types'
 
 type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
@@ -30,6 +31,7 @@ type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
   triggerAriaLabel?: string
   destructiveRemove?: boolean
   showCheckVersion?: boolean
+  requiresUpgrade?: boolean
   showRemove?: boolean
 }
 
@@ -48,6 +50,7 @@ export function OperationMenu({
   triggerAriaLabel,
   destructiveRemove = false,
   showCheckVersion = true,
+  requiresUpgrade = false,
   showRemove = true,
 }: OperationMenuProps) {
   const { t } = useTranslation(['plugin'])
@@ -84,7 +87,15 @@ export function OperationMenu({
           </IconButton>
         }
       />
-      <MenuContent side={side} align={align} className={cn('w-48 py-1', popupClassName)}>
+      <MenuContent
+        side={side}
+        align={align}
+        className={cn(
+          'w-48 py-1',
+          showCheckVersionAction && requiresUpgrade && 'w-max max-w-(--available-width) min-w-48',
+          popupClassName,
+        )}
+      >
         {showInfo && (
           <MenuItem className="px-2 py-1 system-md-regular text-text-secondary" onClick={onInfo}>
             <span className="min-w-0 grow truncate px-1 py-0.5">
@@ -100,6 +111,7 @@ export function OperationMenu({
             <span className="min-w-0 grow truncate px-1 py-0.5">
               {t(($) => $['detailPanel.operation.checkUpdate'], { ns: 'plugin' })}
             </span>
+            {requiresUpgrade && <PluginUpgradeBadge />}
           </MenuItem>
         )}
         {detailUrl && (

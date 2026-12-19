@@ -114,7 +114,6 @@ function DocumentsTaskDrawerHeader() {
 function DocumentsTaskQueryRecovery() {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
-  const open = useAtomValueRawSync(taskDrawerOpenAtom)
   const recovery = useAtomValueRawSync(taskDrawerQueryRecoveryFactsAtom)
   const retryDocuments = useSetAtom(retryTaskDrawerDocumentsAtom)
   const retryTasks = useSetAtom(retryTaskDrawerTasksAtom)
@@ -124,10 +123,6 @@ function DocumentsTaskQueryRecovery() {
   const retryFocusRequestedRef = useRef(false)
 
   useEffect(() => {
-    if (!open) {
-      retryFocusRequestedRef.current = false
-      return
-    }
     if (!retryFocusRequestedRef.current) return
     if (recovery.taskError) taskRetryButtonRef.current?.focus()
     else if (recovery.documentError) documentRetryButtonRef.current?.focus()
@@ -135,7 +130,7 @@ function DocumentsTaskQueryRecovery() {
       retryFocusRequestedRef.current = false
       retryCloseButtonRef.current?.focus()
     }
-  }, [open, recovery.documentError, recovery.taskError])
+  }, [recovery.documentError, recovery.taskError])
 
   return (
     <>
@@ -149,7 +144,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.tasksErrorDescription)}`}
             className="mt-3"
             loading={recovery.taskFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -173,7 +168,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
             className="mt-3"
             loading={recovery.documentFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -468,7 +463,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
                   ? `${retryLabel} · ${actionTarget}`
                   : undefined
             }
-            size="small"
+            size="sm"
             loading={pending}
             onClick={() => void performAction(action)}
           >
@@ -478,7 +473,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
         {!action && showRecovery && recoveryPath && recoveryLabel && (
           <Link
             aria-label={`${recoveryLabel} · ${actionTarget}`}
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
             href={recoveryPath}
           >
             {recoveryLabel}
@@ -536,7 +531,6 @@ function DocumentsTaskRow({ task: baseTask }: { task: BackgroundTask }) {
 
 function DocumentsTaskRows() {
   const { t } = useTranslation(['knowledgeTasks'])
-  const open = useAtomValueRawSync(taskDrawerOpenAtom)
   const orderedTasks = useAtomValueRawSync(taskDrawerOrderedBaseTasksAtom)
   const rowsState = useAtomValueRawSync(taskDrawerRowsStateAtom)
   const focusedTaskActionRef = useRef<HTMLButtonElement | null>(null)
@@ -544,10 +538,10 @@ function DocumentsTaskRows() {
 
   useEffect(() => {
     const focusedAction = focusedTaskActionRef.current
-    if (!open || !focusedAction || focusedAction.isConnected) return
+    if (!focusedAction || focusedAction.isConnected) return
     focusedTaskActionRef.current = null
     focusedTaskActionCloseRef.current?.focus()
-  }, [open, orderedTasks])
+  })
 
   if (rowsState.isPending && !orderedTasks.length)
     return (
@@ -588,7 +582,6 @@ function DocumentsTaskRows() {
 
 function DocumentsTaskLoadMore() {
   const { t } = useTranslation(['knowledgeSpace'])
-  const open = useAtomValueRawSync(taskDrawerOpenAtom)
   const pagination = useAtomValueRawSync(taskDrawerLoadMoreFactsAtom)
   const showMore = useSetAtom(showMoreTaskDrawerResultsAtom)
   const loadMoreRequestedRef = useRef(false)
@@ -596,14 +589,10 @@ function DocumentsTaskLoadMore() {
   const loadMoreCloseButtonRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
-    if (!open) {
-      loadMoreRequestedRef.current = false
-      return
-    }
     if (pagination.hasMore || !loadMoreRequestedRef.current) return
     loadMoreRequestedRef.current = false
     loadMoreCloseButtonRef.current?.focus()
-  }, [open, pagination.hasMore])
+  }, [pagination.hasMore])
 
   if (!pagination.hasMore) return null
 
@@ -637,9 +626,9 @@ export function DocumentsProcessingTasksDrawer() {
       open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(nextOpen) => {
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) resetResultsWindow()
-        setOpen(nextOpen)
       }}
     >
       <DrawerPortal>

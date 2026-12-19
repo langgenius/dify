@@ -20,8 +20,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
+import { VarBlockIcon } from '@/app/components/workflow/var-block-icon'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
 import VariableIconWithColor from './variable-label/variable-icon-with-color'
@@ -231,7 +231,7 @@ const VarReferencePickerTrigger = ({
   const hoveredPill =
     hoverPopup?.kind === 'full-path' ? (
       <PreviewCard>
-        <PreviewCardTrigger delay={300} closeDelay={200} render={pill} />
+        <PreviewCardTrigger render={pill} />
         <PreviewCardPortal>
           <PreviewCardPositioner>
             <PreviewCardPopup>{hoverPopup.panel}</PreviewCardPopup>
@@ -379,6 +379,7 @@ const VarReferencePickerTrigger = ({
                 readonly={readonly}
                 isLoading={isLoading}
                 onOpenChange={onConstantFieldOpenChange}
+                onPanelOpenChange={onConstantFieldOpenChange}
               />
             ) : (
               resolvedVariablePicker

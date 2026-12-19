@@ -182,6 +182,7 @@ function renderPage({
   workspacePermissionKeys = permissions,
   rbacEnabled = true,
   restrictLocalPackages = false,
+  localPackageEnabled = true,
   fileScanEnabled = false,
   ui,
 }: {
@@ -190,12 +191,17 @@ function renderPage({
   workspacePermissionKeys?: string[]
   rbacEnabled?: boolean
   restrictLocalPackages?: boolean
+  localPackageEnabled?: boolean
   fileScanEnabled?: boolean
   ui?: ReactElement
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
     workspacePermissionKeys,
-    features: { enable_file_scan: fileScanEnabled },
+    features: {
+      enable_file_scan: fileScanEnabled,
+      plugin_local_package_install_enabled: localPackageEnabled,
+      plugin_debug_enabled: true,
+    },
     systemFeatures: {
       rbac_enabled: rbacEnabled,
       enable_marketplace: true,
@@ -641,6 +647,14 @@ it.each([
     filename: 'tool.difypkg',
   },
   {
+    reason: 'workspace package entitlement',
+    section: 'builtin' as const,
+    workspacePermissionKeys: permissions,
+    restrictLocalPackages: false,
+    localPackageEnabled: false,
+    filename: 'tool.difypkg',
+  },
+  {
     reason: 'non-tool category',
     section: 'trigger' as const,
     workspacePermissionKeys: permissions,
@@ -649,8 +663,19 @@ it.each([
   },
 ])(
   'ignores a package drop excluded by $reason',
-  async ({ section, workspacePermissionKeys, restrictLocalPackages, filename }) => {
-    renderPage({ props: { section }, workspacePermissionKeys, restrictLocalPackages })
+  async ({
+    section,
+    workspacePermissionKeys,
+    restrictLocalPackages,
+    localPackageEnabled,
+    filename,
+  }) => {
+    renderPage({
+      props: { section },
+      workspacePermissionKeys,
+      restrictLocalPackages,
+      localPackageEnabled,
+    })
     await waitFor(() => expect(api.category).toHaveBeenCalled())
     fireEvent.drop(
       screen.getByRole('heading', {

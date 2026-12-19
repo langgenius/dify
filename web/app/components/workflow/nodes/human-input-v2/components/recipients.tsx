@@ -648,7 +648,7 @@ const RecipientsContent = ({
                 render={
                   <Button
                     variant="ghost"
-                    size="small"
+                    size="sm"
                     onClick={() => {
                       inputRef.current?.focus()
                     }}
@@ -667,7 +667,7 @@ const RecipientsContent = ({
                   variable.type === VarType.string || variable.type === VarType.secret
                 }
                 trigger={
-                  <Button ref={variableTriggerRef} variant="ghost" size="small">
+                  <Button ref={variableTriggerRef} variant="ghost" size="sm">
                     <span
                       className="i-custom-vender-line-others-global-variable size-3.5"
                       aria-hidden
@@ -683,7 +683,7 @@ const RecipientsContent = ({
                 }}
               />
               {!open && query.includes('@') && (
-                <Button size="small" onClick={addEmail}>
+                <Button size="sm" onClick={addEmail}>
                   {t(($) => $['nodes.humanInputV2.recipients.addEmail'], { ns: 'workflow' })}
                 </Button>
               )}
@@ -898,18 +898,18 @@ const RecipientsContent = ({
                 }}
               </ComboboxList>
               {query.includes('@') && (
-                <Button size="small" onClick={addEmail}>
+                <Button size="sm" onClick={addEmail}>
                   {t(($) => $['nodes.humanInputV2.recipients.addEmail'], { ns: 'workflow' })}
                 </Button>
               )}
               {search.isError && (
-                <Button size="small" onClick={() => void search.refetch()}>
+                <Button size="sm" onClick={() => void search.refetch()}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               )}
               {(search.hasNextPage || (search.data?.pages.length ?? 0) > 1) && (
                 <Button
-                  size="small"
+                  size="sm"
                   loading={search.isFetchingNextPage}
                   aria-disabled={!search.hasNextPage || search.isFetchingNextPage}
                   onClick={() => {

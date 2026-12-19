@@ -37,7 +37,7 @@ const NumberInputField = ({
   className,
   inputClassName,
   unit,
-  size = 'medium',
+  size = 'md',
   ...props
 }: NumberInputFieldProps) => {
   const field = useFieldContext<number>()

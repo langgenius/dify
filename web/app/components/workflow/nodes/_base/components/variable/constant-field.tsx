@@ -1,5 +1,6 @@
 'use client'
-import type { ChangeEvent } from 'react'
+import type { SelectProps } from '@langgenius/dify-ui/select'
+import type { ChangeEvent, ComponentProps } from 'react'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaNumberInput,
@@ -22,12 +23,12 @@ import { useLanguage } from '@/app/components/header/account-setting/model-provi
 import FormInputDynamicTreeSelect from '@/app/components/workflow/nodes/_base/components/form-input-dynamic-tree-select'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = {
+type Props = Pick<SelectProps<string>, 'onOpenChange'> & {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
   value: string | string[]
   onChange: (value: string | number | string[], varKindType: VarKindType, varInfo?: Var) => void
-  onOpenChange?: (open: boolean) => void
+  onPanelOpenChange?: ComponentProps<typeof FormInputDynamicTreeSelect>['onPanelOpenChange']
   isLoading?: boolean
 }
 
@@ -58,6 +59,7 @@ const ConstantField = ({
   value,
   onChange,
   onOpenChange,
+  onPanelOpenChange,
   isLoading,
 }: Props) => {
   const language = useLanguage()
@@ -129,7 +131,7 @@ const ConstantField = ({
             if (treeMultiple) onChange(vals, VarKindType.constant)
             else onChange(vals[0] ?? '', VarKindType.constant)
           }}
-          onPanelOpenChange={onOpenChange}
+          onPanelOpenChange={onPanelOpenChange}
           placeholder={placeholder?.[language] || placeholder?.en_US}
           language={language}
         />

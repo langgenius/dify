@@ -2012,7 +2012,6 @@ def test_execute_agent_target_persists_backend_checkpoint_and_terminal_result(
     )
     runtime_request = AgentAppRuntimeRequest(
         request=CreateRunRequest(composition=RunComposition(layers=[])),
-        redacted_request={},
         metadata={},
         binding_id=binding_id,
     )
@@ -2949,12 +2948,18 @@ def test_result_xlsx_has_node_scoped_metrics_and_references() -> None:
     ]
 
 
-def test_result_xlsx_wraps_long_text_in_result_rows() -> None:
-    """Leave long result cells wrapped at the export's existing column width."""
+def test_result_xlsx_centers_cells_vertically_and_wraps_result_text() -> None:
+    """Verify vertical centering and wrapping in the generated workbook."""
     reference = "This reference answer spans several lines at the result column width."
     response = "This evaluated response also contains a long paragraph that needs to wrap within its column."
     input_list = [EvaluationDatasetInput(index=1, inputs={"query": "Explain the result"}, expected_output=reference)]
-    results = [EvaluationItemResult(index=1, actual_output=response)]
+    results = [
+        EvaluationItemResult(
+            index=1,
+            actual_output=response,
+            metrics=[EvaluationMetric(name="faithfulness", value=0.9, node_info=_NODE_INFO)],
+        )
+    ]
 
     workbook = load_workbook(io.BytesIO(_generate_result_xlsx(input_list, results)))
     worksheet = workbook.active
@@ -2962,6 +2967,8 @@ def test_result_xlsx_wraps_long_text_in_result_rows() -> None:
     assert worksheet is not None
     assert worksheet["C2"].value == reference
     assert worksheet["D2"].value == response
+    assert worksheet["E2"].value == 0.9
+    assert all(cell.alignment.vertical == "center" for row in worksheet.iter_rows() for cell in row)
     assert all(cell.alignment.wrap_text for cell in worksheet[2])
     assert not worksheet["D1"].alignment.wrap_text
     assert worksheet.column_dimensions["D"].width == 25
@@ -3074,10 +3081,14 @@ def test_metric_headers_remain_unique_when_titles_contain_disambiguation_suffixe
     workbook = load_workbook(io.BytesIO(_generate_result_xlsx([EvaluationDatasetInput(index=1, inputs={})], results)))
     worksheet = workbook.active
     assert worksheet is not None
-    exported_metrics = {
-        header.value: score.value for header, score in zip(worksheet[1][2:-1], worksheet[2][2:-1], strict=True)
+    exported_metrics = [
+        EvaluationMetric.model_validate({"name": header.value, "value": score.value})
+        for header, score in zip(worksheet[1][2:-1], worksheet[2][2:-1], strict=True)
+    ]
+    assert len(exported_metrics) == len(summary)
+    assert {metric.name: metric.value for metric in exported_metrics} == {
+        name: metric["average"] for name, metric in summary.items()
     }
-    assert exported_metrics == {name: metric["average"] for name, metric in summary.items()}
 
 
 def test_result_xlsx_preserves_formula_like_text_as_literal_cells() -> None:

@@ -142,7 +142,7 @@ function EmptyKnowledgeOnboarding() {
               aria-busy={pendingAction === 'source' || undefined}
               aria-disabled={pendingAction !== undefined}
               className={cn(
-                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid',
                 pendingAction !== undefined && 'pointer-events-none opacity-50',
               )}
               href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
@@ -172,7 +172,7 @@ function EmptyKnowledgeOnboarding() {
               aria-busy={pendingAction === 'upload' || undefined}
               aria-disabled={pendingAction !== undefined}
               className={cn(
-                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid',
                 pendingAction !== undefined && 'pointer-events-none opacity-50',
               )}
               href={`${newKnowledgeDocumentsPath(knowledgeSpaceId)}?upload=1`}

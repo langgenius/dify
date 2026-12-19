@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { openOAuthPopup } from '@/hooks/use-oauth'
 import type { consoleClient } from '@/service/console'
+import { Drawer } from '@langgenius/dify-ui/drawer'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
@@ -70,16 +71,18 @@ const setup = ({
   const onDelete = vi.fn()
   const onHide = vi.fn()
   const view = render(
-    <MCPDetailContent
-      detail={createMcpProviderFixture()}
-      isTriggerAuthorize={false}
-      onUpdate={onUpdate}
-      onFirstCreate={onFirstCreate}
-      onEdit={onEdit}
-      onDelete={onDelete}
-      onHide={onHide}
-      {...props}
-    />,
+    <Drawer>
+      <MCPDetailContent
+        detail={createMcpProviderFixture()}
+        isTriggerAuthorize={false}
+        onUpdate={onUpdate}
+        onFirstCreate={onFirstCreate}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onHide={onHide}
+        {...props}
+      />
+    </Drawer>,
     { wrapper },
   )
   return {

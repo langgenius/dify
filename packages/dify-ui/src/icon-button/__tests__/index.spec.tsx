@@ -26,6 +26,31 @@ describe('IconButton', () => {
       .toHaveAttribute('type', 'button')
   })
 
+  it('allows overriding type on native buttons', async () => {
+    const screen = await render(
+      <IconButton aria-label="Submit" type="submit">
+        <span aria-hidden="true" className="i-ri-check-line size-4" />
+      </IconButton>,
+    )
+
+    await expect
+      .element(screen.getByRole('button', { name: 'Submit' }))
+      .toHaveAttribute('type', 'submit')
+  })
+
+  it('omits type when rendered as a non-native button', async () => {
+    const screen = await render(
+      <IconButton aria-label="Close" nativeButton={false} render={<span />}>
+        <span aria-hidden="true" className="i-ri-close-line size-4" />
+      </IconButton>,
+    )
+
+    const button = screen.getByRole('button', { name: 'Close' })
+    expect(button.element().tagName).toBe('SPAN')
+    await expect.element(button).toHaveAttribute('role', 'button')
+    await expect.element(button).not.toHaveAttribute('type')
+  })
+
   it('preserves Base UI render prop composition', async () => {
     const onClick = vi.fn()
     const onRenderedClick = vi.fn()

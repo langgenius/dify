@@ -3,7 +3,7 @@
 import type { AppPartial, UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { ReactNode } from 'react'
-import type { IconPickerInputValue, IconPickerValue } from '@/app/components/base/icon-picker'
+import type { IconPickerInputValue } from '@/app/components/base/icon-picker'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -30,8 +30,13 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
+import {
+  toManualIconPayload,
+  useAutoAvatar,
+} from '@/app/components/base/auto-avatar/use-auto-avatar'
 import {
   IconPicker,
   IconPickerContent,
@@ -41,6 +46,7 @@ import {
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 const SUBMIT_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
@@ -58,19 +64,35 @@ type AppMetadataFormProps = {
   > &
     Partial<Pick<AppPartial, 'mode'>>
   operation: 'edit' | 'duplicate' | 'create'
+  /** Automatically generate an Agent Face logo while typing (used for blank app creation). */
+  autoGenerateIcon?: boolean
   nameInputRef: React.RefObject<HTMLInputElement | null>
   isPending: boolean
+  onPreparingChange?: (preparing: boolean) => void
   error?: string
   title?: string
   children?: ReactNode
   onSubmit: (body: UpdateAppPayload) => void
 }
 
+function toInitialPickerIcon(
+  source: Pick<AppPartial, 'icon_type' | 'icon' | 'icon_background' | 'icon_url'>,
+): IconPickerInputValue | undefined {
+  if (source.icon_type === 'image' && source.icon)
+    return { type: 'image', fileId: source.icon, url: source.icon_url ?? '' }
+  if (source.icon_type === 'emoji' && source.icon)
+    return { type: 'emoji', icon: source.icon, background: source.icon_background }
+  if (source.icon_type === 'link' && source.icon) return { type: 'link', url: source.icon }
+  return undefined
+}
+
 export function AppMetadataForm({
   appDetail,
   operation,
+  autoGenerateIcon = false,
   nameInputRef,
   isPending,
+  onPreparingChange,
   onSubmit,
   error,
   title,
@@ -78,10 +100,43 @@ export function AppMetadataForm({
 }: AppMetadataFormProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app', 'common', 'explore'])
+  const describeRequestError = useRequestErrorDescriber()
   const formRef = useRef<HTMLFormElement>(null)
+  const mountedRef = useRef(true)
+  const submittingRef = useRef(false)
+  const onPreparingChangeRef = useRef(onPreparingChange)
   const [source] = useState(appDetail)
-  const [selectedIcon, setSelectedIcon] = useState<IconPickerValue | null>(null)
+  const [draftFields, setDraftFields] = useState(() => ({
+    name: appDetail.name,
+    description: appDetail.description ?? '',
+  }))
+  const [uploadError, setUploadError] = useState('')
+  const autoAvatar = useAutoAvatar({
+    defaultAuto: autoGenerateIcon,
+    initialIcon: toInitialPickerIcon(source),
+    name: draftFields.name,
+    description: draftFields.description,
+    fileName: 'app-icon.png',
+    emptySeedName: 'app',
+  })
+
+  useEffect(() => {
+    onPreparingChangeRef.current = onPreparingChange
+  }, [onPreparingChange])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (submittingRef.current) {
+        submittingRef.current = false
+        onPreparingChangeRef.current?.(false)
+      }
+    }
+  }, [])
+
   const isEdit = operation === 'edit'
+  const busy = isPending || autoAvatar.isUploading
   const { data: quota } = useQuery(
     consoleQuery.features.get.queryOptions({
       enabled: !isEdit,
@@ -90,22 +145,33 @@ export function AppMetadataForm({
   )
   const quotaUnavailable = !isEdit && !quota
   const isFull = !isEdit && !!quota && isQuotaReached(quota)
-  const icon: IconPickerInputValue | undefined =
-    selectedIcon ??
-    (source.icon_type === 'image' && source.icon
-      ? { type: 'image', fileId: source.icon, url: source.icon_url ?? '' }
-      : source.icon_type === 'emoji' && source.icon
-        ? { type: 'emoji', icon: source.icon, background: source.icon_background }
-        : source.icon_type === 'link' && source.icon
-          ? { type: 'link', url: source.icon }
-          : undefined)
+  // `setUploadError('')` runs at the start of every submit, so any fresh upload error takes precedence over a stale parent error.
+  const displayError = uploadError || error
+
   return (
     <Form
       className="contents"
       ref={formRef}
+      onChange={(event) => {
+        const formData = new FormData(event.currentTarget)
+        const nextName = formData.get('name')
+        const nextDescription = formData.get('description')
+        setDraftFields({
+          name: typeof nextName === 'string' ? nextName : '',
+          // Duplicate mode does not render a description field; keep the source description
+          // stable so previewing, shuffling, and submit share the same text key.
+          description:
+            operation === 'duplicate'
+              ? (source.description ?? '')
+              : typeof nextDescription === 'string'
+                ? nextDescription
+                : '',
+        })
+      }}
       onKeyDown={(event) => {
         if (
-          isPending ||
+          busy ||
+          submittingRef.current ||
           quotaUnavailable ||
           isFull ||
           event.defaultPrevented ||
@@ -122,32 +188,70 @@ export function AppMetadataForm({
       onFormSubmit={(values, details) => {
         if (details.event.target !== formRef.current) return
         const name = typeof values.name === 'string' ? values.name : ''
-        if (isPending || quotaUnavailable || isFull || !name.trim()) return
-        const body: UpdateAppPayload = {
-          name,
-          icon_type: selectedIcon?.type ?? source.icon_type,
-          icon: selectedIcon
-            ? selectedIcon.type === 'emoji'
-              ? selectedIcon.icon
-              : selectedIcon.fileId
-            : source.icon,
-          icon_background: selectedIcon
-            ? selectedIcon.type === 'emoji'
-              ? selectedIcon.background
-              : undefined
-            : source.icon_background,
+        if (busy || submittingRef.current || quotaUnavailable || isFull || !name.trim()) return
+
+        const buildBody = (iconFields: {
+          icon_type: UpdateAppPayload['icon_type']
+          icon: UpdateAppPayload['icon']
+          icon_background?: UpdateAppPayload['icon_background']
+        }): UpdateAppPayload => {
+          const body: UpdateAppPayload = {
+            name,
+            ...iconFields,
+          }
+          if (operation !== 'duplicate')
+            body.description = typeof values.description === 'string' ? values.description : ''
+          if (isEdit) {
+            body.use_icon_as_answer_icon =
+              typeof values.use_icon_as_answer_icon === 'boolean'
+                ? values.use_icon_as_answer_icon
+                : (source.use_icon_as_answer_icon ?? false)
+            if (typeof values.max_active_requests === 'number')
+              body.max_active_requests = values.max_active_requests
+          }
+          return body
         }
-        if (operation !== 'duplicate')
-          body.description = typeof values.description === 'string' ? values.description : ''
-        if (isEdit) {
-          body.use_icon_as_answer_icon =
-            typeof values.use_icon_as_answer_icon === 'boolean'
-              ? values.use_icon_as_answer_icon
-              : (source.use_icon_as_answer_icon ?? false)
-          if (typeof values.max_active_requests === 'number')
-            body.max_active_requests = values.max_active_requests
+
+        if (!autoAvatar.canAutoGenerate || autoAvatar.mode === 'manual') {
+          setUploadError('')
+          const iconFields = autoAvatar.hasManualSelection
+            ? toManualIconPayload(autoAvatar.manualIcon)
+            : {
+                icon_type: source.icon_type,
+                icon: source.icon,
+                icon_background: source.icon_background,
+              }
+          onSubmit(buildBody(iconFields))
+          return
         }
-        onSubmit(body)
+
+        const description =
+          operation === 'duplicate'
+            ? (source.description ?? '')
+            : typeof values.description === 'string'
+              ? values.description
+              : ''
+        submittingRef.current = true
+        setUploadError('')
+        onPreparingChange?.(true)
+        void (async () => {
+          try {
+            const resolved = await autoAvatar.resolveForSubmit({ name, description })
+            if (!mountedRef.current) return
+            onSubmit(buildBody(resolved))
+          } catch (uploadFailure) {
+            if (!mountedRef.current) return
+            setUploadError(
+              describeRequestError(
+                uploadFailure,
+                t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+              ),
+            )
+          } finally {
+            submittingRef.current = false
+            onPreparingChangeRef.current?.(false)
+          }
+        })()
       }}
     >
       <DialogHeader>
@@ -160,7 +264,7 @@ export function AppMetadataForm({
                 : t(($) => $['appCustomize.title'], { ns: 'explore', name: source.name }))}
         </DialogTitle>
         <DialogHeaderCloseButton
-          disabled={isPending}
+          disabled={busy}
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
         />
       </DialogHeader>
@@ -170,15 +274,26 @@ export function AppMetadataForm({
           <FieldsetLegend className="col-span-2 py-1">
             {t(($) => $['newApp.captionName'], { ns: 'app' })}
           </FieldsetLegend>
-          <IconPicker value={icon} onValueChange={setSelectedIcon}>
-            <IconPickerTrigger
-              disabled={isPending}
-              aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-            >
-              <IconPickerIcon size="large" />
-            </IconPickerTrigger>
-            <IconPickerContent />
-          </IconPicker>
+          <div className="flex items-center gap-1">
+            <IconPicker value={autoAvatar.displayIcon} onValueChange={autoAvatar.selectManualIcon}>
+              <IconPickerTrigger
+                disabled={busy}
+                aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+              >
+                <IconPickerIcon size="large" />
+              </IconPickerTrigger>
+              <IconPickerContent />
+            </IconPicker>
+            {autoAvatar.canAutoGenerate && (
+              <AutoAvatarButton
+                isAutoActive={autoAvatar.isAutoActive}
+                isGenerating={autoAvatar.isGenerating}
+                disabled={busy}
+                size="sm"
+                onClick={autoAvatar.regenerate}
+              />
+            )}
+          </div>
           <Field
             name="name"
             className="contents"
@@ -192,7 +307,7 @@ export function AppMetadataForm({
               aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
               ref={nameInputRef}
               defaultValue={source.name}
-              readOnly={isPending}
+              readOnly={busy}
               placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
               required
             />
@@ -204,7 +319,7 @@ export function AppMetadataForm({
             <FieldLabel>{t(($) => $['newApp.captionDescription'], { ns: 'app' })}</FieldLabel>
             <Textarea
               defaultValue={source.description ?? ''}
-              readOnly={isPending}
+              readOnly={busy}
               placeholder={t(($) => $['newApp.appDescriptionPlaceholder'], { ns: 'app' })}
             />
           </Field>
@@ -216,10 +331,7 @@ export function AppMetadataForm({
               source.mode === 'agent-chat') && (
               <Field name="use_icon_as_answer_icon">
                 <FieldLabel>{t(($) => $['answerIcon.title'], { ns: 'app' })}</FieldLabel>
-                <Switch
-                  defaultChecked={source.use_icon_as_answer_icon ?? false}
-                  disabled={isPending}
-                />
+                <Switch defaultChecked={source.use_icon_as_answer_icon ?? false} disabled={busy} />
                 <FieldDescription>
                   {t(($) => $['answerIcon.descriptionInExplore'], { ns: 'app' })}
                 </FieldDescription>
@@ -232,7 +344,7 @@ export function AppMetadataForm({
                 step={1}
                 smallStep={1}
                 defaultValue={source.max_active_requests ?? undefined}
-                readOnly={isPending}
+                readOnly={busy}
               >
                 <NumberFieldGroup>
                   <NumberFieldInput
@@ -258,20 +370,20 @@ export function AppMetadataForm({
             loc={operation === 'duplicate' ? 'app-duplicate-create' : 'app-explore-create'}
           />
         )}
-        {error && (
+        {displayError && (
           <p role="alert" className="body-sm-regular text-text-destructive">
-            {error}
+            {displayError}
           </p>
         )}
       </DialogBody>
       <DialogFooter>
-        <DialogClose disabled={isPending} render={<Button type="button" />}>
+        <DialogClose disabled={busy} render={<Button type="button" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
         <Button
           type="submit"
           variant="primary"
-          loading={isPending}
+          loading={busy}
           disabled={quotaUnavailable || isFull}
         >
           {isEdit

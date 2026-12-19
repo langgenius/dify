@@ -29,7 +29,9 @@ from controllers.console.workspace.error import PluginOperationError
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
+    local_plugin_package_paid_plan_required,
     model_validate,
+    plugin_debugging_paid_plan_required,
     rbac_permission_required,
     setup_required,
     with_current_tenant_id,
@@ -619,6 +621,7 @@ class PluginDebuggingKeyApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_DEBUG, Workspace()))
     @plugin_permission_required(debug_required=True)
+    @plugin_debugging_paid_plan_required
     @with_current_tenant_id
     def get(self, tenant_id: str):
         try:
@@ -811,6 +814,7 @@ class PluginUploadFromPkgApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     def post(self, tenant_id: str):
         file = request.files["pkg"]
@@ -833,6 +837,7 @@ class PluginUploadFromGithubApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserGithubUpload)
     def post(self, req_data: ParserGithubUpload, tenant_id: str):
@@ -855,6 +860,7 @@ class PluginUploadFromBundleApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     def post(self, tenant_id: str):
         file = request.files["bundle"]
@@ -877,6 +883,7 @@ class PluginInstallFromPkgApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserPluginIdentifiers)
     def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
@@ -898,6 +905,7 @@ class PluginInstallFromGithubApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserGithubInstall)
     def post(self, req_data: ParserGithubInstall, tenant_id: str):
@@ -1104,6 +1112,7 @@ class PluginUpgradeFromGithubApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserGithubUpgrade)
     def post(self, req_data: ParserGithubUpgrade, tenant_id: str):

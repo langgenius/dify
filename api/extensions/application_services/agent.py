@@ -13,6 +13,7 @@ from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -58,6 +59,7 @@ from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.llm_runtime_gateway import resolve_agent_llm_model, resolve_agent_media_prompt_messages
+from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
@@ -70,6 +72,7 @@ from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
     inherit_agent_webapp_access,
@@ -90,6 +93,7 @@ from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.rbac.members import MemberService
+from services.skill_management_service import SkillManagementService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
@@ -211,6 +215,15 @@ def build_workflow_composer(
     )
 
 
+def build_workspace_skill_reader(*, database_client: Callable[[], Session]) -> WorkspaceSkillReader:
+    """Bind the Agent's scoped Skill metadata to storage and the editor's stateless ZIP codec."""
+    return WorkspaceSkillReader(
+        store=AgentConfigRepository(session_factory=database_client),
+        load_archive=storage.load_once,
+        codec=SkillManagementService,
+    )
+
+
 def build_agent_app_services(
     *,
     database_client: sessionmaker[Session],
@@ -218,6 +231,7 @@ def build_agent_app_services(
     apps: AgentAppRepository,
     app_generation: AppGenerateService,
     config_files: AgentConfigFileReader,
+    workspace_skills: WorkspaceSkillReader,
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repositories and their post-commit effects."""
     configs = AgentConfigRepository(session_factory=database_client)
@@ -256,7 +270,7 @@ def build_agent_app_services(
             generate=app_generation.generate,
             collect_resources=enqueue_agent_resource_collection,
         ),
-        config_assets=AgentConfigService(configs=configs, files=config_files),
+        config_assets=AgentConfigService(configs=configs, files=config_files, workspace_skills=workspace_skills),
         knowledge=AgentKnowledgeGateway(
             configs=configs,
             contexts=knowledge_store,
@@ -360,9 +374,12 @@ def build_agent_invite_options_service(
     )
 
 
-def build_agent_observability(*, database_client: sessionmaker[Session]) -> AgentObservability:
-    """Wire Agent runtime observability for both roster and workflow-only Agents."""
-    return SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+def build_agent_observability(
+    *, database_client: sessionmaker[Session]
+) -> tuple[AgentObservability, AgentLogCommandService]:
+    """Wire separate Agent log queries and commands using the supplied session factory."""
+    repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+    return repository, AgentLogCommandService(store=repository)
 
 
 def build_agent_difyctl_pat_service(

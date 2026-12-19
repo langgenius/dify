@@ -39,7 +39,7 @@ A new browser login SHALL require `--server <url>` — there is no default serve
 
 ```text
 POST /openapi/v1/oauth/device/code
-{"client_id": "difyctl", "device_label": "<hostname>"}
+{"client_id": "difyctl", "device_label": "<hostname> (<first 8 characters of the installation id>)"}
 
 POST /openapi/v1/oauth/device/token
 {"device_code": "<device_code>", "client_id": "difyctl"}
@@ -49,12 +49,12 @@ POST /openapi/v1/oauth/device/token
 
 - **GIVEN** no saved login
 - **WHEN** the user runs `difyctl login --server https://dify.example.com` and approves in the browser
-- **THEN** the CLI requests the device code with `client_id` `difyctl` and the host's hostname as `device_label`, the code reply carrying `{device_code, user_code, verification_uri, expires_in, interval}`, prints `verification_uri` and `user_code`, opens the URI in the system browser unless `--no-browser` was passed, polls until approval, stores the session and token, and prints `{server, email, account, workspace_id}`
+- **THEN** the CLI requests the device code with `client_id` `difyctl` and a `device_label` made of the host's hostname (cut to 64 characters) and the first 8 characters of the config directory's installation id, the code reply carrying `{device_code, user_code, verification_uri, expires_in, interval}`, prints `verification_uri` and `user_code`, opens the URI in the system browser unless `--no-browser` was passed, polls until approval, stores the session and token, and prints `{server, email, account, workspace_id}`
 
 #### Scenario: Poll disposition
 
 - **GIVEN** a pending device authorization
-- **THEN** polling uses the interval from the code response (defaulting to 5 seconds), `slow_down` doubles the interval up to 60 seconds, `authorization_pending` continues, `expired_token` fails with `auth_expired`, `access_denied` fails with `access_denied`, and server 5xx answers retry with backoff from 1 second capped at 16 seconds for at most 5 attempts before failing as a server error; a host not implementing the flow is reported as such rather than looping
+- **THEN** polling uses the interval from the code response (defaulting to 5 seconds), `slow_down` doubles the interval up to 60 seconds, `authorization_pending` continues, `expired_token` fails with `auth_expired`, `access_denied` fails with `access_denied`, `approval_superseded` fails with `auth_expired` and saves nothing, and server 5xx answers retry with backoff from 1 second capped at 16 seconds for at most 5 attempts before failing as a server error; a host not implementing the flow is reported as such rather than looping
 
 #### Scenario: Agent-style deferred login
 
@@ -65,7 +65,25 @@ POST /openapi/v1/oauth/device/token
 #### Scenario: Login completion rules
 
 - **GIVEN** a completed authorization
-- **THEN** the approval reply is consumed for `{token, account?, subject_email?, default_workspace_id?}`: the login email derives from the account email or subject email, with a missing email failing as a server error, and the selected workspace becomes `default_workspace_id` or null. An expired operation bearer later produces `auth_expired` without any automatic token refresh. `--insecure` skips TLS verification and permits `http://` for local development; and starting a login while another is saved revokes and clears the old session first
+- **THEN** the approval reply is consumed for `{token, account?, subject_email?, default_workspace_id?}`: the login email derives from the account email or subject email, with a missing email failing as a server error, and the selected workspace becomes `default_workspace_id` or null. An expired operation bearer later produces `auth_expired` without any automatic token refresh. `--insecure` skips TLS verification and permits `http://` for local development. A new login replaces the saved one only once its own token has arrived: the old session is then revoked best-effort, a 401 on that revoke counting as already replaced, and cleared, so an abandoned or failed login keeps the saved one. A 401 on an operation names the possible causes (expired, logged out, or replaced by a newer login) and suggests one retry when another difyctl shares the config directory
+
+#### Scenario: Working login is kept
+
+- **GIVEN** a saved login to `https://dify.example.com` whose token the server still accepts
+- **WHEN** the user runs `difyctl login --server https://dify.example.com` without `--force`
+- **THEN** no device code is requested; the CLI reports `already logged in as <email>` on stderr and prints `{server, email, account, workspace_id, hints}`, where `hints` holds one `{summary, op: "login", input: {server, force: true}}` whose summary warns that a new login replaces the login of every difyctl sharing the config directory. The check calls `GET /openapi/v1/account` for a `dfoa_` token and the external-SSO app list for a `dfoe_` token; a 401, a missing or unreadable token, or a token of an unknown kind starts a normal login, any other failure fails the command, and `--force` skips the check
+
+#### Scenario: Config directories are separate devices
+
+- **GIVEN** two config directories on one host, each with its own `installation.yml`
+- **WHEN** the same account logs in to the same server from each
+- **THEN** the two logins send different device labels, so neither replaces the other's session, and each keeps its token in its own keychain entry; processes sharing one config directory share its one login
+
+#### Scenario: Concurrent logins in one config directory
+
+- **GIVEN** two logins running at once in one config directory
+- **WHEN** both are approved
+- **THEN** each poll that may collect a token and the save that follows it hold one lock in the config directory, and the server refuses a token a later approval replaced, so the saved login carries the live token. This holds while each login still has its device code: a config directory keeps one pending `--no-wait` login, so a second `--no-wait` start replaces the first one's code, and if that first code is then approved last, `--resume` fails with `auth_expired` and the user logs in again
 
 ### Requirement: Store or remove a local session
 
@@ -74,13 +92,13 @@ The CLI SHALL save the login in `login.yml` and the token in the OS keychain or 
 #### Scenario: Stored session shape
 
 - **GIVEN** a completed login
-- **THEN** `login.yml` in the config directory records `server`, `email`, `token_storage`, `account` (`{id, email, name}` or null), `workspace_id` (or null) and `insecure`, and tokens are never printed and are redacted wherever raw responses appear in error output
+- **THEN** `login.yml` in the config directory records `server`, `email`, `token_storage`, `account` (`{id, email, name}` or null), `workspace_id` (or null), `insecure` and `device_id` (the installation id at login, or null for a login saved before device ids), and tokens are never printed and are redacted wherever raw responses appear in error output
 
 #### Scenario: Token storage detection
 
 - **GIVEN** a host whose keychain probe round-trip fails, or Linux without a D-Bus session, or `login --no-keyring`
 - **WHEN** the user completes login
-- **THEN** the token is written to `tokens.yml` in the config directory and the login records `token_storage` `file` — the keychain is the default, verified at login time with a write/read/remove probe, keyed by server host and email, and Linux without D-Bus chooses the file outright because keyring contents would not survive the session
+- **THEN** the token is written to `tokens.yml` in the config directory and the login records `token_storage` `file` — the keychain is the default, verified at login time with a write/read/remove probe on an entry of its own, keyed by server host, email and the login's `device_id` (a login without one keeps the entry keyed by host and email), and Linux without D-Bus chooses the file outright because keyring contents would not survive the session
 
 #### Scenario: Logout cleans everything local
 

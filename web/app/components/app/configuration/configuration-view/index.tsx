@@ -252,7 +252,10 @@ const ConfigurationView = ({
               <DrawerPortal>
                 <DrawerBackdrop className="bg-black/30" />
                 <DrawerViewport>
-                  <DrawerPopup className="data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-sm">
+                  <DrawerPopup
+                    aria-label={t(($) => $['inputs.title'], { ns: 'appDebug' })}
+                    className="data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-sm"
+                  >
                     <DrawerContent className="p-6">
                       <div className="mb-4 flex shrink-0 justify-end">
                         <DrawerClose

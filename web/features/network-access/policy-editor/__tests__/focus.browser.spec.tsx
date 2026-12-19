@@ -1,9 +1,10 @@
 import type { ComponentProps } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { IpPolicyDialog } from '@/features/network-access/policy-editor'
+import { IpPolicyDialogContent, IpPolicyForm } from '@/features/network-access/policy-editor'
 import common from '@/i18n/locales/en-US/common.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -21,7 +22,7 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
-async function renderEditor(props: Partial<ComponentProps<typeof IpPolicyDialog>> = {}) {
+async function renderEditor(props: Partial<ComponentProps<typeof IpPolicyForm>> = {}) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -33,7 +34,11 @@ async function renderEditor(props: Partial<ComponentProps<typeof IpPolicyDialog>
   const screen = await render(
     <ConsoleProvider>
       <I18nextProvider i18n={i18n}>
-        <IpPolicyDialog open mode="edit" initialName="Office" onOpenChange={vi.fn()} {...props} />
+        <Dialog open disablePointerDismissal>
+          <IpPolicyDialogContent>
+            <IpPolicyForm mode="edit" initialName="Office" {...props} />
+          </IpPolicyDialogContent>
+        </Dialog>
       </I18nextProvider>
     </ConsoleProvider>,
   )

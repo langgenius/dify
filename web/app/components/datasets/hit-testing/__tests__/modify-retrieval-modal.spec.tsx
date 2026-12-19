@@ -26,7 +26,6 @@ const show = (overrides: Partial<Parameters<typeof ModifyRetrievalModal>[0]> = {
   const props = {
     indexMethod: 'high_quality',
     value,
-    isShow: true,
     onHide: vi.fn(),
     onSave: vi.fn(),
     ...overrides,
