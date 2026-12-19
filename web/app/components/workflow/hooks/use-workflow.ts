@@ -295,9 +295,8 @@ export const useWorkflow = () => {
     [getAfterNodesInSameBranch, collaborativeWorkflow],
   )
 
-  const isValidConnection = useCallback(
-    ({ source, sourceHandle: _sourceHandle, target }: Connection) => {
-      const { nodes, edges } = collaborativeWorkflow.getState()
+  const validateGraphConnection = useCallback(
+    ({ source, target }: Connection, { nodes, edges }: { nodes: Node[]; edges: Edge[] }) => {
       const { nodeMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
       const sourceNode = source ? nodeMap.get(source) : undefined
       const targetNode = target ? nodeMap.get(target) : undefined
@@ -340,7 +339,12 @@ export const useWorkflow = () => {
 
       return !hasCycle(targetNode)
     },
-    [collaborativeWorkflow, getAvailableBlocks],
+    [getAvailableBlocks],
+  )
+  const isValidConnection = useCallback(
+    (connection: Connection) =>
+      validateGraphConnection(connection, collaborativeWorkflow.getState()),
+    [collaborativeWorkflow, validateGraphConnection],
   )
 
   const getNode = useCallback(
@@ -362,6 +366,7 @@ export const useWorkflow = () => {
     isVarUsedInNodes,
     removeUsedVarInNodes,
     isValidConnection,
+    validateGraphConnection,
     getIterationNodeChildren,
     getLoopNodeChildren,
     getNode,

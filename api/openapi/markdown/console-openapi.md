@@ -4889,6 +4889,56 @@ Search identities in the visible logs of a Workflow app
 | 422 | Unprocessable Entity | **application/json**: [UnprocessableEntityError](#unprocessableentityerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [POST] /apps/{app_id}/workflow-dictation
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Transcribed instruction | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
+| 400 | Bad Request | **application/json**: [CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 413 | Request Entity Too Large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/workflow-fragment
+**Stream private draft changes for an admitted editor**
+
+Exclude raw graph data from model context.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [FragmentPayload](#fragmentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Canvas edits | **text/event-stream**: [FragmentStreamEventResponse](#fragmentstreameventresponse)<br> |
+| 400 | Bad Request | **application/json**: [CompletionRequestError](#completionrequesterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/workflow-log-exports
 **Admit the app and caller and acknowledge the task after persisting the normalized filters**
 
@@ -26869,6 +26919,35 @@ You cannot transfer ownership to yourself.
 | ---- | ---- | ----------- | -------- |
 | CannotTransferOwnerToSelfError |  | You cannot transfer ownership to yourself. |  |
 
+#### CanvasLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| handle | string |  | Yes |
+| source | string |  | Yes |
+| target | string |  | Yes |
+
+#### CanvasNodeSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| distance | number |  | No |
+| handles | [ string ] |  | No |
+| id | string |  | Yes |
+| outputs | [ string ] |  | Yes |
+| parent | string |  | No |
+| position | [CanvasPoint](#canvaspoint) |  | Yes |
+| references | [ [ string ] ] |  | No |
+| title | string |  | Yes |
+| type | string |  | Yes |
+
+#### CanvasPoint
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| x | number |  | Yes |
+| y | number |  | Yes |
+
 #### CardOption
 
 | Name | Type | Description | Required |
@@ -27151,6 +27230,13 @@ Create child chunk index failed: {message}
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | content | string | Child chunk text content. | Yes |
+
+#### ClarificationTurn
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| clarification | string |  | Yes |
+| instruction | string |  | Yes |
 
 #### ClientKind
 
@@ -30316,6 +30402,32 @@ The uploaded file for file documents; Notion and website documents repeat their 
 | total_segments | integer |  | No |
 | word_count | integer |  | No |
 
+#### DraftGraph
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| links | [ [DraftLink](#draftlink) ] |  | Yes |
+| nodes | [ [DraftNode](#draftnode) ] |  | Yes |
+
+#### DraftLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| handle | string, <br>**Default:** source |  | No |
+| source | string |  | Yes |
+| target | string |  | Yes |
+
+#### DraftNode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | object |  | Yes |
+| handles | [ string ] |  | No |
+| id | string |  | Yes |
+| outputs | [ string ] |  | No |
+| parent | string |  | No |
+| protected | boolean |  | No |
+
 #### DraftWorkflowNodeRunPayload
 
 | Name | Type | Description | Required |
@@ -32463,6 +32575,145 @@ Enum class for form type.
 | ---- | ---- | ----------- | -------- |
 | FormType | string, <br>**Available values:** "radio", "secret-input", "select", "switch", "text-input" | Enum class for form type. |  |
 
+#### FragmentBatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| model | string |  | Yes |
+| plan | [ResolvedFragmentPlan](#resolvedfragmentplan) |  | Yes |
+| provider | string |  | Yes |
+
+#### FragmentDependency
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| identifier | string |  | Yes |
+| plugin_id | string |  | Yes |
+| provider | string |  | Yes |
+| tools | [ [FragmentTool](#fragmenttool) ] |  | Yes |
+
+#### FragmentFailure
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| message | string |  | Yes |
+| repairable | boolean |  | No |
+
+#### FragmentField
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| type | string |  | Yes |
+
+#### FragmentInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| output | string, <br>**Default:** text |  | No |
+| source | string |  | No |
+| value | string |  | No |
+
+#### FragmentOperation
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | No |
+| config | object |  | No |
+| dx | integer |  | No |
+| dy | integer |  | No |
+| fields | [ [FragmentField](#fragmentfield) ] |  | No |
+| handle | string, <br>**Default:** source |  | No |
+| id | string |  | Yes |
+| inputs | [ [FragmentInput](#fragmentinput) ] |  | No |
+| kind | string |  | Yes |
+| node_type | string |  | No |
+| parent | string |  | No |
+| prompt | string |  | No |
+| provider | string |  | No |
+| target | string |  | No |
+| title | string |  | No |
+| tool | string |  | No |
+
+#### FragmentOutline
+
+A public outline contains only recognized workflow block types, never free text.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| steps | [ string ] |  | Yes |
+
+#### FragmentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| apply_error | string |  | No |
+| available_types | [ string ] |  | No |
+| draft | [DraftGraph](#draftgraph) |  | No |
+| focused_id | string |  | No |
+| focused_settings | object |  | No |
+| instruction | string |  | Yes |
+| links | [ [CanvasLink](#canvaslink) ] |  | Yes |
+| nodes | [ [CanvasNodeSummary](#canvasnodesummary) ] |  | Yes |
+| origin | [CanvasPoint](#canvaspoint) |  | Yes |
+| previous_turns | [ [ClarificationTurn](#clarificationturn) ] |  | No |
+| reasoning_effort | string, <br>**Default:** low |  | No |
+
+#### FragmentProgress
+
+Output updates since the last sample; only cumulative provider usage can supply a rate.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| tokens_per_second | number |  | Yes |
+| updates | integer |  | Yes |
+
+#### FragmentResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| model | string |  | Yes |
+| plan | [ResolvedFragmentPlan](#resolvedfragmentplan) |  | Yes |
+| provider | string |  | Yes |
+
+#### FragmentStreamEventResponse
+
+Activity is informational. Cumulative operations extend the draft once; result terminates the stream.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure)<br>[FragmentOutline](#fragmentoutline)<br>[FragmentProgress](#fragmentprogress)<br>[FragmentToolStarted](#fragmenttoolstarted)<br>[FragmentToolFinished](#fragmenttoolfinished) | Activity is informational. Cumulative operations extend the draft once; result terminates the stream. |  |
+
+#### FragmentTool
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| parameters | [ [MarketplaceParameter](#marketplaceparameter) ] |  | Yes |
+
+#### FragmentToolFinished
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| elapsed_ms | integer |  | Yes |
+| event | string |  | No |
+| sequence | integer |  | Yes |
+| success | boolean |  | Yes |
+
+#### FragmentToolStarted
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| sequence | integer |  | Yes |
+| tool | string |  | Yes |
+
 #### GenerateSummaryPayload
 
 | Name | Type | Description | Required |
@@ -32511,6 +32762,16 @@ How a connection was made: an OAuth sign-in, or a personal token minted in the C
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | GrantScope | string, <br>**Available values:** "knowledge:read", "openapi:read", "openapi:write" |  |  |
+
+#### GraphChanges
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| links | [ [DraftLink](#draftlink) ] |  | Yes |
+| nodes | [ [DraftNode](#draftnode) ] |  | Yes |
+| placements | [ [Placement](#placement) ] |  | Yes |
+| removed | [ string ] |  | Yes |
+| unlinked | [ [DraftLink](#draftlink) ] |  | Yes |
 
 #### HitTestingChildChunk
 
@@ -37854,6 +38115,15 @@ Data entity
 | provider | string |  | Yes |
 | tenant_id | [_UUIDString](#_uuidstring)<br>[UnchangedInput](#unchangedinput) |  | Yes |
 
+#### MarketplaceParameter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | string<br>integer<br>number<br>boolean |  | No |
+| form | string |  | Yes |
+| name | string |  | Yes |
+| type | string |  | Yes |
+
 #### MaxKeysExceededError
 
 The API key limit has been reached.
@@ -40069,6 +40339,15 @@ Pipeline not found.
 | unit | string |  | No |
 | variable | string |  | Yes |
 
+#### Placement
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| dx | number |  | No |
+| dy | number |  | No |
+| id | string |  | Yes |
+| target | string |  | No |
+
 #### PlaintextSecretNotAllowedError
 
 Plaintext secret values are not allowed in Agent config.
@@ -41492,6 +41771,17 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | legacy_form_content | string |  | Yes |
 | parts | [ [ResolvedPartResponse](#resolvedpartresponse) ] |  | Yes |
 | title | string |  | Yes |
+
+#### ResolvedFragmentPlan
+
+Only server-resolved dependencies reach the editor; these are never model input fields.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| changes | [GraphChanges](#graphchanges) |  | No |
+| clarification | string |  | No |
+| dependencies | [ [FragmentDependency](#fragmentdependency) ] |  | No |
+| operations | [ [FragmentOperation](#fragmentoperation) ] |  | Yes |
 
 #### ResolvedMarkdownResponse
 

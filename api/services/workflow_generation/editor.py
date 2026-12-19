@@ -1,0 +1,793 @@
+"""Request-local graph editing. No workflow execution, persistence or model access."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Iterator
+from copy import copy, deepcopy
+from graphlib import CycleError, TopologicalSorter
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from pydantic import BaseModel, Field, ValidationError
+
+if TYPE_CHECKING:
+    from services.workflow_generation.fragment import FragmentOperation
+
+
+class EditError(ValueError):
+    """A safe error for the editing assistant. Never include settings or literal values."""
+
+
+class DraftNode(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    parent: str = Field(default="", max_length=128)
+    data: dict[str, Any]
+    outputs: list[str] = Field(default_factory=list, max_length=256)
+    handles: list[str] = Field(default_factory=list, max_length=256)
+    protected: bool = False
+
+    @property
+    def kind(self) -> str:
+        """Read the native node type without exposing the remaining settings."""
+        return str(self.data.get("type", ""))
+
+
+class DraftLink(BaseModel, frozen=True):
+    source: str = Field(min_length=1, max_length=128)
+    target: str = Field(min_length=1, max_length=128)
+    handle: str = Field(default="source", max_length=128)
+
+
+class DraftGraph(BaseModel):
+    nodes: list[DraftNode] = Field(max_length=1000)
+    links: list[DraftLink] = Field(max_length=4000)
+
+
+class Placement(BaseModel):
+    id: str
+    target: str = ""
+    dx: float = 0
+    dy: float = 0
+
+
+class GraphChanges(BaseModel):
+    nodes: list[DraftNode]
+    removed: list[str]
+    links: list[DraftLink]
+    unlinked: list[DraftLink]
+    placements: list[Placement]
+
+
+_TOKEN = re.compile(r"\{\{#([\w-]+(?:\.[\w-]+){1,7})#\}\}")
+_SPECIAL = {"sys", "env", "conversation", "rag"}
+_CONTAINERS = {"loop", "iteration"}
+_ENTRIES = {"loop-start", "iteration-start"}
+_CREATE = {"llm", "tool", "node", "answer", "end", "fail", "code"}
+
+
+def _merge(data: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Merge validated native settings in place. Lists and output declarations replace old ones."""
+    for key, value in patch.items():
+        if key != "outputs" and isinstance(value, dict) and isinstance(data.get(key), dict):
+            _merge(data[key], value)
+        else:
+            data[key] = deepcopy(value)
+
+
+def _selectors(value: Any, visit: Callable[[list[str]], list[str]], key: str = "") -> Any:
+    """Copy settings, visiting only selector positions and Dify tokens. Preserve arbitrary literal lists."""
+    if isinstance(value, str):
+        return _TOKEN.sub(lambda m: "{{#" + ".".join(visit(m[1].split("."))) + "#}}", value)
+    if isinstance(value, list):
+        if (
+            (key.endswith("selector") or key in {"variable", "variables", "query"})
+            and len(value) >= 2
+            and all(isinstance(part, str) for part in value)
+        ):
+            return visit(value)
+        return [_selectors(item, visit, key) for item in value]
+    if isinstance(value, dict):
+        variable = any(value.get(name) == "variable" for name in ("input_type", "type", "value_type"))
+        return {k: _selectors(v, visit, "selector" if variable and k == "value" else k) for k, v in value.items()}
+    return value
+
+
+def _paths(data: Any) -> list[list[str]]:
+    """Collect selectors from a settings subtree without changing it or returning literals."""
+    found: list[list[str]] = []
+
+    def record(path: list[str]) -> list[str]:
+        found.append(path)
+        return path
+
+    _selectors(data, record)
+    return found
+
+
+def references(node: DraftNode) -> list[list[str]]:
+    """Include both reads and writes in dependency lookups."""
+    return _paths(node.data)
+
+
+def _reads(node: DraftNode, nodes: dict[str, DraftNode]) -> Iterator[tuple[list[str], bool]]:
+    """Yield reads and whether their exact position admits a local producer without an upstream link.
+
+    Initializers run in declaration order. Exit conditions run after the body. A write
+    destination is never a read, even when the same selector also occurs in the input.
+    """
+    data = node.data
+    if node.kind == "loop":
+        initialized: set[str] = set()
+        for variable in data.get("loop_variables") or []:
+            for path in _paths(variable):
+                yield path, path[0] == node.id and path[1] in initialized
+            initialized.add(variable["label"])
+        for path in _paths(data.get("break_conditions")):
+            source = nodes.get(path[0])
+            yield path, path[0] == node.id or (source is not None and source.parent == node.id)
+        data = {k: v for k, v in data.items() if k not in {"loop_variables", "break_conditions"}}
+    elif node.kind == "assigner":
+        for item in data.get("items") or []:
+            for path in _paths({k: v for k, v in item.items() if k != "variable_selector"}):
+                yield path, False
+        data = {k: v for k, v in data.items() if k != "items"}
+    for path in _paths(data):
+        yield path, False
+
+
+def outputs(node: DraftNode) -> dict[str, str]:
+    """Read output names and known types from the current node; use catalog names for other nodes."""
+    data = node.data
+    if node.kind == "start":
+        return {
+            v["variable"]: v.get("type", "string")
+            for v in data.get("variables") or []
+            if isinstance(v, dict) and v.get("variable")
+        }
+    if node.kind == "code":
+        return {k: v.get("type", "") for k, v in (data.get("outputs") or {}).items() if isinstance(v, dict)}
+    if node.kind == "llm":
+        return {"text": "string", **({"structured_output": "object"} if data.get("structured_output_enabled") else {})}
+    if node.kind == "tool":
+        return {"text": "string", "json": "array[object]", "files": "array[file]"}
+    if node.kind == "loop":
+        return {
+            v["label"]: v.get("var_type", "")
+            for v in data.get("loop_variables") or []
+            if isinstance(v, dict) and v.get("label")
+        }
+    if node.kind == "iteration":
+        return {"output": data.get("output_type") or "array[string]"}
+    return dict.fromkeys(node.outputs, "")
+
+
+def _handles(node: DraftNode) -> list[str]:
+    """Compute branch identities after edits, retaining catalog handles for custom blocks."""
+    if node.kind == "if-else":
+        return [str(c.get("case_id", "")) for c in node.data.get("cases") or []] + ["false"]
+    if node.kind == "question-classifier":
+        return [str(c.get("id", "")) for c in node.data.get("classes") or []]
+    return node.handles
+
+
+def _check_keys(value: Any) -> None:
+    """Reject internal settings and credentials anywhere in model-supplied config before merging."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in {"__proto__", "constructor", "prototype", "api_key", "credential_id", "password", "secret"}:
+                raise EditError("Cannot set internal properties or credentials.")
+            _check_keys(item)
+    elif isinstance(value, list):
+        for item in value:
+            _check_keys(item)
+
+
+class DraftEditor:
+    """One generation owns one draft. Failed calls never mutate the last accepted state."""
+
+    def __init__(
+        self,
+        graph: DraftGraph,
+        *,
+        model: dict[str, Any],
+        chat: bool,
+        available: list[str],
+        tool: Callable[[FragmentOperation], dict[str, Any]],
+        defaults: Callable[[str], dict[str, Any]],
+        schema: Callable[[str], type[BaseModel] | None],
+    ):
+        """Copy the supplied canvas and record pre-existing issues; reject duplicate identities."""
+        self.nodes = {n.id: n.model_copy(deep=True) for n in graph.nodes}
+        if len(self.nodes) != len(graph.nodes):
+            raise EditError("Duplicate canvas IDs.")
+        self.links = list(graph.links)
+        self.aliases = {f"{n.parent}.start": n.id for n in graph.nodes if n.kind in _ENTRIES and n.parent}
+        self.model, self.chat, self.available = model, chat, available
+        self.tool, self.defaults, self.schema = tool, defaults, schema
+        self.placements: list[Placement] = []
+        self.deleted: set[str] = set()
+        self.created: set[str] = set()
+        self.edited: set[str] = set()
+        self.failures: set[str] = set()
+        self.published = graph
+        try:
+            self.original = set(self._issues())
+        except (TypeError, KeyError, AttributeError, IndexError, RecursionError) as exc:
+            raise EditError("Malformed initial canvas data.") from exc
+
+    def resolve(self, key: str) -> str:
+        """Resolve a draft alias; preserve forward references until completion."""
+        return self.aliases.get(key, key)
+
+    def _node(self, key: str) -> DraftNode:
+        """Return an existing node or reject the current operation without guessing its target."""
+        node = self.nodes.get(self.resolve(key))
+        if not node:
+            raise EditError(f"Unknown node: {key[:128]}. Define it first.")
+        return node
+
+    def inspect(self, key: str) -> dict[str, Any]:
+        """Return a bounded structural view. Never return draft settings to the model."""
+        node = self.nodes.get(self.resolve(key))
+        if not node:
+            return {"error": "Node unavailable in draft"}
+        adjacent = [e.model_dump() for e in self.links if node.id in (e.source, e.target)]
+        return {
+            "node": {
+                "id": node.id,
+                "type": node.kind,
+                "parent": node.parent,
+                "outputs": list(outputs(node))[:64],
+                "handles": _handles(node)[:64],
+                "references": references(node)[:32],
+            },
+            "links": adjacent[:32],
+            "more": len(adjacent) > 32,
+        }
+
+    def find(self, key: str, output: str) -> dict[str, Any]:
+        """List matching current consumers, including unresolved references to removed nodes."""
+        producer = self.resolve(key)
+        matches = [
+            {"consumer": n.id, "selector": path}
+            for n in self.nodes.values()
+            for path in references(n)
+            if path[0] == producer and (not output or path[1] == output)
+        ]
+        return {"matches": matches[:32], "more": len(matches) > 32}
+
+    def apply(self, operations: list[FragmentOperation]) -> None:
+        """Apply a resolved group on copies; swap only on success. Forward links may remain incomplete."""
+        candidate = copy(self)
+        candidate.nodes = deepcopy(self.nodes)
+        candidate.links = self.links.copy()
+        candidate.aliases = self.aliases.copy()
+        candidate.placements = self.placements.copy()
+        candidate.deleted = self.deleted.copy()
+        candidate.created = self.created.copy()
+        candidate.edited = self.edited.copy()
+        candidate.failures = self.failures.copy()
+        try:
+            deleting = {self.resolve(op.id) for op in operations if op.kind == "delete"}
+            for op in operations:
+                if op.kind in _CREATE:
+                    candidate._create(op)
+            for op in operations:
+                node = candidate.nodes.get(candidate.resolve(op.id))
+                redundant = op.kind == "delete" and node and node.parent in deleting and node.kind in _ENTRIES
+                if op.kind not in _CREATE and not redundant:
+                    candidate._edit(op)
+            candidate._normalize()
+            if len(candidate.nodes) > 1000 or len(candidate.links) > 4000:
+                raise EditError("Draft exceeds the editor size limit.")
+        except (TypeError, KeyError, IndexError, AttributeError, ValidationError) as exc:
+            raise EditError("Invalid node settings. Inspect the node schema and correct the group.") from exc
+        self.__dict__.update(candidate.__dict__)
+
+    def _create(self, op: FragmentOperation) -> None:
+        """Allocate stable canvas IDs and native settings on the tentative draft only."""
+        kind = op.node_type if op.kind == "node" else "code" if op.kind == "fail" else op.kind
+        if op.id in self.nodes or op.id in self.aliases or op.id in _SPECIAL or op.id in self.deleted:
+            raise EditError(f"Duplicate or reserved node alias: {op.id}")
+        if (self.available and kind not in self.available) or kind in _ENTRIES | {"start-placeholder"}:
+            raise EditError(f"Unavailable node type: {kind}")
+        if kind == ("end" if self.chat else "answer"):
+            raise EditError("Incompatible output node for this editor.")
+        if kind == "start" and any(n.kind in {"start", "start-placeholder"} for n in self.nodes.values()):
+            raise EditError("Reuse the existing entry with input.")
+        parent = self._node(op.parent) if op.parent else None
+        if parent and (
+            parent.kind not in _CONTAINERS or kind in _CONTAINERS | {"start", "end"} or kind.startswith("trigger-")
+        ):
+            raise EditError("Invalid container or child type.")
+        if kind == "loop-end" and (not parent or parent.kind != "loop"):
+            raise EditError("Loop end requires a loop parent.")
+        key = str(uuid4())
+        self.aliases[op.id] = key
+        self.created.add(key)
+        data = deepcopy(self.defaults(kind)) if op.kind == "node" else {}
+        data.update(type=kind, title=op.title or op.tool or kind.upper(), desc="")
+        if kind in {"llm", "question-classifier", "parameter-extractor"}:
+            data["model"] = deepcopy(self.model)
+        if kind == "llm":
+            data["context"] = {"enabled": False, "variable_selector": []}
+        if kind == "loop":
+            data.update(loop_count=10, break_conditions=[], logical_operator="and", loop_variables=[])
+        if kind in _CONTAINERS:
+            entry = f"{key}start"
+            if f"{op.id}.start" in self.nodes or f"{op.id}.start" in self.aliases:
+                raise EditError("Duplicate entry alias.")
+            data["start_node_id"] = entry
+            self.aliases[f"{op.id}.start"] = entry
+            self.nodes[entry] = DraftNode(id=entry, parent=key, data={"type": f"{kind}-start", "title": "", "desc": ""})
+            self.created.add(entry)
+        if op.kind == "node":
+            _check_keys(op.config)
+            _merge(data, op.config)
+        else:
+            data.update(self._shorthand(op))
+        self.nodes[key] = DraftNode(id=key, parent=parent.id if parent else "", data=data)
+        self.placements.append(Placement(id=key, target=self.resolve(op.target), dx=op.dx, dy=op.dy))
+
+    def _shorthand(self, op: FragmentOperation) -> dict[str, Any]:
+        """Convert built-in editing calls to native node settings; never execute generated code."""
+        values: dict[str, str] = {}
+        variables = []
+        for item in op.inputs:
+            if not item.name or item.name in values or "{{" in item.value or (item.source and item.value):
+                raise EditError("Use distinct input names and either a literal or a selector.")
+            if item.source:
+                path = [item.source, *item.output.split(".")]
+                if len(path) > 8 or not all(re.fullmatch(r"[\w-]+", part) for part in path):
+                    raise EditError("Use source=node and output=field or structured_output.field.")
+                variables.append({"variable": item.name, "value_selector": path})
+                values[item.name] = "{{#" + ".".join(path) + "#}}"
+            else:
+                values[item.name] = item.value
+        fields = {f.name: {"type": f.type} for f in op.fields}
+        if len(fields) != len(op.fields) or "__proto__" in fields:
+            raise EditError("Duplicate or reserved output field.")
+        if op.kind == "llm":
+            if any(f.type not in {"string", "number", "integer", "boolean"} for f in op.fields):
+                raise EditError("LLM fields must be scalar.")
+            remaining = values.copy()
+
+            def substitute(match: re.Match[str]) -> str:
+                name = match[1].strip()
+                if name in values:
+                    remaining.pop(name, None)
+                    return values[name]
+                if not _TOKEN.fullmatch(match[0]):
+                    raise EditError("Use a declared input or {{#node.output#}}.")
+                for k, v in values.items():
+                    if v == match[0]:
+                        remaining.pop(k, None)
+                return match[0]
+
+            text = re.sub(r"\{\{(.*?)\}\}", substitute, op.prompt)
+            if "{{" in _TOKEN.sub("", text):
+                raise EditError("Malformed prompt selector.")
+            lines = [text, *(f"{k}: {v}" for k, v in remaining.items())]
+            text = "\n".join(line for line in lines if line)
+            selection = op.config.get("model", {})
+            if not isinstance(selection, dict):
+                raise EditError("Expected a model selection.")
+            data: dict[str, Any] = {
+                "model": {**self.model, **selection},
+                "prompt_template": [{"role": "user", "text": text}],
+                "structured_output_enabled": bool(fields),
+            }
+            if fields:
+                data["structured_output"] = {
+                    "schema": {
+                        "type": "object",
+                        "properties": fields,
+                        "required": list(fields),
+                        "additionalProperties": False,
+                    }
+                }
+            return data
+        if op.kind == "tool":
+            data = self.tool(op)
+            params = data["tool_parameters"]
+            for name, value in values.items():
+                if name not in params:
+                    raise EditError("Tool input must be a declared string parameter with form=llm.")
+                params[name] = {"type": "mixed", "value": value}
+            data["tool_parameters"] = {k: v for k, v in params.items() if v is not None}
+            return data
+        if op.kind == "fail":
+            self.failures.add(self.resolve(op.id))
+            return {
+                "code_language": "python3",
+                "variables": [],
+                "outputs": {"result": {"type": "string", "children": None}},
+                "code": f"def main():\n    raise ValueError({json.dumps(op.prompt or 'Rejected')})",
+            }
+        if len(values) != len(variables):
+            raise EditError("Use variable bindings instead of literals.")
+        if op.kind == "code":
+            return {
+                "variables": variables,
+                "code_language": "python3",
+                "code": op.code,
+                "outputs": {k: {**v, "children": None} for k, v in fields.items()},
+            }
+        if not variables:
+            raise EditError("Output requires a binding.")
+        return {"outputs": variables} if op.kind == "end" else {"answer": "\n".join(values.values())}
+
+    def _edit(self, op: FragmentOperation) -> None:
+        """Apply one non-creation call to a tentative graph or reject the whole group."""
+        key = self.resolve(op.id)
+        target = self.resolve(op.target)
+        if op.kind == "bind_alias":
+            if op.id in self.nodes or op.id in self.aliases or op.id in self.deleted or target not in self.nodes:
+                raise EditError("Alias must be fresh and target an existing node.")
+            self.aliases[op.id] = target
+            return
+        if op.kind in {"link", "unlink"}:
+            handle = op.handle or "source"
+            if handle == "start" and key in self.nodes and self.nodes[key].kind in _CONTAINERS:
+                key, handle = self.nodes[key].data["start_node_id"], "source"
+            link = DraftLink(source=key, target=target, handle=handle)
+            if op.kind == "unlink":
+                if link in self.links:
+                    self.links.remove(link)
+                elif not {key, target}.intersection(self.deleted):
+                    raise EditError("Cannot unlink a missing connection.")
+            else:
+                if key in self.nodes and target in self.nodes:
+                    source, dest = self.nodes[key], self.nodes[target]
+                    if (
+                        source.parent
+                        and not dest.parent
+                        and (
+                            (source.kind in _ENTRIES and dest.id in self.created)
+                            or self.resolve(op.parent) == source.parent
+                        )
+                    ):
+                        self._move(dest, self._node(source.parent))
+                    if op.config.get("collect_via"):
+                        self._collect(dest, self._node(str(op.config["collect_via"])))
+                if link not in self.links:
+                    self.links.append(link)
+            return
+        if op.kind == "delete" and key in self.deleted:
+            return
+        node = self._node(key)
+        if op.kind == "delete":
+            if node.protected or node.kind in _ENTRIES | {"start", "start-placeholder"}:
+                raise EditError("Cannot delete a protected entry independently. Keep it when editing its container.")
+            removed = {key} | {n.id for n in self.nodes.values() if n.parent == key}
+            self.deleted.update(removed)
+            for item in removed:
+                del self.nodes[item]
+            self.links = [e for e in self.links if e.source not in removed and e.target not in removed]
+        elif op.kind == "move":
+            if target:
+                self._node(target)
+            self.placements.append(Placement(id=key, target=target, dx=op.dx, dy=op.dy))
+        elif op.kind == "move_to_container":
+            self._move(node, self._node(op.parent))
+        elif op.kind == "input":
+            if node.kind not in {"start", "start-placeholder"}:
+                raise EditError("Input requires the existing Start.")
+            node.data["type"] = "start"
+            for field in op.fields:
+                if field.type != "string" or field.name in outputs(node):
+                    raise EditError("Start inputs must be new string fields.")
+                node.data.setdefault("variables", []).append(
+                    {
+                        "variable": field.name,
+                        "label": field.name,
+                        "type": "paragraph",
+                        "required": True,
+                        "max_length": 4096,
+                        "options": [],
+                    }
+                )
+        elif op.kind == "update":
+            if node.kind != op.node_type:
+                raise EditError("Update target type mismatch.")
+            _check_keys(op.config)
+            _merge(node.data, op.config)
+            if op.title:
+                node.data["title"] = op.title
+            self.edited.add(key)
+        elif op.kind == "replace_variable_reference":
+            old, new = op.config["old"], op.config["new"]
+            if not isinstance(old, list) or not isinstance(new, list):
+                raise EditError("Expected two variable selectors.")
+            self._replace(node, old.copy(), new.copy())
+        else:
+            raise EditError("Unsupported edit.")
+
+    def _replace(self, node: DraftNode, old: list[str], new: list[str]) -> None:
+        """Replace exact reads only. Assignment write destinations are immutable here."""
+        old[0], new[0] = self.resolve(old[0]), self.resolve(new[0])
+        before = node.data
+        updated = _selectors(before, lambda path: new if [self.resolve(path[0]), *path[1:]] == old else path)
+        if node.kind == "assigner":
+            for orig, item in zip(before["items"], updated["items"], strict=True):
+                item["variable_selector"] = orig["variable_selector"]
+        if updated == before:
+            raise EditError("Consumer does not read that selector.")
+        node.data = updated
+
+    def _move(self, node: DraftNode, parent: DraftNode) -> None:
+        """Move an isolated ordinary root step only; never discard existing paths."""
+        if (
+            parent.kind not in _CONTAINERS
+            or node.parent
+            or node.protected
+            or node.kind in _CONTAINERS | _ENTRIES | {"start", "start-placeholder", "end", "answer", "loop-end"}
+            or node.kind.startswith("trigger-")
+            or any(node.id in (e.source, e.target) for e in self.links)
+        ):
+            raise EditError("Only an isolated root step can move into a container. Unlink first.")
+        node.parent = parent.id
+
+    def _collect(self, node: DraftNode, collector: DraftNode) -> None:
+        """Route external LLM reads through the specified loop append assignment or reject ambiguity."""
+        parent = self._node(node.parent)
+        matches = [
+            i
+            for i in collector.data.get("items", [])
+            if i.get("operation") == "append"
+            and i.get("value") == [node.id, "text"]
+            and i.get("input_type") == "variable"
+        ]
+        if (
+            node.kind != "tool"
+            or parent.kind != "loop"
+            or collector.kind != "assigner"
+            or collector.parent != parent.id
+            or len(matches) != 1
+        ):
+            raise EditError("Expected a matching loop append assignment.")
+        dest = matches[0]["variable_selector"]
+        if dest[0] != parent.id or outputs(parent).get(dest[1]) != "array[string]":
+            raise EditError("Expected a loop array of strings.")
+        for consumer in self.nodes.values():
+            if consumer.kind == "llm" and not consumer.parent and [node.id, "text"] in references(consumer):
+                self._replace(consumer, [node.id, "text"], dest.copy())
+
+    def _normalize(self) -> None:
+        """Resolve newly defined aliases, deduplicate links and infer iteration types on tentative data."""
+        self.links = list(
+            dict.fromkeys(
+                DraftLink(source=self.resolve(e.source), target=self.resolve(e.target), handle=e.handle)
+                for e in self.links
+            )
+        )
+        for key in self.created | self.edited:
+            if key in self.nodes:
+                node = self.nodes[key]
+                node.data = _selectors(node.data, lambda p: [self.resolve(p[0]), *p[1:]])
+        for node in self.nodes.values():
+            if node.kind == "iteration" and node.id in self.created | self.edited:
+                for name, field in [("iterator_selector", "iterator_input_type"), ("output_selector", "output_type")]:
+                    path = node.data.get(name)
+                    if path and len(path) >= 2 and path[0] in self.nodes:
+                        kind = outputs(self.nodes[path[0]]).get(path[1])
+                        if kind:
+                            node.data[field] = (
+                                kind if name == "iterator_selector" or kind.startswith("array") else f"array[{kind}]"
+                            )
+
+    def _route_issue(self, edge: DraftLink) -> str:
+        """Return a structural route error or an empty string; never modify the working graph."""
+        source, target = self.nodes.get(edge.source), self.nodes.get(edge.target)
+        if not source or not target:
+            return f"Unknown node or alias: {edge.source if not source else edge.target}. Create it or bind_alias."
+        handles = _handles(source) or ["source"]
+        if source.data.get("error_strategy") == "fail-branch":
+            handles = [*handles, "fail-branch"]
+        if (
+            source.parent != target.parent
+            or target.kind in _ENTRIES | {"start"}
+            or target.kind.startswith("trigger-")
+            or source.kind in {"end", "loop-end"}
+            or source.id in self.failures
+            or edge.handle not in handles
+        ):
+            return (
+                f"Invalid route {source.id} ({edge.handle}, {source.parent or 'root'}) -> "
+                f"{target.id} ({target.parent or 'root'}); check scope and branch."
+            )
+        return ""
+
+    def _issues(self) -> Iterator[str]:
+        """Yield structural and schema diagnostics without running nodes or disclosing literal settings."""
+        incoming: dict[str, set[str]] = {key: set() for key in self.nodes}
+        for edge in self.links:
+            if issue := self._route_issue(edge):
+                yield issue
+            if edge.source in self.nodes and edge.target in self.nodes:
+                incoming[edge.target].add(edge.source)
+
+        def ancestors(key: str) -> set[str]:
+            seen: set[str] = set()
+            pending = list(incoming.get(key, ()))
+            while pending:
+                current = pending.pop()
+                if current not in seen:
+                    seen.add(current)
+                    pending.extend(incoming[current] - seen)
+            return seen
+
+        roots = {n.id for n in self.nodes.values() if n.kind == "start" or n.kind.startswith("trigger-")}
+        terminal = "answer" if self.chat else "end"
+        if roots and not any(n.kind == terminal for n in self.nodes.values()):
+            yield f"Missing {terminal} output."
+        if len(roots) > 1 and any(self.nodes[k].kind == "start" for k in roots):
+            yield "Start cannot coexist with another Start or trigger."
+        if not roots and self.created.intersection(self.nodes):
+            yield "A workflow requires an entry. Use input on the Start placeholder or create a trigger."
+        outgoing: dict[str, list[DraftLink]] = {k: [] for k in self.nodes}
+        for edge in self.links:
+            if edge.source in outgoing:
+                outgoing[edge.source].append(edge)
+        for key, node in self.nodes.items():
+            above = ancestors(key)
+            if key in above:
+                yield f"Cycle through {key}. Unlink the back edge."
+            if node.parent:
+                parent = self.nodes.get(node.parent)
+                if not parent or parent.kind not in _CONTAINERS:
+                    yield f"Invalid parent for {key}."
+                elif node.kind not in _ENTRIES and parent.data.get("start_node_id") not in above:
+                    yield f"{key} is unreachable from {node.parent}.start."
+                above |= ancestors(node.parent)
+                above.add(node.parent)
+            elif roots and key not in roots and not above.intersection(roots):
+                yield f"{key} is unreachable from Start."
+            if node.kind in _CONTAINERS:
+                entry = self.nodes.get(node.data.get("start_node_id", ""))
+                if not entry or entry.parent != key or entry.kind != node.kind + "-start":
+                    yield f"Invalid automatic entry for {key}."
+                elif not outgoing[entry.id]:
+                    yield f"{key}: connect the automatic entry to the first child."
+            if node.kind in {"if-else", "question-classifier"}:
+                handles = _handles(node)
+                if not handles or not all(handles) or len(handles) != len(set(handles)):
+                    yield f"{key}: missing or duplicate branch handles."
+                for route in outgoing[key]:
+                    if route.target in self.failures:
+                        if not any(e.handle != route.handle and e.target not in self.failures for e in outgoing[key]):
+                            yield f"{key}: failure requires a separate success branch."
+                        if any(e.handle == route.handle and e.target != route.target for e in outgoing[key]):
+                            yield f"{key}: failure branch also reaches success."
+                        if any(
+                            e.target == other.target
+                            for prev in incoming[key]
+                            for e in outgoing[prev]
+                            for other in outgoing[key]
+                        ):
+                            yield f"{key}: connection bypasses the decision."
+            if node.kind == "end" and not node.data.get("outputs"):
+                yield f"{key}: bind at least one output."
+            if node.kind == "answer" and not node.data.get("answer"):
+                yield f"{key}: configure the reply."
+            if node.kind == "iteration" and (
+                not node.data.get("iterator_selector") or not node.data.get("output_selector")
+            ):
+                yield f"{key}: supply both iteration selectors."
+            if node.kind == "loop" and not node.data.get("loop_count"):
+                yield f"{key}: supply a bounded loop count."
+            if node.kind == "tool" and key in self.created:
+                parameters = node.data.get("tool_parameters") or {}
+                for parameter in node.data.get("paramSchemas") or []:
+                    if (
+                        parameter.get("required")
+                        and parameter.get("form") == "llm"
+                        and parameter["name"] not in parameters
+                    ):
+                        yield f"{key}: missing tool input {parameter['name']}."
+            if key in self.created | self.edited and node.kind not in _ENTRIES:
+                model = self.schema(node.kind)
+                if model:
+                    try:
+                        model.model_validate(node.data)
+                    except ValidationError as exc:
+                        for issue in exc.errors(include_input=False, include_context=False)[:3]:
+                            location = ".".join(map(str, issue["loc"]))
+                            yield f"{key} ({node.kind}): {location} {issue['type']}. Use update."
+            if node.kind == "assigner":
+                for item in node.data.get("items") or []:
+                    dest = item.get("variable_selector") or []
+                    parent = self.nodes.get(node.parent)
+                    if len(dest) != 2 or not dest[1]:
+                        yield f"{key}: expected a writable [node, variable] destination."
+                    elif not (dest[0] == "conversation" and self.chat) and (
+                        not parent or parent.kind != "loop" or dest[0] != parent.id or dest[1] not in outputs(parent)
+                    ):
+                        yield f"{key}: assignment target {'.'.join(dest)} is not a declared variable of this loop."
+            for path, local_read in _reads(node, self.nodes):
+                owner, field = path[:2]
+                producer = self.nodes.get(owner)
+                if owner in _SPECIAL:
+                    if owner == "sys" and field == "query" and not self.chat:
+                        yield f"{key}: sys.query requires Chatflow."
+                elif not producer:
+                    yield f"{key} reads missing {'.'.join(path)}. Replace the reference or clarify."
+                else:
+                    collected = node.kind == "iteration" and path == node.data.get("output_selector")
+                    if (collected and producer.parent != key) or (
+                        not collected and not local_read and owner not in above
+                    ):
+                        yield f"{key} cannot read {'.'.join(path)} in this scope or path."
+                    names = outputs(producer)
+                    if node.kind == "assigner":
+                        for item in node.data.get("items") or []:
+                            dest = item.get("variable_selector") or []
+                            if (
+                                item.get("operation") == "append"
+                                and item.get("input_type") == "variable"
+                                and item.get("value") == path
+                                and len(dest) == 2
+                                and dest[0] in self.nodes
+                            ):
+                                expected = outputs(self.nodes[dest[0]]).get(dest[1], "")
+                                actual = names.get(field)
+                                if expected and actual and len(path) == 2 and expected != f"array[{actual}]":
+                                    yield f"{key}: cannot append {actual} to {expected}."
+                    local = producer.kind == "iteration" and node.parent == owner and field in {"item", "index"}
+                    if (
+                        not local
+                        and field not in names
+                        and (names or producer.kind in {"start", "llm", "code", "loop", "iteration"})
+                    ):
+                        yield f"{key}: unknown output {'.'.join(path)}."
+                    if field == "structured_output" and producer.kind == "llm":
+                        schema = (producer.data.get("structured_output") or {}).get("schema", {})
+                        for part in path[2:]:
+                            schema = schema.get("properties", {}).get(part, {})
+                        if not schema:
+                            yield f"{key}: undeclared structured field {'.'.join(path)}."
+                    if (
+                        node.kind == "iteration"
+                        and path == node.data.get("iterator_selector")
+                        and names.get(field)
+                        and not names[field].startswith("array")
+                    ):
+                        yield f"{key}: iterator input must be an array."
+
+    def issues(self) -> list[str]:
+        """Report new problems only, so unrelated unfinished work never blocks a local edit."""
+        try:
+            return [issue[:400] for issue in self._issues() if issue not in self.original][:32]
+        except (TypeError, KeyError, AttributeError, IndexError, RecursionError):
+            return ["Malformed node configuration. Inspect the changed node schemas and update the draft."]
+
+    def changes(self, *, final: bool) -> GraphChanges:
+        """Diff against the last published draft. Hold destructive changes until completion succeeds."""
+        empty = GraphChanges(nodes=[], removed=[], links=[], unlinked=[], placements=[])
+        previous = {node.id: node for node in self.published.nodes}
+        links, old = set(self.links), set(self.published.links)
+        # Never publish a dangling link or a cycle to React Flow. The agent can
+        # keep editing either in memory; only completion reports the problem.
+        if not final:
+            if self.deleted or any(self._route_issue(e) for e in links - old):
+                return empty
+            if links - old:
+                order: TopologicalSorter[str] = TopologicalSorter()
+                for edge in self.links:
+                    order.add(edge.target, edge.source)
+                try:
+                    order.prepare()
+                except CycleError:
+                    return empty
+        changes = GraphChanges(
+            nodes=[n for n in self.nodes.values() if n != previous.get(n.id)],
+            removed=sorted(previous.keys() - self.nodes.keys()),
+            links=[e for e in self.links if e not in old],
+            unlinked=[e for e in self.published.links if e not in links],
+            placements=[p for p in self.placements if p.id in self.nodes],
+        )
+        self.published = DraftGraph(nodes=list(self.nodes.values()), links=self.links)
+        self.placements = []
+        return changes

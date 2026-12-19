@@ -186,6 +186,7 @@ beforeEach(() => {
 
 const fake = setupFakeApi({
   console: {
+    workspaces: { current: { defaultModel: { get: () => ({ data: null }) } } },
     apps: {
       byAppId: {
         workflow: { comments: { get: () => ({ data: [] }) } },
