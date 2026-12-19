@@ -8,6 +8,7 @@ from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
@@ -710,6 +711,86 @@ class TestConverterTruncationCases:
                 in_iteration_id=None,
                 in_loop_id=None,
             )
+
+        @pytest.mark.parametrize("mapping", [None, {}])
+        def test_truncate_mapping_preserves_none_and_empty_mappings(
+            self, mapping: WorkflowVariableMapping | None, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            converter = self.create_workflow_response_converter()
+            adapter = MagicMock()
+            truncator = MagicMock()
+            monkeypatch.setattr(workflow_response_converter, "_WORKFLOW_VARIABLE_MAPPING_ADAPTER", adapter)
+            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", truncator)
+
+            assert converter._truncate_mapping(mapping) == (mapping, False)
+            adapter.validate_python.assert_not_called()
+            truncator.assert_not_called()
+
+        def test_truncate_mapping_validates_once_before_truncation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+            converter = self.create_workflow_response_converter()
+            raw_mapping: WorkflowVariableMapping = {"value": "raw"}
+            calls: list[str] = []
+            adapter = workflow_response_converter._WORKFLOW_VARIABLE_MAPPING_ADAPTER
+            original_validate_python = TypeAdapter.validate_python
+
+            def validate_python_spy(
+                instance: TypeAdapter[WorkflowVariableMapping], value: object
+            ) -> WorkflowVariableMapping:
+                if instance is adapter:
+                    calls.append("validate")
+                return original_validate_python(instance, value)
+
+            monkeypatch.setattr(TypeAdapter, "validate_python", validate_python_spy)
+
+            def fake_truncate(mapping: WorkflowVariableMapping) -> tuple[WorkflowVariableMapping, bool]:
+                calls.append("truncate")
+                assert mapping == raw_mapping
+                return mapping, False
+
+            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", fake_truncate)
+
+            result = converter._truncate_mapping(raw_mapping)
+
+            assert result == (raw_mapping, False)
+            assert calls == ["validate", "truncate"]
+            assert calls.count("validate") == 1
+
+        def test_truncate_mapping_propagates_validation_error_without_truncating(
+            self, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            converter = self.create_workflow_response_converter()
+            encoded_mapping: dict[str, object] = {"invalid": object()}
+            encoder = MagicMock()
+            encoder.return_value.to_json_encodable.return_value = encoded_mapping
+            truncator = MagicMock()
+            monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
+            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", truncator)
+
+            with pytest.raises(ValidationError):
+                converter._truncate_mapping({"value": "raw"})
+
+            encoder.assert_called_once_with()
+            encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
+            truncator.assert_not_called()
+
+        def test_truncate_mapping_propagates_encoding_error_without_truncating(
+            self, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            converter = self.create_workflow_response_converter()
+            encoding_error = RuntimeError("workflow encoding failed")
+            encoder = MagicMock()
+            encoder.return_value.to_json_encodable.side_effect = encoding_error
+            truncator = MagicMock()
+            monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
+            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", truncator)
+
+            with pytest.raises(RuntimeError, match="workflow encoding failed") as exc_info:
+                converter._truncate_mapping({"value": "raw"})
+
+            assert exc_info.value is encoding_error
+            encoder.assert_called_once_with()
+            encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
+            truncator.assert_not_called()
 
         def test_workflow_node_finish_response_uses_truncated_process_data(self) -> None:
             """Test that node finish response uses get_response_process_data()."""
