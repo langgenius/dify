@@ -121,7 +121,7 @@ function MenuClear({ className, children, ...props }: MenuClearProps) {
     <BaseMenu.Clear
       className={(state) =>
         cn(
-          'flex size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-components-input-bg-hover hover:text-text-secondary',
+          'flex size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary',
           resolveClassName(className, state),
         )
       }
