@@ -18,9 +18,9 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
         # Markdown link preservation - should be preserved if text starts with a markdown link
         ("[Google](https://google.com) is a search engine", "[Google](https://google.com) is a search engine"),
         ("[Example](http://example.com) some text", "[Example](http://example.com) some text"),
-        # Leading symbols before markdown link are removed, including the opening bracket [
+        # Remove stray symbols before a Markdown link but keep its opening bracket.
         ("@[Test](https://example.com)", "[Test](https://example.com)"),
-        ("~~标题~~", "标题~~"),
+        ("~~标题~~", "~~标题~~"),
         ('""quoted', "quoted"),
         ("''test", "test"),
         ("##话题", "话题"),
@@ -28,7 +28,7 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
         ("%%百分比", "百分比"),
         ("&&与逻辑", "与逻辑"),
         ("((括号))", "括号))"),
-        ("**强调**", "强调**"),
+        ("**强调**", "**强调**"),
         ("++自增", "自增"),
         (",,逗号", "逗号"),
         ("..省略", "省略"),
@@ -52,7 +52,7 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
         ("【保留】测试", "【保留】测试"),
         ("〖括号〗测试", "括号〗测试"),
         ("〔括号〕测试", "括号〕测试"),
-        ("~~【保留】~~", "【保留】~~"),
+        ("~~【保留】~~", "~~【保留】~~"),
         ('"[公告]"', '[公告]"'),
         ("[公告] 更新", "[公告] 更新"),
         ("【通知】重要", "【通知】重要"),
@@ -67,6 +67,10 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
         ("【", "【"),
         ("[", "["),
         ("~~~", ""),
+        ("~~~~~", ""),
+        ("*******", ""),
+        ("**unmatched", "unmatched"),
+        ("**partial*", "partial*"),
         ("【【【", "【【【"),
         ("\t制表符", "\t制表符"),
         ("\n换行", "\n换行"),
@@ -74,3 +78,29 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
 )
 def test_remove_leading_symbols(input_text: str, expected_output: str) -> None:
     assert remove_leading_symbols(input_text) == expected_output
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "**Warning**: do not delete",
+        "***bold italic***",
+        "**two\nlines**",
+        "_emphasis_ and text",
+        "__important__",
+        "~~old~~ new",
+        "`pip install dify` first",
+        "``a ` b``",
+        "```python\nprint(1)\n```",
+        "~~~python\nprint(1)\n~~~",
+        "## Heading",
+        "> A quote",
+        "* First item",
+        "+ Second item",
+        "$100 per seat",
+        ".NET is a framework",
+    ],
+)
+def test_remove_leading_symbols_keeps_meaningful_prefixes(text: str) -> None:
+    """A chunk that starts with Markdown or a prefixed value must keep its opening characters."""
+    assert remove_leading_symbols(text) == text
