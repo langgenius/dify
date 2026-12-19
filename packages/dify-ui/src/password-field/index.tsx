@@ -85,16 +85,12 @@ type PasswordFieldInputProps = Omit<
   autoComplete: 'current-password' | 'new-password'
 }
 
-/**
- * The password input; requires `autoComplete` (`'current-password'` or `'new-password'`).
- * Renders an `<input>` element.
- */
 const passwordFieldInputVariants = cva(textControlGroupInputClassName, {
   variants: {
     size: {
-      sm: 'py-0.75 ps-2 pe-7 system-xs-regular',
-      md: 'py-1.75 ps-3 pe-9 system-sm-regular',
-      lg: 'py-1.75 ps-4 pe-10 system-md-regular',
+      sm: 'py-0.75 ps-2 pe-6 system-xs-regular',
+      md: 'py-1.75 ps-3 pe-7 system-sm-regular',
+      lg: 'py-1.75 ps-4 pe-8.5 system-md-regular',
     } satisfies Record<PasswordFieldSize, string>,
   },
   defaultVariants: {
@@ -102,6 +98,10 @@ const passwordFieldInputVariants = cva(textControlGroupInputClassName, {
   },
 })
 
+/**
+ * The password input; requires `autoComplete` (`'current-password'` or `'new-password'`).
+ * Renders an `<input>` element.
+ */
 function PasswordFieldInput({ className, ...props }: PasswordFieldInputProps) {
   const size = React.use(PasswordFieldGroupSizeContext)
   return (
@@ -121,13 +121,13 @@ type PasswordFieldToggleProps = Omit<
   AccessibleName
 
 const passwordFieldToggleVariants = cva(
-  'absolute top-1/2 grid -translate-y-1/2 *:[grid-area:1/1]',
+  'absolute top-1/2 grid -translate-y-1/2 place-items-center *:[grid-area:1/1]',
   {
     variants: {
       size: {
-        sm: [iconButtonVariants({ size: 'sm' }), 'end-1.25 *:size-3.5'],
-        md: [iconButtonVariants({ size: 'md' }), 'end-2 *:size-4'],
-        lg: [iconButtonVariants({ size: 'md' }), 'end-2.5 *:size-4'],
+        sm: [iconButtonVariants({ size: 'sm' }), 'end-0.5 *:size-3.5'],
+        md: [iconButtonVariants({ size: 'md' }), 'end-0.75 *:size-3.5'],
+        lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 *:size-4'],
       } satisfies Record<PasswordFieldSize, string[]>,
     },
     defaultVariants: {

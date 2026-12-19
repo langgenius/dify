@@ -3,6 +3,7 @@ import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldError, FieldLabel } from '../../field'
 import { Input } from '../../input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../../input-group'
 import {
   PasswordField,
   PasswordFieldGroup,
@@ -64,11 +65,21 @@ describe('PasswordField', () => {
   })
 
   it.each([{ size: 'sm' as const }, { size: 'md' as const }, { size: 'lg' as const }])(
-    'should match a standalone Input of size $size in height and text position',
+    'should line up with a standalone Input and an InputGroup end icon of size $size',
     async ({ size }) => {
       const screen = await render(
         <div className="grid w-80 gap-2">
           <Input size={size} aria-label="Standalone" />
+          <InputGroup size={size}>
+            <InputGroupInput aria-label="Grouped" />
+            <InputGroupAddon align="inline-end">
+              <span
+                data-testid="end-icon"
+                className="i-dify-ui-ri-eye-line size-3.5"
+                aria-hidden="true"
+              />
+            </InputGroupAddon>
+          </InputGroup>
           <PasswordField>
             <PasswordFieldGroup size={size} data-testid="group">
               <PasswordFieldInput aria-label="Password" autoComplete="current-password" />
@@ -80,17 +91,25 @@ describe('PasswordField', () => {
       const standalone = screen.getByRole('textbox', { name: 'Standalone' }).element()
       const group = screen.getByTestId('group').element()
       const password = screen.getByLabelText('Password').element()
-      const toggle = screen.getByRole('button', { name: 'Show password' }).element()
+      const toggleIcon = screen
+        .getByRole('button', { name: 'Show password' })
+        .element()
+        .querySelector('[aria-hidden="true"]')!
+      const endIcon = screen.getByTestId('end-icon').element()
       const textStart = (input: Element, surface: Element) =>
         input.getBoundingClientRect().left +
         Number.parseFloat(getComputedStyle(input).borderInlineStartWidth) +
         Number.parseFloat(getComputedStyle(input).paddingInlineStart) -
         surface.getBoundingClientRect().left
+      const textEnd =
+        password.getBoundingClientRect().right -
+        Number.parseFloat(getComputedStyle(password).paddingInlineEnd)
 
       expect(group.getBoundingClientRect().height).toBe(standalone.getBoundingClientRect().height)
       expect(textStart(password, group)).toBe(textStart(standalone, standalone))
       expect(getComputedStyle(password).fontSize).toBe(getComputedStyle(standalone).fontSize)
-      expect(toggle.getBoundingClientRect().height).toBeLessThan(group.clientHeight)
+      expect(toggleIcon.getBoundingClientRect().right).toBe(endIcon.getBoundingClientRect().right)
+      expect(textEnd).toBeLessThanOrEqual(toggleIcon.getBoundingClientRect().left)
     },
   )
 
