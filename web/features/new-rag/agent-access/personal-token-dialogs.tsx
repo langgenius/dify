@@ -27,7 +27,12 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import {
   NumberField,
   NumberFieldControls,
@@ -214,15 +219,14 @@ function CreateTokenForm({
             />
             {name && (
               <InputGroupAddon align="inline-end">
-                <IconButton
+                <InputGroupButton
                   type="button"
                   variant="ghost"
-                  size="md"
                   aria-label={tCommon(($) => $['operation.clear'])}
                   onClick={() => setName('')}
                 >
                   <span aria-hidden className="i-ri-close-line size-4" />
-                </IconButton>
+                </InputGroupButton>
               </InputGroupAddon>
             )}
           </InputGroup>

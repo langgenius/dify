@@ -1,10 +1,13 @@
 'use client'
 
+import type { IconButtonProps } from '../icon-button'
+import type { DistributiveOmit } from '../internal/distributive-omit'
 import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Input as BaseInput } from '@base-ui/react/input'
 import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
+import { IconButton } from '../icon-button'
 import { textControlRadiusBySize } from '../internal/form-control'
 import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
 import { resolveClassName } from '../internal/resolve-class-name'
@@ -143,5 +146,23 @@ function InputGroupAddon({ align = 'inline-start', className, ...props }: InputG
   )
 }
 
-export { InputGroup, InputGroupAddon, InputGroupInput }
-export type { InputGroupAddonProps, InputGroupInputProps, InputGroupProps }
+const inputGroupButtonSizes = {
+  sm: 'sm',
+  md: 'sm',
+  lg: 'md',
+} as const satisfies Record<InputGroupSize, IconButtonProps['size']>
+
+type InputGroupButtonProps = DistributiveOmit<IconButtonProps, 'size'>
+
+/**
+ * An `IconButton` inside an `InputGroupAddon` whose size follows the group's `size`. Size the icon
+ * in its own class, as with `IconButton`.
+ * Renders a `<button>` element.
+ */
+function InputGroupButton(props: InputGroupButtonProps) {
+  const size = React.use(InputGroupSizeContext)
+  return <IconButton {...props} size={inputGroupButtonSizes[size]} />
+}
+
+export { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput }
+export type { InputGroupAddonProps, InputGroupButtonProps, InputGroupInputProps, InputGroupProps }

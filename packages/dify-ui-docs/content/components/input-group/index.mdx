@@ -21,20 +21,27 @@ import { InputGroupValidationDemo } from './demos/validation'
 - Place the input before every addon in the DOM. The input is the primary control and addons are read or reached after it; only decorative `aria-hidden` content may come first. Set `align="inline-start"` (the default) or `align="inline-end"` on the addon for its visual position; it does not change reading or focus order.
 - Give `InputGroupInput` an accessible name from a visible label, `aria-label` or `aria-labelledby`. Wrap the group in [`Field`](/components/field) with a `FieldLabel` for a form row; `Field` also supplies the name, validation, description and error.
 - Field state reaches `InputGroupInput`, and the group derives its invalid, disabled, read-only and focus visuals from that direct input. Do not repeat those states on addons or restyle them on the group.
-- Treat addon text and icons as supporting content, and mark decorative icons `aria-hidden`. Put interactive content in a `Button`, `IconButton` or link instead of adding click or keyboard handlers to the addon. Those controls keep their own focus and events.
+- Treat addon text and icons as supporting content, and mark decorative icons `aria-hidden`. Put an icon action in `InputGroupButton` and a text action in a `Button` or link instead of adding click or keyboard handlers to the addon. Those controls keep their own focus and events.
 - Pressing a non-interactive part of the group focuses the input. Pressing an interactive addon targets that control and leaves focus alone, and portalled addon content does not refocus the input. Call `preventDefault()` in the group's `onMouseDown` to opt out.
-- Set `size` on `InputGroup` (`sm`, `md`, or `lg`; `md` by default). `InputGroupInput` and `InputGroupAddon` inherit it from the group, including the addon spacing and text size. In `sm`, a decorative icon placed directly in an addon shrinks to 14px; pick the size of a button in an addon to match the group.
+- Set `size` on `InputGroup` (`sm`, `md`, or `lg`; `md` by default). `InputGroupInput` and `InputGroupAddon` inherit it from the group, including the addon spacing and text size. In `sm`, a decorative icon placed directly in an addon shrinks to 14px. `InputGroupButton` takes its size from the group; size its icon in its own class, as with `IconButton`.
 
 ## Anatomy
 
 ```tsx
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 ```
 
 ```tsx
 <InputGroup>
   <InputGroupInput />
-  <InputGroupAddon />
+  <InputGroupAddon>
+    <InputGroupButton />
+  </InputGroupAddon>
 </InputGroup>
 ```
 
@@ -68,7 +75,7 @@ Each size matches the standalone `Input` of the same size. In `sm`, the search i
 
 ### Actions
 
-Interactive addons are real controls: a text `Button` copies a read-only value, and an `IconButton` opens a `Menu` through its trigger's `render`. Neither moves focus to the input when pressed.
+Interactive addons are real controls: a text `Button` copies a read-only value, and an `InputGroupButton` opens a `Menu` through its trigger's `render`. Neither moves focus to the input when pressed.
 
 <Demo preview={<InputGroupActionsDemo />}>
   <include meta='title="actions.tsx"'>./demos/actions.tsx</include>
