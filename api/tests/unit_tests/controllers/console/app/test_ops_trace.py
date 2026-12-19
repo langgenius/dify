@@ -726,7 +726,7 @@ def test_trace_app_config_maps_application_errors_at_the_controller_boundary(
     with app.test_request_context("/"):
         with pytest.raises(expected_http_error) as exc_info:
             _original(_CONTROLLER_METHODS[method_name])(
-_trace_app_config_api(tracing_configs),
+                _trace_app_config_api(tracing_configs),
                 query_or_payload,
                 _request_context(),
                 UUID(APP_ID),
@@ -757,7 +757,7 @@ def test_trace_app_config_maps_untyped_value_errors_to_internal_error(
 
     with app.test_request_context("/"), pytest.raises(TracingConfigProcessingError) as exc_info:
         _original(_CONTROLLER_METHODS[method_name])(
-_trace_app_config_api(tracing_configs),
+            _trace_app_config_api(tracing_configs),
             query_or_payload,
             _request_context(),
             UUID(APP_ID),
@@ -790,7 +790,7 @@ def test_trace_app_config_does_not_mask_unexpected_errors(
 
     with app.test_request_context("/"), pytest.raises(RuntimeError) as exc_info:
         _original(_CONTROLLER_METHODS[method_name])(
-_trace_app_config_api(tracing_configs),
+            _trace_app_config_api(tracing_configs),
             query_or_payload,
             _request_context(),
             UUID(APP_ID),
