@@ -212,7 +212,11 @@ class WordExtractor(BaseExtractor):
             if parsed_paragraph:
                 cell_content.append(parsed_paragraph)
         unique_content = list(dict.fromkeys(cell_content))
-        return " ".join(unique_content)
+        cell_text = " ".join(unique_content)
+        # A manual line break inside a cell arrives as a raw newline in the run
+        # text. Left as is, it splits the Markdown table row across lines, so
+        # use the <br> form that GFM allows inside a table cell.
+        return cell_text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>")
 
     def _parse_cell_paragraph(self, paragraph, image_map):
         paragraph_content: list[str] = []
