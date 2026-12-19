@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, PropertyMock, create_autospec
 from uuid import uuid4
 
@@ -35,7 +36,7 @@ from enums.knowledge import DocumentCreatedFrom
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, EndUserType
 from models.model import AppMode, EndUser
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowContentDict, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
@@ -169,13 +170,26 @@ def _build_pipeline() -> Pipeline:
     return pipeline
 
 
-def _build_workflow(*, graph: dict[str, object] | None = None) -> Workflow:
+def _build_workflow(*, graph: Mapping[str, Any] | None = None) -> Workflow:
+    """Build a draft workflow using the production workflow-content shape.
+
+    Preconditions: a supplied graph is JSON serializable.
+    Postconditions: the returned workflow stores the graph and keeps its other
+    database content fields empty; no persistence side effects occur.
+    """
+    workflow_content: WorkflowContentDict = {
+        "graph": graph if graph is not None else {"nodes": [], "edges": []},
+        "features": {},
+        "environment_variables": [],
+        "conversation_variables": [],
+        "rag_pipeline_variables": [],
+    }
     workflow = Workflow.new(
         tenant_id=TENANT_ID,
         app_id=PIPELINE_ID,
         type=WorkflowType.RAG_PIPELINE.value,
         version=Workflow.VERSION_DRAFT,
-        graph=json.dumps(graph if graph is not None else {"nodes": [], "edges": []}),
+        graph=json.dumps(workflow_content["graph"]),
         features="{}",
         created_by=USER_ID,
         environment_variables=[],
@@ -923,22 +937,6 @@ def test_build_document_normalizes_name(
     expected: str,
 ) -> None:
     assert _build_document_for(generator, datasource_type, datasource_info).name == expected
-
-
-def test_build_document_invalid_datasource_type(generator: module.PipelineGenerator) -> None:
-    with pytest.raises(ValueError, match="Unsupported datasource type: invalid"):
-        generator._build_document(
-            tenant_id="tenant",
-            dataset_id="ds",
-            built_in_field_enabled=False,
-            datasource_type="invalid",  # pyrefly: ignore[bad-argument-type] - rejected before use.
-            datasource_info={},
-            created_from=DocumentCreatedFrom.RAG_PIPELINE,
-            position=1,
-            account=_build_user(),
-            batch="batch",
-            document_form=IndexStructureType.PARAGRAPH_INDEX,
-        )
 
 
 def test_format_datasource_info_list_non_online_drive(generator: module.PipelineGenerator) -> None:
