@@ -186,13 +186,6 @@ export default function useConnectionActions({
         !disabled && connectionRevision && source?.allowed_credential_types.includes('api-key')
           ? { query: { connection_revision: connectionRevision, node_id: source.node_id } }
           : skipToken,
-      queryKey: [
-        ...webAppQuery.connections.credentialSchema.get.key(),
-        address,
-        authSession,
-        connectionRevision,
-        nodeId,
-      ],
       context,
       staleTime: 0,
       gcTime: 0,
