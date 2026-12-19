@@ -49,11 +49,18 @@ class ObservabilityLayer(Layer):
     restoring this layer's previous node-to-span mapping or parent span contexts.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, default_parser: NodeOTelParser | None = None) -> None:
+        """Initialize the layer with an injectable fallback parser.
+
+        The parser is used for node types without a specialized parser. If omitted,
+        the layer creates the standard default parser.
+        """
         super().__init__()
         self._node_spans: dict[str, Span] = {}
         self._parsers: dict[NodeType, NodeOTelParser] = {}
-        self._default_parser: NodeOTelParser = cast(NodeOTelParser, DefaultNodeOTelParser())
+        if default_parser is None:
+            default_parser = cast(NodeOTelParser, DefaultNodeOTelParser())
+        self._default_parser: NodeOTelParser = default_parser
         self._is_disabled: bool = False
         self._tracer: Tracer | None = None
         self._build_parser_registry()

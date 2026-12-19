@@ -23,14 +23,15 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Event as SpanEvent
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import Link, SpanKind, StatusCode, get_current_span
+from opentelemetry.trace import Link, Span, SpanKind, StatusCode, get_current_span
 from opentelemetry.util.types import Attributes, AttributeValue
 
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.workflow.workflow_entry import WorkflowEntry
 from extensions.otel.semconv import DifySpanAttributes
-from graphon.engine_events import GraphRunAbortedEvent, GraphRunSucceededEvent, NodeRunSucceededEvent
+from graphon.engine_events import GraphRunAbortedEvent, GraphRunSucceededEvent, NodeEvent, NodeRunSucceededEvent
 from graphon.graph import Graph
+from graphon.nodes.base.node import Node
 from graphon.nodes.start import StartNode
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState, VariablePool
@@ -53,8 +54,8 @@ def _event_attributes(event: SpanEvent) -> Mapping[str, AttributeValue]:
 class TestObservabilityCases:
     @staticmethod
     @pytest.fixture(autouse=True)
-    def _otel_config(config_overrides: Callable[..., None]) -> None:
-        config_overrides(ENABLE_OTEL=True)
+    def _otel_config(monkeypatch: pytest.MonkeyPatch) -> None:
+        apply_config_overrides(monkeypatch, ENABLE_OTEL=True)
 
     @staticmethod
     @pytest.mark.parametrize("tracing_enabled", [False, True])
@@ -222,15 +223,20 @@ class TestObservabilityCases:
             tracer_provider_with_memory_exporter: TracerProvider,
             memory_span_exporter: InMemorySpanExporter,
             mock_start_node: MagicMock,
-            monkeypatch: pytest.MonkeyPatch,
             caplog: pytest.LogCaptureFixture,
         ) -> None:
-            layer = ObservabilityLayer()
+            class FailingParser:
+                def parse(
+                    self,
+                    *,
+                    node: Node,
+                    span: Span,
+                    error: Exception | None,
+                    result_event: NodeEvent | None = None,
+                ) -> None:
+                    raise ValueError("invalid node attributes")
 
-            def fail_parse(**_kwargs) -> None:
-                raise ValueError("invalid node attributes")
-
-            monkeypatch.setattr(layer._default_parser, "parse", fail_parse)
+            layer = ObservabilityLayer(default_parser=FailingParser())
 
             with layer.node_run_context(mock_start_node):
                 layer.on_node_run_end(mock_start_node, None)
