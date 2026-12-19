@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from inspect import unwrap as _generator_api_unwrap
-from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -876,7 +875,11 @@ def test_improve_instruction_route_rejects_bad_input_without_calling_the_model(
     ):
         response = method(api, WorkflowInstructionImprovePayload.model_validate(request.get_json()), "t1")
 
-    body, status = cast("tuple[dict[str, object], int]", response)
+    assert isinstance(response, tuple)
+    assert len(response) == 2
+    body, status = response
+    assert isinstance(body, dict)
+    assert isinstance(status, int)
     assert status == 400
     errors = body["errors"]
     assert isinstance(errors, list)
