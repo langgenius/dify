@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Generator, Sequence
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
@@ -48,8 +48,13 @@ from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
 from libs.login import login_required
 from models import App, AppMode
+from services.workflow_generation.editor import DraftGraph
 from services.workflow_generation.fragment import (
     FragmentError,
+    FragmentOutline,
+    FragmentProgress,
+    FragmentToolFinished,
+    FragmentToolStarted,
     RejectedOperationError,
     ResolvedFragmentPlan,
     fragment_model,
@@ -71,6 +76,9 @@ class CanvasLink(BaseModel):
 
 
 class CanvasNodeSummary(BaseModel):
+    references: list[Annotated[list[Annotated[str, Field(max_length=128)]], Field(min_length=2, max_length=8)]] = Field(
+        default_factory=list, max_length=32
+    )
     distance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     parent: str = Field(default="", max_length=128)
     handles: list[str] = Field(default_factory=list, max_length=128)
@@ -87,6 +95,8 @@ class ClarificationTurn(BaseModel):
 
 
 class FragmentPayload(BaseModel):
+    draft: DraftGraph | None = None
+    reasoning_effort: str = Field(default="low", max_length=32)
     apply_error: str = Field(default="", max_length=1000)
     previous_turns: list[ClarificationTurn] = Field(default_factory=list, max_length=6)
     focused_id: str = Field(default="", max_length=128)
@@ -118,8 +128,18 @@ class FragmentFailure(ResponseModel):
     message: str
 
 
-class FragmentStreamEventResponse(RootModel[FragmentBatch | FragmentResult | FragmentFailure]):
-    """Cumulative operations extend the draft once; result terminates the stream."""
+class FragmentStreamEventResponse(
+    RootModel[
+        FragmentBatch
+        | FragmentResult
+        | FragmentFailure
+        | FragmentOutline
+        | FragmentProgress
+        | FragmentToolStarted
+        | FragmentToolFinished
+    ]
+):
+    """Activity is informational. Cumulative operations extend the draft once; result terminates the stream."""
 
 
 class InstructionGeneratePayload(BaseModel):
@@ -680,7 +700,7 @@ class WorkflowFragmentApi(Resource):
     @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @model_validate(FragmentPayload)
     def post(self, req_data: FragmentPayload, app_model: App):
-        """Stream validated operations for an editable app. Errors terminate further edits."""
+        """Stream private draft changes for an admitted editor. Exclude raw graph data from model context."""
         tenant_id = app_model.tenant_id
         is_chatflow = app_model.mode == AppMode.ADVANCED_CHAT
         try:
@@ -694,17 +714,28 @@ class WorkflowFragmentApi(Resource):
 
         def generate() -> Generator[str]:
             try:
-                for plan, complete in generate_fragment(
+                for item in generate_fragment(
                     instance,
                     tenant_id,
                     req_data.instruction,
-                    req_data.model_dump_json(exclude={"instruction", "previous_turns", "apply_error"}),
+                    req_data.model_dump_json(
+                        exclude={"instruction", "previous_turns", "apply_error", "reasoning_effort", "draft"}
+                    ),
+                    reasoning_effort=req_data.reasoning_effort,
                     is_chatflow=is_chatflow,
                     apply_error=req_data.apply_error,
                     previous_turns=[turn.model_dump() for turn in req_data.previous_turns],
+                    draft=req_data.draft,
                 ):
-                    frame = FragmentResult if complete else FragmentBatch
-                    payload = frame(plan=plan, provider=instance.provider, model=instance.model_name)
+                    if isinstance(item, tuple):
+                        plan, complete = item
+                        if plan.changes is not None:
+                            # New clients project deltas only; do not send the cumulative operation log.
+                            plan = plan.model_copy(update={"operations": []})
+                        frame = FragmentResult if complete else FragmentBatch
+                        payload = frame(plan=plan, provider=instance.provider, model=instance.model_name)
+                    else:
+                        payload = item
                     yield f"data: {payload.model_dump_json()}\n\n"
             except ValueError as exc:
                 logging.getLogger(__name__).warning(

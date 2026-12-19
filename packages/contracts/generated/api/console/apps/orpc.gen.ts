@@ -3750,18 +3750,18 @@ export const workflowDictation = {
 }
 
 /**
- * Stream validated operations for an editable app
+ * Stream private draft changes for an admitted editor
  *
- * Errors terminate further edits.
+ * Exclude raw graph data from model context.
  */
 export const post45 = oc
   .route({
-    description: 'Errors terminate further edits.',
+    description: 'Exclude raw graph data from model context.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowFragment',
     path: '/apps/{app_id}/workflow-fragment',
-    summary: 'Stream validated operations for an editable app',
+    summary: 'Stream private draft changes for an admitted editor',
     tags: ['console'],
   })
   .input(

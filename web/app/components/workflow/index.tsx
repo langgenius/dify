@@ -518,16 +518,16 @@ export const Workflow = memo(
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
-    const [voiceApp, setVoiceApp] = useState<string>()
-    const voiceEligible =
+    const [touchAndTalkApp, setTouchAndTalkApp] = useState<string>()
+    const canUseTouchAndTalk =
       resource.kind === 'app' &&
       !nodesReadOnly &&
       !workflowReadOnly &&
       controlMode !== ControlMode.Comment
     const { data: speechModel } = useDefaultModel(ModelTypeEnum.speech2text, {
-      enabled: voiceEligible,
+      enabled: canUseTouchAndTalk,
     })
-    const voiceEnabled = voiceEligible && !!speechModel?.model
+    const touchAndTalkActive = canUseTouchAndTalk && touchAndTalkApp === resource.appId
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {
@@ -656,25 +656,26 @@ export const Workflow = memo(
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
           <WorkflowCommentLayer />
         </div>
-        {voiceEnabled && voiceApp === resource.appId && (
+        {touchAndTalkActive && (
           <TouchAndTalk
             appId={resource.appId}
+            voiceEnabled={!!speechModel?.model}
             tools={[
               ...(buildInTools ?? []),
               ...(customTools ?? []),
               ...(workflowTools ?? []),
               ...(mcpTools ?? []),
             ]}
-            close={() => setVoiceApp(undefined)}
+            close={() => setTouchAndTalkApp(undefined)}
           />
         )}
         <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
           <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
             <Control
-              voiceActive={voiceEnabled && voiceApp === resource.appId}
-              onVoiceChange={
-                voiceEnabled
-                  ? (active) => setVoiceApp(active ? resource.appId : undefined)
+              touchAndTalkActive={touchAndTalkActive}
+              onTouchAndTalkChange={
+                canUseTouchAndTalk
+                  ? (active) => setTouchAndTalkApp(active ? resource.appId : undefined)
                   : undefined
               }
             />

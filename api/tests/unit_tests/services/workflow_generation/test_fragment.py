@@ -1,20 +1,24 @@
 import json
 from collections.abc import Callable, Generator, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 
 import gevent
 import pytest
 
 from core.helper.marketplace import MarketplaceSearchItem, MarketplaceSearchPage
-from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
+from graphon.model_runtime.entities.common_entities import I18nObject
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     PromptMessage,
     PromptMessageTool,
     ToolPromptMessage,
 )
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ParameterRule, ParameterType
 from services.entities.model_provider_entities import ProviderWithModelsResponse
 from services.workflow_generation import fragment
+from tests.helpers.unit.core.model_fixtures import make_model_config
 
 
 @dataclass
@@ -22,6 +26,20 @@ class ScriptedModel:
     invoke: Callable[..., Iterator[LLMResultChunk]]
     model_name: str = "demo"
     provider: str = "plugin"
+
+    def get_model_schema(self) -> AIModelEntity:
+        """Advertise the supported effort levels for the scripted provider."""
+        schema = make_model_config(provider=self.provider, model=self.model_name, mode="chat").model_schema
+        schema.parameter_rules = [
+            ParameterRule(
+                name="reasoning_effort",
+                type=ParameterType.STRING,
+                label=I18nObject(en_US="Effort"),
+                options=["low", "high"],
+                default="high",
+            )
+        ]
+        return schema
 
     def invoke_llm(self, *args: object, **kwargs: object) -> Generator[LLMResultChunk]:
         yield from self.invoke(*args, **kwargs)
@@ -46,10 +64,106 @@ def tool_chunk(*calls: tuple[str, str], finish: bool = True) -> LLMResultChunk:
     )
 
 
+def plans(
+    instance: ScriptedModel, instruction: str, canvas: str = "{}"
+) -> Generator[tuple[fragment.ResolvedFragmentPlan, bool]]:
+    """Consume only graph frames while forwarding cancellation to the underlying stream."""
+    with closing(fragment.generate_fragment(instance, "tenant", instruction, canvas)) as stream:
+        for frame in stream:
+            if isinstance(frame, tuple):
+                yield frame
+
+
 def generate(instance: ScriptedModel, instruction: str, canvas: str) -> fragment.ResolvedFragmentPlan:
-    events = list(fragment.generate_fragment(instance, "tenant", instruction, canvas, is_chatflow=False))
+    events = list(plans(instance, instruction, canvas))
     assert [done for _, done in events] == [False] * (len(events) - 1) + [True]
     return events[-1][0]
+
+
+# spec: workflow-touch-and-talk/complete-a-simple-chain-in-one-response
+# spec: workflow-touch-and-talk/inspect-generation-activity
+@pytest.mark.parametrize(("effort", "expected"), [("low", "low"), ("high", "high"), ("unsupported", "low")])
+def test_stream_native_edits_before_turn_completion(effort: str, expected: str) -> None:
+    """A split response yields only a public outline and validated operations, without another invocation."""
+    invocations = 0
+    resumed = False
+
+    def invoke(
+        messages: list[PromptMessage], params: object, tools: list[PromptMessageTool], *_args: object, **_kwargs: object
+    ) -> Iterator[LLMResultChunk]:
+        nonlocal invocations, resumed
+        invocations += 1
+        assert params == {"reasoning_effort": expected}
+        assert isinstance(messages[0].content, str)
+        assert "emit_operation" not in messages[0].content
+        tool = next(t for t in tools if t.name == "emit_operation")
+        assert tool.parameters["properties"]["parent"]["description"]
+        yield tool_chunk(("emit_operation", '{"kind":"llm","id":"'), finish=False)
+        yield tool_chunk(("", 'a"}'), finish=False)
+        resumed = True
+        yield tool_chunk(
+            ("", " "),
+            ("emit_operation", '{"kind":"end","id":"b"}'),
+            ("emit_operation", '{"kind":"link","id":"a","target":"b"}'),
+            ("final_result", "{}"),
+        )
+
+    frames = (
+        item
+        for item in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "edit", "{}", reasoning_effort=effort)
+        if not isinstance(item, fragment.FragmentProgress)
+    )
+    assert next(frames) == fragment.FragmentOutline(steps=["llm"])
+    first = next(frames)
+    assert isinstance(first, tuple)
+    assert not first[1]
+    assert not resumed
+    assert [op.id for op in first[0].operations] == ["a"]
+    assert next(frames) == fragment.FragmentOutline(steps=["llm", "end"])
+    remaining = [frame for frame in frames if isinstance(frame, tuple)]
+    assert [(len(plan.operations), done) for plan, done in remaining] == [(2, False), (3, False), (3, True)]
+    assert invocations == 1
+
+
+# spec: workflow-touch-and-talk/complete-a-simple-chain-in-one-response
+def test_text_cannot_issue_an_edit_or_outline() -> None:
+    """Even a complete legacy text response is inert."""
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        text = 'PLAN llm\nEDIT {"kind":"delete","id":"a"}\nDONE'
+        yield LLMResultChunk(
+            model="demo",
+            delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=text), finish_reason="stop"),
+        )
+
+    stream = fragment.generate_fragment(ScriptedModel(invoke), "tenant", "move", "{}")
+    with pytest.raises(fragment.FragmentError, match="did not call"):
+        next(frame for frame in stream if not isinstance(frame, fragment.FragmentProgress))
+
+
+# spec: workflow-touch-and-talk/inspect-generation-activity
+def test_stream_reports_only_measured_activity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A provider with intermittent usage reveals only counts and approved tool metadata."""
+    from types import SimpleNamespace
+
+    clock = iter([0, 0.5, 1, 1.125, 2, 3])
+    monkeypatch.setattr(fragment, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    first = tool_chunk(("read_file", '{"path":"/private"}'))
+    first.delta.message.content = "private text"
+    last = tool_chunk(("final_result", '{"clarification":"Where?"}'))
+    last.delta.usage = LLMUsage.empty_usage().model_copy(update={"completion_tokens": 24})
+    turns = iter([first, last])
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield next(turns)
+
+    stream = fragment.generate_fragment(ScriptedModel(invoke), "tenant", "edit", "{}")
+    assert [frame.model_dump() for frame in stream if not isinstance(frame, tuple)] == [
+        {"event": "generation_progress", "updates": 1, "tokens_per_second": None},
+        {"event": "tool_started", "tool": "read_file", "sequence": 1},
+        {"event": "tool_finished", "sequence": 1, "elapsed_ms": 125, "success": False},
+        {"event": "generation_progress", "updates": 1, "tokens_per_second": 24},
+    ]
 
 
 # spec: workflow-touch-and-talk/choose-a-workspace-model
@@ -149,6 +263,17 @@ def test_reject_unavailable_model_on_native_edits(node_type: str) -> None:
         fragment._resolve_plan(plan, {}, {("vendor", "current")})
 
 
+# spec: workflow-touch-and-talk/repair-a-branch-inside-a-loop
+def test_branch_repair_only_accepts_explicit_collection() -> None:
+    link = fragment.FragmentOperation(
+        kind="link", id="branch", handle="true", parent="loop", target="tool", config={"collect_via": "append"}
+    )
+    assert fragment._resolve_plan(fragment.FragmentPlan(operations=[link]), {}).operations == [link]
+    for change in ({"parent": ""}, {"config": {"collect_via": False}}, {"config": {"collect_via": "a", "x": 1}}):
+        with pytest.raises(fragment.FragmentError):
+            fragment._resolve_plan(fragment.FragmentPlan(operations=[link.model_copy(update=change)]), {})
+
+
 # spec: workflow-touch-and-talk/ask-the-agent-to-repair-a-failed-edit
 # spec: workflow-touch-and-talk/append-a-clarification-without-rewriting-the-prefix
 def test_clarification_is_scoped_to_the_follow_up_request() -> None:
@@ -196,7 +321,8 @@ def test_clarification_is_scoped_to_the_follow_up_request() -> None:
 
 
 # spec: workflow-touch-and-talk/resolve-nearby-references
-def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
+@pytest.mark.parametrize("focus", [None, "6"])
+def test_large_canvas_keeps_nearest_candidates_in_first_model_turn(focus: str | None) -> None:
     nodes = [{"id": str(i), "distance": i, "outputs": ["long" * 200]} for i in range(7)]
     captured: list[PromptMessage] = []
 
@@ -205,10 +331,10 @@ def test_large_canvas_keeps_nearest_candidates_in_first_model_turn() -> None:
         raise RuntimeError("stop after prompt")
 
     with pytest.raises(RuntimeError, match="stop after prompt"):
-        generate(ScriptedModel(invoke), "edit nearby", json.dumps({"nodes": nodes, "focused_id": "0"}))
+        generate(ScriptedModel(invoke), "edit nearby", json.dumps({"nodes": nodes, "focused_id": focus}))
     assert isinstance(captured[1].content, str)
     prompt = json.loads(captured[1].content)
-    assert prompt["focused_id"] == "0"
+    assert prompt.get("focused_id") == focus
     assert prompt["nearby"] == [{"id": str(i), "distance": i} for i in range(5)]
 
 
@@ -248,15 +374,15 @@ def test_incomplete_or_text_only_responses_never_commit(finish: str | None, turn
         )
 
     with pytest.raises(fragment.FragmentError, match="stream ended|did not call"):
-        next(fragment.generate_fragment(ScriptedModel(invoke), "tenant", "edit", "{}"))
+        next(plans(ScriptedModel(invoke), "edit"))
     assert count == turns
 
 
 @pytest.mark.parametrize(
     ("names", "reason"),
     [
-        (["read_file"], "request limit"),
-        (["unknown", "list_files"], "tool limit"),
+        (["read_file"], "discovery paused"),
+        (["unknown", "list_files"], "discovery paused"),
         (["final_result", "list_files"], "alone"),
     ],
 )
@@ -279,7 +405,46 @@ def test_tool_rounds_are_bounded_and_mixed_results_do_not_commit(names: list[str
         )
 
     with pytest.raises(fragment.FragmentError, match=reason):
-        next(fragment.generate_fragment(ScriptedModel(invoke), "tenant", "edit", "{}"))
+        next(plans(ScriptedModel(invoke), "edit"))
+
+
+# spec: workflow-touch-and-talk/finish-after-discovery-is-exhausted
+@pytest.mark.parametrize("batch_size", [1, 4])
+def test_discovery_leaves_room_for_edits_and_final_repair(batch_size: int) -> None:
+    """Serial or parallel lookups may run past twelve calls without losing the draft or repair turns."""
+    calls = 0
+    finishing = 0
+
+    def invoke(
+        messages: list[PromptMessage],
+        _params: object,
+        tools: list[PromptMessageTool],
+        *_args: object,
+        **_kwargs: object,
+    ) -> Iterator[LLMResultChunk]:
+        nonlocal calls, finishing
+        names = {tool.name for tool in tools}
+        if "inspect_node" in names:
+            batch = [("inspect_node", json.dumps({"node_id": str(calls + i)})) for i in range(batch_size)]
+            calls += batch_size
+            yield tool_chunk(*batch)
+        elif not finishing:
+            assert calls > 12
+            assert names == fragment._EDIT_TOOLS | {"final_result"}
+            assert "Discovery paused" in str(messages[-1].content)
+            finishing += 1
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"link","id":"missing","target":"reply"}'), ("final_result", "{}")
+            )
+        else:
+            assert "Unknown node or alias" in str(messages[-1].content)
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"bind_alias","id":"missing","target":"s"}'), ("final_result", "{}")
+            )
+
+    result = generate(ScriptedModel(invoke), "connect", '{"nodes":[{"id":"s"},{"id":"reply"}]}')
+    assert [op.kind for op in result.operations] == ["link", "bind_alias"]
+    assert calls <= fragment._MAX_LOOKUPS
 
 
 # spec: workflow-touch-and-talk/stream-edits-before-completion
@@ -299,7 +464,7 @@ def test_stream_batches_before_model_finishes() -> None:
         )
 
     instance = ScriptedModel(invoke)
-    stream = fragment.generate_fragment(instance, "tenant", "connect two LLMs", "{}", is_chatflow=False)
+    stream = plans(instance, "connect two LLMs")
     batch, done = next(stream)
     assert not done
     assert not resumed
@@ -323,7 +488,7 @@ def test_stream_split_operation_and_discard_on_clarification() -> None:
         else:
             yield tool_chunk(("final_result", '{"clarification":"Which node?"}'))
 
-    stream = fragment.generate_fragment(ScriptedModel(invoke), "tenant", "connect", "{}")
+    stream = plans(ScriptedModel(invoke), "connect")
     first, done = next(stream)
     assert not done
     assert [(op.id, op.title, op.prompt) for op in first.operations] == [("a", "First", "summarize")]
@@ -346,7 +511,7 @@ def test_rejected_operation_blocks_partial_commit() -> None:
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
         yield next(calls)
 
-    stream = fragment.generate_fragment(ScriptedModel(invoke), "tenant", "move and link", "{}")
+    stream = plans(ScriptedModel(invoke), "move and link")
     preview, done = next(stream)
     assert not done
     assert len(preview.operations) == 1
@@ -355,8 +520,9 @@ def test_rejected_operation_blocks_partial_commit() -> None:
 
 
 # spec: workflow-touch-and-talk/stream-edits-before-completion
-@pytest.mark.parametrize("size", [48, 49])
+@pytest.mark.parametrize("size", [64, 65])
 def test_operation_limit_across_serial_turns(size: int) -> None:
+    """Accept 64 serial edits and reject the next one before publishing it."""
     ids = iter(range(size))
 
     def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
@@ -366,11 +532,25 @@ def test_operation_limit_across_serial_turns(size: int) -> None:
         else:
             yield tool_chunk(("emit_operation", json.dumps({"kind": "move", "id": str(index)})))
 
-    if size == 48:
-        assert len(generate(ScriptedModel(invoke), "move", "{}").operations) == 48
+    if size == 64:
+        assert len(generate(ScriptedModel(invoke), "move", "{}").operations) == 64
     else:
-        with pytest.raises(fragment.FragmentError, match="48 operation limit"):
+        with pytest.raises(fragment.FragmentError, match="64 operation limit"):
             generate(ScriptedModel(invoke), "move", "{}")
+
+
+# spec: workflow-touch-and-talk/stream-edits-before-completion
+def test_full_batch_uses_the_entire_operation_budget() -> None:
+    """A full batch fits in one frame and leaves no capacity for an additional edit."""
+    batch = {"operations": [{"kind": "move", "id": str(index)} for index in range(64)]}
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(("apply_edits", json.dumps(batch)), ("emit_operation", '{"kind":"move","id":"extra"}'))
+
+    stream = plans(ScriptedModel(invoke), "move")
+    assert len(next(stream)[0].operations) == 64
+    with pytest.raises(fragment.FragmentError, match="64 operation limit"):
+        next(stream)
 
 
 # spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
@@ -681,7 +861,13 @@ def test_task_files_are_bounded_and_isolated() -> None:
     second = fragment.TaskFiles('{"nodes":["second"]}')
     assert first.write_file("/scratch/plan", "private") == "Saved"
     assert first.read_file("/scratch/plan") == "private"
-    assert second.list_files() == ["/canvas.json", "/dsl.md"]
+    guides = [path for path in second.list_files() if path.startswith("/workflow/")]
+    assert len(guides) == 6
+    for guide in guides:
+        assert guide in second.read_file("/dsl.md")
+        assert second.read_file(guide).startswith("# ")
+        assert second.write_file(guide, "overwrite") != "Saved"
+    assert second.read_file("/workflow/../fragment.py") == "File or offset unavailable"
     assert second.read_file("/scratch/plan") == "File or offset unavailable"
     assert second.read_file("/canvas.json") == '{"nodes":["second"]}'
     for path in ("/canvas.json", "/dsl.md", "/scratch/../canvas.json", "/etc/passwd"):
@@ -689,6 +875,395 @@ def test_task_files_are_bounded_and_isolated() -> None:
     assert first.write_file("/scratch/plan", "字" * 6000) == "Scratch limit reached"
     first.clear()
     assert first.list_files() == []
+    assert first.read_file("/workflow/loop.md") == "File or offset unavailable"
+
+
+# spec: workflow-touch-and-talk/consult-workflow-guides-and-inspect-the-snapshot
+def test_canvas_tools_report_only_the_original_snapshot() -> None:
+    """Independent lookups may share a turn. Only the selected guide body enters model history."""
+    canvas = {
+        "nodes": [{"id": "a", "parent": "loop"}, {"id": "b", "references": [["a", "text"]]}],
+        "links": [{"source": "a", "target": "b", "handle": "source"}],
+        "focused_id": "a",
+        "focused_settings": {"desc": "focus only"},
+    }
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        if len(messages) == 2:
+            assert "# Loops and collected results" not in str(messages)
+            yield tool_chunk(
+                ("inspect_node", '{"node_id":"b"}'),
+                ("find_references", '{"node_id":"a","output":"text"}'),
+                ("validate_workflow", "{}"),
+                ("read_file", '{"path":"/workflow/loop.md"}'),
+            )
+        else:
+            replies = [
+                json.loads(m.content)
+                for m in messages
+                if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+            ]
+            assert replies[0] == {"node": canvas["nodes"][1], "links": canvas["links"], "more": False}
+            assert replies[1]["matches"] == [{"consumer": "b", "selector": ["a", "text"]}]
+            assert len(replies[2]["snapshot_issues"]) == 2
+            assert "collect_via" in replies[3]
+            assert "# Iteration over an array" not in str(messages)
+            yield tool_chunk(("final_result", '{"clarification":"Which output?"}'))
+
+    assert generate(ScriptedModel(invoke), "inspect", json.dumps(canvas)).clarification == "Which output?"
+
+
+# spec: workflow-touch-and-talk/apply-dependent-edits-together
+def test_edit_group_streams_once_and_preserves_call_order() -> None:
+    """Only complete groups and validated standalone edit calls advance the accepted count."""
+    group = {"operations": [{"kind": "unlink", "id": "a", "target": "b"}, {"kind": "link", "id": "a", "target": "c"}]}
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        if len(messages) == 2:
+            yield tool_chunk(("apply_edits", json.dumps(group)[:-2]), finish=False)
+            yield tool_chunk(
+                ("", "]}"),
+                ("move_to_container", '{"id":"b","parent":"loop"}'),
+                ("replace_variable_reference", '{"id":"c","old":["b","text"],"new":["a","text"]}'),
+            )
+        else:
+            assert [
+                json.loads(m.content)["accepted"]
+                for m in messages
+                if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+            ] == [2, 3, 4]
+            yield tool_chunk(("final_result", "{}"))
+
+    frames = list(plans(ScriptedModel(invoke), "change path"))
+    assert [(len(plan.operations), done) for plan, done in frames] == [(2, False), (3, False), (4, False), (4, True)]
+    assert frames[-1][0].operations[-1].config == {"old": ["b", "text"], "new": ["a", "text"]}
+
+
+# spec: workflow-touch-and-talk/edit-and-validate-a-private-draft
+def test_private_draft_repair_and_live_inspection() -> None:
+    """Inspect applied changes, reject an incomplete finish, and publish only the missing link on repair."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": []}},
+                {"id": "answer", "data": {"type": "answer", "answer": "private-literal"}},
+            ],
+            "links": [],
+        }
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        assert "private-literal" not in str(messages)
+        feedback = [
+            json.loads(m.content) for m in messages if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+        ]
+        if turns == 1:
+            yield tool_chunk(
+                (
+                    "apply_edits",
+                    json.dumps(
+                        {
+                            "operations": [
+                                {"kind": "llm", "id": "translate", "prompt": "Translate {{#sys.query#}}"},
+                                {"kind": "link", "id": "s", "target": "translate"},
+                                {
+                                    "kind": "update",
+                                    "node_type": "answer",
+                                    "id": "answer",
+                                    "config": {"answer": "{{#translate.text#}}"},
+                                },
+                            ]
+                        }
+                    ),
+                )
+            )
+        elif turns == 2:
+            assert feedback[-1] == {"accepted": 3}
+            yield tool_chunk(
+                ("inspect_node", '{"node_id":"translate"}'),
+                ("find_references", '{"node_id":"translate"}'),
+                ("validate_workflow", "{}"),
+            )
+        elif turns == 3:
+            assert feedback[-3]["node"]["type"] == "llm"
+            assert feedback[-3]["links"][0]["source"] == "s"
+            assert feedback[-2]["matches"][0]["consumer"] == "answer"
+            assert "cannot read" in str(feedback[-1]["issues"])
+            yield tool_chunk(("final_result", "{}"))
+        else:
+            assert "cannot read" in feedback[-1]["error"]
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"link","id":"translate","target":"answer"}'), ("final_result", "{}")
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(
+            ScriptedModel(invoke), "tenant", "translate", "{}", draft=draft, is_chatflow=True
+        )
+        if isinstance(event, tuple)
+    ]
+    assert turns == 4
+    assert [done for _, done in frames] == [False, False, True]
+    first, repair, final = [frame.changes for frame, _ in frames]
+    assert first
+    assert repair
+    assert final
+    assert first.links[0].target == repair.links[0].source
+    assert not repair.nodes
+    assert not final.links
+    assert not final.nodes
+    assert draft.nodes[1].data["answer"] == "private-literal"
+
+
+# spec: workflow-touch-and-talk/edit-and-validate-a-private-draft
+def test_draft_atomicity_and_structural_checks() -> None:
+    """Failed groups leave no aliases; temporary cycles and missing selectors can be fixed in place."""
+    draft = fragment.DraftGraph.model_validate(
+        {"nodes": [{"id": "s", "data": {"type": "start", "variables": []}}], "links": []}
+    )
+    editor = fragment.DraftEditor(
+        draft,
+        model={"name": "demo", "provider": "plugin", "mode": "chat", "completion_params": {}},
+        chat=True,
+        available=[],
+        defaults=lambda _: {},
+        tool=lambda _: {},
+        schema=lambda kind: fragment._authoring_model(kind)[1],
+    )
+    op = fragment.FragmentOperation
+    with pytest.raises(fragment.EditError, match="protected"):
+        editor.apply([op(kind="llm", id="a"), op(kind="delete", id="s")])
+    assert "error" in editor.inspect("a")
+    editor.apply(
+        [
+            op(kind="llm", id="a", prompt="Plan"),
+            op(kind="link", id="s", target="a"),
+            op(kind="answer", id="b", inputs=[fragment.FragmentInput(name="reply", source="a")]),
+            op(kind="link", id="a", target="b"),
+            op(kind="link", id="b", target="a"),
+        ]
+    )
+    assert "Cycle" in str(editor.issues())
+    editor.apply([op(kind="unlink", id="b", target="a")])
+    assert not editor.issues()
+    editor.changes(final=False)
+    editor.apply([op(kind="delete", id="a")])
+    assert "reads missing" in str(editor.issues())
+    assert not editor.changes(final=False).removed
+    editor.apply(
+        [
+            op(kind="link", id="s", target="b"),
+            op(kind="update", node_type="answer", id="b", config={"answer": "{{#sys.query#}}"}),
+        ]
+    )
+    assert not editor.issues()
+    assert editor.changes(final=True).removed == [editor.resolve("a")]
+
+
+# spec: workflow-touch-and-talk/search-with-a-structured-planning-result
+def test_draft_loop_search_uses_declared_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A discovered search tool reads the planner field through a real loop entry, without executing it."""
+    monkeypatch.setattr(
+        fragment,
+        "build_tool_catalogue",
+        lambda *_args, **_kwargs: [
+            {
+                "provider_name": "vendor/search",
+                "provider_type": "builtin",
+                "plugin_id": "vendor/search",
+                "tool_name": "search",
+                "tool_label": "Search",
+                "parameters": [
+                    {"name": "query", "type": "string", "form": "llm", "required": True},
+                ],
+            }
+        ],
+    )
+    draft = fragment.DraftGraph.model_validate(
+        {"nodes": [{"id": "s", "data": {"type": "start", "variables": []}}], "links": []}
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(
+            (
+                "apply_edits",
+                json.dumps(
+                    {
+                        "operations": [
+                            {"kind": "node", "node_type": "loop", "id": "research_loop", "config": {"loop_count": 3}},
+                            {
+                                "kind": "llm",
+                                "id": "plan",
+                                "parent": "research_loop",
+                                "prompt": "Plan {{#sys.query#}}",
+                                "fields": [{"name": "query", "type": "string"}],
+                            },
+                            {
+                                "kind": "tool",
+                                "id": "search",
+                                "parent": "research_loop",
+                                "provider": "vendor/search",
+                                "tool": "search",
+                                "inputs": [{"name": "query", "source": "plan", "output": "structured_output.query"}],
+                            },
+                            {"kind": "link", "id": "s", "target": "research_loop"},
+                            {"kind": "link", "id": "research_loop", "handle": "start", "target": "plan"},
+                            {"kind": "link", "id": "plan", "target": "search"},
+                        ]
+                    }
+                ),
+            ),
+            ("final_result", "{}"),
+        )
+
+    stream = fragment.generate_fragment(
+        ScriptedModel(invoke), "tenant", "plan and search", "{}", draft=draft, is_chatflow=True
+    )
+    frames = [event for event in stream if isinstance(event, tuple)]
+    assert frames[-1][1]
+    changes = frames[0][0].changes
+    assert changes
+    nodes = {node.kind: node for node in changes.nodes}
+    assert changes.links[1].source == nodes["loop-start"].id
+    assert nodes["tool"].parent == nodes["loop"].id
+    assert (
+        nodes["tool"].data["tool_parameters"]["query"]["value"]
+        == "{{#" + nodes["llm"].id + ".structured_output.query#}}"
+    )
+
+
+# spec: workflow-touch-and-talk/resolve-a-missing-link-alias-at-completion
+def test_link_can_be_completed_by_late_binding() -> None:
+    """Only completion reports a missing alias. Binding it later never duplicates the link."""
+    canvas = json.dumps({"nodes": [{"id": "existing"}, {"id": "1797676429369"}]})
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        if len(messages) == 2:
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"link","id":"l1","target":"1797676429369"}'), ("final_result", "{}")
+            )
+        else:
+            assert "Unknown node or alias: l1" in str(messages[-1].content)
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"bind_alias","id":"l1","target":"existing"}'), ("final_result", "{}")
+            )
+
+    result = generate(ScriptedModel(invoke), "Connect existing to answer", canvas)
+    assert [op.kind for op in result.operations] == ["link", "bind_alias"]
+
+
+# spec: workflow-touch-and-talk/remove-a-branch-and-reconnect-its-surviving-path
+def test_entry_deletion_requires_container() -> None:
+    """A standalone entry deletion cannot finish, while explicit container removal subsumes it."""
+    nodes: dict[str, fragment._SnapshotNode] = {"it": {"type": "loop"}, "entry": {"type": "loop-start", "parent": "it"}}
+    deletion = fragment.FragmentOperation(kind="delete", id="entry")
+    assert "cannot be deleted alone" in fragment._completion_issue(nodes, [], [deletion])
+    assert not fragment._completion_issue(nodes, [], [deletion, fragment.FragmentOperation(kind="delete", id="it")])
+
+
+# spec: workflow-touch-and-talk/check-references-at-completion
+@pytest.mark.parametrize("finish_early", [True, False])
+def test_deletion_streams_across_turns_and_only_completion_reports_missing_bindings(finish_early: bool) -> None:
+    """A later turn can complete the path normally or after explicit completion feedback."""
+    summary = "9dbff5a1-25bb-4aab-8d49-87fbaf9df402"
+    answer = "1797676429369"
+    canvas = json.dumps(
+        {
+            "nodes": [
+                {"id": "loop", "outputs": ["reports"]},
+                {"id": summary, "outputs": ["text"]},
+                {"id": answer, "type": "answer", "references": [[summary, "text"]]},
+            ],
+            "links": [{"source": "loop", "target": summary}, {"source": summary, "target": answer}],
+        }
+    )
+    deletion = {"kind": "delete", "id": summary}
+    link = {"kind": "link", "id": "loop", "target": answer}
+    replacement = {
+        "kind": "replace_variable_reference",
+        "id": answer,
+        "config": {"old": [summary, "text"], "new": ["loop", "reports"]},
+    }
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        if turns == 1:
+            calls = [("emit_operation", '{"kind":"move","id":"loop"}'), ("emit_operation", json.dumps(deletion))]
+            if finish_early:
+                calls.append(("final_result", "{}"))
+            yield tool_chunk(*calls)
+        else:
+            feedback = [
+                json.loads(m.content)
+                for m in messages
+                if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+            ]
+            assert feedback[:2] == [{"accepted": 1}, {"accepted": 2}]
+            if finish_early:
+                assert answer in feedback[2]["error"]
+                assert summary in feedback[2]["error"]
+                assert "reports" in feedback[2]["error"]
+            else:
+                assert len(feedback) == 2
+            yield tool_chunk(("apply_edits", json.dumps({"operations": [link, replacement]})), ("final_result", "{}"))
+
+    frames = list(plans(ScriptedModel(invoke), "Remove summary and reply with the collected reports", canvas))
+    assert [(len(plan.operations), done) for plan, done in frames] == [(1, False), (2, False), (4, False), (4, True)]
+    assert [op.kind for op in frames[-1][0].operations] == ["move", "delete", "link", "replace_variable_reference"]
+    assert turns == 2
+
+
+# spec: workflow-touch-and-talk/check-references-at-completion
+@pytest.mark.parametrize("clarify", [True, False])
+def test_unresolved_deletion_cannot_finish(clarify: bool) -> None:
+    """A streamed deletion can be clarified but cannot finish while a deleted child is still referenced."""
+    canvas = json.dumps(
+        {"nodes": [{"id": "it"}, {"id": "child", "parent": "it"}, {"id": "answer", "references": [["child", "text"]]}]}
+    )
+    turns = 0
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        if turns == 1:
+            yield tool_chunk(("emit_operation", '{"kind":"delete","id":"it"}'), ("final_result", "{}"))
+        elif clarify:
+            yield tool_chunk(("final_result", '{"clarification":"Which output should replace the summary?"}'))
+        else:
+            yield tool_chunk(("final_result", "{}"))
+
+    stream = plans(ScriptedModel(invoke), "delete it", canvas)
+    partial, finished = next(stream)
+    assert not finished
+    assert partial.operations[0].kind == "delete"
+    if clarify:
+        plan, done = next(stream)
+        assert done
+        assert plan.clarification
+        assert not plan.operations
+    else:
+        with pytest.raises(fragment.RejectedOperationError, match="Unresolved reference"):
+            next(stream)
+        assert turns == 3
+
+
+# spec: workflow-touch-and-talk/apply-dependent-edits-together
+def test_invalid_group_never_streams_a_prefix() -> None:
+    """Reject all members when a later operation fails server validation."""
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(
+            ("apply_edits", '{"operations":[{"kind":"move","id":"a"},{"kind":"move_to_container","id":"b"}]}')
+        )
+
+    with pytest.raises(fragment.FragmentError, match="destination parent"):
+        next(plans(ScriptedModel(invoke), "group"))
 
 
 # spec: workflow-touch-and-talk/repeat-dictation-on-a-changed-canvas
@@ -759,7 +1334,7 @@ def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyP
             closed = True
 
     instance = ScriptedModel(invoke)
-    stream = fragment.generate_fragment(instance, "tenant", "move Search here", "{}", is_chatflow=False)
+    stream = plans(instance, "move Search here")
     assert not next(stream)[1]
     stream.close()
     assert closed

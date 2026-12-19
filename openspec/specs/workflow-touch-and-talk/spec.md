@@ -8,15 +8,24 @@ Let Workflow and Chatflow authors request small edits at a chosen canvas locatio
 
 ### Requirement: Anchored editing
 
-An author SHALL be able to hold on an empty canvas location in voice mode and release to start generation automatically, or click to type an instruction. Generation SHALL use the workspace model, a limited canvas snapshot and read-only tool discovery. The editor SHALL apply valid incoming edits directly to the editable canvas without a summary or confirmation.
+An author SHALL be able to click a canvas location to type an instruction. With a default speech-to-text model, the author MAY also hold to speak and release to start generation automatically. Generation SHALL use the workspace model, a limited canvas snapshot and read-only tool discovery. The editor SHALL apply valid incoming edits directly to the editable canvas without a summary or confirmation.
 
 #### Scenario: Stream edits before completion
 
 - **WHEN** the first operation arrives while more operations are still being generated
 - **THEN** a valid edit immediately enters the real draft, collaboration and undo flows
-- **AND** the agent emits one operation per tool call; operations requiring a later dependency are applied together once valid
+- **AND** one model response may stream several ordered operations; operations requiring a later dependency are applied together once valid
+- **AND** a generation accepts up to 64 editing operations across individual calls and batches, independently of discovery calls
+- **AND** only native editing tool calls can change the draft or finish an edit; assistant text cannot issue operations
 - **AND** finishing never reapplies earlier operations; stopping or disconnecting preserves applied edits and discards pending operations
 - **AND** automatic placement avoids overlapping nearby nodes without rearranging unrelated canvas content
+
+#### Scenario: Complete a simple chain in one response
+
+- **GIVEN** the workspace model supports low reasoning effort, the editing assistant defaults to low and lets the author select a supported effort for subsequent edits in this browser without changing the workspace default or generated node settings
+- **WHEN** the model returns a complete ordered chain of nodes and links without needing discovery
+- **THEN** the editor can show each complete, valid operation while the rest is arriving and finish without another model request
+- **AND** partial operations are never applied, a changed or truncated response cannot replay accepted edits, and retries include only remaining work
 
 #### Scenario: Follow new nodes and connections
 
@@ -31,19 +40,29 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 
 #### Scenario: Open voice input in either editor
 
-- **WHEN** an author opens an editable Workflow or Chatflow canvas in pointer mode
-- **THEN** the microphone in the left toolbar opens the same location picker
+- **WHEN** an author selects the AI sparkles icon in the left toolbar of an editable Workflow or Chatflow with speech recognition configured
+- **THEN** the location picker offers click to type and hold to speak
 
-#### Scenario: Hide the entry without speech recognition
+#### Scenario: Type without speech recognition
 
 - **WHEN** the workspace has no default speech-to-text model or its availability is still unknown
-- **THEN** neither editor displays the Touch and Talk entry
+- **THEN** the AI sparkles entry remains available in both editors and a click on the canvas opens the text composer
+- **AND** the picker and composer offer only text input, including for clarifications, and holding never requests microphone access
 
 #### Scenario: Follow speech and processing at the touch point
 
-- **WHEN** the author enters voice mode, holds on the canvas and releases after speaking
+- **WHEN** the author opens the picker with speech recognition configured, holds on the canvas and releases after speaking
 - **THEN** a microphone cursor gives way to a live spectrum that contracts to a circular loading indicator with a dotted ripple until processing finishes
 - **AND** the indicator stays at the touch point while edits and layout changes stream in; hovering or focusing the circle reveals its cancel action, which stops further edits
+
+#### Scenario: Inspect generation activity
+
+- **WHEN** an edit is being generated
+- **THEN** a compact waveform at the touch point reflects recent model output and falls quiet when output pauses
+- **AND** an output token rate appears only when the model reports token counts; stream updates are never counted as tokens
+- **AND** the author can inspect elapsed time and the last three authoring tool calls, including running state and completed durations, by hovering or focusing the activity indicator
+- **AND** a compact window shows recent recognized step types from validated edit calls; unsupported steps, private reasoning, tool arguments and results are never displayed
+- **AND** activity never applies edits and resets for each generation without interfering with cancellation
 
 #### Scenario: Bind the current chat message
 
@@ -54,6 +73,12 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 
 - **WHEN** a Workflow author requests a user input, query refinement, search, ranking in Python and the top results as output
 - **THEN** the editor can turn the start placeholder into a user input, bind each step, and expose the code result without running the code or changing unrelated nodes
+
+#### Scenario: Search with a structured planning result
+
+- **WHEN** a search tool inside a loop consumes a declared field of an upstream LLM's structured output
+- **THEN** the binding preserves the complete field path and resolves the producer to its canvas ID
+- **AND** undeclared fields and producers outside the execution path are rejected
 
 #### Scenario: Install a missing integration
 
@@ -71,7 +96,35 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 
 - **WHEN** an author points near several nodes and refers to a nearby step
 - **THEN** visible candidates are presented nearest first by Euclidean distance to the node bounds, including children at their canvas positions
+- **AND** no selection is required; a distant selection does not outweigh a closer compatible match, and a touch can indicate space for creation
 - **AND** an explicit target takes precedence over proximity, which alone never requests deletion or exposes additional node settings
+
+#### Scenario: Consult workflow guides and inspect the snapshot
+
+- **WHEN** an edit needs more detail than the nearby summaries
+- **THEN** the assistant can read task-independent guides by topic, inspect a node's connections and available bindings, locate consumers of an output and check the snapshot for structural issues
+- **AND** lookups reflect edits already applied to the generation's private draft, expose no additional literal settings, and cannot see concurrent edits by other authors
+
+#### Scenario: Finish after discovery is exhausted
+
+- **WHEN** the assistant exhausts bounded discovery or keeps repeating the same queries without editing
+- **THEN** it retains the current draft and can still submit edits, correct completion errors or clarify the request
+- **AND** further queries cannot run indefinitely or consume the remaining editing opportunities
+
+#### Scenario: Edit and validate a private draft
+
+- **WHEN** generation starts with the current editable graph
+- **THEN** the service applies each tool call to a private copy, preserves an incomplete intermediate graph, and returns only changed nodes and connections to the canvas
+- **AND** an invalid group leaves that copy unchanged and reports the failure to the assistant
+- **AND** completion checks the resulting graph for new invalid connections, cycles, unreachable steps, invalid configurations and unavailable variables and allows corrections in the same generation
+- **AND** the model only receives bounded summaries; the canvas retains ownership of layout, history, synchronization and conflict detection
+
+#### Scenario: Apply dependent edits together
+
+- **WHEN** the assistant groups related changes such as rewiring a path, replacing a consumer's variable or placing an isolated root step into a container
+- **THEN** the editor stages the entire group before applying it once; an invalid member leaves the group unapplied
+- **AND** replacing a reference requires an existing binding and an available upstream output, preserves unrelated settings and affects only the named consumer
+- **AND** the editor retains its existing graph checks and author-controlled repair flow
 
 #### Scenario: Choose a workspace model
 
@@ -103,6 +156,22 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **AND** new children use the requested container-relative position or the touch point inside an existing container and the container expands to fit
 - **AND** a child of another container cannot consume the current item
 
+#### Scenario: Repair a container entry link
+
+- **WHEN** an iteration or loop entry is linked to an isolated step just generated without a parent
+- **THEN** the editor can place that step inside the container and validate the link together, preserving its identity and settings
+- **AND** a container's `start` handle resolves to its verified automatic entry node, without changing the meaning of branch handles on other nodes
+- **AND** a previously existing top-level step requires explicit placement inside the container as part of the link repair
+- **AND** a rejected link identifies both scopes and leaves the draft unchanged; connected steps, protected nodes, steps referenced outside the container and steps in other containers cannot be silently moved
+
+#### Scenario: Repair a branch inside a loop
+
+- **WHEN** a child branch targets an isolated root step with the loop explicitly selected as its parent
+- **THEN** the editor preserves the branch handle and validates placement together with its links
+- **AND** if a downstream prompt uses the tool's text, repair can explicitly route it through the unique existing loop assignment that collects that text, together with the tool-to-assignment link
+- **AND** when an occupied loop entry leads to a single unused decision branch and one matching assignment, the author can preview and confirm that route locally without another model request; a changed draft requires revalidation
+- **AND** an ambiguous collection, unsupported reference or invalid connection leaves the affected nodes and links unchanged
+
 #### Scenario: Insert a guard on an existing path
 
 - **WHEN** an author requests that malicious input fail before an existing processing chain
@@ -114,6 +183,7 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **WHEN** an author asks to remove a decision and its rejection path and connect Start directly to the original consumer
 - **THEN** the specified nodes and their incident links disappear together, the remaining path is reconnected and unrelated nodes are preserved
 - **AND** disconnecting alone keeps both nodes, and a protected node, stale deletion or dangling variable reference prevents the entire edit
+- **AND** deleting a container removes its automatic entry and children once, even if listed separately across frames; the entry cannot be deleted independently
 
 #### Scenario: Ask the agent to repair a failed edit
 
@@ -122,6 +192,33 @@ An author SHALL be able to hold on an empty canvas location in voice mode and re
 - **AND** stopping sends nothing; each repair requires an explicit choice and uses the same instruction, clarification context, touch point and a fresh canvas snapshot
 - **AND** the agent receives a bounded diagnostic identifying the failed check and relevant operation when known, without a raw stack trace or the rejected configuration
 - **AND** previously applied edits remain in the fresh snapshot and the agent corrects the outstanding work without repeating them
+
+#### Scenario: Confirm a replacement for a deleted reply source
+
+- **WHEN** deleting a single step would leave an Answer referencing its output and the linear path has one unambiguous upstream output
+- **THEN** the author can preview the deletion, replacement output and resulting connection before confirming them together
+- **AND** no output is substituted silently; ambiguous sources or a changed draft leave the deletion unapplied
+
+#### Scenario: Check references at completion
+
+- **WHEN** editing temporarily leaves a consumer bound to a deleted output
+- **THEN** the service streams the edits across model turns without requiring a complete graph or issuing repair feedback
+- **AND** only when the assistant requests completion does the service check the accumulated edits against known references and report remaining issues instead of finishing
+- **AND** the assistant can append missing edits or ask which value to use without replaying the deletion
+- **AND** repeated failures are bounded, and the editor still validates the current draft before committing
+
+#### Scenario: Resolve a missing link alias at completion
+
+- **WHEN** a link uses an alias before its node is defined
+- **THEN** the editor can defer it and the assistant may define the missing node in a later frame
+- **AND** at completion an unresolved endpoint is reported to the assistant, which can explicitly bind the alias to an existing node, supply the requested creation or clarify the target without replaying the link
+- **AND** no binding may override an existing node ID or alias
+
+#### Scenario: Bind variables inside a prompt
+
+- **WHEN** an LLM prompt includes a declared input placeholder or an inline node output selector
+- **THEN** the editor preserves its position, resolves aliases using the same scope and upstream checks as explicit bindings and avoids appending the same input again
+- **AND** unknown, inaccessible or malformed selectors are rejected
 
 #### Scenario: Reject invalid edits
 
@@ -135,7 +232,7 @@ Each canvas interaction SHALL start a fresh task. A clarification belongs to the
 #### Scenario: Clarify by voice or text
 
 - **WHEN** the model needs more information to perform an edit
-- **THEN** the author sees the submitted request and the model's explanation and can reply by voice or text in an empty composer without editing prior messages
+- **THEN** the author sees the submitted request and the model's explanation and can reply by text or, when configured, by voice in an empty composer without editing prior messages
 - **AND** the composer expands from the original touch point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or stops recording
 - **AND** the model receives the original intent and subsequent clarifications with the current draft
 - **AND** cancelling discards the conversation and pending changes

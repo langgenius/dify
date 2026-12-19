@@ -4914,9 +4914,9 @@ Search identities in the visible logs of a Workflow app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflow-fragment
-**Stream validated operations for an editable app**
+**Stream private draft changes for an admitted editor**
 
-Errors terminate further edits.
+Exclude raw graph data from model context.
 
 #### Parameters
 
@@ -26936,6 +26936,7 @@ You cannot transfer ownership to yourself.
 | outputs | [ string ] |  | Yes |
 | parent | string |  | No |
 | position | [CanvasPoint](#canvaspoint) |  | Yes |
+| references | [ [ string ] ] |  | No |
 | title | string |  | Yes |
 | type | string |  | Yes |
 
@@ -30399,6 +30400,32 @@ The uploaded file for file documents; Notion and website documents repeat their 
 | total_segments | integer |  | No |
 | word_count | integer |  | No |
 
+#### DraftGraph
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| links | [ [DraftLink](#draftlink) ] |  | Yes |
+| nodes | [ [DraftNode](#draftnode) ] |  | Yes |
+
+#### DraftLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| handle | string, <br>**Default:** source |  | No |
+| source | string |  | Yes |
+| target | string |  | Yes |
+
+#### DraftNode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | object |  | Yes |
+| handles | [ string ] |  | No |
+| id | string |  | Yes |
+| outputs | [ string ] |  | No |
+| parent | string |  | No |
+| protected | boolean |  | No |
+
 #### DraftWorkflowNodeRunPayload
 
 | Name | Type | Description | Required |
@@ -32609,12 +32636,22 @@ Enum class for form type.
 | title | string |  | No |
 | tool | string |  | No |
 
+#### FragmentOutline
+
+A public outline contains only recognized workflow block types, never free text.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| steps | [ string ] |  | Yes |
+
 #### FragmentPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | apply_error | string |  | No |
 | available_types | [ string ] |  | No |
+| draft | [DraftGraph](#draftgraph) |  | No |
 | focused_id | string |  | No |
 | focused_settings | object |  | No |
 | instruction | string |  | Yes |
@@ -32622,6 +32659,17 @@ Enum class for form type.
 | nodes | [ [CanvasNodeSummary](#canvasnodesummary) ] |  | Yes |
 | origin | [CanvasPoint](#canvaspoint) |  | Yes |
 | previous_turns | [ [ClarificationTurn](#clarificationturn) ] |  | No |
+| reasoning_effort | string, <br>**Default:** low |  | No |
+
+#### FragmentProgress
+
+Output updates since the last sample; only cumulative provider usage can supply a rate.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| tokens_per_second | number |  | Yes |
+| updates | integer |  | Yes |
 
 #### FragmentResult
 
@@ -32634,11 +32682,11 @@ Enum class for form type.
 
 #### FragmentStreamEventResponse
 
-Cumulative operations extend the draft once; result terminates the stream.
+Activity is informational. Cumulative operations extend the draft once; result terminates the stream.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure) | Cumulative operations extend the draft once; result terminates the stream. |  |
+| FragmentStreamEventResponse | [FragmentBatch](#fragmentbatch)<br>[FragmentResult](#fragmentresult)<br>[FragmentFailure](#fragmentfailure)<br>[FragmentOutline](#fragmentoutline)<br>[FragmentProgress](#fragmentprogress)<br>[FragmentToolStarted](#fragmenttoolstarted)<br>[FragmentToolFinished](#fragmenttoolfinished) | Activity is informational. Cumulative operations extend the draft once; result terminates the stream. |  |
 
 #### FragmentTool
 
@@ -32646,6 +32694,23 @@ Cumulative operations extend the draft once; result terminates the stream.
 | ---- | ---- | ----------- | -------- |
 | name | string |  | Yes |
 | parameters | [ [MarketplaceParameter](#marketplaceparameter) ] |  | Yes |
+
+#### FragmentToolFinished
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| elapsed_ms | integer |  | Yes |
+| event | string |  | No |
+| sequence | integer |  | Yes |
+| success | boolean |  | Yes |
+
+#### FragmentToolStarted
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event | string |  | No |
+| sequence | integer |  | Yes |
+| tool | string |  | Yes |
 
 #### GenerateSummaryPayload
 
@@ -32695,6 +32760,16 @@ How a connection was made: an OAuth sign-in, or a personal token minted in the C
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | GrantScope | string, <br>**Available values:** "knowledge:read", "openapi:read", "openapi:write" |  |  |
+
+#### GraphChanges
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| links | [ [DraftLink](#draftlink) ] |  | Yes |
+| nodes | [ [DraftNode](#draftnode) ] |  | Yes |
+| placements | [ [Placement](#placement) ] |  | Yes |
+| removed | [ string ] |  | Yes |
+| unlinked | [ [DraftLink](#draftlink) ] |  | Yes |
 
 #### HitTestingChildChunk
 
@@ -40262,6 +40337,15 @@ Pipeline not found.
 | unit | string |  | No |
 | variable | string |  | Yes |
 
+#### Placement
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| dx | number |  | No |
+| dy | number |  | No |
+| id | string |  | Yes |
+| target | string |  | No |
+
 #### PlaintextSecretNotAllowedError
 
 Plaintext secret values are not allowed in Agent config.
@@ -41679,6 +41763,7 @@ Only server-resolved dependencies reach the editor; these are never model input 
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| changes | [GraphChanges](#graphchanges) |  | No |
 | clarification | string |  | No |
 | dependencies | [ [FragmentDependency](#fragmentdependency) ] |  | No |
 | operations | [ [FragmentOperation](#fragmentoperation) ] |  | Yes |

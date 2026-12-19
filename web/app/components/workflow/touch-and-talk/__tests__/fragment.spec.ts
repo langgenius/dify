@@ -7,7 +7,8 @@ import schedule from '../../nodes/trigger-schedule/default'
 import webhook from '../../nodes/trigger-webhook/default'
 import { BlockEnum } from '../../types'
 import { getNodeCatalogType } from '../../utils/node'
-import { describeNodes, snapshotCanvas, stageFragment } from '../fragment'
+import { getIterationStartNode, getLoopStartNode } from '../../utils/node-start'
+import { describeNodes, renderChanges, snapshotCanvas, stageFragment } from '../fragment'
 
 const response = (...operations: FragmentOperation[]): FragmentResult => ({
   model: 'chat',
@@ -48,6 +49,62 @@ const editor = {
     ...Object.fromEntries(catalog.map((item) => [item.metaData.type, item])),
   },
 }
+
+// spec: workflow-touch-and-talk/edit-and-validate-a-private-draft
+it('rejects stale server data and preserves unrelated collaborative changes', () => {
+  const node = createNode({ id: 'reply', data: { type: BlockEnum.Answer, answer: 'original' } })
+  const other = createNode({ id: 'other', data: { type: BlockEnum.Answer, answer: 'old' } })
+  const baseline = { nodes: [node, other], edges: [] }
+  const concurrent = createNode({
+    id: 'other',
+    data: { type: BlockEnum.Answer, answer: 'concurrent' },
+  })
+  const changes = {
+    nodes: [{ id: 'reply', data: { type: 'answer', answer: 'generated' } }],
+    links: [],
+    unlinked: [],
+    removed: [],
+    placements: [],
+  }
+  const render = (reply: typeof node) =>
+    renderChanges(
+      { nodes: [reply, concurrent], edges: [] },
+      baseline,
+      changes,
+      editor.origin,
+      editor.defaults,
+    )
+  expect(render(node).nodes[1]).toBe(concurrent)
+  const measured = {
+    ...node,
+    position: { x: 502, y: 83 },
+    data: {
+      ...node.data,
+      selected: true,
+      _dimmed: true,
+      width: 425,
+      height: 180,
+      _connectedSourceHandleIds: [],
+    },
+  }
+  expect(render(measured).nodes[0]).toMatchObject({
+    position: measured.position,
+    data: { answer: 'generated', selected: true, _dimmed: true, width: 425, height: 180 },
+  })
+  expect(() =>
+    renderChanges(
+      { nodes: [measured, other], edges: [] },
+      baseline,
+      { ...changes, placements: [{ id: 'reply', dx: 20 }] },
+      editor.origin,
+      editor.defaults,
+    ),
+  ).toThrow('reply (position)')
+  expect(() => render({ ...node, data: { ...node.data, title: 'modified' } })).toThrow(
+    'Canvas node changed',
+  )
+  expect(node.data).toMatchObject({ answer: 'original' })
+})
 
 // spec: workflow-touch-and-talk/stream-edits-before-completion
 it('aligns siblings on separate link frames without moving existing or explicitly placed nodes', () => {
@@ -261,6 +318,249 @@ it.each(['loop', 'iteration'])('creates an entry and connected children inside %
   })
   expect(child?.parentId).toBe(container?.id)
   expect(graph.edges[0]).toMatchObject({ source: entry?.id, target: child?.id })
+})
+
+// spec: workflow-touch-and-talk/repair-a-container-entry-link
+it.each([BlockEnum.Iteration, BlockEnum.Loop])(
+  'repairs an existing %s entry link atomically',
+  (type) => {
+    const id = '9149549a-8147-4abf-ba95-aac89430632e'
+    const entry = type === BlockEnum.Loop ? getLoopStartNode(id) : getIterationStartNode(id)
+    const parent = createNode({ id, data: { type, start_node_id: entry.id } })
+    const target = createNode({
+      id: 'd4ad0b12-6397-4452-b12c-96c993e1e4de',
+      data: { type: BlockEnum.Code, code: 'def main(): return {}', variables: [] },
+    })
+    const graph = { nodes: [target, parent, entry], edges: [] }
+    const link = { kind: 'link', id: entry.id, target: target.id }
+    const state = { ...editor, originalNodes: graph.nodes }
+    expect(() => stageFragment(graph, response(link), state)).toThrow(`parent=${id}`)
+    const repair = response({ ...link, parent: id })
+    const moved = { ...target, position: { x: 500, y: 200 } }
+    expect(() =>
+      stageFragment({ nodes: [moved, parent, entry], edges: [] }, repair, state),
+    ).toThrow('Target changed during generation')
+    const result = stageFragment(graph, repair, state)
+    expect(result.nodes.map((node) => node.id)).toEqual([id, entry.id, target.id])
+    expect(result.nodes[0]?.data._children?.map((child) => child.nodeId)).toEqual([
+      entry.id,
+      target.id,
+    ])
+    const nested =
+      type === BlockEnum.Loop
+        ? { isInLoop: true, loop_id: id }
+        : { isInIteration: true, iteration_id: id }
+    expect(result.nodes[2]).toMatchObject({
+      parentId: id,
+      data: { ...nested, code: 'def main(): return {}' },
+    })
+    expect(result.edges).toMatchObject([{ source: entry.id, target: target.id, data: nested }])
+    expect(() => stageFragment(graph, repair, { ...state, validate: () => false })).toThrow(
+      'Editor rejected',
+    )
+    expect(target.parentId).toBeUndefined()
+    expect(graph.edges).toEqual([])
+  },
+)
+
+// spec: workflow-touch-and-talk/consult-workflow-guides-and-inspect-the-snapshot
+// spec: workflow-touch-and-talk/apply-dependent-edits-together
+it('rewrites only the specified consumer and validates the new path before moving a step', () => {
+  const parent = createNode({
+    id: 'loop',
+    data: { type: BlockEnum.Loop, start_node_id: 'loopstart' },
+  })
+  const tool = createNode({ id: 'search', data: { type: BlockEnum.Tool, tool_parameters: {} } })
+  const source = createNode({
+    id: 'other',
+    data: { type: BlockEnum.Code, variables: [], outputs: { answer: { type: 'string' } } },
+  })
+  const consumer = createNode({
+    id: 'reply',
+    data: { type: BlockEnum.Answer, answer: 'Private text {{#search.text#}}' },
+  })
+  const graph = {
+    nodes: [parent, getLoopStartNode(parent.id), tool, source, consumer],
+    edges: [createEdge({ source: 'search', target: 'reply' })],
+  }
+  const snapshot = snapshotCanvas(graph, { x: 2000, y: 2000 })
+  expect(snapshot.nodes.find((n) => n.id === 'reply')?.references).toEqual([['search', 'text']])
+  expect(JSON.stringify(snapshot)).not.toContain('Private text')
+  const replace = {
+    kind: 'replace_variable_reference',
+    id: 'reply',
+    config: { old: ['search', 'text'], new: ['other', 'answer'] },
+  }
+  const move = { kind: 'move_to_container', id: 'search', parent: 'loop' }
+  const unlink = { kind: 'unlink', id: 'search', target: 'reply' }
+  expect(() => stageFragment(graph, response(move), editor)).toThrow('Cannot nest')
+  expect(() => stageFragment(graph, response(unlink, move, replace), editor)).toThrow('unavailable')
+  expect(() =>
+    stageFragment(
+      graph,
+      response({ ...replace, config: { ...replace.config, old: ['search', 'json'] } }),
+      editor,
+    ),
+  ).toThrow('missing')
+  const result = stageFragment(
+    graph,
+    response(unlink, move, replace, { kind: 'link', id: 'other', target: 'reply' }),
+    editor,
+  )
+  expect(result.nodes.find((n) => n.id === 'search')?.parentId).toBe('loop')
+  expect(result.nodes.find((n) => n.id === 'reply')?.data).toMatchObject({
+    answer: 'Private text {{#other.answer#}}',
+  })
+  expect(consumer.data).toMatchObject({ answer: 'Private text {{#search.text#}}' })
+  expect(tool.parentId).toBeUndefined()
+  expect(graph.edges[0]?.source).toBe('search')
+})
+
+// spec: workflow-touch-and-talk/repair-a-branch-inside-a-loop
+it('repairs a true branch and its collected output together without changing other prompt text', () => {
+  const parentId = '9149549a-8147-4abf-ba95-aac89430632e'
+  const entry = getLoopStartNode(parentId)
+  const parent = createNode({
+    id: parentId,
+    data: {
+      type: BlockEnum.Loop,
+      start_node_id: entry.id,
+      loop_variables: [{ label: 'reports', var_type: 'array[string]' }],
+    },
+  })
+  const branch = createNode({
+    id: 'c3e7bbb2-43b5-4d7e-91f0-f93973e28297',
+    parentId,
+    data: {
+      type: BlockEnum.IfElse,
+      isInLoop: true,
+      _targetBranches: [
+        { id: 'true', name: 'IF' },
+        { id: 'false', name: 'ELSE' },
+      ],
+    },
+  })
+  const tool = createNode({
+    id: 'd4ad0b12-6397-4452-b12c-96c993e1e4de',
+    data: { type: BlockEnum.Tool, tool_parameters: {} },
+  })
+  const assign = createNode({
+    id: 'assign',
+    parentId,
+    data: {
+      type: BlockEnum.Assigner,
+      version: '2',
+      items: [
+        {
+          input_type: 'variable',
+          operation: 'append',
+          value: [tool.id, 'text'],
+          variable_selector: [parentId, 'reports'],
+        },
+      ],
+    },
+  })
+  const text = `Summarize {{#${tool.id}.text#}}.`
+  const llm = createNode({
+    id: 'summary',
+    data: { type: BlockEnum.LLM, model: { mode: 'chat' }, prompt_template: [{ text }] },
+  })
+  const graph = {
+    nodes: [parent, entry, branch, tool, assign, llm],
+    edges: [createEdge({ source: parentId, target: llm.id })],
+  }
+  const link = { kind: 'link', id: branch.id, handle: 'true', target: tool.id, parent: parentId }
+  const snapshot = snapshotCanvas(graph, { x: 1500, y: 1500 })
+  expect(snapshot.nodes.find((n) => n.id === assign.id)?.references).toEqual([
+    [tool.id, 'text'],
+    [parentId, 'reports'],
+  ])
+  const alternative = createNode({
+    id: 'alternative',
+    parentId,
+    data: { type: BlockEnum.Tool, tool_parameters: {} },
+  })
+  const rewritten = stageFragment(
+    {
+      ...graph,
+      nodes: [...graph.nodes, alternative],
+      edges: [...graph.edges, createEdge({ source: alternative.id, target: assign.id })],
+    },
+    response({
+      kind: 'replace_variable_reference',
+      id: assign.id,
+      config: { old: [tool.id, 'text'], new: [alternative.id, 'text'] },
+    }),
+    editor,
+  )
+  expect(rewritten.nodes.find((n) => n.id === assign.id)?.data).toMatchObject({
+    items: [
+      {
+        value: [alternative.id, 'text'],
+        variable_selector: [parentId, 'reports'],
+        operation: 'append',
+      },
+    ],
+  })
+  const inbound = { ...link, config: { collect_via: assign.id } }
+  const repair = response(inbound, { kind: 'link', id: tool.id, target: assign.id })
+  const state = { ...editor, originalNodes: graph.nodes }
+  expect(() => stageFragment(graph, response(link), state)).toThrow('collect_via=assign')
+  expect(() => stageFragment(graph, response(inbound), state)).toThrow('Also link')
+  expect(() =>
+    stageFragment(graph, repair, { ...state, validate: (c) => c.source !== tool.id }),
+  ).toThrow('Editor rejected')
+  expect(() =>
+    stageFragment({ ...graph, nodes: [...graph.nodes, { ...assign, id: 'other' }] }, repair, state),
+  ).toThrow('No unique')
+  const result = stageFragment(graph, repair, state)
+  expect(result.nodes.find((n) => n.id === tool.id)?.parentId).toBe(parentId)
+  expect(result.nodes.find((n) => n.id === llm.id)?.data).toMatchObject({
+    prompt_template: [{ text: `Summarize {{#${parentId}.reports#}}.` }],
+  })
+  expect(result.edges.slice(1)).toMatchObject([
+    { source: branch.id, sourceHandle: 'true', target: tool.id },
+    { source: tool.id, target: assign.id },
+  ])
+  expect(llm.data).toMatchObject({ prompt_template: [{ text }] })
+  expect(tool.parentId).toBeUndefined()
+})
+
+// spec: workflow-touch-and-talk/repair-a-container-entry-link
+it('places a newly streamed step in its entry scope and rejects unsafe placement', () => {
+  const state = { ...editor, aliases: new Map<string, string>(), autoPlaced: new Set<string>() }
+  const graph = stageFragment(
+    { nodes: [], edges: [] },
+    response({ kind: 'node', id: 'it', node_type: 'iteration' }, { kind: 'llm', id: 'step' }),
+    state,
+  )
+  const [parent, entry, target] = graph.nodes
+  const link = { kind: 'link', id: 'it.start', target: 'step' }
+  const repair = response({ ...link, parent: 'it' })
+  const outside = createNode({
+    id: 'outside',
+    data: { type: BlockEnum.End, outputs: [{ value_selector: [target!.id, 'text'] }] },
+  })
+  expect(() =>
+    stageFragment({ ...graph, nodes: [...graph.nodes, outside] }, repair, state),
+  ).toThrow('referenced by outside')
+  expect(() =>
+    stageFragment(
+      { ...graph, edges: [createEdge({ source: target!.id, target: parent!.id })] },
+      repair,
+      state,
+    ),
+  ).toThrow('Cannot nest')
+  expect(() => stageFragment(graph, response({ ...link, target: 'it' }), state)).toThrow(
+    'Cannot nest',
+  )
+  const other = { ...target!, parentId: 'other' }
+  expect(() => stageFragment({ ...graph, nodes: [parent!, entry!, other] }, repair, state)).toThrow(
+    'Link crosses container boundary',
+  )
+  const result = stageFragment(graph, response(link), state)
+  expect(result.nodes[2]?.parentId).toBe(parent!.id)
+  expect(result.edges).toMatchObject([{ source: entry!.id, target: target!.id }])
 })
 
 // spec: workflow-touch-and-talk/insert-a-guard-on-an-existing-path
@@ -677,6 +977,42 @@ it('creates a missing tool with its declared defaults and bound input before ins
   })
 })
 
+// spec: workflow-touch-and-talk/search-with-a-structured-planning-result
+it('binds a loop search to a declared planning field regardless of creation order', () => {
+  const build = (output: string, connected = true) =>
+    stageFragment(
+      { nodes: [], edges: [] },
+      response(
+        { kind: 'node', node_type: 'loop', id: 'research_loop' },
+        {
+          kind: 'tool',
+          id: 'search',
+          parent: 'research_loop',
+          provider: 'tavily',
+          tool: 'search',
+          inputs: [{ name: 'query', source: 'plan', output }],
+        },
+        {
+          kind: 'llm',
+          id: 'plan',
+          parent: 'research_loop',
+          fields: [{ name: 'query', type: 'string' }],
+        },
+        { kind: 'link', id: 'research_loop', handle: 'start', target: 'plan' },
+        ...(connected ? [{ kind: 'link', id: 'plan', target: 'search' }] : []),
+      ),
+      editor,
+    )
+  const graph = build('structured_output.query')
+  const plan = graph.nodes.find((n) => n.data.type === BlockEnum.LLM)!
+  expect(graph.nodes.find((n) => n.data.type === BlockEnum.Tool)?.data).toMatchObject({
+    tool_parameters: { query: { value: `{{#${plan.id}.structured_output.query#}}` } },
+  })
+  expect(() => build('structured_output.missing')).toThrow('Unknown structured output')
+  expect(() => build('structured_output.query', false)).toThrow('Missing upstream path')
+  expect(() => build('structured_output.__proto__')).toThrow('Unknown structured output')
+})
+
 // spec: workflow-touch-and-talk/configure-an-explicit-processing-chain
 it('turns a placeholder into an input and wires refinement, search, ranking and output', () => {
   const placeholder = createNode({ id: 'start', data: { type: BlockEnum.StartPlaceholder } })
@@ -739,6 +1075,72 @@ def main(rows):
   })
   expect(result.edges).toHaveLength(4)
 })
+
+// spec: workflow-touch-and-talk/resolve-a-missing-link-alias-at-completion
+// spec: workflow-touch-and-talk/bind-variables-inside-a-prompt
+it('completes a pending link with an explicit alias and resolves inline bindings in place', () => {
+  const start = createStartNode({ id: 's', data: { variables: [{ variable: 'query' }] } })
+  const answer = createNode({ id: '1797676429369', data: { type: BlockEnum.Answer, answer: '' } })
+  const graph = { nodes: [start, answer], edges: [] }
+  const link = { kind: 'link', id: 'l1', target: answer.id }
+  expect(() => stageFragment(graph, response(link), editor)).toThrow('Unknown node or alias: l1')
+  const bound = stageFragment(
+    graph,
+    response(link, { kind: 'bind_alias', id: 'l1', target: 's' }),
+    editor,
+  )
+  expect(bound.edges[0]?.source).toBe('s')
+  expect(() =>
+    stageFragment(graph, response({ kind: 'bind_alias', id: 's', target: answer.id }), editor),
+  ).toThrow('Alias must be fresh')
+  const result = stageFragment(
+    graph,
+    response(
+      link,
+      {
+        kind: 'llm',
+        id: 'l1',
+        prompt: 'Q: {{#s.query#}} / {{message}}',
+        inputs: [{ name: 'message', source: 's', output: 'query' }],
+      },
+      { kind: 'link', id: 's', target: 'l1' },
+    ),
+    editor,
+  )
+  expect(result.nodes[2]?.data).toMatchObject({
+    prompt_template: [{ text: 'Q: {{#s.query#}} / {{#s.query#}}' }],
+  })
+  expect(() =>
+    stageFragment(graph, response({ kind: 'llm', id: 'plan', prompt: '{{#s.query#}}' }), editor),
+  ).toThrow('Missing upstream path')
+})
+
+// spec: workflow-touch-and-talk/repair-a-container-entry-link
+it.each(['loop', 'iteration'])(
+  'resolves %s start handles and protects automatic entries',
+  (node_type) => {
+    const graph = stageFragment(
+      { nodes: [], edges: [] },
+      response(
+        { kind: 'node', id: 'it', node_type },
+        { kind: 'llm', id: 'search', parent: 'it' },
+        { kind: 'link', id: 'it', handle: 'start', target: 'search' },
+      ),
+      editor,
+    )
+    const [parent, entry, child] = graph.nodes
+    expect(graph.edges[0]).toMatchObject({
+      source: entry!.id,
+      sourceHandle: 'source',
+      target: child!.id,
+    })
+    const remove = { kind: 'delete', id: entry!.id }
+    expect(() => stageFragment(graph, response(remove), editor)).toThrow('Cannot delete entry node')
+    expect(
+      stageFragment(graph, response(remove, { kind: 'delete', id: parent!.id }), editor).nodes,
+    ).toEqual([])
+  },
+)
 
 // spec: workflow-touch-and-talk/bind-the-current-chat-message
 it('only allows sys.query in Chatflow', () => {

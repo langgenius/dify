@@ -1,11 +1,18 @@
-import type { FragmentOperation, FragmentResult } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  DraftGraph,
+  FragmentOperation,
+  FragmentResult,
+  GraphChanges,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { Connection, XYPosition } from 'reactflow'
+import type { AssignerNodeType } from '../nodes/assigner/types'
 import type { CodeNodeType } from '../nodes/code/types'
 import type { HumanInputNodeType } from '../nodes/human-input/types'
 import type { IterationNodeType } from '../nodes/iteration/types'
+import type { LLMNodeType } from '../nodes/llm/types'
 import type { LoopNodeType } from '../nodes/loop/types'
 import type { StartNodeType } from '../nodes/start/types'
-import type { Edge, Node, ToolWithProvider } from '../types'
+import type { Edge, Node, ToolWithProvider, ValueSelector } from '../types'
 import { isEqual, isPlainObject } from 'es-toolkit/predicate'
 import { v4 as uuid } from 'uuid'
 import {
@@ -17,7 +24,11 @@ import {
   NODE_WIDTH_X_OFFSET,
   X_OFFSET,
 } from '../constants'
-import { getNodeUsedVars, toNodeOutputVars } from '../nodes/_base/components/variable/utils'
+import {
+  getNodeUsedVars,
+  toNodeOutputVars,
+  updateNodeVars,
+} from '../nodes/_base/components/variable/utils'
 import { HUMAN_INPUT_TIMEOUT_HANDLE } from '../nodes/human-input/shared/constants'
 import { BlockEnum, InputVarType, PromptRole, VarType } from '../types'
 import {
@@ -26,6 +37,7 @@ import {
   getNodeCustomTypeByNodeDataType,
   getNodePersistedType,
 } from '../utils/node'
+import { getIterationStartNode, getLoopStartNode } from '../utils/node-start'
 import { initialNodes } from '../utils/workflow-init'
 
 type Graph = { nodes: Node[]; edges: Edge[] }
@@ -194,7 +206,7 @@ function localNodes(ordered: Node[], edges: Edge[], focus?: Node) {
       include((node.data as IterationNodeType | LoopNodeType).start_node_id)
     if (node.data.type === BlockEnum.Iteration)
       include((node.data as IterationNodeType).output_selector?.[0])
-    for (const selector of getNodeUsedVars(node)) include(selector?.[0])
+    for (const selector of readBindings(node)) include(selector?.[0])
     for (const neighbor of connected) include(neighbor)
     if (kept.size === MAX_NODES) break
   }
@@ -205,6 +217,85 @@ function localNodes(ordered: Node[], edges: Edge[], focus?: Node) {
   return ordered.filter((n) => kept.has(n.id))
 }
 
+// An assigner's value is a dependency; its destination is a write, not a replaceable input.
+function readBindings(node: Node): ValueSelector[] {
+  if (node.data.type !== BlockEnum.Assigner) return getNodeUsedVars(node)
+  return ((node.data as AssignerNodeType).items ?? []).flatMap((item) =>
+    item.input_type === 'variable' && Array.isArray(item.value) ? [item.value] : [],
+  )
+}
+
+function replaceBinding(node: Node, from: ValueSelector, to: ValueSelector): Node {
+  if (node.data.type !== BlockEnum.Assigner) return updateNodeVars(node, from, to)
+  const data = node.data as AssignerNodeType
+  const items = data.items.map((item) =>
+    item.input_type === 'variable' && isEqual(item.value, from) ? { ...item, value: to } : item,
+  )
+  const updated: AssignerNodeType = { ...data, items }
+  return { ...node, data: updated }
+}
+
+function snapshotReferences(node: Node, ids: Set<string>) {
+  // Incomplete nodes may lack required settings. Never send raw settings as a fallback.
+  try {
+    const vars = [...readBindings(node)]
+    if (node.data.type === BlockEnum.Assigner)
+      vars.push(
+        ...((node.data as AssignerNodeType).items ?? []).map((item) => item.variable_selector),
+      )
+    if (node.data.type === BlockEnum.Iteration)
+      vars.push((node.data as IterationNodeType).output_selector)
+    return vars
+      .filter(
+        (v) =>
+          Array.isArray(v) &&
+          v.length >= 2 &&
+          v.length <= 8 &&
+          ids.has(v[0]!) &&
+          v.every((part) => typeof part === 'string' && part.length > 0 && part.length <= 128),
+      )
+      .slice(0, 32)
+  } catch {
+    return []
+  }
+}
+
+// React Flow may measure, select or decorate a node between streamed frames.
+// Keep these local fields out of both the server draft and its conflict checks.
+function draftSettings(data: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(data).filter(
+      ([key, value]) =>
+        value !== undefined &&
+        !key.startsWith('_') &&
+        !['selected', 'width', 'height', 'position'].includes(key),
+    ),
+  )
+}
+
+// The editor receives native data separately from the bounded model context.
+export function privateDraft(graph: Graph, defaults: Context['defaults']): DraftGraph {
+  const nodes = graph.nodes.filter(isCanvasNode).map((node) => ({
+    id: node.id,
+    parent: node.parentId || '',
+    data: draftSettings(node.data),
+    protected: !!defaults?.[getNodeCatalogType(node.data)]?.metaData?.isUndeletable,
+    outputs: outputs(node),
+    handles: branches(node),
+  }))
+  const ids = new Set(nodes.map((n) => n.id))
+  return {
+    nodes,
+    links: graph.edges
+      .filter((e) => ids.has(e.source) && ids.has(e.target))
+      .map((e) => ({
+        source: e.source,
+        target: e.target,
+        handle: e.sourceHandle || 'source',
+      })),
+  }
+}
+
 export function snapshotCanvas(graph: Graph, origin: XYPosition) {
   const { focus, ranked } = rankByTouch(graph.nodes, origin)
   const distances = new Map(ranked.map(({ node, distance }) => [node.id, distance]))
@@ -212,9 +303,17 @@ export function snapshotCanvas(graph: Graph, origin: XYPosition) {
     ...ranked.map(({ node }) => node),
     ...graph.nodes.filter((n) => isCanvasNode(n) && !distances.has(n.id)),
   ]
-  const nodes = describeNodes(localNodes(ordered, graph.edges, focus)).map((n) =>
-    distances.has(n.id) ? { ...n, distance: distances.get(n.id) } : n,
-  )
+  const local = localNodes(ordered, graph.edges, focus)
+  const byId = new Map(local.map((n) => [n.id, n]))
+  const ids = new Set(byId.keys())
+  const nodes = describeNodes(local).map((n) => {
+    const references = snapshotReferences(byId.get(n.id)!, ids)
+    return {
+      ...n,
+      ...(references.length && { references }),
+      ...(distances.has(n.id) && { distance: distances.get(n.id) }),
+    }
+  })
   const ranks = new Map(nodes.map((n, i) => [n.id, n.id === focus?.id ? -1 : i]))
   const internal = graph.edges.filter((e) => ranks.has(e.source) && ranks.has(e.target))
   if (internal.length > MAX_LINKS) {
@@ -246,6 +345,17 @@ function mergeSettings(current: unknown, patch: unknown): unknown {
 
 // Only controlled diagnostics may leave the editor. Never forward arbitrary exceptions or node settings.
 export class ApplyError extends Error {}
+
+export class EditSuggestion extends ApplyError {
+  readonly route: string
+  readonly operations: FragmentOperation[]
+
+  constructor(message: string, route: string, operations: FragmentOperation[]) {
+    super(message)
+    this.route = route
+    this.operations = operations
+  }
+}
 
 function check(
   valid: unknown,
@@ -314,7 +424,7 @@ function toolData(
   }
 }
 
-function llmData(op: FragmentOperation, response: FragmentResult, values: Map<string, string>) {
+function llmOutputs(op: FragmentOperation) {
   const fields = op.fields ?? []
   check(
     fields.every((field) => ['string', 'integer', 'number', 'boolean'].includes(field.type)),
@@ -327,6 +437,22 @@ function llmData(op: FragmentOperation, response: FragmentResult, values: Map<st
     'Duplicate or reserved output field',
     op,
   )
+  return {
+    structured_output_enabled: fields.length > 0,
+    ...(fields.length && {
+      structured_output: {
+        schema: {
+          type: 'object',
+          required,
+          additionalProperties: false,
+          properties: Object.fromEntries(fields.map((f) => [f.name, { type: f.type }])),
+        },
+      },
+    }),
+  }
+}
+
+function llmData(op: FragmentOperation, response: FragmentResult, values: Map<string, string>) {
   const text = [op.prompt, ...Array.from(values, ([name, value]) => `${name}: ${value}`)]
     .filter(Boolean)
     .join('\n')
@@ -340,17 +466,6 @@ function llmData(op: FragmentOperation, response: FragmentResult, values: Map<st
       completion_params: selection?.completion_params ?? {},
     },
     prompt_template: [{ role: PromptRole.user, text }],
-    structured_output_enabled: fields.length > 0,
-    ...(fields.length && {
-      structured_output: {
-        schema: {
-          type: 'object',
-          required,
-          additionalProperties: false,
-          properties: Object.fromEntries(fields.map((f) => [f.name, { type: f.type }])),
-        },
-      },
-    }),
   }
 }
 
@@ -500,12 +615,19 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
   if (!removed.size) return removed
   for (const id of removed) {
     const node = graph.nodes.find((n) => n.id === id)
+    if (node?.data.type === BlockEnum.IterationStart || node?.data.type === BlockEnum.LoopStart) {
+      check(
+        node.parentId && removed.has(node.parentId),
+        `Cannot delete entry node: ${id}. Keep the automatic entry when editing its container.`,
+      )
+      continue
+    }
     check(
       node && (node.type === CUSTOM_NODE || node.data.type === BlockEnum.LoopEnd),
       `Unknown deletion target: ${id}`,
     )
     check(
-      !['start', 'start-placeholder', 'loop-start', 'iteration-start'].includes(node.data.type),
+      !['start', 'start-placeholder'].includes(node.data.type),
       `Cannot delete entry node: ${id}`,
     )
     check(
@@ -583,7 +705,7 @@ export function editFocus(
     }
   }
   for (const op of [...operations].reverse()) {
-    if (op.kind !== 'link' && !creationType(op.kind, op.node_type)) continue
+    if (op.kind !== 'link' && op.kind !== 'move' && !creationType(op.kind, op.node_type)) continue
     const from = locate(op.id)
     if (!from) continue
     if (op.kind !== 'link') return { x: from.x + from.width / 2, y: from.y + from.height / 2 }
@@ -592,10 +714,527 @@ export function editFocus(
   }
 }
 
-/** Stage on copies. Resolve aliases locally and never replace the draft with model DSL. */
+function loopCollectors(nodes: Node[], parent: Node, target: Node) {
+  if (parent.data.type !== BlockEnum.Loop || target.data.type !== BlockEnum.Tool) return []
+  const variables = (parent.data as LoopNodeType).loop_variables ?? []
+  return nodes.flatMap((node) => {
+    if (node.parentId !== parent.id || node.data.type !== BlockEnum.Assigner) return []
+    const items = (node.data as AssignerNodeType).items ?? []
+    const item = items[0]
+    if (
+      items.length !== 1 ||
+      item?.operation !== 'append' ||
+      item.input_type !== 'variable' ||
+      !isEqual(item.value, [target.id, 'text'])
+    )
+      return []
+    return variables
+      .filter(
+        (v) =>
+          v.var_type === VarType.arrayString &&
+          isEqual(item.variable_selector, [parent.id, v.label]),
+      )
+      .map((v) => ({ id: node.id, output: v.label }))
+  })
+}
+
+// A connected entry is not a substitute for a decision's missing path. Offer a
+// concrete alternative only when both the branch and its collector are unique.
+function branchRepair(
+  graph: Graph,
+  parent: Node,
+  source: Node,
+  target: Node,
+  op: FragmentOperation,
+) {
+  const { nodes, edges } = graph
+  const entry = (parent.data as LoopNodeType).start_node_id
+  if (!entry || parent.data.type !== BlockEnum.Loop || target.data.type !== BlockEnum.Tool) return
+  const collectors = loopCollectors(nodes, parent, target)
+  const collector = collectors[0]
+  if (collectors.length !== 1 || !collector || edges.some((e) => e.target === collector.id)) return
+  const paths = nodes.flatMap((node) => {
+    if (
+      node.parentId !== parent.id ||
+      node.data.type !== BlockEnum.IfElse ||
+      !upstream(edges, entry, node.id)
+    )
+      return []
+    const outgoing = edges.filter((e) => e.source === node.id)
+    if (!outgoing.length) return []
+    return branches(node)
+      .filter((handle) => !outgoing.some((e) => e.sourceHandle === handle))
+      .map((handle) => ({ node, handle }))
+  })
+  const path = paths[0]
+  if (
+    paths.length !== 1 ||
+    !path ||
+    (source.id !== entry && (source !== path.node || op.handle !== path.handle))
+  )
+    return
+  const consumers = nodes.filter(
+    (n) =>
+      !n.parentId &&
+      n.data.type === BlockEnum.LLM &&
+      upstream(edges, parent.id, n.id) &&
+      getNodeUsedVars(n).some((v) => isEqual(v, [target.id, 'text'])),
+  )
+  if (!consumers.length) return
+  const route = `${path.node.data.title} (${path.handle}) → ${target.data.title} → ${collector.output}\n${consumers.map((n) => n.data.title).join(', ')}: ${target.data.title}.text → ${parent.data.title}.${collector.output}`
+  return new EditSuggestion(
+    `Loop entry already connected. Unused branch: ${path.node.id} (${path.handle}) → ${target.id}, parent=${parent.id}, collect_via=${collector.id}; ${target.id} → ${collector.id}. Downstream prompts: ${target.id}.text → ${parent.id}.${collector.output}.`,
+    route,
+    [
+      {
+        kind: 'link',
+        id: path.node.id,
+        handle: path.handle,
+        target: target.id,
+        parent: parent.id,
+        config: { collect_via: collector.id },
+      },
+      { kind: 'link', id: target.id, target: collector.id },
+    ],
+  )
+}
+
+// An Answer can render a different value, but even a single upstream output
+// may change its meaning. Offer the substitution for explicit confirmation.
+function replySourceRepair(
+  graph: Graph,
+  operations: FragmentOperation[],
+  consumer: Node,
+  selector: ValueSelector,
+  diagnostic: string,
+) {
+  const [deletedId, field] = selector
+  if (selector.length !== 2 || !deletedId || !field || consumer.data.type !== BlockEnum.Answer)
+    return
+  const deleted = graph.nodes.find((n) => n.id === deletedId)
+  const incoming = graph.edges.filter((e) => e.target === deletedId)
+  const outgoing = graph.edges.filter((e) => e.source === deletedId)
+  const parent = graph.nodes.find((n) => n.id === incoming[0]?.source)
+  if (
+    !deleted ||
+    !parent ||
+    incoming.length !== 1 ||
+    outgoing.length !== 1 ||
+    outgoing[0]?.target !== consumer.id ||
+    parent.parentId !== consumer.parentId ||
+    deleted.parentId !== consumer.parentId ||
+    (incoming[0]?.sourceHandle || 'source') !== 'source' ||
+    (outgoing[0]?.sourceHandle || 'source') !== 'source' ||
+    branches(deleted).length ||
+    graph.edges.some((e) => e.target === consumer.id && e.source !== deletedId)
+  )
+    return
+  const choices = outputs(parent)
+  const output = choices[0]
+  if (choices.length !== 1 || !output || !/^[\w-]+$/.test(output)) return
+  const edits: FragmentOperation[] = [
+    { kind: 'delete', id: deletedId },
+    { kind: 'link', id: parent.id, target: consumer.id },
+    {
+      kind: 'replace_variable_reference',
+      id: consumer.id,
+      config: { old: selector, new: [parent.id, output] },
+    },
+  ]
+  if (
+    !operations.some((op) => op.kind === 'delete' && op.id === deletedId) ||
+    !operations.every(
+      (op) =>
+        (op.kind === 'delete' && op.id === deletedId) ||
+        (op.kind === 'link' &&
+          op.id === parent.id &&
+          op.target === consumer.id &&
+          (op.handle || 'source') === 'source') ||
+        (op.kind === 'unlink' && (op.id === deletedId || op.target === deletedId)),
+    )
+  )
+    return
+  if (
+    graph.nodes.some(
+      (n) =>
+        n.type === CUSTOM_NODE &&
+        n.id !== deletedId &&
+        readBindings(n).some(
+          (v) => v?.[0] === deletedId && (n.id !== consumer.id || !isEqual(v, selector)),
+        ),
+    )
+  )
+    return
+  const type =
+    parent.data.type === BlockEnum.Loop
+      ? (parent.data as LoopNodeType).loop_variables?.find((v) => v.label === output)?.var_type
+      : undefined
+  const route = `${parent.data.title} → ${consumer.data.title}\n${consumer.data.title}: ${deleted.data.title}.${field} → ${parent.data.title}.${output}${type ? ` (${type})` : ''}`
+  return new EditSuggestion(
+    `${diagnostic} Candidate upstream output: ${parent.id}.${output}. Confirm intent before changing the reply.`,
+    route,
+    edits,
+  )
+}
+
+// Stage the inbound branch, outgoing assignment and exact prompt substitutions together.
+function collectLoopText(
+  graph: Graph,
+  parent: Node,
+  target: Node,
+  op: FragmentOperation,
+  operations: FragmentOperation[],
+  context: Context,
+) {
+  const { nodes, edges } = graph
+  const collectors = loopCollectors(nodes, parent, target)
+  const collector = collectors[0]
+  check(
+    collectors.length === 1 &&
+      collector &&
+      collector.id === op.config?.collect_via &&
+      !edges.some((e) => e.target === collector.id),
+    'No unique available loop assignment. Clarify the intended output.',
+    op,
+  )
+  check(
+    operations.some(
+      (next) =>
+        next.kind === 'link' &&
+        next.id === target.id &&
+        next.target === collector.id &&
+        (!next.handle || next.handle === 'source'),
+    ),
+    `Also link ${target.id} to ${collector.id} in the same repair.`,
+    op,
+  )
+  const token = `{{#${target.id}.text#}}`
+  const replacement = `{{#${parent.id}.${collector.output}#}}`
+  for (const [index, node] of nodes.entries()) {
+    if (node.parentId || node.data.type !== BlockEnum.LLM || !upstream(edges, parent.id, node.id))
+      continue
+    const data = node.data as LLMNodeType
+    const prompts = data.prompt_template
+    if (!Array.isArray(prompts) || !prompts.some((p) => p.text?.includes(token))) continue
+    if (context.originalNodes)
+      check(
+        isEqual(context.originalNodes.find((n) => n.id === node.id)?.data, data),
+        'Consumer changed during generation',
+        op,
+      )
+    const updated: LLMNodeType = {
+      ...data,
+      prompt_template: prompts.map((p) =>
+        p.text?.includes(token) ? { ...p, text: p.text.replaceAll(token, () => replacement) } : p,
+      ),
+    }
+    nodes[index] = { ...node, data: updated }
+  }
+}
+
+function placeLinkTarget(
+  graph: Graph,
+  source: Node | undefined,
+  target: Node,
+  parent: Node,
+  op: FragmentOperation,
+  autoPlaced: Set<string>,
+  context: Context,
+) {
+  const { nodes, edges } = graph
+  const scope = source
+    ? `Link crosses container boundary: ${source.data.type} in ${parent.id} → top-level ${target.data.type}.`
+    : `Cannot move ${target.id} into ${parent.id}.`
+  const type = target.data.type
+  check(
+    target.type === CUSTOM_NODE &&
+      ![
+        'loop',
+        'iteration',
+        'start',
+        'start-placeholder',
+        'end',
+        'datasource',
+        'datasource-empty',
+        'knowledge-index',
+      ].includes(type) &&
+      !type.startsWith('trigger-') &&
+      !context.defaults?.[getNodeCatalogType(target.data)]?.metaData?.isUndeletable &&
+      !edges.some((edge) => edge.source === target.id || edge.target === target.id),
+    `${scope} Cannot nest this target. Clarify whether it should stay outside or run on this branch.`,
+    op,
+  )
+  const before = context.originalNodes?.find((node) => node.id === target.id)
+  if (before || (context.originalNodes && !autoPlaced.has(target.id)))
+    check(
+      before &&
+        !before.parentId &&
+        isEqual(before.data, target.data) &&
+        isEqual(before.position, target.position),
+      'Target changed during generation',
+      op,
+    )
+  for (const node of nodes) {
+    if (node.type !== CUSTOM_NODE || node.parentId === parent.id) continue
+    if (
+      readBindings(node).some((selector) => selector?.[0] === target.id) ||
+      (node.data.type === BlockEnum.Iteration &&
+        node.id !== parent.id &&
+        (node.data as IterationNodeType).output_selector?.[0] === target.id)
+    ) {
+      const collectors = loopCollectors(nodes, parent, target)
+      const collector = collectors.length === 1 && collectors[0]
+      const hint =
+        collector &&
+        !op.config?.collect_via &&
+        node.data.type === BlockEnum.LLM &&
+        upstream(edges, parent.id, node.id) &&
+        !edges.some((e) => e.target === collector.id)
+          ? `Existing append: parent=${parent.id}, collect_via=${collector.id}, output=${parent.id}.${collector.output}.`
+          : 'External references must use a container output. Clarify the intended binding.'
+      check(false, `${scope} Target is referenced by ${node.id}. ${hint}`, op)
+    }
+  }
+  const entry =
+    source?.data.type === BlockEnum.IterationStart || source?.data.type === BlockEnum.LoopStart
+  check(
+    op.parent || (entry && autoPlaced.has(target.id)),
+    `${scope} To place inside, preserve the handle and set parent=${parent.id}.`,
+    op,
+  )
+  for (const selector of readBindings(target)) {
+    const input = nodes.find((n) => n.id === selector?.[0])
+    if (input)
+      check(
+        input.parentId === parent.id ||
+          input.id === parent.id ||
+          upstream(edges, input.id, parent.id),
+        `${scope} Input ${input.id} is unavailable inside the container.`,
+        op,
+      )
+  }
+  const loop = parent.data.type === BlockEnum.Loop
+  const position = placeNode(
+    { x: 120, y: 68 },
+    target.width || NODE_WIDTH,
+    target.height || 96,
+    nodes,
+    parent.id,
+  )
+  // React Flow expects a parent to precede its children.
+  nodes.splice(nodes.indexOf(target), 1)
+  nodes.push({
+    ...target,
+    parentId: parent.id,
+    zIndex: NESTED_ELEMENT_Z_INDEX,
+    position,
+    positionAbsolute: { x: parent.position.x + position.x, y: parent.position.y + position.y },
+    data: {
+      ...target.data,
+      isInLoop: loop,
+      loop_id: loop ? parent.id : undefined,
+      isInIteration: !loop,
+      iteration_id: loop ? undefined : parent.id,
+    },
+  })
+}
+
+/** Project server-authored data without interpreting editing operations. Keep layout and UI state local. */
+export function renderChanges(
+  graph: Graph,
+  baseline: Graph,
+  changes: GraphChanges,
+  origin: XYPosition,
+  defaults: Context['defaults'],
+): Graph {
+  const removed = new Set(changes.removed)
+  const touched = new Set([
+    ...removed,
+    ...changes.nodes.map((n) => n.id),
+    ...changes.placements.map((p) => p.id),
+  ])
+  for (const e of [...changes.links, ...changes.unlinked]) {
+    touched.add(e.source)
+    touched.add(e.target)
+  }
+  for (const n of changes.nodes) if (n.parent) touched.add(n.parent)
+  for (const n of baseline.nodes) if (removed.has(n.id) && n.parentId) touched.add(n.parentId)
+  const current = new Map(graph.nodes.map((n) => [n.id, n]))
+  const before = new Map(baseline.nodes.map((n) => [n.id, n]))
+  const placements = new Map(changes.placements.map((p) => [p.id, p]))
+  const updates = new Map(changes.nodes.map((n) => [n.id, n]))
+  for (const id of touched) {
+    const a = before.get(id)
+    const b = current.get(id)
+    check(
+      !!a === !!b && (a?.parentId || '') === (b?.parentId || ''),
+      `Canvas node changed during generation: ${id} (identity or parent)`,
+    )
+    if (a && b) {
+      check(
+        a.data === b.data || isEqual(draftSettings(a.data), draftSettings(b.data)),
+        `Canvas node changed during generation: ${id} (settings)`,
+      )
+      const update = updates.get(id)
+      const reparent = update && (update.parent || '') !== (a.parentId || '')
+      if (removed.has(id) || placements.has(id) || reparent)
+        check(
+          isEqual(a.position, b.position),
+          `Canvas node changed during generation: ${id} (position)`,
+        )
+    }
+  }
+  const incident = (g: Graph) =>
+    g.edges
+      .filter((e) => touched.has(e.source) || touched.has(e.target))
+      .map((e) => [e.id, e.source, e.target, e.sourceHandle, e.targetHandle])
+      .sort(([a], [b]) => (a ?? '').localeCompare(b ?? ''))
+  check(isEqual(incident(graph), incident(baseline)), 'Canvas links changed during generation')
+  check(
+    !graph.nodes.some((n) => n.parentId && removed.has(n.parentId) && !removed.has(n.id)),
+    'Container changed during generation',
+  )
+  for (const id of removed) current.delete(id)
+  const ordered = [...changes.nodes].sort((a, b) => Number(!!a.parent) - Number(!!b.parent))
+  for (const item of ordered) {
+    const prior = current.get(item.id)
+    const parent = item.parent ? current.get(item.parent) : undefined
+    const type = Object.values(BlockEnum).find((t) => t === item.data.type)
+    check(type && (!item.parent || parent), 'Unknown canvas type or parent')
+    if (type === BlockEnum.LoopStart || type === BlockEnum.IterationStart) {
+      check(parent, 'Missing container')
+      const entry =
+        type === BlockEnum.LoopStart
+          ? getLoopStartNode(parent.id)
+          : getIterationStartNode(parent.id)
+      current.set(item.id, { ...entry, id: item.id })
+    } else {
+      const loop = parent?.data.type === BlockEnum.Loop
+      const nested = parent
+        ? {
+            isInLoop: loop,
+            isInIteration: !loop,
+            loop_id: loop ? parent.id : undefined,
+            iteration_id: loop ? undefined : parent.id,
+          }
+        : {}
+      const data = {
+        ...defaults?.[type]?.defaultValue,
+        ...prior?.data,
+        ...draftSettings(item.data),
+        ...nested,
+        type: getNodePersistedType(type),
+        title: typeof item.data.title === 'string' ? item.data.title : '',
+        desc: typeof item.data.desc === 'string' ? item.data.desc : '',
+      }
+      const placement = placements.get(item.id)
+      const anchor = current.get(placement?.target ?? '')?.position ?? origin
+      const preferred = parent ? { x: 120, y: 68 } : anchor
+      const container = type === BlockEnum.Iteration || type === BlockEnum.Loop
+      const position =
+        prior && prior.parentId === parent?.id
+          ? prior.position
+          : placeNode(
+              { x: preferred.x + (placement?.dx ?? 0), y: preferred.y + (placement?.dy ?? 0) },
+              container
+                ? Math.max(
+                    460,
+                    changes.nodes.filter((n) => n.parent === item.id).length * NODE_WIDTH_X_OFFSET,
+                  )
+                : NODE_WIDTH,
+              container ? 280 : 96,
+              [...current.values()],
+              parent?.id,
+            )
+      const node = prior
+        ? { ...prior, parentId: parent?.id, position, data }
+        : generateNewNode({
+            id: item.id,
+            type: getNodeCustomTypeByNodeDataType(type),
+            parentId: parent?.id,
+            position,
+            data,
+          }).newNode
+      current.set(item.id, node)
+    }
+  }
+  for (const p of placements.values()) {
+    const node = current.get(p.id)
+    if (node && before.has(p.id)) {
+      const anchor = current.get(p.target ?? '')?.position ?? origin
+      current.set(p.id, {
+        ...node,
+        position: { x: anchor.x + (p.dx ?? 0), y: anchor.y + (p.dy ?? 0) },
+      })
+    }
+  }
+  const edges = graph.edges.filter(
+    (e) =>
+      !removed.has(e.source) &&
+      !removed.has(e.target) &&
+      !changes.unlinked.some(
+        (l) =>
+          e.source === l.source &&
+          e.target === l.target &&
+          (e.sourceHandle || 'source') === (l.handle || 'source'),
+      ),
+  )
+  for (const link of changes.links) {
+    const source = current.get(link.source)
+    const target = current.get(link.target)
+    check(source && target, 'Missing link endpoint')
+    const handle = link.handle || 'source'
+    edges.push({
+      id: `${source.id}-${handle}-${target.id}-target`,
+      source: source.id,
+      target: target.id,
+      sourceHandle: handle,
+      targetHandle: 'target',
+      type: CUSTOM_EDGE,
+      zIndex: source.parentId ? NESTED_ELEMENT_Z_INDEX : 0,
+      data: {
+        sourceType: source.data.type,
+        targetType: target.data.type,
+        ...(source.parentId &&
+          (source.data.isInLoop
+            ? { isInLoop: true, loop_id: source.parentId }
+            : { isInIteration: true, iteration_id: source.parentId })),
+      },
+    })
+  }
+  const nodes = initialNodes([...current.values()], edges).map((n) => {
+    const saved = current.get(n.id)!
+    if (!touched.has(n.id)) return saved
+    const data = {
+      ...saved.data,
+      _connectedSourceHandleIds: n.data._connectedSourceHandleIds,
+      _connectedTargetHandleIds: n.data._connectedTargetHandleIds,
+      _targetBranches: n.data._targetBranches,
+    }
+    if (n.data.type === BlockEnum.Iteration || n.data.type === BlockEnum.Loop) {
+      const children = [...current.values()].filter((child) => child.parentId === n.id)
+      Object.assign(data, {
+        _children: n.data._children,
+        width: Math.max(
+          data.width ?? 420,
+          ...children.map((c) => c.position.x + NODE_WIDTH + ITERATION_PADDING.right),
+        ),
+        height: Math.max(
+          data.height ?? 280,
+          ...children.map((c) => c.position.y + 160 + ITERATION_PADDING.bottom),
+        ),
+      })
+    }
+    return { ...saved, zIndex: n.zIndex, data }
+  })
+  return { nodes, edges }
+}
+
+/** Legacy operation frames and explicitly confirmed local repair previews. */
 export function stageFragment(graph: Graph, response: FragmentResult, context: Context): Graph {
-  const { operations, clarification } = response.plan
-  check(!clarification && operations.length && operations.length <= 48)
+  const { clarification } = response.plan
+  let operations = response.plan.operations
+  check(!clarification && operations.length && operations.length <= 64)
   const removed = deletionTargets(graph, operations, context)
   const changed = new Set<string>()
   const nodes = graph.nodes.filter((n) => !removed.has(n.id))
@@ -610,6 +1249,19 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   const ids = new Map(describeNodes(nodes).map((n) => [n.id, n.id]))
   for (const [alias, id] of context.aliases ?? [])
     if (nodes.some((n) => n.id === id)) ids.set(alias, id)
+  const bindings = operations.filter((op) => op.kind === 'bind_alias')
+  for (const op of bindings) {
+    check(
+      !ids.has(op.id) &&
+        !removed.has(op.id) &&
+        !['sys', 'env', 'conversation'].includes(op.id) &&
+        op.target &&
+        nodes.some((n) => n.id === op.target),
+      'Alias must be fresh and point to an existing node',
+      op,
+    )
+    ids.set(op.id, op.target)
+  }
   const resolve = (key?: string) => {
     const node = nodes.find((n) => n.id === ids.get(key ?? ''))
     check(
@@ -774,6 +1426,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       position: placeholder?.position ?? position,
     })
     if (op.kind === 'code') Object.assign(node.data, { outputs: codeOutputs(op) })
+    if (op.kind === 'llm') Object.assign(node.data, llmOutputs(op))
     if (op.kind === 'fail')
       Object.assign(node.data, {
         code_language: 'python3',
@@ -789,10 +1442,29 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     if (entry) {
       check(!ids.has(`${op.id}.start`), 'Container entry alias already exists', op)
       ids.set(`${op.id}.start`, entry.id)
+      ids.set(entry.id, entry.id)
       nodes.push(entry)
       changed.add(entry.id)
     }
   }
+  // A container entry is a separate node. Normalize the shorthand only after
+  // creation so both real IDs and aliases resolve to the editor-owned entry.
+  operations = operations.map((op) => {
+    if ((op.kind !== 'link' && op.kind !== 'unlink') || op.handle !== 'start' || removed.has(op.id))
+      return op
+    const container = resolve(op.id)
+    if (container.data.type !== BlockEnum.Loop && container.data.type !== BlockEnum.Iteration)
+      return op
+    const entry = resolve((container.data as IterationNodeType | LoopNodeType).start_node_id)
+    check(
+      entry.parentId === container.id &&
+        entry.data.type ===
+          (container.data.type === BlockEnum.Loop ? BlockEnum.LoopStart : BlockEnum.IterationStart),
+      'Invalid container entry',
+      op,
+    )
+    return { ...op, id: entry.id, handle: 'source' }
+  })
   for (const op of operations) {
     if (op.kind === 'unlink') {
       if (removed.has(op.id) || removed.has(op.target ?? '')) continue
@@ -869,6 +1541,112 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     nodes[nodes.indexOf(node)] = { ...node, data }
     changed.add(node.id)
   }
+  const autoPlaced = new Set(context.autoPlaced)
+  for (const op of creates) autoPlaced.add(resolve(op.id).id)
+  // Rewrite existing consumers before checking scope. Verify availability against
+  // the completed graph so the group can also introduce the new upstream path.
+  const replacements = operations.filter((op) => op.kind === 'replace_variable_reference')
+  for (const op of replacements) {
+    const consumer = resolve(op.id)
+    const before = context.originalNodes?.find((n) => n.id === consumer.id)
+    if (context.originalNodes)
+      check(
+        before && isEqual(before.data, graph.nodes.find((n) => n.id === consumer.id)?.data),
+        'Consumer changed during generation',
+        op,
+      )
+    const old = op.config?.old
+    const next = op.config?.new
+    check(
+      Array.isArray(old) &&
+        Array.isArray(next) &&
+        old.length === 2 &&
+        next.length === 2 &&
+        [...old, ...next].every((part) => typeof part === 'string' && /^[\w-]+$/.test(part)),
+      'Expected two node/output selectors',
+      op,
+    )
+    const from = [ids.get(old[0]) ?? old[0], old[1]]
+    const to = [resolve(next[0]).id, next[1]]
+    check(
+      readBindings(consumer).some((v) => isEqual(v, from)),
+      'Original variable reference missing',
+      op,
+    )
+    const updated = replaceBinding(consumer, from, to)
+    const refs = readBindings(updated)
+    check(
+      !refs.some((v) => isEqual(v, from)) && refs.some((v) => isEqual(v, to)),
+      'Unsupported variable replacement',
+      op,
+    )
+    nodes[nodes.indexOf(consumer)] = updated
+    changed.add(consumer.id)
+  }
+  for (const op of operations.filter((op) => op.kind === 'move_to_container')) {
+    const target = resolve(op.id)
+    const parent = resolve(op.parent)
+    check(
+      !target.parentId &&
+        !parent.parentId &&
+        (parent.data.type === BlockEnum.Iteration || parent.data.type === BlockEnum.Loop),
+      'Expected a root step and a loop or iteration',
+      op,
+    )
+    placeLinkTarget({ nodes, edges }, undefined, target, parent, op, autoPlaced, context)
+    autoPlaced.delete(target.id)
+    addedChildren.set(parent.id, 1)
+    changed.add(parent.id)
+    changed.add(target.id)
+  }
+  for (const op of operations) {
+    if (op.kind !== 'link') continue
+    const source = resolve(op.id)
+    const entry =
+      source.data.type === BlockEnum.IterationStart || source.data.type === BlockEnum.LoopStart
+    const target = resolve(op.target)
+    if (target.parentId || !source.parentId) {
+      check(
+        !op.config?.collect_via,
+        'Collection requires an isolated root target and a nested source',
+        op,
+      )
+      continue
+    }
+    const parent = resolve(source.parentId)
+    check(
+      parent.data.type === BlockEnum.Loop || parent.data.type === BlockEnum.Iteration,
+      'Invalid container',
+      op,
+    )
+    if (entry)
+      check(
+        parent.data.type ===
+          (source.data.type === BlockEnum.LoopStart ? BlockEnum.Loop : BlockEnum.Iteration) &&
+          (parent.data as IterationNodeType | LoopNodeType).start_node_id === source.id,
+        'Invalid container entry',
+        op,
+      )
+    if (op.parent)
+      check(
+        resolve(op.parent) === parent,
+        `Preserve the branch handle and specify parent=${parent.id} to place the target inside.`,
+        op,
+      )
+    if (
+      (entry || !op.config?.collect_via) &&
+      !edges.some((e) => e.source === target.id || e.target === target.id)
+    ) {
+      const alternative = branchRepair({ nodes, edges }, parent, source, target, op)
+      if (alternative) throw alternative
+    }
+    if (op.config?.collect_via)
+      collectLoopText({ nodes, edges }, parent, target, op, operations, context)
+    placeLinkTarget({ nodes, edges }, source, target, parent, op, autoPlaced, context)
+    addedChildren.set(parent.id, 1)
+    changed.add(parent.id)
+    changed.add(target.id)
+  }
   const initialized = initialNodes(nodes, edges)
   const configured = new Set(
     operations
@@ -878,7 +1656,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   for (const n of initialized)
     if (
       configured.has(n.id) ||
-      (changed.has(n.id) && (innerCounts.has(n.id) || n.data._children)) ||
+      (changed.has(n.id) &&
+        (addedChildren.has(n.id) || innerCounts.has(n.id) || n.data._children)) ||
       (n.parentId && changed.has(n.id))
     ) {
       const handles = branches(n)
@@ -918,10 +1697,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       )
   // A link often arrives in a later frame. Only its newly generated, unconnected
   // destination may move, and an explicit move always wins.
-  const autoPlaced = new Set(context.autoPlaced)
-  for (const op of creates) autoPlaced.add(resolve(op.id).id)
   for (const op of operations) {
-    if (op.kind === 'delete' || op.kind === 'unlink') continue
+    if (op.kind === 'delete' || op.kind === 'unlink' || op.kind === 'bind_alias') continue
     const source = resolve(op.id)
     if (op.kind === 'move') {
       autoPlaced.delete(source.id)
@@ -950,7 +1727,11 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       const target = resolve(op.target)
       const handle = op.handle || 'source'
       check(validHandle(source, handle), 'Unknown source branch handle', op)
-      check(source.parentId === target.parentId, 'Link crosses container boundary', op)
+      check(
+        source.parentId === target.parentId,
+        `Link crosses container boundary: ${source.data.type} in ${source.parentId || 'root'} → ${target.data.type} in ${target.parentId || 'root'}. Connect external steps through the container, not its children.`,
+        op,
+      )
       check(
         source !== target &&
           !edges.some(
@@ -1019,14 +1800,69 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       })
       changed.add(source.id)
       changed.add(target.id)
-    } else check(['input', 'update'].includes(op.kind) || creationType(op.kind, op.node_type))
+    } else
+      check(
+        ['input', 'update', 'move_to_container', 'replace_variable_reference'].includes(op.kind) ||
+          creationType(op.kind, op.node_type),
+      )
   }
   for (const op of creates) {
     if (op.kind === 'node' || op.kind === 'fail') continue
     const node = resolve(op.id)
     const values = new Map<string, string>()
     const variables: { variable: string; value_selector: string[] }[] = []
-    check(!op.prompt?.includes('{{'), 'Use inputs instead of inline prompt selectors', op)
+    const binding = (source: string, output: string) => {
+      if (source === 'sys') {
+        check(
+          context.isChatflow && output === 'query',
+          'Only Chatflow supports sys.query without a literal',
+          op,
+        )
+        return ['sys', 'query']
+      }
+      check(
+        !['env', 'conversation'].includes(source),
+        'Expected a node output, not a workspace or conversation variable',
+        op,
+      )
+      const path = output.split('.')
+      check(
+        path.length <= 7 && path.every((part) => /^[\w-]+$/.test(part)),
+        'Expected an output name or structured_output.field path without template delimiters or array indexes',
+        op,
+      )
+      const from = resolve(source)
+      if (from.data.type === BlockEnum.Iteration && ['item', 'index'].includes(output))
+        check(node.parentId === from.id, 'Iteration item/index outside its scope', op)
+      else {
+        const [root, ...fields] = path
+        check(root && outputs(from).includes(root), `Unknown output: ${source}.${output}`, op)
+        if (fields.length) {
+          check(
+            from.data.type === BlockEnum.LLM && root === 'structured_output',
+            'Only structured LLM outputs support nested fields',
+            op,
+          )
+          let properties = (from.data as LLMNodeType).structured_output?.schema?.properties
+          for (const field of fields) {
+            check(
+              properties && Object.hasOwn(properties, field),
+              `Unknown structured output: ${source}.${output}`,
+              op,
+            )
+            properties = properties[field]?.properties
+          }
+        }
+        check(
+          upstream(edges, from.id, node.id) ||
+            (!!node.parentId && upstream(edges, from.id, node.parentId)) ||
+            (from.data.type === BlockEnum.Loop && node.parentId === from.id),
+          `Missing upstream path from ${source} to ${op.id}`,
+          op,
+        )
+      }
+      return [from.id, ...path]
+    }
     for (const input of op.inputs ?? []) {
       check(
         input.name &&
@@ -1037,39 +1873,37 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         op,
       )
       let value = input.value ?? ''
-      if (input.source === 'sys') {
-        check(
-          context.isChatflow && input.output === 'query' && !value,
-          'Only Chatflow supports sys.query without a literal',
-          op,
-        )
-        value = '{{#sys.query#}}'
-        variables.push({ variable: input.name, value_selector: ['sys', 'query'] })
-      } else if (input.source) {
-        const from = resolve(input.source)
-        const output = input.output || 'text'
-        check(!value && /^[\w-]+$/.test(output), 'Input needs a valid output and no literal', op)
-        if (from.data.type === BlockEnum.Iteration && ['item', 'index'].includes(output))
-          check(node.parentId === from.id, 'Iteration item/index outside its scope', op)
-        else {
-          check(outputs(from).includes(output), `Unknown output: ${input.source}.${output}`, op)
-          check(
-            upstream(edges, from.id, node.id) ||
-              (!!node.parentId && upstream(edges, from.id, node.parentId)) ||
-              (from.data.type === BlockEnum.Loop && node.parentId === from.id),
-            `Missing upstream path from ${input.source} to ${op.id}`,
-            op,
-          )
-        }
-        value = `{{#${from.id}.${output}#}}`
-        variables.push({ variable: input.name, value_selector: [from.id, output] })
+      if (input.source) {
+        check(!value, 'Input needs a valid output and no literal', op)
+        const selector = binding(input.source, input.output || 'text')
+        value = `{{#${selector.join('.')}#}}`
+        variables.push({ variable: input.name, value_selector: selector })
       }
       values.set(input.name, value)
     }
     if (op.kind === 'tool')
       Object.assign(node.data, toolData(op, context.tools, values, response.plan.dependencies))
-    else if (op.kind === 'llm') Object.assign(node.data, llmData(op, response, values))
-    else {
+    else if (op.kind === 'llm') {
+      const remaining = new Map(values)
+      const prompt = op.prompt?.replace(
+        /\{\{#([\w-]+)\.([\w.-]+)#\}\}|\{\{\s*([\w-]+)\s*\}\}|\{\{/g,
+        (_, source: string | undefined, output: string | undefined, name: string | undefined) => {
+          if (source && output) {
+            const token = `{{#${binding(source, output).join('.')}#}}`
+            for (const [key, value] of values) if (value === token) remaining.delete(key)
+            return token
+          }
+          check(
+            name && values.has(name),
+            'Use a declared input name or {{#node.output#}} in the prompt',
+            op,
+          )
+          remaining.delete(name)
+          return values.get(name)!
+        },
+      )
+      Object.assign(node.data, llmData({ ...op, prompt }, response, remaining))
+    } else {
       check(variables.length === values.size, 'Use variable bindings instead of literals', op)
       for (const variable of variables) fieldName(variable.variable)
       if (op.kind === 'code')
@@ -1080,6 +1914,28 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         else Object.assign(node.data, { answer: Array.from(values.values()).join('\n') })
       }
     }
+  }
+  for (const op of replacements) {
+    const consumer = resolve(op.id)
+    const next = op.config?.new
+    check(Array.isArray(next), 'Expected a replacement selector', op)
+    const producer = resolve(next[0])
+    const local = consumer.parentId === producer.id
+    const available =
+      local && producer.data.type === BlockEnum.Iteration
+        ? ['item', 'index'].includes(next[1])
+        : outputs(producer).includes(next[1]) &&
+          ((local && producer.data.type === BlockEnum.Loop) ||
+            (producer.parentId === consumer.parentId &&
+              upstream(edges, producer.id, consumer.id)) ||
+            (!producer.parentId &&
+              !!consumer.parentId &&
+              upstream(edges, producer.id, consumer.parentId)))
+    check(
+      available && readBindings(consumer).some((v) => isEqual(v, [producer.id, next[1]])),
+      'Replacement output is unavailable to this consumer',
+      op,
+    )
   }
   for (const [index, container] of nodes.entries()) {
     if (addedChildren.has(container.id)) {
@@ -1139,12 +1995,14 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   if (removed.size) {
     for (const node of nodes) {
       if (node.type !== CUSTOM_NODE) continue
-      for (const selector of getNodeUsedVars(node) ?? []) {
-        if (selector?.[0])
-          check(
-            !removed.has(selector[0]),
-            `Node ${node.id} still references deleted node ${selector[0]}`,
+      for (const selector of readBindings(node)) {
+        if (selector?.[0] && removed.has(selector[0])) {
+          const diagnostic = `Node ${node.id} still references deleted node ${selector[0]} (${selector.slice(1).join('.')}). Use apply_edits to replace the binding and reconnect the path with the deletion, or clarify the intended output.`
+          throw (
+            replySourceRepair(graph, operations, node, selector, diagnostic) ??
+            new ApplyError(diagnostic.slice(0, 1000))
           )
+        }
       }
       if (node.data.type === BlockEnum.Iteration) {
         const output = (node.data as IterationNodeType).output_selector?.[0]
@@ -1189,6 +2047,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     }
   }
   context.autoPlaced?.clear()
+  for (const op of bindings) context.aliases?.set(op.id, ids.get(op.id)!)
   for (const id of autoPlaced) context.autoPlaced?.add(id)
   for (const op of creates) {
     context.aliases?.set(op.id, ids.get(op.id)!)

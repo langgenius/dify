@@ -11,7 +11,9 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { isEqual } from 'es-toolkit/predicate'
 import { useAtomValue } from 'jotai'
+import { atomWithStorage } from 'jotai/utils'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStoreApi } from 'reactflow'
@@ -27,13 +29,25 @@ import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../hooks/use-workflow-history'
 import { useWorkflowStore } from '../store/workflow'
-import { ApplyError, editFocus, snapshotCanvas, stageFragment } from './fragment'
+import Activity from './activity'
+import { createActivity } from './activity-buffer'
+import EffortSelect from './effort-select'
+import {
+  ApplyError,
+  editFocus,
+  EditSuggestion,
+  privateDraft,
+  renderChanges,
+  snapshotCanvas,
+  stageFragment,
+} from './fragment'
 import Install from './install'
 import Signal from './signal'
 import styles from './signal.module.css'
 
-type Props = { appId: string; tools?: ToolWithProvider[]; close: () => void }
+type Props = { appId: string; voiceEnabled: boolean; tools?: ToolWithProvider[]; close: () => void }
 type Phase = 'ready' | 'starting' | 'speaking' | 'converting' | 'planning' | 'review'
+const effortAtom = atomWithStorage('dify-touch-and-talk-reasoning-effort', 'low')
 
 export default function TouchAndTalk(props: Props) {
   const [dependencies, setDependencies] = useState<FragmentDependency[]>()
@@ -57,6 +71,7 @@ export default function TouchAndTalk(props: Props) {
 
 function VoiceTask({
   appId,
+  voiceEnabled,
   tools,
   close,
   offerInstall,
@@ -76,6 +91,7 @@ function VoiceTask({
   const graph = useCollaborativeWorkflow()
   const { deleteNodeInspectorVars } = useInspectVarsCrud()
   const isChatflow = useAtomValue(isChatflowAtom)
+  const effort = useAtomValue(effortAtom)
   const { nodesMap, nodes: catalog } = useNodesMetaData()
   const available = catalog
     .map((node) => node.metaData.type)
@@ -85,6 +101,7 @@ function VoiceTask({
   const { saveStateToHistory } = useWorkflowHistory()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const [phase, setPhase] = useState<Phase>('ready')
+  const [activity, setActivity] = useState<ReturnType<typeof createActivity>>()
   const [origin, setOrigin] = useState<XYPosition>()
   const [text, setText] = useState('')
   const [turns, setTurns] = useState<{ id: string; turn: ClarificationTurn }[]>([])
@@ -95,6 +112,12 @@ function VoiceTask({
   const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
   const [error, setError] = useState('')
   const [applyError, setApplyError] = useState('')
+  const [suggestion, setSuggestion] = useState<{
+    repair: EditSuggestion
+    nodes: Node[]
+    edges: Edge[]
+  }>()
+  const repairContextRef = useRef('')
   const processing = phase === 'planning' || phase === 'converting'
   const [marker, setMarker] = useState<XYPosition>()
   const sessionRef = useRef<AbortController | null>(null)
@@ -103,7 +126,10 @@ function VoiceTask({
   const hold = useTimeout()
   const limit = useTimeout()
   const params = { app_id: appId }
-  const instruction = t(($) => $['touchAndTalk.hint'], { ns: 'workflow' })
+  const instruction = voiceEnabled
+    ? t(($) => $['touchAndTalk.hint'], { ns: 'workflow' })
+    : t(($) => $['touchAndTalk.textHint'], { ns: 'workflow' })
+  const pickerCursor = voiceEnabled ? styles.picker : 'cursor-text'
   const failed = t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' })
 
   const cancelTask = () => {
@@ -112,7 +138,7 @@ function VoiceTask({
   }
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         sessionRef.current?.abort()
         close()
       }
@@ -130,12 +156,16 @@ function VoiceTask({
   )
 
   const plan = async (instruction: string, point = origin, diagnostic = '') => {
+    const repair = diagnostic || repairContextRef.current
     if (!point) return
     sessionRef.current?.abort()
     const request = new AbortController()
     sessionRef.current = request
     setError('')
     setApplyError('')
+    setSuggestion(undefined)
+    const progress = createActivity()
+    setActivity(progress)
     setPhase('planning')
     const initial = getViewport()
     let focused: XYPosition | undefined
@@ -162,6 +192,7 @@ function VoiceTask({
     try {
       const original = graph.getState()
       const aliases = new Map<string, string>()
+      const removedByContainer = new Set<string>()
       const autoPlaced = new Set<string>()
       let applied = 0
       let baseline: { nodes: Node[]; edges: Edge[] } = original
@@ -170,13 +201,15 @@ function VoiceTask({
           params,
           body: {
             instruction: instruction.trim(),
-            ...(diagnostic && { apply_error: diagnostic }),
+            reasoning_effort: effort,
+            ...(repair && { apply_error: repair }),
             ...(followingUp && {
               previous_turns: (turns.length <= 6 ? turns : [turns[0]!, ...turns.slice(-5)]).map(
                 ({ turn }) => turn,
               ),
             }),
             available_types: available,
+            draft: privateDraft(original, nodesMap),
             ...snapshotCanvas(original, point),
           },
         },
@@ -184,6 +217,13 @@ function VoiceTask({
       )
       for await (const frame of events) {
         if (request.signal.aborted) return
+        if (
+          frame.event === 'outline' ||
+          frame.event === 'generation_progress' ||
+          frame.event === 'tool_started' ||
+          frame.event === 'tool_finished'
+        )
+          progress.push(frame)
         if (frame.event === 'error') {
           if (frame.repairable) setApplyError(frame.message)
           else
@@ -192,10 +232,64 @@ function VoiceTask({
             )
           return
         }
-        if (frame.event === 'plan' || frame.event === 'result') {
+        if ((frame.event === 'plan' || frame.event === 'result') && frame.plan.changes) {
+          const delta = frame.plan.changes
+          if (
+            delta.nodes.length ||
+            delta.removed.length ||
+            delta.links.length ||
+            delta.unlinked.length ||
+            delta.placements.length
+          ) {
+            try {
+              if (getNodesReadOnly()) throw new ApplyError('Canvas is read-only.')
+              const current = graph.getState()
+              const next = renderChanges(current, baseline, delta, point, nodesMap)
+              commit(next)
+              applied += 1
+              // Keep the request baseline for unrelated concurrent changes. Adopting them
+              // here could let a later server frame overwrite an author's newer settings.
+              const changed = new Set([
+                ...delta.nodes.map((n) => n.id),
+                ...delta.removed,
+                ...delta.placements.map((p) => p.id),
+              ])
+              for (const link of [...delta.links, ...delta.unlinked]) {
+                changed.add(link.source)
+                changed.add(link.target)
+              }
+              for (const n of [...baseline.nodes, ...next.nodes])
+                if (changed.has(n.id) && n.parentId) changed.add(n.parentId)
+              const incident = (e: Edge) => changed.has(e.source) || changed.has(e.target)
+              baseline = {
+                nodes: [
+                  ...baseline.nodes.filter((n) => !changed.has(n.id)),
+                  ...next.nodes.filter((n) => changed.has(n.id)),
+                ],
+                edges: [
+                  ...baseline.edges.filter((e) => !incident(e)),
+                  ...next.edges.filter(incident),
+                ],
+              }
+              const focus = delta.placements.at(-1)?.id ?? delta.nodes.at(-1)?.id
+              if (focus) follow(editFocus(next.nodes, [{ kind: 'move', id: focus }], aliases))
+            } catch (cause) {
+              setApplyError(
+                cause instanceof ApplyError
+                  ? cause.message
+                  : 'Editor could not render the draft changes.',
+              )
+              return
+            }
+          }
+        } else if (frame.event === 'plan' || frame.event === 'result') {
           // Frames are cumulative. Retry only the pending suffix: a binding can arrive
           // before its link, or a container before the child it collects.
-          const pending = frame.plan.operations.slice(applied)
+          const pending = frame.plan.operations
+            .slice(applied)
+            .filter(
+              (op) => op.kind !== 'delete' || !removedByContainer.has(aliases.get(op.id) ?? op.id),
+            )
           if (pending.length && !frame.plan.clarification) {
             try {
               const next = apply(
@@ -207,11 +301,27 @@ function VoiceTask({
                 frame.event === 'result',
               )
               if (next) {
-                applied += pending.length
+                applied = frame.plan.operations.length
+                const survivors = new Set(next.nodes.map((n) => n.id))
+                for (const node of baseline.nodes) {
+                  if (node.parentId && !survivors.has(node.parentId) && !survivors.has(node.id))
+                    removedByContainer.add(node.id)
+                }
                 baseline = next
                 follow(editFocus(next.nodes, pending, aliases))
               }
             } catch (cause) {
+              if (
+                cause instanceof EditSuggestion &&
+                (cause.operations.some((op) => op.kind === 'delete') ||
+                  pending.every(
+                    (op) =>
+                      op.kind === 'link' &&
+                      cause.operations.some((link) => link.target === op.target),
+                  ))
+              ) {
+                setSuggestion({ repair: cause, nodes: baseline.nodes, edges: baseline.edges })
+              }
               setApplyError(
                 cause instanceof ApplyError
                   ? cause.message
@@ -225,10 +335,11 @@ function VoiceTask({
           const dependencies = frame.plan.dependencies ?? []
           const clarification = frame.plan.clarification?.trim()
           if (clarification) {
+            repairContextRef.current = repair
             const entry = { id: uuid(), turn: { instruction: instruction.trim(), clarification } }
             setTurns((previous) => [...previous, entry])
             setText('')
-          } else if (!frame.plan.operations.length && !dependencies.length)
+          } else if (!applied && !frame.plan.operations.length && !dependencies.length)
             setError(
               t(($) => $['workflowGenerator.errors.EMPTY_PLAN'], { ns: 'workflowGenerator' }),
             )
@@ -355,6 +466,12 @@ function VoiceTask({
       if (!final && cause instanceof ApplyError) return
       throw cause
     }
+    commit(next)
+    return next
+  }
+
+  function commit(next: ReturnType<typeof stageFragment>) {
+    const current = graph.getState()
     if (!current.applyGraphEdit(next.nodes, next.edges))
       throw new ApplyError(
         'Collaborative editor rejected the edit. Check the edit lock before retrying.',
@@ -364,7 +481,29 @@ function VoiceTask({
     for (const node of current.nodes)
       if (!survivors.has(node.id)) void deleteNodeInspectorVars?.(node.id)
     void handleSyncWorkflowDraft()
-    return next
+  }
+
+  function confirmRoute() {
+    if (!suggestion || !origin) return
+    setSuggestion(undefined)
+    const current = graph.getState()
+    if (!isEqual(current.edges, suggestion.edges) || !isEqual(current.nodes, suggestion.nodes)) {
+      setApplyError('Canvas changed. Recheck the branch and its references before repairing.')
+      return
+    }
+    try {
+      apply(
+        { model: '', provider: '', plan: { operations: suggestion.repair.operations } },
+        origin,
+        suggestion,
+        new Map(),
+        new Set(),
+        true,
+      )
+      close()
+    } catch (cause) {
+      if (cause instanceof ApplyError) setApplyError(cause.message)
+    }
   }
 
   return (
@@ -377,7 +516,7 @@ function VoiceTask({
       <button
         type="button"
         aria-label={instruction}
-        className={`absolute inset-0 touch-none select-none ${phase === 'ready' && !marker ? styles.picker : phase === 'speaking' || phase === 'starting' ? 'cursor-none' : 'cursor-default'}`}
+        className={`absolute inset-0 touch-none select-none ${phase === 'ready' && !marker ? pickerCursor : phase === 'speaking' || phase === 'starting' ? 'cursor-none' : 'cursor-default'}`}
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event) => {
           if (
@@ -393,9 +532,7 @@ function VoiceTask({
           event.currentTarget.setPointerCapture(event.pointerId)
           const point = screenToFlowPosition({ x: event.clientX, y: event.clientY })
           setOrigin(point)
-          hold.start(180, () => {
-            void record(point)
-          })
+          if (voiceEnabled) hold.start(180, () => void record(point))
         }}
         onPointerUp={(event) => {
           if (pointerRef.current === event.pointerId) void finish()
@@ -414,9 +551,10 @@ function VoiceTask({
           setPhase('review')
         }}
       />
-      {marker && phase !== 'review' && !dictating && (
+      {marker && !composing && (voiceEnabled || phase !== 'ready') && (
         <Signal phase={phase} recorderRef={recorderRef} onCancel={cancelTask} />
       )}
+      {phase === 'planning' && activity && <Activity activity={activity} />}
       {processing && (
         <span className="sr-only" role="status">
           {phase === 'planning'
@@ -429,7 +567,10 @@ function VoiceTask({
           className={`absolute ${marker && marker.y < 144 ? 'bottom-16' : 'top-16'} left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-divider-subtle bg-components-panel-bg py-1.5 ps-4 pe-2 text-text-primary shadow-lg`}
         >
           <div className="flex items-center gap-2 system-sm-medium" role="status">
-            <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
+            <span
+              className={`${recording ? 'i-ri-mic-line' : 'i-ri-sparkling-2-fill'} size-5 text-text-accent`}
+              aria-hidden="true"
+            />
             {phase === 'ready' ? instruction : t(($) => $[`voiceInput.${phase}`], { ns: 'common' })}
           </div>
           <Button type="button" size="sm" onClick={cancelTask}>
@@ -448,7 +589,10 @@ function VoiceTask({
           className={`${styles.composer} absolute flex w-96 flex-col gap-3 overflow-auto rounded-2xl border border-divider-subtle bg-components-panel-bg p-3 text-text-primary shadow-lg`}
         >
           <div className="flex items-center gap-2 system-sm-medium" role="status">
-            <span className="i-ri-mic-line size-5 text-text-accent" aria-hidden="true" />
+            <span
+              className={`${dictating ? 'i-ri-mic-line' : 'i-ri-sparkling-2-fill'} size-5 text-text-accent`}
+              aria-hidden="true"
+            />
             {applyError
               ? failed
               : dictating
@@ -490,9 +634,19 @@ function VoiceTask({
               <p className="max-h-24 overflow-auto system-sm-regular wrap-anywhere whitespace-pre-wrap">
                 {text}
               </p>
-              <div role="alert" className="system-sm-regular wrap-anywhere text-text-destructive">
-                {applyError}
+              <div
+                role="alert"
+                className="system-sm-regular wrap-anywhere whitespace-pre-wrap text-text-secondary"
+              >
+                {suggestion?.repair.route ?? applyError}
               </div>
+              {suggestion && (
+                <Button size="sm" variant="primary" type="button" onClick={confirmRoute}>
+                  {suggestion.repair.operations.some((op) => op.kind === 'delete')
+                    ? `${t(($) => $['operation.delete'], { ns: 'common' })}: ${suggestion.nodes.find((n) => n.id === suggestion.repair.operations[0]?.id)?.data.title}`
+                    : t(($) => $['operation.confirm'], { ns: 'common' })}
+                </Button>
+              )}
             </>
           ) : dictating ? (
             <div className="relative min-h-16">
@@ -528,8 +682,11 @@ function VoiceTask({
               {error}
             </div>
           )}
-          <div className="flex justify-end gap-2">
-            {followingUp && !applyError && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {phase === 'review' && !followingUp && !applyError && (
+              <EffortSelect preference={effortAtom} />
+            )}
+            {followingUp && !applyError && (voiceEnabled || dictating) && (
               <Button
                 type="button"
                 size="sm"
@@ -559,7 +716,12 @@ function VoiceTask({
                 : t(($) => $['operation.cancel'], { ns: 'common' })}
             </Button>
             {!dictating && (
-              <Button size="sm" variant="primary" disabled={!text.trim()} type="submit">
+              <Button
+                size="sm"
+                variant={suggestion ? 'secondary' : 'primary'}
+                disabled={!text.trim()}
+                type="submit"
+              >
                 {applyError
                   ? t(($) => $['touchAndTalk.repair'], { ns: 'workflow' })
                   : followingUp

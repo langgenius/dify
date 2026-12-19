@@ -23,13 +23,13 @@ import TipPopup from './tip-popup'
 import { toolbarClassName, toolbarModeToggleClassName } from './toolbar-styles'
 
 type ControlProps = {
-  voiceActive?: boolean
-  onVoiceChange?: (active: boolean) => void
+  touchAndTalkActive?: boolean
+  onTouchAndTalkChange?: (active: boolean) => void
 }
 
-const Control = ({ voiceActive, onVoiceChange }: ControlProps) => {
-  const { t } = useTranslation(['workflow', 'billing', 'common'])
-  const voiceLabel = t(($) => $['voiceInput.start'], { ns: 'common' })
+const Control = ({ touchAndTalkActive, onTouchAndTalkChange }: ControlProps) => {
+  const { t } = useTranslation(['workflow', 'billing'])
+  const aiLabel = t(($) => $['touchAndTalk.label'], { ns: 'workflow' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const controlMode = useStore((s) => s.controlMode)
@@ -57,15 +57,15 @@ const Control = ({ voiceActive, onVoiceChange }: ControlProps) => {
   return (
     <div className={cn('pointer-events-auto', toolbarClassName)}>
       <AddBlock />
-      {onVoiceChange && (
-        <TipPopup title={voiceLabel}>
+      {onTouchAndTalkChange && (
+        <TipPopup title={aiLabel}>
           <Toggle
-            pressed={voiceActive}
-            onPressedChange={onVoiceChange}
+            pressed={touchAndTalkActive}
+            onPressedChange={onTouchAndTalkChange}
             className={toolbarModeToggleClassName}
             render={
-              <IconButton size="lg" aria-label={voiceLabel} className="rounded-md">
-                <span aria-hidden className="i-ri-mic-line size-4" />
+              <IconButton size="lg" aria-label={aiLabel} className="rounded-md">
+                <span aria-hidden className="i-ri-sparkling-2-fill size-4" />
               </IconButton>
             }
           />

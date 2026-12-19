@@ -926,7 +926,9 @@ def test_fragment_stream_only_commits_completed_edits(
         is_chatflow: bool,
         previous_turns: list[dict[str, str]],
         apply_error: str,
-    ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool]]:
+        reasoning_effort: str,
+        draft: generator_module.DraftGraph | None,
+    ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool] | generator_module.FragmentProgress]:
         assert instance.provider == "plugin"
         assert tenant_id == "tenant"
         assert instruction == "move here"
@@ -934,9 +936,15 @@ def test_fragment_stream_only_commits_completed_edits(
         assert "instruction" not in json.loads(canvas)
         assert "previous_turns" not in json.loads(canvas)
         assert "apply_error" not in json.loads(canvas)
+        assert "reasoning_effort" not in json.loads(canvas)
+        assert "draft" not in json.loads(canvas)
+        assert draft is not None
+        assert draft.nodes[0].data["answer"] == "private input"
+        assert reasoning_effort == "low"
         assert apply_error == "Unknown move target"
         assert previous_turns == [{"instruction": "move Search", "clarification": "Where?"}]
         plan = generator_module.ResolvedFragmentPlan.model_validate({"operations": [{"kind": "move", "id": "a"}]})
+        yield generator_module.FragmentProgress(updates=2, tokens_per_second=None)
         yield plan, False
         if failure:
             raise failure
@@ -948,6 +956,7 @@ def test_fragment_stream_only_commits_completed_edits(
     payload = generator_module.FragmentPayload.model_validate(
         {
             "instruction": "move here",
+            "draft": {"nodes": [{"id": "a", "data": {"type": "answer", "answer": "private input"}}], "links": []},
             "nodes": [],
             "links": [],
             "origin": {"x": 0, "y": 0},
@@ -958,7 +967,7 @@ def test_fragment_stream_only_commits_completed_edits(
     with app.test_request_context("/", method="POST"):
         response = _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT))
         frames = _read_sse_frames(response)
-    assert [frame["event"] for frame in frames] == ["plan", "error" if failure else "result"]
+    assert [frame["event"] for frame in frames] == ["generation_progress", "plan", "error" if failure else "result"]
     if failure:
         assert frames[-1]["repairable"] == isinstance(failure, generator_module.RejectedOperationError)
     assert "private input" not in str(frames)

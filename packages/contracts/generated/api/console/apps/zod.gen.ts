@@ -2724,6 +2724,10 @@ export const zCanvasNodeSummary = z.object({
   outputs: z.array(z.string()).max(64),
   parent: z.string().max(128).optional().default(''),
   position: zCanvasPoint,
+  references: z
+    .array(z.array(z.string().max(128)).min(2).max(8))
+    .max(32)
+    .optional(),
   title: z.string().max(256),
   type: z.string().max(64),
 })
@@ -2737,27 +2741,52 @@ export const zClarificationTurn = z.object({
 })
 
 /**
- * FragmentPayload
- */
-export const zFragmentPayload = z.object({
-  apply_error: z.string().max(1000).optional().default(''),
-  available_types: z.array(z.string()).max(100).optional(),
-  focused_id: z.string().max(128).optional().default(''),
-  focused_settings: z.record(z.string(), z.unknown()).optional(),
-  instruction: z.string().min(1).max(3000),
-  links: z.array(zCanvasLink).max(500),
-  nodes: z.array(zCanvasNodeSummary).max(150),
-  origin: zCanvasPoint,
-  previous_turns: z.array(zClarificationTurn).max(6).optional(),
-})
-
-/**
  * FragmentFailure
  */
 export const zFragmentFailure = z.object({
   event: z.literal('error').optional().default('error'),
   message: z.string(),
   repairable: z.boolean().optional().default(false),
+})
+
+/**
+ * FragmentOutline
+ *
+ * A public outline contains only recognized workflow block types, never free text.
+ */
+export const zFragmentOutline = z.object({
+  event: z.literal('outline').optional().default('outline'),
+  steps: z.array(z.string()),
+})
+
+/**
+ * FragmentProgress
+ *
+ * Output updates since the last sample; only cumulative provider usage can supply a rate.
+ */
+export const zFragmentProgress = z.object({
+  event: z.literal('generation_progress').optional().default('generation_progress'),
+  tokens_per_second: z.number().nullable(),
+  updates: z.int(),
+})
+
+/**
+ * FragmentToolStarted
+ */
+export const zFragmentToolStarted = z.object({
+  event: z.literal('tool_started').optional().default('tool_started'),
+  sequence: z.int(),
+  tool: z.string(),
+})
+
+/**
+ * FragmentToolFinished
+ */
+export const zFragmentToolFinished = z.object({
+  elapsed_ms: z.int(),
+  event: z.literal('tool_finished').optional().default('tool_finished'),
+  sequence: z.int(),
+  success: z.boolean(),
 })
 
 /**
@@ -4411,6 +4440,52 @@ export const zWorkflowRunForLogResponse = z.object({
   total_tokens: z.int().nullish(),
   triggered_from: z.string().nullish(),
   version: z.string().nullish(),
+})
+
+/**
+ * DraftLink
+ */
+export const zDraftLink = z.object({
+  handle: z.string().max(128).optional().default('source'),
+  source: z.string().min(1).max(128),
+  target: z.string().min(1).max(128),
+})
+
+/**
+ * DraftNode
+ */
+export const zDraftNode = z.object({
+  data: z.record(z.string(), z.unknown()),
+  handles: z.array(z.string()).max(256).optional(),
+  id: z.string().min(1).max(128),
+  outputs: z.array(z.string()).max(256).optional(),
+  parent: z.string().max(128).optional().default(''),
+  protected: z.boolean().optional().default(false),
+})
+
+/**
+ * DraftGraph
+ */
+export const zDraftGraph = z.object({
+  links: z.array(zDraftLink).max(4000),
+  nodes: z.array(zDraftNode).max(1000),
+})
+
+/**
+ * FragmentPayload
+ */
+export const zFragmentPayload = z.object({
+  apply_error: z.string().max(1000).optional().default(''),
+  available_types: z.array(z.string()).max(100).optional(),
+  draft: zDraftGraph.nullish(),
+  focused_id: z.string().max(128).optional().default(''),
+  focused_settings: z.record(z.string(), z.unknown()).optional(),
+  instruction: z.string().min(1).max(3000),
+  links: z.array(zCanvasLink).max(500),
+  nodes: z.array(zCanvasNodeSummary).max(150),
+  origin: zCanvasPoint,
+  previous_turns: z.array(zClarificationTurn).max(6).optional(),
+  reasoning_effort: z.string().max(32).optional().default('low'),
 })
 
 /**
@@ -6619,6 +6694,27 @@ export const zAppModelConfigPayload = z.object({
 })
 
 /**
+ * Placement
+ */
+export const zPlacement = z.object({
+  dx: z.number().optional().default(0),
+  dy: z.number().optional().default(0),
+  id: z.string(),
+  target: z.string().optional().default(''),
+})
+
+/**
+ * GraphChanges
+ */
+export const zGraphChanges = z.object({
+  links: z.array(zDraftLink),
+  nodes: z.array(zDraftNode),
+  placements: z.array(zPlacement),
+  removed: z.array(z.string()),
+  unlinked: z.array(zDraftLink),
+})
+
+/**
  * FragmentField
  */
 export const zFragmentField = z.object({
@@ -6652,7 +6748,9 @@ export const zFragmentOperation = z.object({
   inputs: z.array(zFragmentInput).max(16).optional(),
   kind: z
     .string()
-    .regex(/^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail)$/),
+    .regex(
+      /^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|move_to_container|replace_variable_reference|bind_alias)$/,
+    ),
   node_type: z.string().max(64).optional().default(''),
   parent: z.string().max(128).optional().default(''),
   prompt: z.string().max(3000).optional().default(''),
@@ -6931,9 +7029,10 @@ export const zFragmentDependency = z.object({
  * Only server-resolved dependencies reach the editor; these are never model input fields.
  */
 export const zResolvedFragmentPlan = z.object({
+  changes: zGraphChanges.nullish(),
   clarification: z.string().max(500).optional().default(''),
   dependencies: z.array(zFragmentDependency).optional(),
-  operations: z.array(zFragmentOperation).max(48),
+  operations: z.array(zFragmentOperation).max(64),
 })
 
 /**
@@ -6959,12 +7058,16 @@ export const zFragmentResult = z.object({
 /**
  * FragmentStreamEventResponse
  *
- * Cumulative operations extend the draft once; result terminates the stream.
+ * Activity is informational. Cumulative operations extend the draft once; result terminates the stream.
  */
 export const zFragmentStreamEventResponse = z.union([
   zFragmentBatch,
   zFragmentResult,
   zFragmentFailure,
+  zFragmentOutline,
+  zFragmentProgress,
+  zFragmentToolStarted,
+  zFragmentToolFinished,
 ])
 
 /**

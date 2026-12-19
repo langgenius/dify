@@ -57,6 +57,38 @@
   left: var(--anchor-x);
 }
 
+.activity {
+  position: absolute;
+  left: clamp(124px, var(--anchor-x), 100cqw - 124px);
+  /* Flip above the cancel button when the touch point is near the bottom edge. */
+  top: calc(var(--anchor-y) + 54px - min(108px, round(down, var(--anchor-y) + 84px, 100cqh)));
+  translate: -50% -50%;
+  white-space: nowrap;
+}
+
+.toolPulse {
+  position: absolute;
+  left: var(--anchor-x);
+  top: var(--anchor-y);
+  translate: -50% -50%;
+  pointer-events: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--color-text-accent);
+  opacity: 0;
+  animation: tool-pulse 540ms ease-out;
+}
+
+@keyframes tool-pulse {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.65);
+  }
+}
+
 .signal[data-inline='true'] {
   left: 50%;
   top: 50%;
@@ -185,6 +217,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .composer,
+  .toolPulse,
   .composer[inert],
   .signal,
   .capsule,

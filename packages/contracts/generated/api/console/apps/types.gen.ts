@@ -1254,6 +1254,7 @@ export type WorkflowLogExportIdentitySearchResponse = {
 export type FragmentPayload = {
   apply_error?: string
   available_types?: Array<string>
+  draft?: DraftGraph | null
   focused_id?: string
   focused_settings?: {
     [key: string]: unknown
@@ -1263,9 +1264,17 @@ export type FragmentPayload = {
   nodes: Array<CanvasNodeSummary>
   origin: CanvasPoint
   previous_turns?: Array<ClarificationTurn>
+  reasoning_effort?: string
 }
 
-export type FragmentStreamEventResponse = FragmentBatch | FragmentResult | FragmentFailure
+export type FragmentStreamEventResponse =
+  | FragmentBatch
+  | FragmentResult
+  | FragmentFailure
+  | FragmentOutline
+  | FragmentProgress
+  | FragmentToolStarted
+  | FragmentToolFinished
 
 export type WorkflowLogExportCreatePayload = {
   account_ids?: Array<string>
@@ -2754,6 +2763,11 @@ export type WorkflowLogExportIdentityResponse = {
   source: ConsoleLogIdentitySource
 }
 
+export type DraftGraph = {
+  links: Array<DraftLink>
+  nodes: Array<DraftNode>
+}
+
 export type CanvasLink = {
   handle: string
   source: string
@@ -2767,6 +2781,7 @@ export type CanvasNodeSummary = {
   outputs: Array<string>
   parent?: string
   position: CanvasPoint
+  references?: Array<Array<string>>
   title: string
   type: string
 }
@@ -2799,6 +2814,30 @@ export type FragmentFailure = {
   event?: 'error'
   message: string
   repairable?: boolean
+}
+
+export type FragmentOutline = {
+  event?: 'outline'
+  steps: Array<string>
+}
+
+export type FragmentProgress = {
+  event?: 'generation_progress'
+  tokens_per_second: number | null
+  updates: number
+}
+
+export type FragmentToolStarted = {
+  event?: 'tool_started'
+  sequence: number
+  tool: string
+}
+
+export type FragmentToolFinished = {
+  elapsed_ms: number
+  event?: 'tool_finished'
+  sequence: number
+  success: boolean
 }
 
 export type WorkflowExecutionStatus =
@@ -3911,7 +3950,25 @@ export type WorkflowRunForLogResponse = {
   version?: string | null
 }
 
+export type DraftLink = {
+  handle?: string
+  source: string
+  target: string
+}
+
+export type DraftNode = {
+  data: {
+    [key: string]: unknown
+  }
+  handles?: Array<string>
+  id: string
+  outputs?: Array<string>
+  parent?: string
+  protected?: boolean
+}
+
 export type ResolvedFragmentPlan = {
+  changes?: GraphChanges | null
   clarification?: string
   dependencies?: Array<FragmentDependency>
   operations: Array<FragmentOperation>
@@ -4627,6 +4684,14 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
   type: string
 }
 
+export type GraphChanges = {
+  links: Array<DraftLink>
+  nodes: Array<DraftNode>
+  placements: Array<Placement>
+  removed: Array<string>
+  unlinked: Array<DraftLink>
+}
+
 export type FragmentDependency = {
   identifier: string
   plugin_id: string
@@ -4989,6 +5054,13 @@ export type AppDatasetSelectionPayload = {
   enabled?: boolean
   id?: string
   [key: string]: AppConfigJsonValue | boolean | string | undefined
+}
+
+export type Placement = {
+  dx?: number
+  dy?: number
+  id: string
+  target?: string
 }
 
 export type FragmentTool = {
