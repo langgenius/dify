@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.common import workflow_response_converter
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
+from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter, WorkflowVariableMapping
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
@@ -715,8 +715,8 @@ class TestConverterTruncationCases:
             """Test that node finish response uses get_response_process_data()."""
             converter = self.create_workflow_response_converter()
 
-            original_data = {"large_field": "x" * 10000, "metadata": "info"}
-            truncated_data = {"large_field": "[TRUNCATED]", "metadata": "info"}
+            original_data: WorkflowVariableMapping = {"large_field": "x" * 10000, "metadata": "info"}
+            truncated_data: WorkflowVariableMapping = {"large_field": "[TRUNCATED]", "metadata": "info"}
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -735,8 +735,8 @@ class TestConverterTruncationCases:
                 process_data=original_data,
             )
 
-            def fake_truncate(mapping: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
-                if mapping == dict(original_data):
+            def fake_truncate(mapping: WorkflowVariableMapping) -> tuple[WorkflowVariableMapping, bool]:
+                if mapping == original_data:
                     return truncated_data, True
                 return mapping, False
 
@@ -875,8 +875,8 @@ class TestConverterTruncationCases:
             """Test that node retry response uses get_response_process_data()."""
             converter = self.create_workflow_response_converter()
 
-            original_data = {"large_field": "x" * 10000, "metadata": "info"}
-            truncated_data = {"large_field": "[TRUNCATED]", "metadata": "info"}
+            original_data: WorkflowVariableMapping = {"large_field": "x" * 10000, "metadata": "info"}
+            truncated_data: WorkflowVariableMapping = {"large_field": "[TRUNCATED]", "metadata": "info"}
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -895,8 +895,8 @@ class TestConverterTruncationCases:
                 process_data=original_data,
             )
 
-            def fake_truncate(mapping: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
-                if mapping == dict(original_data):
+            def fake_truncate(mapping: WorkflowVariableMapping) -> tuple[WorkflowVariableMapping, bool]:
+                if mapping == original_data:
                     return truncated_data, True
                 return mapping, False
 
