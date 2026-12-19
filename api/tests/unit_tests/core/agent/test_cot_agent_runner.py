@@ -1,5 +1,5 @@
 import json
-from collections.abc import Generator, Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from decimal import Decimal
 from typing import TypedDict, Unpack
 from unittest.mock import MagicMock
@@ -23,11 +23,13 @@ from core.app.entities.app_invoke_entities import (
     CreditUsageCreatedBy,
     ModelConfigWithCredentialsEntity,
 )
+from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
+from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
-from graphon.model_runtime.entities.message_entities import PromptMessage
+from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
 from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
@@ -451,9 +453,17 @@ class TestRun:
 
         received_request_metadata: object | None = None
 
-        def invoke_llm(*_args: object, **kwargs: object) -> Generator[str]:
+        def invoke_llm(
+            prompt_messages: Sequence[PromptMessage],
+            model_parameters: dict[str, object] | None = None,
+            tools: Sequence[PromptMessageTool] | None = None,
+            stop: Sequence[str] | None = None,
+            stream: bool = True,
+            callbacks: list[Callback] | None = None,
+            request_metadata: Mapping[str, object] | None = None,
+        ) -> Generator[str]:
             nonlocal received_request_metadata
-            received_request_metadata = kwargs.get("request_metadata")
+            received_request_metadata = request_metadata
             return provider_chunks()
 
         mocker.patch.object(runner.model_instance, "invoke_llm", side_effect=invoke_llm)
@@ -566,6 +576,13 @@ class TestHandleInvokeActionExtended:
             return_value=("ok", ["file1"], MagicMock(to_dict=lambda: {"k": "v"})),
         )
 
+        published_events: list[object] = []
+
+        def capture_published_event(event: object, _publish_from: object) -> None:
+            published_events.append(event)
+
+        mocker.patch.object(runner.queue_manager, "publish", side_effect=capture_published_event)
+
         message_file_ids = []
         response, meta = runner._handle_invoke_action(
             runner.session,
@@ -577,7 +594,7 @@ class TestHandleInvokeActionExtended:
 
         assert response == "ok"
         assert message_file_ids == ["file1"]
-        runner.queue_manager.publish.assert_called()  # pyrefly: ignore[missing-attribute] - mock attribute.
+        assert published_events == [QueueMessageFileEvent(message_file_id="file1")]
 
 
 class TestFillInputsEdgeCases:
