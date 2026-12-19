@@ -25,7 +25,6 @@ def editor() -> DraftEditor:
     )
 
 
-# spec: workflow-point-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(
     ("operation", "message"),
     [
@@ -55,6 +54,7 @@ def editor() -> DraftEditor:
         (Op(kind="replace_variable_reference", id="s", config={}), "Invalid node settings"),
     ],
 )
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_invalid_group_rolls_back_placement_and_node(editor: DraftEditor, operation: Op, message: str) -> None:
     """A rejected second operation must leave no trace of an earlier successful creation."""
     with pytest.raises(EditError, match=message):
@@ -274,7 +274,6 @@ def test_partial_edits_keep_model_settings_and_publish_only_after_cycle_repair(e
     assert editor.changes(final=True).removed == [editor.resolve("b")]
 
 
-# spec: workflow-point-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(
     ("operation", "diagnostic"),
     [
@@ -291,6 +290,7 @@ def test_partial_edits_keep_model_settings_and_publish_only_after_cycle_repair(e
         (Op(kind="tool", id="a"), "missing tool input query"),
     ],
 )
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_incomplete_nodes_get_completion_feedback(editor: DraftEditor, operation: Op, diagnostic: str) -> None:
     """Allow a partial node to land in the draft and describe the repair at completion."""
     editor.apply([operation])
@@ -307,7 +307,6 @@ def test_schema_diagnostic_does_not_disclose_literal_settings(editor: DraftEdito
     assert "private prompt" not in diagnostics
 
 
-# spec: workflow-point-and-talk/reject-invalid-edits
 @pytest.mark.parametrize(
     ("operation", "message"),
     [
@@ -316,6 +315,7 @@ def test_schema_diagnostic_does_not_disclose_literal_settings(editor: DraftEdito
         (Op(kind="replace_variable_reference", id="a", config={"old": ["s", "x"], "new": ["s", "x"]}), "distinct"),
     ],
 )
+# spec: workflow-point-and-talk/reject-invalid-edits
 def test_invalid_repair_operations_fail_before_application(operation: Op, message: str) -> None:
     """Reject ambiguous repairs before applying them to either draft representation."""
     with pytest.raises(fragment.FragmentError, match=message):
