@@ -5803,11 +5803,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/documents/detail/tasks/drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
   "web/features/new-rag/documents/detail/tasks/task-row.tsx": {
     "react/refs": {
       "count": 1
@@ -5836,11 +5831,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/documents/tasks/documents-drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/documents/tasks/event-observer.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -5860,9 +5850,6 @@
     }
   },
   "web/features/new-rag/overview/overview-activity.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     }
