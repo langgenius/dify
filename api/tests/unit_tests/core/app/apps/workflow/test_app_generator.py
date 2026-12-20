@@ -16,7 +16,7 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent, WorkflowRunCompl
 from flask import Flask
 from sqlalchemy import inspect
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import InstanceState, Session, sessionmaker
 
 import core.app.apps.workflow.app_generator as _workflow_app_generator
 import core.app.apps.workflow.app_generator as app_generator_module
@@ -2091,7 +2091,9 @@ class TestAppGeneratorExtraCases:
             assert isinstance(restore_kwargs["session"], Session)
             assert restore_kwargs["workflow"] is runner_kwargs["workflow"]
             assert restore_kwargs["workflow_run_id"] == "run-id"
-            assert inspect(runner_kwargs["workflow"]).detached is True  # pyrefly: ignore[missing-attribute] - SQLAlchemy inspection state.
+            workflow_state = inspect(runner_kwargs["workflow"])
+            assert isinstance(workflow_state, InstanceState)
+            assert workflow_state.detached is True
 
 
 def test_resume_path_runs_worker_with_runtime_state(
