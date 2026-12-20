@@ -489,11 +489,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/configuration/dataset-config/card-item/index.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
   "web/app/components/app/configuration/dataset-config/params-config/config-content.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -504,16 +499,8 @@
       "count": 1
     }
   },
-  "web/app/components/app/configuration/dataset-config/settings-modal/__tests__/index.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/dataset-config/settings-modal/index.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "no-restricted-imports": {
       "count": 1
     },
     "typescript/no-explicit-any": {
@@ -4615,11 +4602,6 @@
   "web/app/components/workflow/nodes/knowledge-retrieval-v2/use-single-run-form-params.ts": {
     "react/refs": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/components/dataset-item.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/dataset-list.tsx": {
