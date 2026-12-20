@@ -124,10 +124,10 @@ from services.workflow import draft_creation_lock
 from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
-    _WorkflowLLMModelAssembly,
     _rebuild_file_for_user_inputs_in_start_node,
     _rebuild_single_file,
     _setup_variable_pool,
+    _WorkflowLLMModelAssembly,
 )
 from tests.helpers import billing_builders as builders
 from tests.helpers.unit.config_override import apply_config_overrides
