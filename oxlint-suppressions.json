@@ -496,11 +496,6 @@
       "count": 2
     }
   },
-  "web/app/components/app/configuration/dataset-config/select-dataset/index.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/dataset-config/settings-modal/__tests__/index.spec.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -607,11 +602,6 @@
   },
   "web/app/components/app/create-app-modal/__tests__/index.browser.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/create-app-modal/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -3527,11 +3517,6 @@
       "count": 1
     }
   },
-  "web/app/components/snippets/create-snippet-dialog.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/snippets/hooks/use-create-snippet-from-selection.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -4213,11 +4198,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/next-step/line.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/node-handle.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
