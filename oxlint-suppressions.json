@@ -5490,41 +5490,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-detail/logs/__tests__/log-detail-panel.browser.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/logs/__tests__/log-detail-panel.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/logs/__tests__/log-tracing.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/logs/__tests__/page.browser.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/logs/components/log-detail-panel.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/logs/components/logs-table.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "web/features/agent-v2/agent-detail/logs/page.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-detail/monitoring/__tests__/tracing-configuration.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1

@@ -3,18 +3,10 @@
 import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentLogsSort } from './components/logs-table'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
-import {
-  createDrawerHandle,
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { createSheetHandle, Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { startTransition, useState } from 'react'
+import { startTransition, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
@@ -73,7 +65,8 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   })
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
-  const [logDrawer] = useState(() => createDrawerHandle<AgentLogConversationItemResponse>())
+  const [logSheet] = useState(() => createSheetHandle<AgentLogConversationItemResponse>())
+  const popupRef = useRef<HTMLDivElement>(null)
   const [selectedLogId, setSelectedLogId] = useState<string>()
   const periodItems = agentLogPeriods.map((period) => ({
     value: period,
@@ -238,34 +231,25 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           isPlaceholderData={logsQuery.isPlaceholderData}
           selectedLogId={selectedLogId}
           sort={sort}
-          logDrawer={logDrawer}
+          logSheet={logSheet}
           onSelectLog={(log) => setSelectedLogId(log.id)}
           isError={logsQuery.isError && !logsQuery.isFetching}
           onRefresh={() => void logsQuery.refetch()}
         />
       </div>
 
-      <Drawer
-        handle={logDrawer}
-        modal
-        swipeDirection="right"
+      <Sheet
+        handle={logSheet}
         onOpenChange={(open) => {
           if (!open) setSelectedLogId(undefined)
         }}
       >
         {({ payload }) => (
-          <DrawerPortal>
-            <DrawerBackdrop className="sm:bg-transparent" />
-            <DrawerViewport>
-              <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-1">
-                <DrawerContent>
-                  {payload && <AgentLogDetailPanel agentId={agentId} log={payload} />}
-                </DrawerContent>
-              </DrawerPopup>
-            </DrawerViewport>
-          </DrawerPortal>
+          <SheetContent ref={popupRef} initialFocus={popupRef} className="w-150">
+            {payload && <AgentLogDetailPanel agentId={agentId} log={payload} />}
+          </SheetContent>
         )}
-      </Drawer>
+      </Sheet>
 
       <LogPagination
         page={page}
