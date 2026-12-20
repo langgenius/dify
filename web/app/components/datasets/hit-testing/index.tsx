@@ -11,13 +11,19 @@ import type {
 import type { ExternalKnowledgeBaseHitTestingRequest, HitTestingRequest } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   Pagination,
@@ -208,6 +214,23 @@ const HitTestingPage = ({ datasetId }: Props) => {
     setQueryInputKey((prev) => prev + 1)
   }, [])
 
+  const resultContent = isRetrievalLoading ? (
+    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
+      <CardSkelton />
+    </div>
+  ) : isRetrievalError ? (
+    <div className="flex h-full items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3 text-sm text-text-secondary">
+      {retrievalErrorMessage}
+    </div>
+  ) : !hitResult?.records.length && !externalHitResult?.records.length ? (
+    <EmptyHitResults />
+  ) : (
+    <HitResults
+      results={hitResult?.records.length ? hitResult.records : (externalHitResult?.records ?? [])}
+      isExternal={isExternal}
+    />
+  )
+
   if (!canRunRetrievalRecall) return <LoadingPlaceholder className="h-full" />
 
   return (
@@ -280,35 +303,21 @@ const HitTestingPage = ({ datasetId }: Props) => {
         )}
         {!isRecordsLoading && !recordsRes?.data?.length && <EmptyRecords />}
       </div>
-      <FloatRightContainer
-        panelClassName="justify-start! overflow-y-auto!"
-        showClose
-        presentation={isBelowSm ? 'drawer' : 'inline'}
-        isOpen={!isBelowSm || isResultDrawerOpen}
-        onClose={() => setIsResultDrawerOpen(false)}
-        title={panelTitle}
-      >
-        <div className="flex min-w-0 flex-1 flex-col pt-3">
-          {isRetrievalLoading ? (
-            <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
-              <CardSkelton />
-            </div>
-          ) : isRetrievalError ? (
-            <div className="flex h-full items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3 text-sm text-text-secondary">
-              {retrievalErrorMessage}
-            </div>
-          ) : !hitResult?.records.length && !externalHitResult?.records.length ? (
-            <EmptyHitResults />
-          ) : (
-            <HitResults
-              results={
-                hitResult?.records.length ? hitResult.records : (externalHitResult?.records ?? [])
-              }
-              isExternal={isExternal}
-            />
-          )}
-        </div>
-      </FloatRightContainer>
+      {isBelowSm ? (
+        <Sheet open={isResultDrawerOpen} onOpenChange={setIsResultDrawerOpen}>
+          <SheetContent className="w-96">
+            <SheetHeader>
+              <SheetTitle>{panelTitle}</SheetTitle>
+              <SheetHeaderCloseButton
+                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              />
+            </SheetHeader>
+            <SheetBody>{resultContent}</SheetBody>
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <div className="flex min-w-0 flex-1 flex-col pt-3">{resultContent}</div>
+      )}
       <Sheet open={isShowModifyRetrievalModal} onOpenChange={setIsShowModifyRetrievalModal}>
         <SheetContent className="w-160">
           {retrievalConfig && (
