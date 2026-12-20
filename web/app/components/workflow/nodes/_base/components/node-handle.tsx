@@ -83,58 +83,56 @@ export const NodeTargetHandle = memo(
     )
 
     return (
-      <>
-        <Handle
-          id={handleId}
-          type="target"
-          position={Position.Left}
-          className={cn(
-            'z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
-            'before:absolute before:-inset-1 before:scale-[var(--workflow-control-scale,1)]',
-            'after:absolute after:inset-s-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
-            data._runningStatus === NodeRunningStatus.Succeeded &&
-              'after:bg-workflow-link-line-success-handle',
-            data._runningStatus === NodeRunningStatus.Failed &&
-              'after:bg-workflow-link-line-error-handle',
-            data._runningStatus === NodeRunningStatus.Exception &&
-              'after:bg-workflow-link-line-failure-handle',
-            !connected && 'after:opacity-0',
-            (data.type === BlockEnum.Start ||
-              data.type === BlockEnum.TriggerWebhook ||
-              data.type === BlockEnum.TriggerSchedule ||
-              data.type === BlockEnum.TriggerPlugin) &&
-              'opacity-0',
-            handleClassName,
-          )}
-          isConnectable={isConnectable}
-          onClick={handleHandleClick}
-        >
-          {!connected && isConnectable && !getNodesReadOnly() && (
-            <BlockSelector
-              triggerRef={triggerRef}
-              finalFocus={() => (preserveOutsideFocusRef.current ? false : triggerRef.current)}
-              open={open}
-              onOpenChange={handleOpenChange}
-              onSelect={handleSelect}
-              snippetInsertPayload={{
-                nextNodeId: id,
-                nextNodeTargetHandle: handleId,
-              }}
-              triggerStyle={{ scale: 'var(--workflow-control-scale, 1)' }}
-              side="left"
-              showStartTab
-              triggerClassName={`
+      <Handle
+        id={handleId}
+        type="target"
+        position={Position.Left}
+        className={cn(
+          'z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
+          'before:absolute before:-inset-1 before:scale-[var(--workflow-control-scale,1)]',
+          'after:absolute after:inset-s-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
+          data._runningStatus === NodeRunningStatus.Succeeded &&
+            'after:bg-workflow-link-line-success-handle',
+          data._runningStatus === NodeRunningStatus.Failed &&
+            'after:bg-workflow-link-line-error-handle',
+          data._runningStatus === NodeRunningStatus.Exception &&
+            'after:bg-workflow-link-line-failure-handle',
+          !connected && 'after:opacity-0',
+          (data.type === BlockEnum.Start ||
+            data.type === BlockEnum.TriggerWebhook ||
+            data.type === BlockEnum.TriggerSchedule ||
+            data.type === BlockEnum.TriggerPlugin) &&
+            'opacity-0',
+          handleClassName,
+        )}
+        isConnectable={isConnectable}
+        onClick={handleHandleClick}
+      >
+        {!connected && isConnectable && !getNodesReadOnly() && (
+          <BlockSelector
+            triggerRef={triggerRef}
+            finalFocus={() => (preserveOutsideFocusRef.current ? false : triggerRef.current)}
+            open={open}
+            onOpenChange={handleOpenChange}
+            onSelect={handleSelect}
+            snippetInsertPayload={{
+              nextNodeId: id,
+              nextNodeTargetHandle: handleId,
+            }}
+            triggerStyle={{ scale: 'var(--workflow-control-scale, 1)' }}
+            side="left"
+            showStartTab
+            triggerClassName={`
                 absolute -left-1 -top-1 opacity-0 pointer-events-none transition-opacity duration-150
                 ${nodeSelectorClassName}
                 group-hover:opacity-100 focus:opacity-100
                 ${data.selected && 'opacity-100'}
                 data-popup-open:opacity-100
               `}
-              availableBlocksTypes={availablePrevBlocks}
-            />
-          )}
-        </Handle>
-      </>
+            availableBlocksTypes={availablePrevBlocks}
+          />
+        )}
+      </Handle>
     )
   },
 )

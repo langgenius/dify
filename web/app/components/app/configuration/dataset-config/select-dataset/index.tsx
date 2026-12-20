@@ -134,75 +134,73 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
           )}
 
           {(datasets.length > 0 || hasLoadableNextPage) && (
-            <>
-              <div ref={listRef} className="max-h-71.5 space-y-1 overflow-y-auto">
-                {datasets.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!item.embedding_available}
-                    className={cn(
-                      'flex h-10 w-full items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-2 text-start shadow-xs outline-hidden hover:border-components-panel-border hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-                      selectedIdsInModal.includes(item.id) &&
-                        'border-[1.5px] border-components-option-card-option-selected-border bg-state-accent-hover shadow-xs hover:border-components-option-card-option-selected-border hover:bg-state-accent-hover hover:shadow-xs',
-                      !item.embedding_available &&
-                        'cursor-default hover:border-components-panel-border-subtle hover:bg-components-panel-on-panel-item-bg hover:shadow-xs',
-                    )}
-                    onClick={() => toggleSelect(item)}
-                  >
-                    <div className="me-1 flex grow items-center overflow-hidden">
-                      <div className={cn('me-2', !item.embedding_available && 'opacity-30')}>
-                        <AppIcon size="tiny" icon={item.icon_info} />
-                      </div>
-                      <div
-                        className={cn(
-                          'max-w-50 truncate text-[13px] font-medium text-text-secondary',
-                          !item.embedding_available && 'max-w-30! opacity-30',
-                        )}
-                      >
-                        {item.name}
-                      </div>
-                      {!item.embedding_available && (
-                        <Badge size="md" className="ms-1">
-                          {t(($) => $.unavailable, { ns: 'dataset' })}
-                        </Badge>
-                      )}
+            <div ref={listRef} className="max-h-71.5 space-y-1 overflow-y-auto">
+              {datasets.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!item.embedding_available}
+                  className={cn(
+                    'flex h-10 w-full items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-2 text-start shadow-xs outline-hidden hover:border-components-panel-border hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                    selectedIdsInModal.includes(item.id) &&
+                      'border-[1.5px] border-components-option-card-option-selected-border bg-state-accent-hover shadow-xs hover:border-components-option-card-option-selected-border hover:bg-state-accent-hover hover:shadow-xs',
+                    !item.embedding_available &&
+                      'cursor-default hover:border-components-panel-border-subtle hover:bg-components-panel-on-panel-item-bg hover:shadow-xs',
+                  )}
+                  onClick={() => toggleSelect(item)}
+                >
+                  <div className="me-1 flex grow items-center overflow-hidden">
+                    <div className={cn('me-2', !item.embedding_available && 'opacity-30')}>
+                      <AppIcon size="tiny" icon={item.icon_info} />
                     </div>
-                    {item.is_multimodal && (
-                      <div className="me-1 shrink-0">
-                        <FeatureIcon feature={ModelFeatureEnum.vision} />
-                      </div>
-                    )}
-                    {!!item.indexing_technique && (
-                      <Badge>
-                        {formatIndexingTechniqueAndMethod(
-                          item.indexing_technique,
-                          item.retrieval_model_dict?.search_method,
-                        )}
+                    <div
+                      className={cn(
+                        'max-w-50 truncate text-[13px] font-medium text-text-secondary',
+                        !item.embedding_available && 'max-w-30! opacity-30',
+                      )}
+                    >
+                      {item.name}
+                    </div>
+                    {!item.embedding_available && (
+                      <Badge size="md" className="ms-1">
+                        {t(($) => $.unavailable, { ns: 'dataset' })}
                       </Badge>
                     )}
-                    {item.provider === 'external' && (
-                      <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
-                    )}
-                  </button>
-                ))}
-                {isFetchingNextPage && (
-                  <div className="flex w-full items-center justify-center">
-                    <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
                   </div>
-                )}
-                {hasLoadableNextPage && (
-                  <InfiniteScrollSentinel
-                    canLoadMore={!isFetching}
-                    onLoadMore={() => {
-                      void fetchNextPage({ cancelRefetch: false })
-                    }}
-                    preloadDistance={100}
-                    scrollContainerRef={listRef}
-                  />
-                )}
-              </div>
-            </>
+                  {item.is_multimodal && (
+                    <div className="me-1 shrink-0">
+                      <FeatureIcon feature={ModelFeatureEnum.vision} />
+                    </div>
+                  )}
+                  {!!item.indexing_technique && (
+                    <Badge>
+                      {formatIndexingTechniqueAndMethod(
+                        item.indexing_technique,
+                        item.retrieval_model_dict?.search_method,
+                      )}
+                    </Badge>
+                  )}
+                  {item.provider === 'external' && (
+                    <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
+                  )}
+                </button>
+              ))}
+              {isFetchingNextPage && (
+                <div className="flex w-full items-center justify-center">
+                  <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                </div>
+              )}
+              {hasLoadableNextPage && (
+                <InfiniteScrollSentinel
+                  canLoadMore={!isFetching}
+                  onLoadMore={() => {
+                    void fetchNextPage({ cancelRefetch: false })
+                  }}
+                  preloadDistance={100}
+                  scrollContainerRef={listRef}
+                />
+              )}
+            </div>
           )}
         </DialogBody>
         {!isLoading && (

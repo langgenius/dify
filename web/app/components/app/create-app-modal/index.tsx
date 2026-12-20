@@ -233,251 +233,246 @@ function CreateApp({
     },
   )
   return (
-    <>
-      <div
-        ref={contentRef}
-        className="flex h-full justify-center overflow-x-hidden overflow-y-auto"
-      >
-        <div className="flex flex-1 shrink-0 justify-end">
-          <div className="px-10">
-            <div className="h-6 w-full 2xl:h-34.75" />
-            <div className="pt-1 pb-6">
-              <span className="title-2xl-semi-bold text-text-primary">
-                {t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-              </span>
-            </div>
-            <div className="mb-2 leading-6">
-              <span className="system-sm-semibold text-text-secondary">
-                {t(($) => $['newApp.chooseAppType'], { ns: 'app' })}
-              </span>
-            </div>
-            <div className="flex w-165 flex-col gap-4">
-              <div>
-                <div className="flex flex-row gap-2">
-                  <AppTypeCard
-                    active={appMode === 'workflow'}
-                    title={t(($) => $['types.workflow'], { ns: 'app' })}
-                    description={t(($) => $['newApp.workflowShortDescription'], { ns: 'app' })}
-                    icon={
-                      <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-indigo-solid">
-                        <span
-                          aria-hidden
-                          className="i-ri-exchange-2-fill size-4 text-components-avatar-shape-fill-stop-100"
-                        />
-                      </div>
-                    }
-                    onClick={() => {
-                      setAppMode('workflow')
-                    }}
-                  />
-                  <AppTypeCard
-                    active={appMode === 'advanced-chat'}
-                    title={t(($) => $['types.advanced'], { ns: 'app' })}
-                    description={t(($) => $['newApp.advancedShortDescription'], { ns: 'app' })}
-                    icon={
-                      <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-blue-light-solid">
-                        <span
-                          aria-hidden
-                          className="i-custom-vender-solid-communication-bubble-text-mod size-4 text-components-avatar-shape-fill-stop-100"
-                        />
-                      </div>
-                    }
-                    onClick={() => {
-                      setAppMode('advanced-chat')
-                    }}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="mb-2 flex items-center">
-                  <button
-                    type="button"
-                    className="flex items-center border-0 bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                    onClick={() => setIsAppTypeExpanded(!isAppTypeExpanded)}
-                  >
-                    <span className="system-2xs-medium-uppercase text-text-tertiary">
-                      {t(($) => $['newApp.forBeginners'], { ns: 'app' })}
-                    </span>
-                    <span
-                      aria-hidden
-                      className={`ms-1 i-ri-arrow-right-s-line size-4 text-text-tertiary transition-transform ${isAppTypeExpanded ? 'rotate-90' : ''}`}
-                    />
-                  </button>
-                </div>
-                {isAppTypeExpanded && (
-                  <div className="flex flex-row gap-2">
-                    <AppTypeCard
-                      active={appMode === 'chat'}
-                      title={t(($) => $['types.chatbot'], { ns: 'app' })}
-                      description={t(($) => $['newApp.chatbotShortDescription'], { ns: 'app' })}
-                      icon={
-                        <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-blue-solid">
-                          <span
-                            aria-hidden
-                            className="i-custom-vender-solid-communication-chat-bot size-4 text-components-avatar-shape-fill-stop-100"
-                          />
-                        </div>
-                      }
-                      onClick={() => {
-                        setAppMode('chat')
-                      }}
-                    />
-                    <AppTypeCard
-                      active={appMode === 'agent-chat'}
-                      title={t(($) => $['types.agent'], { ns: 'app' })}
-                      description={t(($) => $['newApp.agentShortDescription'], { ns: 'app' })}
-                      icon={
-                        <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-violet-solid">
-                          <span
-                            aria-hidden
-                            className="i-custom-vender-solid-communication-logic size-4 text-components-avatar-shape-fill-stop-100"
-                          />
-                        </div>
-                      }
-                      onClick={() => {
-                        setAppMode('agent-chat')
-                      }}
-                    />
-                    <AppTypeCard
-                      active={appMode === 'completion'}
-                      title={t(($) => $['newApp.completeApp'], { ns: 'app' })}
-                      description={t(($) => $['newApp.completionShortDescription'], { ns: 'app' })}
-                      icon={
-                        <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-teal-solid">
-                          <span
-                            aria-hidden
-                            className="i-custom-vender-solid-communication-list-sparkle size-4 text-components-avatar-shape-fill-stop-100"
-                          />
-                        </div>
-                      }
-                      onClick={() => {
-                        setAppMode('completion')
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-              <Separator />
-              <Fieldset className="flex items-center space-x-3">
-                <div className="flex-1">
-                  <FieldsetLegend className="mb-1 flex h-6 items-center system-sm-semibold">
-                    {t(($) => $['newApp.captionName'], { ns: 'app' })}
-                  </FieldsetLegend>
-                  <Field name="name">
-                    <Input
-                      aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
-                    />
-                  </Field>
-                </div>
-                <div className="relative shrink-0">
-                  <IconPicker
-                    value={autoAvatar.displayIcon}
-                    onValueChange={autoAvatar.selectManualIcon}
-                  >
-                    <IconPickerTrigger
-                      aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                      className="shrink-0 rounded-2xl"
-                    >
-                      <IconPickerIcon size="xxl" className="rounded-2xl" />
-                    </IconPickerTrigger>
-                    <IconPickerContent />
-                  </IconPicker>
-                  {autoAvatar.canAutoGenerate && (
-                    <AutoAvatarButton
-                      isAutoActive={autoAvatar.isAutoActive}
-                      isGenerating={autoAvatar.isGenerating}
-                      disabled={isCreating}
-                      size="xs"
-                      className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
-                      onClick={autoAvatar.regenerate}
-                    />
-                  )}
-                </div>
-              </Fieldset>
-              <div>
-                <div className="mb-1 flex h-6 items-center">
-                  <label
-                    htmlFor={descriptionInputId}
-                    className="system-sm-semibold text-text-secondary"
-                  >
-                    {t(($) => $['newApp.captionDescription'], { ns: 'app' })}
-                  </label>
-                  <span className="ms-1 system-xs-regular text-text-tertiary">
-                    ({t(($) => $['newApp.optional'], { ns: 'app' })})
-                  </span>
-                </div>
-                <Textarea
-                  id={descriptionInputId}
-                  className="resize-none"
-                  placeholder={t(($) => $['newApp.appDescriptionPlaceholder'], { ns: 'app' })}
-                  value={description}
-                  onValueChange={(value) => setDescription(value)}
+    <div ref={contentRef} className="flex h-full justify-center overflow-x-hidden overflow-y-auto">
+      <div className="flex flex-1 shrink-0 justify-end">
+        <div className="px-10">
+          <div className="h-6 w-full 2xl:h-34.75" />
+          <div className="pt-1 pb-6">
+            <span className="title-2xl-semi-bold text-text-primary">
+              {t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
+            </span>
+          </div>
+          <div className="mb-2 leading-6">
+            <span className="system-sm-semibold text-text-secondary">
+              {t(($) => $['newApp.chooseAppType'], { ns: 'app' })}
+            </span>
+          </div>
+          <div className="flex w-165 flex-col gap-4">
+            <div>
+              <div className="flex flex-row gap-2">
+                <AppTypeCard
+                  active={appMode === 'workflow'}
+                  title={t(($) => $['types.workflow'], { ns: 'app' })}
+                  description={t(($) => $['newApp.workflowShortDescription'], { ns: 'app' })}
+                  icon={
+                    <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-indigo-solid">
+                      <span
+                        aria-hidden
+                        className="i-ri-exchange-2-fill size-4 text-components-avatar-shape-fill-stop-100"
+                      />
+                    </div>
+                  }
+                  onClick={() => {
+                    setAppMode('workflow')
+                  }}
+                />
+                <AppTypeCard
+                  active={appMode === 'advanced-chat'}
+                  title={t(($) => $['types.advanced'], { ns: 'app' })}
+                  description={t(($) => $['newApp.advancedShortDescription'], { ns: 'app' })}
+                  icon={
+                    <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-blue-light-solid">
+                      <span
+                        aria-hidden
+                        className="i-custom-vender-solid-communication-bubble-text-mod size-4 text-components-avatar-shape-fill-stop-100"
+                      />
+                    </div>
+                  }
+                  onClick={() => {
+                    setAppMode('advanced-chat')
+                  }}
                 />
               </div>
             </div>
-            {isAppsFull && <AppsFull className="mt-4" loc="app-create" />}
-            <div className="flex items-center justify-between pt-5 pb-10">
-              <button
-                type="button"
-                disabled={isCreating}
-                className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                onClick={onCreateFromTemplate}
-              >
-                <span>{t(($) => $['newApp.noIdeaTip'], { ns: 'app' })}</span>
-                <div className="p-px">
-                  <span aria-hidden className="i-ri-arrow-right-line size-3.5" />
-                </div>
-              </button>
-              <div className="flex gap-2">
-                <DialogClose disabled={isCreating} render={<Button />}>
-                  {t(($) => $['newApp.Cancel'], { ns: 'app' })}
-                </DialogClose>
-                <Button
-                  disabled={createDisabled}
-                  loading={isCreating}
-                  variant="primary"
-                  onClick={handleCreateApp}
+            <div>
+              <div className="mb-2 flex items-center">
+                <button
+                  type="button"
+                  className="flex items-center border-0 bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+                  onClick={() => setIsAppTypeExpanded(!isAppTypeExpanded)}
                 >
-                  <span>{t(($) => $['newApp.Create'], { ns: 'app' })}</span>
-                  <KbdGroup>
-                    {formatForDisplay(CREATE_APP_HOTKEY, { parts: true }).map((key) => (
-                      <Kbd key={key} color="white">
-                        {key}
-                      </Kbd>
-                    ))}
-                  </KbdGroup>
-                </Button>
+                  <span className="system-2xs-medium-uppercase text-text-tertiary">
+                    {t(($) => $['newApp.forBeginners'], { ns: 'app' })}
+                  </span>
+                  <span
+                    aria-hidden
+                    className={`ms-1 i-ri-arrow-right-s-line size-4 text-text-tertiary transition-transform ${isAppTypeExpanded ? 'rotate-90' : ''}`}
+                  />
+                </button>
               </div>
+              {isAppTypeExpanded && (
+                <div className="flex flex-row gap-2">
+                  <AppTypeCard
+                    active={appMode === 'chat'}
+                    title={t(($) => $['types.chatbot'], { ns: 'app' })}
+                    description={t(($) => $['newApp.chatbotShortDescription'], { ns: 'app' })}
+                    icon={
+                      <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-blue-solid">
+                        <span
+                          aria-hidden
+                          className="i-custom-vender-solid-communication-chat-bot size-4 text-components-avatar-shape-fill-stop-100"
+                        />
+                      </div>
+                    }
+                    onClick={() => {
+                      setAppMode('chat')
+                    }}
+                  />
+                  <AppTypeCard
+                    active={appMode === 'agent-chat'}
+                    title={t(($) => $['types.agent'], { ns: 'app' })}
+                    description={t(($) => $['newApp.agentShortDescription'], { ns: 'app' })}
+                    icon={
+                      <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-violet-solid">
+                        <span
+                          aria-hidden
+                          className="i-custom-vender-solid-communication-logic size-4 text-components-avatar-shape-fill-stop-100"
+                        />
+                      </div>
+                    }
+                    onClick={() => {
+                      setAppMode('agent-chat')
+                    }}
+                  />
+                  <AppTypeCard
+                    active={appMode === 'completion'}
+                    title={t(($) => $['newApp.completeApp'], { ns: 'app' })}
+                    description={t(($) => $['newApp.completionShortDescription'], { ns: 'app' })}
+                    icon={
+                      <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-teal-solid">
+                        <span
+                          aria-hidden
+                          className="i-custom-vender-solid-communication-list-sparkle size-4 text-components-avatar-shape-fill-stop-100"
+                        />
+                      </div>
+                    }
+                    onClick={() => {
+                      setAppMode('completion')
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            <Separator />
+            <Fieldset className="flex items-center space-x-3">
+              <div className="flex-1">
+                <FieldsetLegend className="mb-1 flex h-6 items-center system-sm-semibold">
+                  {t(($) => $['newApp.captionName'], { ns: 'app' })}
+                </FieldsetLegend>
+                <Field name="name">
+                  <Input
+                    aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
+                  />
+                </Field>
+              </div>
+              <div className="relative shrink-0">
+                <IconPicker
+                  value={autoAvatar.displayIcon}
+                  onValueChange={autoAvatar.selectManualIcon}
+                >
+                  <IconPickerTrigger
+                    aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+                    className="shrink-0 rounded-2xl"
+                  >
+                    <IconPickerIcon size="xxl" className="rounded-2xl" />
+                  </IconPickerTrigger>
+                  <IconPickerContent />
+                </IconPicker>
+                {autoAvatar.canAutoGenerate && (
+                  <AutoAvatarButton
+                    isAutoActive={autoAvatar.isAutoActive}
+                    isGenerating={autoAvatar.isGenerating}
+                    disabled={isCreating}
+                    size="xs"
+                    className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
+                    onClick={autoAvatar.regenerate}
+                  />
+                )}
+              </div>
+            </Fieldset>
+            <div>
+              <div className="mb-1 flex h-6 items-center">
+                <label
+                  htmlFor={descriptionInputId}
+                  className="system-sm-semibold text-text-secondary"
+                >
+                  {t(($) => $['newApp.captionDescription'], { ns: 'app' })}
+                </label>
+                <span className="ms-1 system-xs-regular text-text-tertiary">
+                  ({t(($) => $['newApp.optional'], { ns: 'app' })})
+                </span>
+              </div>
+              <Textarea
+                id={descriptionInputId}
+                className="resize-none"
+                placeholder={t(($) => $['newApp.appDescriptionPlaceholder'], { ns: 'app' })}
+                value={description}
+                onValueChange={(value) => setDescription(value)}
+              />
             </div>
           </div>
-        </div>
-        <div className="relative flex h-full flex-1 shrink justify-start overflow-hidden">
-          <div className="absolute inset-s-0 inset-e-0 top-0 h-6 border-b border-b-divider-subtle 2xl:h-34.75"></div>
-          <div className="max-w-190 border-x border-x-divider-subtle">
-            <div className="h-6 2xl:h-34.75" />
-            <AppPreview mode={appMode} />
-            <div className="absolute inset-x-0 border-b border-b-divider-subtle"></div>
-            <div
-              className="flex h-112 w-166 items-center justify-center"
-              style={{
-                background:
-                  'repeating-linear-gradient(135deg, transparent, transparent 2px, rgba(16,24,40,0.04) 4px,transparent 3px, transparent 6px)',
-              }}
+          {isAppsFull && <AppsFull className="mt-4" loc="app-create" />}
+          <div className="flex items-center justify-between pt-5 pb-10">
+            <button
+              type="button"
+              disabled={isCreating}
+              className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+              onClick={onCreateFromTemplate}
             >
-              <AppScreenShot show={appMode === 'chat'} mode={'chat'} />
-              <AppScreenShot show={appMode === 'advanced-chat'} mode={'advanced-chat'} />
-              <AppScreenShot show={appMode === 'agent-chat'} mode={'agent-chat'} />
-              <AppScreenShot show={appMode === 'completion'} mode={'completion'} />
-              <AppScreenShot show={appMode === 'workflow'} mode={'workflow'} />
+              <span>{t(($) => $['newApp.noIdeaTip'], { ns: 'app' })}</span>
+              <div className="p-px">
+                <span aria-hidden className="i-ri-arrow-right-line size-3.5" />
+              </div>
+            </button>
+            <div className="flex gap-2">
+              <DialogClose disabled={isCreating} render={<Button />}>
+                {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+              </DialogClose>
+              <Button
+                disabled={createDisabled}
+                loading={isCreating}
+                variant="primary"
+                onClick={handleCreateApp}
+              >
+                <span>{t(($) => $['newApp.Create'], { ns: 'app' })}</span>
+                <KbdGroup>
+                  {formatForDisplay(CREATE_APP_HOTKEY, { parts: true }).map((key) => (
+                    <Kbd key={key} color="white">
+                      {key}
+                    </Kbd>
+                  ))}
+                </KbdGroup>
+              </Button>
             </div>
-            <div className="absolute inset-x-0 border-b border-b-divider-subtle"></div>
           </div>
         </div>
       </div>
-    </>
+      <div className="relative flex h-full flex-1 shrink justify-start overflow-hidden">
+        <div className="absolute inset-s-0 inset-e-0 top-0 h-6 border-b border-b-divider-subtle 2xl:h-34.75"></div>
+        <div className="max-w-190 border-x border-x-divider-subtle">
+          <div className="h-6 2xl:h-34.75" />
+          <AppPreview mode={appMode} />
+          <div className="absolute inset-x-0 border-b border-b-divider-subtle"></div>
+          <div
+            className="flex h-112 w-166 items-center justify-center"
+            style={{
+              background:
+                'repeating-linear-gradient(135deg, transparent, transparent 2px, rgba(16,24,40,0.04) 4px,transparent 3px, transparent 6px)',
+            }}
+          >
+            <AppScreenShot show={appMode === 'chat'} mode={'chat'} />
+            <AppScreenShot show={appMode === 'advanced-chat'} mode={'advanced-chat'} />
+            <AppScreenShot show={appMode === 'agent-chat'} mode={'agent-chat'} />
+            <AppScreenShot show={appMode === 'completion'} mode={'completion'} />
+            <AppScreenShot show={appMode === 'workflow'} mode={'workflow'} />
+          </div>
+          <div className="absolute inset-x-0 border-b border-b-divider-subtle"></div>
+        </div>
+      </div>
+    </div>
   )
 }
 type CreateAppDialogProps = CreateAppProps & Pick<DialogProps, 'open' | 'onOpenChange'>
