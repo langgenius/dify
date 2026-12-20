@@ -40,7 +40,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
   const { formatTime } = useTimestamp()
   const dateTimeFormat = t(($) => $.dateTimeFormat)
 
-  const popupRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [currentLogId, setCurrentLogId] = useState<string>()
 
   const isWorkflow = appDetail?.mode === 'workflow'
@@ -157,11 +157,12 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
                 })}
               </LogTableBody>
             </LogTable>
-            <SheetContent ref={popupRef} initialFocus={popupRef} className="w-150">
+            <SheetContent initialFocus={closeButtonRef} className="w-150">
               {payload && (
                 <DetailPanel
                   appId={appDetail.id}
                   runID={payload.workflow_run?.id || ''}
+                  closeButtonRef={closeButtonRef}
                   canReplay={
                     payload.workflow_run?.triggered_from === 'app-run' ||
                     payload.workflow_run?.triggered_from === 'debugging'

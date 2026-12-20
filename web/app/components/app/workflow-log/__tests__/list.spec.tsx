@@ -329,7 +329,7 @@ describe('WorkflowAppLogList', () => {
       },
     )
 
-    it('closes the detail sheet and refreshes from the header close button', async () => {
+    it('focuses the header close button on open and refreshes on close', async () => {
       const user = userEvent.setup()
       const onRefresh = vi.fn()
       const logs = createMockLogsResponse([createMockWorkflowLog({ id: 'log-1', created_at: 100 })])
@@ -339,8 +339,15 @@ describe('WorkflowAppLogList', () => {
       const trigger = screen.getByRole('button', { name: 'formatted-100' })
       await user.click(screen.getByRole('row', { name: /formatted-100/ }))
       const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.workflowTitle' })
+      expect(
+        within(dialog).getByRole('button', { name: 'appLog.runDetail.testWithParams' }),
+      ).toBeInTheDocument()
+      const closeButton = within(dialog).getByRole('button', { name: 'common.operation.close' })
+      await waitFor(() => {
+        expect(closeButton).toHaveFocus()
+      })
 
-      await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+      await user.click(closeButton)
       await waitFor(() => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
         expect(trigger).toHaveFocus()

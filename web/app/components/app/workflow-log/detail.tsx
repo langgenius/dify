@@ -1,4 +1,5 @@
 'use client'
+import type { Ref } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -11,9 +12,10 @@ type ILogDetail = {
   appId: string
   runID: string
   canReplay?: boolean
+  closeButtonRef?: Ref<HTMLButtonElement>
 }
 
-const DetailPanel = ({ appId, runID, canReplay = false }: ILogDetail) => {
+const DetailPanel = ({ appId, runID, canReplay = false, closeButtonRef }: ILogDetail) => {
   const { t } = useTranslation(['appLog', 'common'])
   const router = useRouter()
 
@@ -45,7 +47,10 @@ const DetailPanel = ({ appId, runID, canReplay = false }: ILogDetail) => {
             </Tooltip>
           )}
         </div>
-        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        <SheetHeaderCloseButton
+          ref={closeButtonRef}
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+        />
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col">
         <WorkflowContextProvider>
