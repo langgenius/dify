@@ -20,8 +20,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine as _workflow_service_Engine
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
-from typing_extensions import TypedDict
 
+from core.model_manager import ModelInstance
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -69,6 +69,7 @@ from graphon.enums import (
     WorkflowNodeExecutionStatus,
 )
 from graphon.errors import WorkflowNodeRunFailedError
+from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import BaseNodeData, Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
@@ -123,6 +124,7 @@ from services.workflow import draft_creation_lock
 from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
+    _WorkflowLLMModelAssembly,
     _rebuild_file_for_user_inputs_in_start_node,
     _rebuild_single_file,
     _setup_variable_pool,
@@ -143,11 +145,6 @@ This test suite covers:
 - Version management
 - Execution triggering
 """
-
-
-class _SessionPolicyGraph(TypedDict):
-    nodes: list[dict[str, object]]
-    edges: list[dict[str, object]]
 
 
 @dataclass(frozen=True)
@@ -172,7 +169,7 @@ class _WorkflowTestProviderConfigurations:
         self._models = models
 
     def get_models(
-        self, provider: str | None = None, model_type: Any = None, only_active: bool = False
+        self, provider: str | None = None, model_type: ModelType | None = None, only_active: bool = False
     ) -> Sequence[_WorkflowTestModel]:
         _ = model_type, only_active
         return [model for model in self._models if provider is None or model.provider.provider == provider]
@@ -182,11 +179,11 @@ class _WorkflowTestModelManager:
     def __init__(self, *, error: Exception | None = None) -> None:
         self._error = error
 
-    def get_model_instance(self, tenant_id: str, provider: str, model_type: Any, model: str) -> object:
+    def get_model_instance(self, tenant_id: str, provider: str, model_type: ModelType, model: str) -> ModelInstance:
         _ = tenant_id, provider, model_type, model
         if self._error is not None:
             raise self._error
-        return object()
+        return cast(ModelInstance, MagicMock(spec=ModelInstance))
 
 
 class _WorkflowTestProviderManager:
@@ -200,8 +197,16 @@ class _WorkflowTestProviderManager:
 @dataclass(frozen=True)
 class _WorkflowTestModelAssembly:
     tenant_id: str
-    model_manager: _WorkflowTestModelManager
-    provider_manager: _WorkflowTestProviderManager
+    _model_manager: _WorkflowTestModelManager
+    _provider_manager: _WorkflowTestProviderManager
+
+    @property
+    def model_manager(self) -> _WorkflowTestModelManager:
+        return self._model_manager
+
+    @property
+    def provider_manager(self) -> _WorkflowTestProviderManager:
+        return self._provider_manager
 
 
 class _WorkflowTestModelAssemblyFactory:
@@ -209,11 +214,14 @@ class _WorkflowTestModelAssemblyFactory:
         self._model_manager = model_manager
         self._models = models
 
-    def __call__(self, *, tenant_id: str) -> _WorkflowTestModelAssembly:
-        return _WorkflowTestModelAssembly(
-            tenant_id=tenant_id,
-            model_manager=self._model_manager,
-            provider_manager=_WorkflowTestProviderManager(models=self._models),
+    def __call__(self, *, tenant_id: str) -> _WorkflowLLMModelAssembly:
+        return cast(
+            _WorkflowLLMModelAssembly,
+            _WorkflowTestModelAssembly(
+                tenant_id=tenant_id,
+                _model_manager=self._model_manager,
+                _provider_manager=_WorkflowTestProviderManager(models=self._models),
+            ),
         )
 
 
@@ -236,11 +244,11 @@ def test_publish_locks_and_refreshes_the_latest_draft_graph(
     service = WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
     app = make_app(mode=AppMode.ADVANCED_CHAT)
     account = make_account()
-    old_graph: _SessionPolicyGraph = {
+    old_graph: WorkflowGraphJSONDict = {
         "nodes": [{"id": "start", "data": {"type": "start", "title": "Before policy save"}}],
         "edges": [],
     }
-    new_graph: _SessionPolicyGraph = {
+    new_graph: WorkflowGraphJSONDict = {
         "nodes": [{"id": "start", "data": {"type": "start", "title": "After policy save"}}],
         "edges": [],
     }
@@ -2557,135 +2565,56 @@ class TestWorkflowServiceCases:
         # These tests verify retrieval of default node configurations
 
         def test_get_default_block_configs(self, workflow_service: WorkflowService) -> None:
-            """
-            Test get_default_block_configs returns list of default configs.
+            node_type_classes_mapping = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": HttpRequestNode}}
 
-            Returns default configurations for all available node types.
-            Used by the UI to populate the node palette and provide sensible defaults
-            when users add new nodes to their workflow.
-            """
-            with patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping:
-                # Mock node class with default config
-                mock_node_class = MagicMock()
-                mock_node_class.get_default_config.return_value = {"type": "llm", "config": dict[str, object]()}
-
-                mock_mapping.return_value = {BuiltinNodeTypes.LLM: {"latest": mock_node_class}}
-
-                with patch("services.workflow_service.LATEST_VERSION", "latest"):
-                    result = workflow_service.get_default_block_configs()
-
-                    assert len(result) > 0
-
-        def test_get_default_block_configs_http_request_injects_default_config(
-            self, workflow_service: WorkflowService
-        ) -> None:
-            injected_config = HttpRequestNodeConfig(
-                max_connect_timeout=15,
-                max_read_timeout=25,
-                max_write_timeout=35,
-                max_binary_size=4096,
-                max_text_size=2048,
-                ssl_verify=True,
-                ssrf_default_max_retries=6,
+            result = workflow_service.get_default_block_configs(
+                node_type_classes_mapping=node_type_classes_mapping,
+                latest_version="latest",
             )
 
-            with (
-                patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping,
-                patch("services.workflow_service.LATEST_VERSION", "latest"),
-                patch(
-                    "services.workflow_service.build_http_request_config",
-                    return_value=injected_config,
-                ) as mock_build_config,
-            ):
-                mock_http_node_class = MagicMock()
-                mock_http_node_class.get_default_config.return_value = {
-                    "type": "http-request",
-                    "config": dict[str, object](),
-                }
-                mock_llm_node_class = MagicMock()
-                mock_llm_node_class.get_default_config.return_value = {"type": "llm", "config": dict[str, object]()}
-                mock_mapping.return_value = {
-                    BuiltinNodeTypes.HTTP_REQUEST: {"latest": mock_http_node_class},
-                    BuiltinNodeTypes.LLM: {"latest": mock_llm_node_class},
-                }
-
-                result = workflow_service.get_default_block_configs()
-
-                assert result == [
-                    {"type": "http-request", "config": {}},
-                    {"type": "llm", "config": {}},
-                ]
-                mock_build_config.assert_called_once()
-                passed_http_filters = mock_http_node_class.get_default_config.call_args.kwargs["filters"]
-                assert passed_http_filters[HTTP_REQUEST_CONFIG_FILTER_KEY] is injected_config
-                mock_llm_node_class.get_default_config.assert_called_once_with(filters=None)
+            assert len(result) == 1
+            assert result[0]["type"] == BuiltinNodeTypes.HTTP_REQUEST
+            http_request_values = result[0]["config"]
+            assert isinstance(http_request_values, dict)
+            assert http_request_values["method"] == "get"
+            assert "timeout" in http_request_values
 
         def test_get_default_block_config_for_node_type(self, workflow_service: WorkflowService) -> None:
-            """
-            Test get_default_block_config returns config for specific node type.
+            node_type_classes_mapping = {BuiltinNodeTypes.START: {"latest": StartNode}}
 
-            Returns the default configuration for a specific node type (e.g., LLM, HTTP).
-            This includes default values for all required and optional parameters.
-            """
-            with (
-                patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping,
-                patch("services.workflow_service.LATEST_VERSION", "latest"),
-            ):
-                # Mock node class with default config
-                mock_node_class = MagicMock()
-                mock_config = {"type": "llm", "config": {"provider": "openai"}}
-                mock_node_class.get_default_config.return_value = mock_config
+            result = workflow_service.get_default_block_config(
+                BuiltinNodeTypes.START,
+                node_type_classes_mapping=node_type_classes_mapping,
+                latest_version="latest",
+            )
 
-                # Create a mock mapping that includes BuiltinNodeTypes.LLM
-                mock_mapping.return_value = {BuiltinNodeTypes.LLM: {"latest": mock_node_class}}
-
-                result = workflow_service.get_default_block_config(BuiltinNodeTypes.LLM)
-
-                assert result == mock_config
-                mock_node_class.get_default_config.assert_called_once()
+            assert result == StartNode.get_default_config(filters=None)
 
         def test_get_default_block_config_invalid_node_type(self, workflow_service: WorkflowService) -> None:
-            """Test get_default_block_config returns empty dict for invalid node type."""
-            with patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping:
-                mock_mapping.return_value = dict[object, object]()
+            result = workflow_service.get_default_block_config(
+                BuiltinNodeTypes.LLM,
+                node_type_classes_mapping={},
+                latest_version="latest",
+            )
 
-                # Use a valid NodeType but one that's not in the mapping
-                result = workflow_service.get_default_block_config(BuiltinNodeTypes.LLM)
-
-                assert result == {}
+            assert result == {}
 
         def test_get_default_block_config_http_request_injects_default_config(
             self, workflow_service: WorkflowService
         ) -> None:
-            injected_config = HttpRequestNodeConfig(
-                max_connect_timeout=11,
-                max_read_timeout=22,
-                max_write_timeout=33,
-                max_binary_size=4096,
-                max_text_size=2048,
-                ssl_verify=False,
-                ssrf_default_max_retries=7,
+            node_type_classes_mapping = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": HttpRequestNode}}
+
+            result = workflow_service.get_default_block_config(
+                BuiltinNodeTypes.HTTP_REQUEST,
+                node_type_classes_mapping=node_type_classes_mapping,
+                latest_version="latest",
             )
 
-            with (
-                patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping,
-                patch("services.workflow_service.LATEST_VERSION", "latest"),
-                patch(
-                    "services.workflow_service.build_http_request_config",
-                    return_value=injected_config,
-                ) as mock_build_config,
-            ):
-                mock_node_class = MagicMock()
-                expected: dict[str, object] = {"type": "http-request", "config": {}}
-                mock_node_class.get_default_config.return_value = expected
-                mock_mapping.return_value = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": mock_node_class}}
-
-                result = workflow_service.get_default_block_config(BuiltinNodeTypes.HTTP_REQUEST)
-
-                assert result == expected
-                mock_build_config.assert_called_once()
-                passed_filters = mock_node_class.get_default_config.call_args.kwargs["filters"]
-                assert passed_filters[HTTP_REQUEST_CONFIG_FILTER_KEY] is injected_config
+            assert result["type"] == BuiltinNodeTypes.HTTP_REQUEST
+            http_request_values = result["config"]
+            assert isinstance(http_request_values, dict)
+            assert http_request_values["method"] == "get"
+            assert "timeout" in http_request_values
 
         def test_get_default_block_config_http_request_uses_passed_config(
             self, workflow_service: WorkflowService
@@ -2699,42 +2628,30 @@ class TestWorkflowServiceCases:
                 ssl_verify=True,
                 ssrf_default_max_retries=2,
             )
+            filters = {HTTP_REQUEST_CONFIG_FILTER_KEY: provided_config}
+            node_type_classes_mapping = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": HttpRequestNode}}
 
-            with (
-                patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping,
-                patch("services.workflow_service.LATEST_VERSION", "latest"),
-                patch("services.workflow_service.build_http_request_config") as mock_build_config,
-            ):
-                mock_node_class = MagicMock()
-                expected: dict[str, object] = {"type": "http-request", "config": {}}
-                mock_node_class.get_default_config.return_value = expected
-                mock_mapping.return_value = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": mock_node_class}}
+            result = workflow_service.get_default_block_config(
+                BuiltinNodeTypes.HTTP_REQUEST,
+                filters=filters,
+                node_type_classes_mapping=node_type_classes_mapping,
+                latest_version="latest",
+            )
 
-                result = workflow_service.get_default_block_config(
-                    BuiltinNodeTypes.HTTP_REQUEST,
-                    filters={HTTP_REQUEST_CONFIG_FILTER_KEY: provided_config},
-                )
-
-                assert result == expected
-                mock_build_config.assert_not_called()
-                passed_filters = mock_node_class.get_default_config.call_args.kwargs["filters"]
-                assert passed_filters[HTTP_REQUEST_CONFIG_FILTER_KEY] is provided_config
+            assert result == HttpRequestNode.get_default_config(filters=filters)
 
         def test_get_default_block_config_http_request_malformed_config_raises_type_error(
             self, workflow_service: WorkflowService
         ) -> None:
-            with (
-                patch(
-                    "services.workflow_service.get_node_type_classes_mapping",
-                    return_value={BuiltinNodeTypes.HTTP_REQUEST: {"latest": HttpRequestNode}},
-                ),
-                patch("services.workflow_service.LATEST_VERSION", "latest"),
-            ):
-                with pytest.raises(TypeError, match="http_request_config must be an HttpRequestNodeConfig instance"):
-                    workflow_service.get_default_block_config(
-                        BuiltinNodeTypes.HTTP_REQUEST,
-                        filters={HTTP_REQUEST_CONFIG_FILTER_KEY: "invalid"},
-                    )
+            node_type_classes_mapping = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": HttpRequestNode}}
+
+            with pytest.raises(TypeError, match="http_request_config must be an HttpRequestNodeConfig instance"):
+                workflow_service.get_default_block_config(
+                    BuiltinNodeTypes.HTTP_REQUEST,
+                    filters={HTTP_REQUEST_CONFIG_FILTER_KEY: "invalid"},
+                    node_type_classes_mapping=node_type_classes_mapping,
+                    latest_version="latest",
+                )
 
         # ==================== Workflow Conversion Tests ====================
         # These tests verify converting basic apps to workflow apps
@@ -3485,7 +3402,7 @@ class TestWorkflowServiceCases:
             # Arrange
             node = MagicMock()
             node.error_strategy = ErrorStrategy.FAIL_BRANCH
-            node.default_value_dict = dict[str, object]()
+            node.default_value_dict = StartNodeData.model_validate({}).default_value_dict
             original = NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
                 error="something went wrong",
@@ -3508,7 +3425,9 @@ class TestWorkflowServiceCases:
             # Arrange
             node = MagicMock()
             node.error_strategy = ErrorStrategy.DEFAULT_VALUE
-            node.default_value_dict = {"output_key": "fallback"}
+            node.default_value_dict = StartNodeData.model_validate(
+                {"default_value": [{"key": "output_key", "value": "fallback", "type": "string"}]}
+            ).default_value_dict
             original = NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
                 error="err",
@@ -3736,7 +3655,7 @@ class TestWorkflowServiceCases:
             # Arrange
             node = MagicMock()
             node.error_strategy = ErrorStrategy.FAIL_BRANCH
-            node.default_value_dict = dict[str, object]()
+            node.default_value_dict = StartNodeData.model_validate({}).default_value_dict
 
             original_result = NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,

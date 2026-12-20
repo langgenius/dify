@@ -169,6 +169,8 @@ from .workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader,
 from .workflow_restore import apply_published_workflow_snapshot_to_draft
 
 if TYPE_CHECKING:
+    from core.model_manager import ModelInstance
+    from graphon.model_runtime.entities.model_entities import ModelType
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
@@ -258,12 +260,14 @@ class _WorkflowLLMModelConfig(Protocol):
 
 class _WorkflowProviderConfigurations(Protocol):
     def get_models(
-        self, provider: str | None = None, model_type: Any = None, only_active: bool = False
+        self, provider: str | None = None, model_type: "ModelType | None" = None, only_active: bool = False
     ) -> Sequence[_WorkflowLLMModelConfig]: ...
 
 
 class _WorkflowModelManager(Protocol):
-    def get_model_instance(self, tenant_id: str, provider: str, model_type: Any, model: str) -> object: ...
+    def get_model_instance(
+        self, tenant_id: str, provider: str, model_type: "ModelType", model: str
+    ) -> "ModelInstance": ...
 
 
 class _WorkflowProviderManager(Protocol):
@@ -284,6 +288,13 @@ class PluginModelAssemblyFactory(Protocol):
     def __call__(self, *, tenant_id: str) -> _WorkflowLLMModelAssembly: ...
 
 
+class _WorkflowDefaultConfigNodeClass(Protocol):
+    """Node class capability used to construct its editor default config."""
+
+    @classmethod
+    def get_default_config(cls, filters: Mapping[str, object] | None) -> Mapping[str, object]: ...
+
+
 class WorkflowAgentDraftSynchronizer(Protocol):
     """Synchronize and validate persisted Agent bindings for a draft workflow."""
 
@@ -301,7 +312,7 @@ class WorkflowService:
 
     def __init__(
         self,
-        session_maker: sessionmaker | None = None,
+        session_maker: sessionmaker[Session] | None = None,
         *,
         draft_workflow_synced_callback: Callable[[App, Workflow], None] | None = None,
         rbac_access_checker: RBACAccessChecker | None = None,
@@ -1563,14 +1574,24 @@ class WorkflowService:
             return []
 
     @staticmethod
-    def get_default_block_configs() -> Sequence[Mapping[str, object]]:
+    def get_default_block_configs(
+        *,
+        node_type_classes_mapping: Mapping[NodeType, Mapping[str, _WorkflowDefaultConfigNodeClass]] | None = None,
+        latest_version: str = LATEST_VERSION,
+    ) -> Sequence[Mapping[str, object]]:
+        """Get the available default node configs.
+
+        Precondition: each supplied node mapping contains ``latest_version``.
+        Postcondition: each node with a default config contributes that config; HTTP request defaults use current
+        service settings.
         """
-        Get default block configs
-        """
-        # return default block config
+        # Return default block configs.
+        node_classes = (
+            node_type_classes_mapping if node_type_classes_mapping is not None else get_node_type_classes_mapping()
+        )
         default_block_configs: list[Mapping[str, object]] = []
-        for node_type, node_class_mapping in get_node_type_classes_mapping().items():
-            node_class = node_class_mapping[LATEST_VERSION]
+        for node_type, node_class_mapping in node_classes.items():
+            node_class = node_class_mapping[latest_version]
             filters = None
             if node_type == BuiltinNodeTypes.HTTP_REQUEST:
                 filters = {
@@ -1591,21 +1612,29 @@ class WorkflowService:
         return default_block_configs
 
     @staticmethod
-    def get_default_block_config(node_type: str, filters: Mapping[str, object] | None = None) -> Mapping[str, object]:
-        """
-        Get default config of node.
-        :param node_type: node type
-        :param filters: filter by node config parameters.
-        :return:
+    def get_default_block_config(
+        node_type: str,
+        filters: Mapping[str, object] | None = None,
+        *,
+        node_type_classes_mapping: Mapping[NodeType, Mapping[str, _WorkflowDefaultConfigNodeClass]] | None = None,
+        latest_version: str = LATEST_VERSION,
+    ) -> Mapping[str, object]:
+        """Get one node's default config.
+
+        Precondition: each supplied node mapping contains ``latest_version``.
+        Postcondition: an unknown node type returns an empty mapping; a known type's default config is returned after
+        applying the provided filters and existing HTTP request defaults.
         """
         node_type_enum: NodeType = node_type
-        node_mapping = get_node_type_classes_mapping()
+        node_mapping = (
+            node_type_classes_mapping if node_type_classes_mapping is not None else get_node_type_classes_mapping()
+        )
 
         # return default block config
         if node_type_enum not in node_mapping:
             return {}
 
-        node_class = node_mapping[node_type_enum][LATEST_VERSION]
+        node_class = node_mapping[node_type_enum][latest_version]
         resolved_filters = dict(filters) if filters else {}
         if node_type_enum == BuiltinNodeTypes.HTTP_REQUEST and HTTP_REQUEST_CONFIG_FILTER_KEY not in resolved_filters:
             resolved_filters[HTTP_REQUEST_CONFIG_FILTER_KEY] = build_http_request_config(
