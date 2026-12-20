@@ -642,18 +642,12 @@ def test_workflow_instruction_suggestions_route_returns_list(
 
     captured: dict[str, object] = {}
 
-    def _suggest(
-        *, tenant_id: str, session: Session, mode: str, language: str | None, count: int
-    ) -> list[str]:
+    def _suggest(*, tenant_id: str, session: Session, mode: str, language: str | None, count: int) -> list[str]:
         captured.update(session=session, mode=mode, language=language, count=count)
-        captured["context"] = generator_module.LLMGenerator._build_suggestion_context(
-            tenant_id, session=session
-        )
+        captured["context"] = generator_module.LLMGenerator._build_suggestion_context(tenant_id, session=session)
         return ["Summarize a URL", "Translate text"]
 
-    monkeypatch.setattr(
-        generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest
-    )
+    monkeypatch.setattr(generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest)
 
     with app.test_request_context(
         "/console/api/workflow-generate/suggestions",
