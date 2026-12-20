@@ -1,13 +1,21 @@
 'use client'
 
 import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
-import type * as React from 'react'
+import type { InputGroupProps } from '../input-group'
 import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
+import * as React from 'react'
 import { cn } from '../cn'
+import { InputGroup } from '../input-group'
+import {
+  filterClearClassName,
+  filterEmptyClassName,
+  filterInputGroupClassName,
+} from '../internal/filter'
 import { focusRingClassName } from '../internal/focus'
 import { formLabelClassName, textControlRadiusBySize } from '../internal/form-control'
+import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
 import {
   floatingGroupLabelClassName,
   floatingItemIndicatorClassName,
@@ -21,6 +29,8 @@ type SelectActions = BaseSelect.Root.Actions
 type SelectChangeEventReason = BaseSelect.Root.ChangeEventReason
 type SelectChangeEventDetails = BaseSelect.Root.ChangeEventDetails
 type SelectOpenChangeEventDetails = BaseSelect.Root.OpenChangeEventDetails
+type SelectHighlightEventReason = BaseSelect.Root.HighlightEventReason
+type SelectHighlightEventDetails = BaseSelect.Root.HighlightEventDetails
 
 type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSelect.Root.Props<
   Value,
@@ -29,7 +39,8 @@ type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSele
   ([Multiple] extends [true] ? { multiple: true } : unknown)
 
 /**
- * Groups all parts of a single- or multiple-value select dropdown.
+ * Groups all parts of a single- or multiple-value select dropdown. Wrap it in
+ * `SelectFilterProvider` to filter the items from an input in the popup.
  * Doesn't render its own HTML element.
  *
  * Upstream: [Base UI Select](https://base-ui.com/react/components/select)
@@ -41,6 +52,15 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 }
 
 const SelectGroup = BaseSelect.Group
+
+const SelectFilterProvider = BaseSelect.FilterProvider
+/**
+ * Matches text against a query according to the user's locale, for filtering select items yourself.
+ */
+const useSelectFilter = BaseSelect.useFilter
+type SelectFilterProviderProps = BaseSelect.FilterProvider.Props
+type SelectFilterProviderChangeEventReason = BaseSelect.FilterProvider.ChangeEventReason
+type SelectFilterProviderChangeEventDetails = BaseSelect.FilterProvider.ChangeEventDetails
 
 type SelectSelectedValue<Value, Multiple extends boolean | undefined = false> =
   | (Multiple extends true ? readonly Value[] : Value)
@@ -245,12 +265,15 @@ function SelectPopup({ className, ...props }: SelectPopupProps) {
 
 type SelectListProps = BaseSelect.List.Props
 
+// A separator inside a listbox has the `presentation` role.
 function SelectList({ className, ...props }: SelectListProps) {
   return (
     <BaseSelect.List
       className={(state) =>
         cn(
-          'max-h-80 scroll-py-1 overflow-auto p-1 outline-hidden',
+          'max-h-80 scroll-py-1 overflow-auto overscroll-contain p-1 outline-hidden',
+          '[&>:not([hidden])~[role=group]:not([hidden])>[role=presentation]]:block [&>[role=group]>[role=presentation]]:hidden',
+          '[[role=dialog]>&]:not-has-[[role=option]]:p-0',
           resolveClassName(className, state),
         )
       }
@@ -269,6 +292,8 @@ type SelectContentProps = Omit<SelectPopupProps, 'children'> &
 
 /**
  * A styled select popup bundled with a portal, positioner, and scrollable list.
+ * A filterable select composes `SelectPortal`, `SelectPositioner` and `SelectPopup` instead, so
+ * its input and empty state sit outside the list.
  * Renders a `<div>` element.
  */
 function SelectContent({
@@ -288,6 +313,55 @@ function SelectContent({
         </SelectPopup>
       </SelectPositioner>
     </SelectPortal>
+  )
+}
+
+type SelectInputGroupProps = Omit<InputGroupProps, 'size'>
+
+/**
+ * Wraps `SelectInput` and `SelectClear` on an `InputGroup` surface for filterable selects inside
+ * `SelectFilterProvider`.
+ * Renders a `<div>` element.
+ */
+function SelectInputGroup({ className, ...props }: SelectInputGroupProps) {
+  return <InputGroup className={cn(filterInputGroupClassName, 'mx-1 mt-1', className)} {...props} />
+}
+
+type SelectInputProps = BaseSelect.Input.Props
+
+function SelectInput({ className, ...props }: SelectInputProps) {
+  const size = React.use(InputGroupSizeContext)
+  return (
+    <BaseSelect.Input
+      className={(state) =>
+        cn(inputGroupInputVariants({ size }), resolveClassName(className, state))
+      }
+      {...props}
+    />
+  )
+}
+
+type SelectClearProps = BaseSelect.Clear.Props
+
+function SelectClear({ className, children, ...props }: SelectClearProps) {
+  return (
+    <BaseSelect.Clear
+      className={(state) => cn(filterClearClassName, resolveClassName(className, state))}
+      {...props}
+    >
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
+    </BaseSelect.Clear>
+  )
+}
+
+type SelectEmptyProps = BaseSelect.Empty.Props
+
+function SelectEmpty({ className, ...props }: SelectEmptyProps) {
+  return (
+    <BaseSelect.Empty
+      className={(state) => cn(filterEmptyClassName, resolveClassName(className, state))}
+      {...props}
+    />
   )
 }
 
@@ -339,10 +413,15 @@ function SelectItemIndicator({ className, ...props }: SelectItemIndicatorProps) 
 
 export {
   Select,
+  SelectClear,
   SelectContent,
+  SelectEmpty,
+  SelectFilterProvider,
   SelectGroup,
   SelectGroupLabel,
   SelectIcon,
+  SelectInput,
+  SelectInputGroup,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -354,16 +433,26 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+  useSelectFilter,
 }
 
 export type {
   SelectActions,
   SelectChangeEventDetails,
   SelectChangeEventReason,
+  SelectClearProps,
   SelectContentProps,
+  SelectEmptyProps,
+  SelectFilterProviderChangeEventDetails,
+  SelectFilterProviderChangeEventReason,
+  SelectFilterProviderProps,
   SelectGroupLabelProps,
   SelectGroupProps,
+  SelectHighlightEventDetails,
+  SelectHighlightEventReason,
   SelectIconProps,
+  SelectInputGroupProps,
+  SelectInputProps,
   SelectItemIndicatorProps,
   SelectItemProps,
   SelectItemTextProps,

@@ -1,3 +1,4 @@
+import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
@@ -23,8 +24,8 @@ type LanguageCode = (typeof languages)[number]['value']
 
 export function SelectHeroDemo() {
   return (
-    <Select<LanguageCode> items={languages} defaultValue="en-US">
-      <div className="flex w-full max-w-64 flex-col gap-1">
+    <Field className="w-full max-w-64">
+      <Select<LanguageCode> items={languages} defaultValue="en-US">
         <SelectLabel>Response language</SelectLabel>
         <SelectTrigger>
           <SelectValue<LanguageCode>
@@ -32,15 +33,15 @@ export function SelectHeroDemo() {
           />
           <SelectIcon />
         </SelectTrigger>
-      </div>
-      <SelectContent>
-        {languages.map((language) => (
-          <SelectItem<LanguageCode> key={language.value} value={language.value}>
-            <SelectItemText lang={language.value}>{language.label}</SelectItemText>
-            <SelectItemIndicator />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <SelectContent>
+          {languages.map((language) => (
+            <SelectItem<LanguageCode> key={language.value} value={language.value}>
+              <SelectItemText lang={language.value}>{language.label}</SelectItemText>
+              <SelectItemIndicator />
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }

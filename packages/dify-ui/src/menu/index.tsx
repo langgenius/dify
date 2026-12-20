@@ -6,6 +6,11 @@ import { Menu as BaseMenu } from '@base-ui/react/menu'
 import * as React from 'react'
 import { cn } from '../cn'
 import { InputGroup } from '../input-group'
+import {
+  filterClearClassName,
+  filterEmptyClassName,
+  filterInputGroupClassName,
+} from '../internal/filter'
 import { focusRingClassName } from '../internal/focus'
 import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
 import {
@@ -74,27 +79,13 @@ type MenuFilterProviderChangeEventDetails = BaseMenu.FilterProvider.ChangeEventD
 
 type MenuInputGroupProps = Omit<InputGroupProps, 'size'>
 
-// A dify-ui composition over `InputGroup` with the menu's input and clear parts; it carries no Base
-// UI state attributes. Laid out like the Combobox popup search, with a minimum width because the
-// input has no intrinsic width and a menu popup is sized by its items. `InputGroup` owns the focus
-// ring; this group withholds it while the focused input lacks Base UI's `data-highlighted`, so the
-// ring shows while the input holds the keyboard highlight and gives way to the item highlight once
-// the arrow keys move into the list.
 /**
  * Wraps `MenuInput` and `MenuClear` on an `InputGroup` surface for filterable menus inside
  * `MenuFilterProvider`.
  * Renders a `<div>` element.
  */
 function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
-  return (
-    <InputGroup
-      className={cn(
-        'mx-1 mb-1 w-auto min-w-48 has-[>input:focus]:not-has-[>input[data-highlighted]]:outline-none',
-        className,
-      )}
-      {...props}
-    />
-  )
+  return <InputGroup className={cn(filterInputGroupClassName, 'mx-1 mb-1', className)} {...props} />
 }
 
 type MenuInputProps = BaseMenu.Input.Props
@@ -114,17 +105,10 @@ function MenuInput({ className, ...props }: MenuInputProps) {
 
 type MenuClearProps = BaseMenu.Clear.Props
 
-// Base UI shows it only while the input has a value and keeps it out of the accessibility tree and
-// the tab order. Same look as `ComboboxClear`; change both together.
 function MenuClear({ className, children, ...props }: MenuClearProps) {
   return (
     <BaseMenu.Clear
-      className={(state) =>
-        cn(
-          'flex size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary',
-          resolveClassName(className, state),
-        )
-      }
+      className={(state) => cn(filterClearClassName, resolveClassName(className, state))}
       {...props}
     >
       {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
@@ -134,13 +118,10 @@ function MenuClear({ className, children, ...props }: MenuClearProps) {
 
 type MenuEmptyProps = BaseMenu.Empty.Props
 
-// Same look as `ComboboxEmpty`; change both together.
 function MenuEmpty({ className, ...props }: MenuEmptyProps) {
   return (
     <BaseMenu.Empty
-      className={(state) =>
-        cn('px-3 py-2 system-sm-regular text-text-tertiary', resolveClassName(className, state))
-      }
+      className={(state) => cn(filterEmptyClassName, resolveClassName(className, state))}
       {...props}
     />
   )
@@ -158,7 +139,7 @@ function MenuList({ className, ...props }: MenuListProps) {
     <BaseMenu.List
       className={(state) =>
         cn(
-          'max-h-80 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain outline-hidden',
+          'max-h-80 overflow-x-hidden overflow-y-auto overscroll-contain outline-hidden',
           '[&>:not([hidden])~[role=group]:not([hidden])>[role=separator]]:block [&>[role=group]>[role=separator]]:hidden',
           resolveClassName(className, state),
         )
