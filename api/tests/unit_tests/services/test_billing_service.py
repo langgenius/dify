@@ -10,7 +10,12 @@ import httpx
 import pytest
 
 from services.billing_client import billing, saas, transport
-from services.billing_service import BillingService, InvoiceClient, SubscriptionPaymentLinkClient
+from services.billing_service import (
+    BillingService,
+    InvoiceClient,
+    ModelProviderPaymentLinkClient,
+    SubscriptionPaymentLinkClient,
+)
 from services.errors.billing import (
     BillingUpstreamInvalidResponseError,
     BillingUpstreamUnavailableError,
@@ -196,16 +201,46 @@ class TestBillingServiceSubscriptionInfo:
         assert result is reply
         assert fake.calls == [{"prefilled_email": "user@example.com", "tenant_id": TENANT_ID}]
 
-    def test_get_model_provider_payment_link_returns_the_generated_reply(self) -> None:
+    def test_get_model_provider_payment_link_uses_injected_client(self) -> None:
         reply = billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider")
 
-        with patch.object(billing, "model_provider_get_model_provider_payment_link", return_value=reply) as get:
-            result = BillingService.get_model_provider_payment_link("anthropic", TENANT_ID, ACCOUNT_ID, "a@b.com")
+        class FakeModelProviderPaymentLinkClient:
+            def __init__(self, reply: billing.GetModelProviderPaymentLinkReply) -> None:
+                self.reply = reply
+                self.calls: list[dict[str, str]] = []
+
+            def __call__(
+                self, *, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
+            ) -> billing.GetModelProviderPaymentLinkReply:
+                self.calls.append(
+                    {
+                        "provider_name": provider_name,
+                        "tenant_id": tenant_id,
+                        "account_id": account_id,
+                        "prefilled_email": prefilled_email,
+                    }
+                )
+                return self.reply
+
+        fake = FakeModelProviderPaymentLinkClient(reply)
+        client: ModelProviderPaymentLinkClient = fake
+        result = BillingService.get_model_provider_payment_link(
+            "anthropic",
+            TENANT_ID,
+            ACCOUNT_ID,
+            "a@b.com",
+            model_provider_payment_link_client=client,
+        )
 
         assert result is reply
-        get.assert_called_once_with(
-            provider_name="anthropic", tenant_id=TENANT_ID, account_id=ACCOUNT_ID, prefilled_email="a@b.com"
-        )
+        assert fake.calls == [
+            {
+                "provider_name": "anthropic",
+                "tenant_id": TENANT_ID,
+                "account_id": ACCOUNT_ID,
+                "prefilled_email": "a@b.com",
+            }
+        ]
 
     def test_get_plan_bulk_chunks_requests_and_skips_failed_batches(self) -> None:
         tenant_ids = [f"tenant-{i}" for i in range(450)]

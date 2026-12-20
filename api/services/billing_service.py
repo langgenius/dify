@@ -45,6 +45,14 @@ class InvoiceClient(Protocol):
     def __call__(self, *, prefilled_email: str, tenant_id: str) -> billing.GetInvoicesReply: ...
 
 
+class ModelProviderPaymentLinkClient(Protocol):
+    """Callable generated-client operation used to create a model-provider payment link."""
+
+    def __call__(
+        self, *, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
+    ) -> billing.GetModelProviderPaymentLinkReply: ...
+
+
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
     """The spec types quota metadata as a string map."""
     return {key: value if isinstance(value, str) else str(value) for key, value in (meta or {}).items()}
@@ -230,16 +238,29 @@ class BillingService:
 
     @classmethod
     def get_model_provider_payment_link(
-        cls, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
+        cls,
+        provider_name: str,
+        tenant_id: str,
+        account_id: str,
+        prefilled_email: str,
+        *,
+        model_provider_payment_link_client: ModelProviderPaymentLinkClient = (
+            billing.model_provider_get_model_provider_payment_link
+        ),
     ) -> billing.GetModelProviderPaymentLinkReply:
         """Payment link for the deprecated model-provider checkout route.
 
         The route keeps the deprecation itself (``console_openapi`` marks the endpoint deprecated); this
         forwarding helper does not need a second marker, which would only make callers suppress a warning
         about a route they cannot stop using.
+
+        The client receives the input values unchanged, and its reply is returned unchanged.
         """
-        return billing.model_provider_get_model_provider_payment_link(
-            provider_name=provider_name, tenant_id=tenant_id, account_id=account_id, prefilled_email=prefilled_email
+        return model_provider_payment_link_client(
+            provider_name=provider_name,
+            tenant_id=tenant_id,
+            account_id=account_id,
+            prefilled_email=prefilled_email,
         )
 
     @classmethod
