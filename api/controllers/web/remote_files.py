@@ -14,6 +14,7 @@ from controllers.common.errors import (
     RemoteFileUrlBlockedError,
     UnsupportedFileTypeError,
 )
+from controllers.common.remote_files import fetch_remote_file_info
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from enums.creator import CreatorUserRole
@@ -86,28 +87,8 @@ class RemoteFileInfoApi(WebApiResource):
             HTTPException: If the remote file cannot be accessed
         """
         decoded_url = helpers.decode_remote_url(url, request.query_string)
-        try:
-            file_info = application_services().remote_files.fetch_info(url=decoded_url)
-        except RemoteFileInvalidUrlServiceError as error:
-            raise RemoteFileInvalidUrlError from error
-        except RemoteFileUrlBlockedServiceError as error:
-            raise RemoteFileUrlBlockedError from error
-        except RemoteFileNotFoundServiceError as error:
-            raise RemoteFileNotFoundError from error
-        except RemoteFileAccessDeniedServiceError as error:
-            raise RemoteFileAccessDeniedError from error
-        except RemoteFileUnavailableServiceError as error:
-            raise RemoteFileUnavailableError from error
-        except RemoteFileInvalidResponseServiceError as error:
-            raise RemoteFileInvalidResponseError from error
-
-        return dump_response(
-            RemoteFileInfo,
-            {
-                "file_type": file_info.content_type,
-                "file_length": file_info.content_length if file_info.content_length is not None else -1,
-            },
-        )
+        payload = fetch_remote_file_info(application_services().remote_files, url=decoded_url, missing_length=-1)
+        return dump_response(RemoteFileInfo, payload)
 
 
 @web_ns.route("/remote-files/upload")

@@ -16,6 +16,7 @@ from controllers.common.errors import (
     RemoteFileUrlBlockedError,
     UnsupportedFileTypeError,
 )
+from controllers.common.remote_files import fetch_remote_file_info
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
@@ -72,28 +73,8 @@ class GetRemoteFileInfo(Resource):
     @console_account_admission()
     def get(self, _request_context: RequestContext, url: str):
         decoded_url = helpers.decode_remote_url(url, request.query_string)
-        try:
-            file_info = application_services().remote_files.fetch_info(url=decoded_url)
-        except RemoteFileInvalidUrlServiceError as error:
-            raise RemoteFileInvalidUrlError from error
-        except RemoteFileUrlBlockedServiceError as error:
-            raise RemoteFileUrlBlockedError from error
-        except RemoteFileNotFoundServiceError as error:
-            raise RemoteFileNotFoundError from error
-        except RemoteFileAccessDeniedServiceError as error:
-            raise RemoteFileAccessDeniedError from error
-        except RemoteFileUnavailableServiceError as error:
-            raise RemoteFileUnavailableError from error
-        except RemoteFileInvalidResponseServiceError as error:
-            raise RemoteFileInvalidResponseError from error
-
-        return dump_response(
-            RemoteFileInfo,
-            {
-                "file_type": file_info.content_type,
-                "file_length": file_info.content_length if file_info.content_length is not None else 0,
-            },
-        )
+        payload = fetch_remote_file_info(application_services().remote_files, url=decoded_url, missing_length=0)
+        return dump_response(RemoteFileInfo, payload)
 
 
 def upload_remote_file(
