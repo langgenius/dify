@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { StrictMode } from 'react'
@@ -17,13 +17,23 @@ const parseParamsSchemaMock = vi.hoisted(() =>
     typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.schema.post
   >(),
 )
+const previewToolApiMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.test.pre.post
+  >(),
+)
+// boundary: generated schema-parse and preview transport responses; form, sheet, and mutation behavior remain real.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.toolProvider.api.schema.post': parseParamsSchemaMock,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.toolProvider.api.test.pre.post': previewToolApiMock,
     }),
   }
 })
@@ -57,6 +67,7 @@ describe('EditCustomCollectionModal', () => {
       schema_type: 'openapi',
       warning: {},
     })
+    previewToolApiMock.mockReset()
   })
 
   const renderModal = (props?: {
@@ -486,18 +497,60 @@ describe('EditCustomCollectionModal', () => {
           server_url: 'https://api.example.com/test',
           parameters: [],
         },
+        {
+          operation_id: 'secondOp',
+          summary: 'Second operation',
+          method: 'GET',
+          server_url: 'https://api.example.com/second',
+          parameters: [],
+        },
       ],
     }
 
-    it('opens the API tester for the selected operation', async () => {
+    it('opens the API tester via SheetTrigger without submitting the collection, and restores focus on close', async () => {
       const user = userEvent.setup()
+      previewToolApiMock.mockResolvedValueOnce({ result: 'preview ok' })
       renderModal({ payload: payloadWithTools })
 
-      // Find the test button
-      const testButton = screen.getByText('tools.createTool.availableTools.test')
-      await user.click(testButton)
-      expect(screen.getByRole('button', { name: 'tools.test.title' })).toBeInTheDocument()
-      expect(screen.getByRole('status')).toHaveTextContent('tools.test.testResultPlaceholder')
+      const firstRow = screen.getByRole('row', { name: /testOp/ })
+      const firstTestButton = within(firstRow).getByRole('button', {
+        name: 'tools.createTool.availableTools.test',
+      })
+      await user.click(firstTestButton)
+
+      const testDialog = await screen.findByRole('dialog', { name: 'tools.test.title testOp' })
+      expect(within(testDialog).getByRole('status')).toHaveTextContent(
+        'tools.test.testResultPlaceholder',
+      )
+      expect(mockOnEdit).not.toHaveBeenCalled()
+
+      await user.click(within(testDialog).getByRole('button', { name: 'tools.test.title' }))
+      await waitFor(() => {
+        expect(within(testDialog).getByRole('status')).toHaveTextContent('preview ok')
+      })
+      expect(mockOnEdit).not.toHaveBeenCalled()
+
+      await user.click(within(testDialog).getByRole('button', { name: 'common.operation.close' }))
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('dialog', { name: 'tools.test.title testOp' }),
+        ).not.toBeInTheDocument()
+      })
+      expect(mockOnHide).not.toHaveBeenCalled()
+      expect(mockOnEdit).not.toHaveBeenCalled()
+      expect(firstTestButton).toHaveFocus()
+
+      const secondRow = screen.getByRole('row', { name: /secondOp/ })
+      const secondTestButton = within(secondRow).getByRole('button', {
+        name: 'tools.createTool.availableTools.test',
+      })
+      await user.click(secondTestButton)
+      const secondTestDialog = await screen.findByRole('dialog', {
+        name: 'tools.test.title secondOp',
+      })
+      expect(within(secondTestDialog).getByRole('status')).toHaveTextContent(
+        'tools.test.testResultPlaceholder',
+      )
     })
 
     it('should display tool information in the table', () => {
