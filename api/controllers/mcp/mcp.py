@@ -22,6 +22,7 @@ from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
 from fields.base import ResponseModel
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs import helper
+from libs.stream import close_stream
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
@@ -660,17 +661,20 @@ def extract_answer_from_response(app: App, response: Any) -> str:
 
 
 def process_streaming_response(response: RateLimitGenerator) -> str:
-    """Process streaming response for agent chat mode"""
+    """Consume an open agent stream and close it even if processing a frame fails."""
     answer = ""
-    for item in response.generator:
-        if isinstance(item, str) and item.startswith("data: "):
-            try:
-                json_str = item[6:].strip()
-                parsed_data = json.loads(json_str)
-                if parsed_data.get("event") == "agent_message":
-                    answer += parsed_data.get("answer", "")
-            except json.JSONDecodeError:
-                continue
+    try:
+        for item in response:
+            if isinstance(item, str) and item.startswith("data: "):
+                try:
+                    json_str = item[6:].strip()
+                    parsed_data = json.loads(json_str)
+                    if parsed_data.get("event") == "agent_message":
+                        answer += parsed_data.get("answer", "")
+                except json.JSONDecodeError:
+                    continue
+    finally:
+        close_stream(response)
     return answer
 
 
