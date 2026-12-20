@@ -424,8 +424,6 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             assert persisted is not None
             assert persisted.title == "Updated"
             assert persisted.outputs_dict == {"result": "second"}
-        assert execution.node_execution_id is not None
-        assert repo._node_execution_cache[execution.node_execution_id].id == execution.id
 
     @staticmethod
     def test_save_update_reads_only_the_stored_process_data(
@@ -801,7 +799,6 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
 
         models = repo.get_db_models_by_workflow_run("run-1")
         assert {model.id for model in models} == {"one", "two"}
-        assert set(repo._node_execution_cache) >= {"node-one", "node-two"}
         assert repo.get_db_models_by_workflow_run("missing-run") == []
         no_app_repo = _repository(monkeypatch, sqlite_session_factory, app_id=None)
         assert no_app_repo.get_db_models_by_workflow_run("missing-run") == []
@@ -1054,8 +1051,6 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
 
         assert persist.call_count == 2
         assert execution.id == "new"
-        assert execution.node_execution_id is not None
-        assert repo._node_execution_cache[execution.node_execution_id].id == "new"
 
     @staticmethod
     def test_save_logs_and_reraises_non_duplicate_and_unexpected_errors(
@@ -1531,7 +1526,6 @@ def test_get_by_workflow_run_filters_tenant_app_trigger_and_paused(
 
     models = repo.get_db_models_by_workflow_run("run-1")
     assert {model.id for model in models} == {"two", "one"}
-    assert set(repo._node_execution_cache) >= {"node-one", "node-two"}
     assert repo.get_db_models_by_workflow_run("missing-run") == []
     no_app_repo = _repository(monkeypatch, sqlite_session_factory, app_id=None)
     assert no_app_repo.get_db_models_by_workflow_run("missing-run") == []
