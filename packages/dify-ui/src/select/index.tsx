@@ -324,7 +324,7 @@ type SelectInputGroupProps = Omit<InputGroupProps, 'size'>
  * Renders a `<div>` element.
  */
 function SelectInputGroup({ className, ...props }: SelectInputGroupProps) {
-  return <InputGroup className={cn(filterInputGroupClassName, 'mx-1 mt-1', className)} {...props} />
+  return <InputGroup className={cn(filterInputGroupClassName, className)} {...props} />
 }
 
 type SelectInputProps = BaseSelect.Input.Props

@@ -151,10 +151,9 @@ const comboboxInputGroupVariants = cva(
   [
     textControlGroupClassName,
     'group/combobox items-center gap-0.5',
-    // Inside the popup the group is the search box and lines up with the options on 4px gutters.
     // The popup marks itself with a data attribute because a `role="dialog"` ancestor could also be
     // a Dialog hosting a field anchor.
-    'in-data-dify-combobox-popup:mx-1 in-data-dify-combobox-popup:mt-1 in-data-dify-combobox-popup:w-auto',
+    'in-data-dify-combobox-popup:m-2 in-data-dify-combobox-popup:w-auto',
   ],
   {
     variants: {
@@ -469,7 +468,11 @@ function ComboboxEmpty({ className, ...props }: ComboboxEmptyProps) {
   return (
     <BaseCombobox.Empty
       className={(state) =>
-        cn(filterEmptyClassName, 'empty:h-0 empty:p-0', resolveClassName(className, state))
+        cn(
+          filterEmptyClassName,
+          'pt-2 empty:h-0 empty:p-0 in-[[data-dify-combobox-popup]:has(input)]:pt-0',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     />

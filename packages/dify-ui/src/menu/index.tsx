@@ -83,7 +83,7 @@ type MenuInputGroupProps = Omit<InputGroupProps, 'size'>
  * Renders a `<div>` element.
  */
 function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
-  return <InputGroup className={cn(filterInputGroupClassName, 'mx-1 mb-1', className)} {...props} />
+  return <InputGroup className={cn(filterInputGroupClassName, className)} {...props} />
 }
 
 type MenuInputProps = BaseMenu.Input.Props
@@ -131,7 +131,7 @@ function MenuList({ className, ...props }: MenuListProps) {
     <BaseMenu.List
       className={(state) =>
         cn(
-          'max-h-80 overflow-x-hidden overflow-y-auto overscroll-contain outline-hidden',
+          'max-h-80 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain py-1 outline-hidden not-has-[[role^=menuitem]]:py-0',
           '[&>:not([hidden])~[role=group]:not([hidden])>[role=separator]]:block [&>[role=group]>[role=separator]]:hidden',
           resolveClassName(className, state),
         )
@@ -236,7 +236,7 @@ function MenuPopup({ className, ...props }: MenuPopupProps) {
       className={(state) =>
         cn(
           menuPopupBaseClassName,
-          'not-[[role=menu]]:flex not-[[role=menu]]:flex-col not-[[role=menu]]:overflow-hidden',
+          'not-[[role=menu]]:flex not-[[role=menu]]:flex-col not-[[role=menu]]:overflow-hidden not-[[role=menu]]:py-0',
           floatingPopupAnimationClassName,
           resolveClassName(className, state),
         )
