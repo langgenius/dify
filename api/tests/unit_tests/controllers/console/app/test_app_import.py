@@ -62,6 +62,7 @@ from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
+from services.workflow_service import WorkflowService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.error_contract import violation
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -1223,3 +1224,451 @@ class TestAppImportCheckDependenciesRBACCases:
             }
         else:
             assert rbac_domain.transport.requests == []
+
+
+class TestAppImportOverwriteRBACCases:
+    """DSL overwrite authorizes against the target app; new-app import keeps workspace-level RBAC."""
+
+    @staticmethod
+    def _configure_http_app(
+        *,
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        tenant_id: str,
+        account_id: str,
+        role: TenantAccountRole = TenantAccountRole.EDITOR,
+    ) -> Flask:
+        config_overrides(RBAC_ENABLED=True, LOGIN_DISABLED=True, DEPLOYMENT_EDITION="COMMUNITY")
+        account = Account(name="Member", email=f"{account_id}@example.com", status=AccountStatus.ACTIVE)
+        account.id = account_id
+        account.role = role
+        tenant = Tenant(name="Workspace")
+        tenant.id = tenant_id
+        with sqlite_session_factory.begin() as session:
+            if session.get(Account, account_id) is None:
+                session.add(account)
+            if session.get(Tenant, tenant_id) is None:
+                session.add(tenant)
+            session.add(TenantAccountJoin(tenant_id=tenant_id, account_id=account_id, role=role))
+
+        def current_account() -> AccountWithTenant:
+            return AccountWithTenant(account, tenant_id)
+
+        monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+        monkeypatch.setattr(flask_admission, "current_account_with_tenant", current_account)
+        monkeypatch.setattr(wraps, "current_account_with_tenant", current_account)
+        monkeypatch.setattr(flask_admission, "get_request_id", lambda: "request-id")
+        monkeypatch.setattr(flask_admission, "get_trace_id", lambda: None)
+        monkeypatch.setattr("services.app.console_gateway.SystemFeatureService.is_webapp_auth_enabled", lambda: False)
+        workflow_service = WorkflowService(session_maker=sqlite_session_factory)
+        monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: workflow_service)
+        monkeypatch.setattr("services.workflow_service.app_draft_workflow_was_synced", Mock())
+        monkeypatch.setattr("services.app_dsl_service.app_was_created", Mock())
+        monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
+
+        services = _CheckDependenciesServices(apps=app_query_services.apps, rbac=rbac_domain.rbac)
+        http_app = Flask(__name__)
+        http_app.config["TESTING"] = True
+        http_app.extensions["application_services"] = services
+        api = ExternalApi(http_app)
+        api.add_resource(controller.AppImportApi, "/apps/imports")
+        api.add_resource(controller.AppImportConfirmApi, "/apps/imports/<string:import_id>/confirm")
+        return http_app
+
+    @staticmethod
+    def _workflow_dsl(*, version: str = CURRENT_APP_DSL_VERSION, name: str = "Updated Workflow") -> str:
+        return (
+            f"version: {version}\n"
+            "kind: app\n"
+            f"app:\n  name: {name}\n  mode: workflow\n"
+            "workflow:\n  graph:\n    nodes: []\n    edges: []\n  features: {}\n"
+        )
+
+    @staticmethod
+    def _seed_workflow_app(
+        sqlite_session_factory: sessionmaker[Session],
+        *,
+        tenant_id: str,
+        maintainer: str | None = None,
+        name: str = "Original Workflow",
+    ) -> str:
+        app_id = str(uuid4())
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                App(
+                    id=app_id,
+                    tenant_id=tenant_id,
+                    name=name,
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                    maintainer=maintainer,
+                )
+            )
+        return app_id
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", ["yaml-content", "yaml-url"])
+    @pytest.mark.parametrize("via_maintainer", [False, True], ids=["app-acl", "maintainer"])
+    def test_existing_app_overwrite_succeeds_with_app_permission_without_workspace_create(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        mode: str,
+        via_maintainer: bool,
+    ) -> None:
+        tenant_id, member_id = str(uuid4()), str(uuid4())
+        http_app = TestAppImportOverwriteRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            sqlite_session_factory=sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=member_id,
+        )
+        app_id = TestAppImportOverwriteRBACCases._seed_workflow_app(
+            sqlite_session_factory,
+            tenant_id=tenant_id,
+            maintainer=member_id if via_maintainer else str(uuid4()),
+        )
+        dsl = TestAppImportOverwriteRBACCases._workflow_dsl()
+        fetched = _mock_download(monkeypatch, dsl.encode("utf-8"))
+        rbac_checks: list[dict[str, object]] = []
+
+        def check_rbac(
+            method: str,
+            endpoint: str,
+            *,
+            tenant_id: str,
+            account_id: str | None,
+            json: dict[str, object] | None,
+            params: dict[str, object] | None,
+            timeout: float,
+        ) -> dict[str, bool]:
+            del method, endpoint, tenant_id, account_id, params, timeout
+            assert json is not None
+            rbac_checks.append(json)
+            allowed = (
+                not via_maintainer
+                and json.get("scene") == RBACPermission.APP_IMPORT_EXPORT_DSL
+                and json.get("resource_type") == "app"
+                and json.get("resource_id") == app_id
+            )
+            return {"allowed": allowed}
+
+        monkeypatch.setattr("services.enterprise.base.EnterpriseRequest.send_inner_rbac_request", check_rbac)
+        payload: dict[str, object] = (
+            {"mode": "yaml-url", "yaml_url": "https://example.com/workflow.yml", "app_id": app_id}
+            if mode == "yaml-url"
+            else {"mode": "yaml-content", "yaml_content": dsl, "app_id": app_id}
+        )
+
+        response = http_app.test_client().post("/apps/imports", json=payload)
+
+        assert response.status_code == 200
+        assert response.get_json()["app_id"] == app_id
+        assert response.get_json()["status"] == "completed"
+        assert len(fetched) == (1 if mode == "yaml-url" else 0)
+        assert all(
+            check.get("scene") == RBACPermission.APP_IMPORT_EXPORT_DSL
+            and check.get("resource_type") == "app"
+            and check.get("resource_id") == app_id
+            for check in rbac_checks
+        )
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", ["yaml-content", "yaml-url"])
+    def test_existing_app_overwrite_without_app_permission_returns_403_and_skips_url_fetch(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        mode: str,
+    ) -> None:
+        tenant_id, member_id = str(uuid4()), str(uuid4())
+        http_app = TestAppImportOverwriteRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            sqlite_session_factory=sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=member_id,
+        )
+        app_id = TestAppImportOverwriteRBACCases._seed_workflow_app(
+            sqlite_session_factory, tenant_id=tenant_id, maintainer=str(uuid4())
+        )
+        dsl = TestAppImportOverwriteRBACCases._workflow_dsl()
+        fetched = _mock_download(monkeypatch, dsl.encode("utf-8"))
+        rbac_domain.transport.response = {"allowed": False}
+        payload: dict[str, object] = (
+            {"mode": "yaml-url", "yaml_url": "https://example.com/workflow.yml", "app_id": app_id}
+            if mode == "yaml-url"
+            else {"mode": "yaml-content", "yaml_content": dsl, "app_id": app_id}
+        )
+
+        response = http_app.test_client().post("/apps/imports", json=payload)
+
+        assert response.status_code == 403
+        assert fetched == []
+        assert rbac_domain.transport.only_request.json == {
+            "tenant_id": tenant_id,
+            "account_id": member_id,
+            "scene": RBACPermission.APP_IMPORT_EXPORT_DSL,
+            "resource_type": "app",
+            "resource_id": app_id,
+        }
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", ["yaml-content", "yaml-url"])
+    def test_new_app_import_still_requires_workspace_permission(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        mode: str,
+    ) -> None:
+        tenant_id, member_id = str(uuid4()), str(uuid4())
+        http_app = TestAppImportOverwriteRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            sqlite_session_factory=sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=member_id,
+        )
+        existing_app_id = TestAppImportOverwriteRBACCases._seed_workflow_app(
+            sqlite_session_factory, tenant_id=tenant_id, maintainer=member_id
+        )
+        dsl = TestAppImportOverwriteRBACCases._workflow_dsl()
+        fetched = _mock_download(monkeypatch, dsl.encode("utf-8"))
+
+        def allow_only_app_scoped(
+            method: str,
+            endpoint: str,
+            *,
+            tenant_id: str,
+            account_id: str | None,
+            json: dict[str, object] | None,
+            params: dict[str, object] | None,
+            timeout: float,
+        ) -> dict[str, bool]:
+            del method, endpoint, tenant_id, account_id, params, timeout
+            assert json is not None
+            return {"allowed": json.get("resource_type") == "app" and json.get("resource_id") == existing_app_id}
+
+        monkeypatch.setattr("services.enterprise.base.EnterpriseRequest.send_inner_rbac_request", allow_only_app_scoped)
+        payload: dict[str, object] = (
+            {"mode": "yaml-url", "yaml_url": "https://example.com/workflow.yml"}
+            if mode == "yaml-url"
+            else {"mode": "yaml-content", "yaml_content": dsl}
+        )
+
+        response = http_app.test_client().post("/apps/imports", json=payload)
+
+        assert response.status_code == 403
+        assert fetched == []
+        with sqlite_session_factory() as session:
+            assert list(session.scalars(select(App.id).where(App.tenant_id == tenant_id))) == [existing_app_id]
+
+    @staticmethod
+    @pytest.mark.parametrize("target_kind", ["cross-tenant", "nonexistent"])
+    @pytest.mark.parametrize("mode", ["yaml-content", "yaml-url"])
+    @pytest.mark.parametrize("rbac_allowed", [False, True], ids=["rbac-denied", "rbac-allowed"])
+    def test_cross_tenant_or_nonexistent_app_id_fails_safely(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        target_kind: str,
+        mode: str,
+        rbac_allowed: bool,
+    ) -> None:
+        tenant_a, tenant_b, member_id = str(uuid4()), str(uuid4()), str(uuid4())
+        http_app = TestAppImportOverwriteRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            sqlite_session_factory=sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_a,
+            account_id=member_id,
+        )
+        other_app_id = TestAppImportOverwriteRBACCases._seed_workflow_app(
+            sqlite_session_factory,
+            tenant_id=tenant_b,
+            # Even if the caller maintains the app in tenant_b, tenant_a requests must not authorize against it.
+            maintainer=member_id,
+            name="Tenant B Secret App",
+        )
+        target_app_id = other_app_id if target_kind == "cross-tenant" else str(uuid4())
+        dsl = TestAppImportOverwriteRBACCases._workflow_dsl(name="Overwritten")
+        fetched = _mock_download(monkeypatch, dsl.encode("utf-8"))
+        rbac_domain.transport.response = {"allowed": rbac_allowed}
+        payload: dict[str, object] = (
+            {"mode": "yaml-url", "yaml_url": "https://example.com/workflow.yml", "app_id": target_app_id}
+            if mode == "yaml-url"
+            else {"mode": "yaml-content", "yaml_content": dsl, "app_id": target_app_id}
+        )
+
+        response = http_app.test_client().post("/apps/imports", json=payload)
+
+        if mode == "yaml-url" and not rbac_allowed:
+            assert response.status_code == 403
+            assert fetched == []
+        else:
+            assert response.status_code == 400
+            assert response.get_json()["error"] == "App not found"
+        with sqlite_session_factory() as session:
+            tenant_b_app = session.get(App, other_app_id)
+            assert tenant_b_app is not None
+            assert tenant_b_app.name == "Tenant B Secret App"
+
+    @staticmethod
+    @pytest.mark.parametrize("revoke_before_confirm", [False, True], ids=["allowed", "revoked"])
+    def test_confirm_overwrite_uses_app_rbac_and_enforces_revocation(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        revoke_before_confirm: bool,
+    ) -> None:
+        tenant_id, member_id = str(uuid4()), str(uuid4())
+        http_app = TestAppImportOverwriteRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            sqlite_session_factory=sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=member_id,
+        )
+        app_id = TestAppImportOverwriteRBACCases._seed_workflow_app(
+            sqlite_session_factory, tenant_id=tenant_id, maintainer=str(uuid4())
+        )
+        pending_store: dict[str, str] = {}
+        monkeypatch.setattr(
+            "services.app_dsl_service.redis_client.setex",
+            lambda key, _expiry, value: pending_store.__setitem__(key, value),
+        )
+        monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda key: pending_store.get(key))
+        monkeypatch.setattr("services.app_dsl_service.redis_client.delete", lambda key: pending_store.pop(key, None))
+
+        app_permission_granted = True
+
+        def check_rbac(
+            method: str,
+            endpoint: str,
+            *,
+            tenant_id: str,
+            account_id: str | None,
+            json: dict[str, object] | None,
+            params: dict[str, object] | None,
+            timeout: float,
+        ) -> dict[str, bool]:
+            del method, endpoint, tenant_id, account_id, params, timeout
+            assert json is not None
+            return {
+                "allowed": app_permission_granted
+                and json.get("scene") == RBACPermission.APP_IMPORT_EXPORT_DSL
+                and json.get("resource_type") == "app"
+                and json.get("resource_id") == app_id
+            }
+
+        monkeypatch.setattr("services.enterprise.base.EnterpriseRequest.send_inner_rbac_request", check_rbac)
+        pending_dsl = TestAppImportOverwriteRBACCases._workflow_dsl(version="99.0.0")
+
+        stage_response = http_app.test_client().post(
+            "/apps/imports",
+            json={"mode": "yaml-content", "yaml_content": pending_dsl, "app_id": app_id},
+        )
+        assert stage_response.status_code == 202
+        import_id = stage_response.get_json()["id"]
+
+        if revoke_before_confirm:
+            app_permission_granted = False
+
+        confirm_response = http_app.test_client().post(f"/apps/imports/{import_id}/confirm")
+
+        if revoke_before_confirm:
+            assert confirm_response.status_code == 403
+            assert f"app_import_info:{import_id}" in pending_store
+        else:
+            assert confirm_response.status_code == 200
+            assert confirm_response.get_json()["status"] == "completed"
+            assert confirm_response.get_json()["app_id"] == app_id
+            assert f"app_import_info:{import_id}" not in pending_store
+
+    @staticmethod
+    def test_confirm_new_app_requires_workspace_permission_at_confirm_time(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        tenant_id, member_id = str(uuid4()), str(uuid4())
+        http_app = TestAppImportOverwriteRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            sqlite_session_factory=sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=member_id,
+        )
+        pending_store: dict[str, str] = {}
+        monkeypatch.setattr(
+            "services.app_dsl_service.redis_client.setex",
+            lambda key, _expiry, value: pending_store.__setitem__(key, value),
+        )
+        monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda key: pending_store.get(key))
+        monkeypatch.setattr("services.app_dsl_service.redis_client.delete", lambda key: pending_store.pop(key, None))
+
+        workspace_permission_granted = True
+
+        def check_rbac(
+            method: str,
+            endpoint: str,
+            *,
+            tenant_id: str,
+            account_id: str | None,
+            json: dict[str, object] | None,
+            params: dict[str, object] | None,
+            timeout: float,
+        ) -> dict[str, bool]:
+            del method, endpoint, tenant_id, account_id, params, timeout
+            assert json is not None
+            return {
+                "allowed": workspace_permission_granted
+                and json.get("scene") == RBACPermission.APP_IMPORT_EXPORT_DSL
+                and json.get("resource_type") is None
+            }
+
+        monkeypatch.setattr("services.enterprise.base.EnterpriseRequest.send_inner_rbac_request", check_rbac)
+        pending_dsl = TestAppImportOverwriteRBACCases._workflow_dsl(version="99.0.0")
+
+        stage_response = http_app.test_client().post(
+            "/apps/imports",
+            json={"mode": "yaml-content", "yaml_content": pending_dsl},
+        )
+        assert stage_response.status_code == 202
+        import_id = stage_response.get_json()["id"]
+
+        workspace_permission_granted = False
+        confirm_response = http_app.test_client().post(f"/apps/imports/{import_id}/confirm")
+
+        assert confirm_response.status_code == 403
+        with sqlite_session_factory() as session:
+            assert list(session.scalars(select(App.id).where(App.tenant_id == tenant_id))) == []

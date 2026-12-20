@@ -134,7 +134,10 @@ def build_app_services(
         ),
         console=ConsoleAppService(
             apps=repository,
-            access=EnterpriseConsoleAppAccess(members=rbac_members),
+            access=EnterpriseConsoleAppAccess(
+                members=rbac_members,
+                app_maintainer=partial(repository.get_maintainer_id, normal_only=True),
+            ),
             transfers=transfers,
             creators=CreatorsPlatformGateway(oauth=oauth),
             tracing=tracing_configs,

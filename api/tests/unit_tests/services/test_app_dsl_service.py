@@ -525,6 +525,48 @@ def test_confirm_import_rechecks_overwrite_rbac_before_database_access(
     redis_delete.assert_not_called()
 
 
+def test_confirm_import_rechecks_workspace_rbac_for_new_app_before_database_access(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    pending_new_app_json = PendingData(
+        tenant_id=_TENANT_ID,
+        account_id=_CALLER_ID,
+        import_mode="yaml-content",
+        yaml_content=_PENDING_WORKFLOW_DSL,
+        app_id=None,
+    ).model_dump_json()
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", Mock(return_value=pending_new_app_json))
+    redis_delete = Mock()
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", redis_delete)
+    service = AppDslService(sqlite_session)
+    create_or_update = Mock()
+    monkeypatch.setattr(service, "_create_or_update_app", create_or_update)
+
+    def deny_before_transaction(*_args: object, **_kwargs: object) -> bool:
+        assert not sqlite_session.in_transaction()
+        return False
+
+    check = Mock(side_effect=deny_before_transaction)
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", check)
+
+    with pytest.raises(NoPermissionError, match="permission to import"):
+        service.confirm_import(
+            import_id="import-1",
+            account=Mock(id=_CALLER_ID, current_tenant_id=_TENANT_ID),
+        )
+
+    check.assert_called_once_with(
+        _TENANT_ID,
+        _CALLER_ID,
+        scene=RBACPermission.APP_IMPORT_EXPORT_DSL,
+        resource_type=None,
+        resource_id=None,
+    )
+    create_or_update.assert_not_called()
+    redis_delete.assert_not_called()
+
+
 def test_confirm_import_does_not_create_when_overwrite_target_disappeared(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:

@@ -581,6 +581,7 @@ class AppDslService:
                     error="Import information expired or does not exist",
                 )
             if not pending_data.app_id:
+                self._ensure_workspace_import_permission(account)
                 # Workspace usage may have changed since the pending import was staged.
                 self._check_app_quota(account)
             data = yaml.safe_load(pending_data.yaml_content)
@@ -681,6 +682,23 @@ class AppDslService:
             IMPORT_INFO_REDIS_EXPIRY,
             CheckDependenciesPendingData(app_id=app_id, dependencies=dependencies).model_dump_json(),
         )
+
+    def _ensure_workspace_import_permission(self, account: Account) -> None:
+        if not dify_config.RBAC_ENABLED:
+            return
+        if account.current_tenant_id is None:
+            raise ValueError("Current tenant is not set")
+        if self._session.in_transaction():
+            raise RuntimeError("App import authorization requires a session without an active transaction")
+        allowed = RBACService.CheckAccess.check(
+            account.current_tenant_id,
+            account.id,
+            scene=RBACPermission.APP_IMPORT_EXPORT_DSL,
+            resource_type=None,
+            resource_id=None,
+        )
+        if not allowed:
+            raise NoPermissionError("You do not have permission to import this App")
 
     def _load_app_for_overwrite(self, account: Account, app_id: str) -> App | None:
         if account.current_tenant_id is None:
