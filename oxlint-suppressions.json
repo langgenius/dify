@@ -2224,11 +2224,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/hit-testing/__tests__/modify-retrieval-modal.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/hit-testing/components/query-input/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 4
@@ -2243,18 +2238,10 @@
     "dify/no-mutation-policy-bypass": {
       "count": 2
     },
-    "no-restricted-imports": {
-      "count": 1
-    },
     "react/no-array-index-key": {
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/hit-testing/modify-retrieval-modal.tsx": {
-    "no-restricted-imports": {
       "count": 1
     }
   },
