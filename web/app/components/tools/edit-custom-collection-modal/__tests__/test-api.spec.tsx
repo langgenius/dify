@@ -59,14 +59,12 @@ describe('TestApi', () => {
   const renderTestApi = (props?: {
     customCollection?: CustomCollectionBackend
     tool?: CustomParamSchema
-    positionCenter?: boolean
   }) => {
     return renderWithConsoleQuery(
       <TestApi
         customCollection={props?.customCollection ?? customCollection}
         tool={props?.tool ?? tool}
         onHide={props ? mockOnHide : vi.fn()}
-        positionCenter={props?.positionCenter}
       />,
     )
   }
