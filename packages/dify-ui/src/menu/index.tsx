@@ -41,8 +41,6 @@ const MenuSubmenu = BaseMenu.SubmenuRoot
 const MenuGroup = BaseMenu.Group
 const createMenuHandle = BaseMenu.createHandle
 
-// A filterable menu hosts its input in `MenuInputGroup` and its items in `MenuList`,
-// so the list owns the `menu` role and the scrolling while the popup keeps its padding.
 const MenuFilterProvider = BaseMenu.FilterProvider
 /**
  * Matches text against a query according to the user's locale, for filtering menu items yourself.
@@ -90,7 +88,6 @@ function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
 
 type MenuInputProps = BaseMenu.Input.Props
 
-// The group's padding and icon surround the input, so it keeps only a narrow inset.
 function MenuInput({ className, ...props }: MenuInputProps) {
   const size = React.use(InputGroupSizeContext)
   return (
@@ -129,11 +126,6 @@ function MenuEmpty({ className, ...props }: MenuEmptyProps) {
 
 type MenuListProps = BaseMenu.List.Props
 
-// The popup keeps its vertical padding and the items keep their inset, so the list adds none.
-// Filtering hides a group whose items all match out, so a separator between groups goes at the
-// start of the later group and shows only while a visible group precedes it. Every separator
-// directly inside a group follows that rule, so separate items with groups, not with a separator
-// among them. A separator placed directly in the list is not managed.
 function MenuList({ className, ...props }: MenuListProps) {
   return (
     <BaseMenu.List
@@ -238,8 +230,6 @@ function MenuPositioner({ className, ...props }: MenuPositionerProps) {
 
 type MenuPopupProps = BaseMenu.Popup.Props
 
-// When a `MenuList` is rendered, Base UI hands the `menu` role to it and the popup becomes a
-// column that never scrolls itself, so the list scrolls and anything else in the popup stays put.
 function MenuPopup({ className, ...props }: MenuPopupProps) {
   return (
     <BaseMenu.Popup
