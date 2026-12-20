@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask, request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.app import generator as generator_module
 from controllers.console.app.error import ProviderNotInitializeError
@@ -23,9 +23,10 @@ from controllers.console.app.generator import (
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
+from models.dataset import Dataset
 from models.model import App, AppMode
 from models.workflow import Workflow
-from tests.helpers.unit.model_factories import make_workflow
+from tests.helpers.unit.model_factories import make_dataset, make_workflow
 
 
 def _persist_app(session: Session, *, tenant_id: str = "t1") -> App:
@@ -620,23 +621,39 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(
 
 
 def test_workflow_instruction_suggestions_route_returns_list(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    """A real injected Session reaches the generator unchanged.
-    Preconditions: sqlite_session is an open SQLite-backed SQLAlchemy Session.
-    Postconditions: the route preserves the response schema and forwards the same
-    Session object to the generator.
+    """The injected SQLite Session reads committed tenant context.
+
+    Preconditions: sqlite_session and sqlite_session_factory use the same SQLite
+    database. Postconditions: the generator receives the exact Session, reads the
+    persisted tenant context through it, and the committed row is visible to an
+    independent Session.
     """
+    dataset = make_dataset(dataset_id="suggestion-context", tenant_id="t1", name="Persisted KB")
+    sqlite_session.add(dataset)
+    sqlite_session.commit()
+
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
-    captured: dict = {}
+    captured: dict[str, object] = {}
 
-    def _suggest(**kwargs):
-        captured.update(kwargs)
+    def _suggest(
+        *, tenant_id: str, session: Session, mode: str, language: str | None, count: int
+    ) -> list[str]:
+        captured.update(session=session, mode=mode, language=language, count=count)
+        captured["context"] = generator_module.LLMGenerator._build_suggestion_context(
+            tenant_id, session=session
+        )
         return ["Summarize a URL", "Translate text"]
 
-    monkeypatch.setattr(generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest)
+    monkeypatch.setattr(
+        generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest
+    )
 
     with app.test_request_context(
         "/console/api/workflow-generate/suggestions",
@@ -646,8 +663,8 @@ def test_workflow_instruction_suggestions_route_returns_list(
         response = method(
             api,
             WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()),
+            sqlite_session,
             "t1",
-            session=sqlite_session,
         )
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
@@ -655,10 +672,20 @@ def test_workflow_instruction_suggestions_route_returns_list(
     assert captured["mode"] == "workflow"
     assert captured["language"] == "French"
     assert captured["count"] == 3
+    context = captured["context"]
+    assert isinstance(context, str)
+    assert "Persisted KB" in context
+
+    with sqlite_session_factory() as verification_session:
+        persisted_dataset = verification_session.get(Dataset, "suggestion-context")
+    assert persisted_dataset is not None
+    assert persisted_dataset.name == "Persisted KB"
 
 
-def test_workflow_instruction_suggestions_route_empty_is_valid_200(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 1c (iii): an empty list is a valid soft-fail response."""
+def test_workflow_instruction_suggestions_route_empty_is_valid_200(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    """An empty list is a valid soft-fail response with an injected Session."""
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
@@ -673,7 +700,12 @@ def test_workflow_instruction_suggestions_route_empty_is_valid_200(app: Flask, m
         method="POST",
         json={"mode": "advanced-chat"},
     ):
-        response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
+        response = method(
+            api,
+            WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()),
+            sqlite_session,
+            "t1",
+        )
 
     assert response == {"suggestions": []}
 
