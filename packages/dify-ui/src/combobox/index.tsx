@@ -129,7 +129,7 @@ type ComboboxTriggerProps = BaseCombobox.Trigger.Props
 
 /**
  * Opens the combobox popup; carries only focus-ring styles so callers own its appearance directly
- * or via `render`.
+ * or via `render`. Render inside `ComboboxInputGroup`.
  * Renders a `<button>` element.
  */
 function ComboboxTrigger({ className, ...props }: ComboboxTriggerProps) {

@@ -79,7 +79,6 @@ type MenuFilterProviderChangeEventDetails = BaseMenu.FilterProvider.ChangeEventD
 
 type MenuInputGroupProps = Omit<InputGroupProps, 'size'>
 
-// The popup's vertical padding sits above it, so it keeps a gap only below.
 /**
  * Wraps `MenuInput` and `MenuClear` on an `InputGroup` surface for filterable menus inside
  * `MenuFilterProvider`.

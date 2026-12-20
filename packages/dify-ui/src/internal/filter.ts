@@ -1,6 +1,3 @@
-// Shared by the filter parts of Menu and Select.
-
-// The ring gives way once the keyboard highlight moves from the input into the list.
 export const filterInputGroupClassName =
   'w-auto min-w-48 has-[>input:focus]:not-has-[>input[data-highlighted]]:outline-none'
 

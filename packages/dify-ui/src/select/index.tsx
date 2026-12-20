@@ -265,9 +265,7 @@ function SelectPopup({ className, ...props }: SelectPopupProps) {
 
 type SelectListProps = BaseSelect.List.Props
 
-// A separator inside a group is `presentation` in a listbox; it shows only after a visible group,
-// so filtering hides it with its group. A filter popup is a `dialog`, where an empty list drops its
-// padding below the empty state.
+// A separator inside a listbox has the `presentation` role.
 function SelectList({ className, ...props }: SelectListProps) {
   return (
     <BaseSelect.List
@@ -320,7 +318,6 @@ function SelectContent({
 
 type SelectInputGroupProps = Omit<InputGroupProps, 'size'>
 
-// The list's padding sits below it, so it keeps a gap only above.
 /**
  * Wraps `SelectInput` and `SelectClear` on an `InputGroup` surface for filterable selects inside
  * `SelectFilterProvider`.
