@@ -24,12 +24,12 @@ from controllers.console.app.workflow import LoopNodeRunPayload
 from controllers.inner_api.plugin.wraps import get_user
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager
-from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
+from core.app.apps.draft_variable_saver import DraftVariableSaverFactory, NoopDraftVariableSaver
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow import app_generator as _app_generator_extra_app_generator_module
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
+from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner, WorkflowRunDriver
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
 from core.app.entities.task_entities import WorkflowAppBlockingResponse
@@ -52,7 +52,7 @@ from extensions.tracing import ExecutionTraceScopes, bind_tracing, create_trace_
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.engine_events import GraphRunSucceededEvent
-from graphon.enums import WorkflowExecutionStatus
+from graphon.enums import NodeType, WorkflowExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
@@ -70,6 +70,7 @@ from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFor
 from services.file_adapters import build_file_service
 from services.file_request_service import FileRequestService
 from services.human_input_v2.submission_service import HumanInputSubmissionService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account, make_upload_file, make_workflow
@@ -953,14 +954,36 @@ class TestWorkflowAppGeneratorCases:
 
         runner_instance = MagicMock()
         runner_instance.prepare.return_value = None
+        expected_queue_manager = queue_manager
+        expected_workflow = workflow
 
-        def runner_ctor(**kwargs: object) -> MagicMock:
-            assert kwargs["graph_runtime_state"] is runtime_state
-            runner_workflow = kwargs["workflow"]
-            assert isinstance(runner_workflow, Workflow)
-            assert runner_workflow.id == workflow.id
-            assert kwargs["system_user_id"] == end_user.session_id
-            assert kwargs["queue_manager"] is queue_manager
+        def runner_ctor(
+            *,
+            application_generate_entity: WorkflowAppGenerateEntity,
+            queue_manager: AppQueueManager,
+            knowledge_retrieval: KnowledgeRetriever,
+            variable_loader: VariableLoader,
+            workflow: Workflow,
+            system_user_id: str,
+            root_node_id: str | None,
+            execution_driver: WorkflowRunDriver | None,
+            graph_engine_layers: Sequence[Layer],
+            graph_runtime_state: RuntimeState | None,
+            response_stream_filter: ResponseStreamFilter | None,
+        ) -> MagicMock:
+            _ = (
+                application_generate_entity,
+                knowledge_retrieval,
+                variable_loader,
+                root_node_id,
+                execution_driver,
+                graph_engine_layers,
+                response_stream_filter,
+            )
+            assert graph_runtime_state is runtime_state
+            assert workflow.id == expected_workflow.id
+            assert system_user_id == end_user.session_id
+            assert queue_manager is expected_queue_manager
             assert_default_file_access()
             return runner_instance
 
@@ -1706,13 +1729,29 @@ class TestAppGeneratorExtraCases:
                 _Pipeline,
             )
 
+            def draft_var_saver_factory(
+                app_id: str,
+                node_id: str,
+                node_type: NodeType,
+                node_execution_id: str,
+                enclosing_node_id: str | None = None,
+            ) -> NoopDraftVariableSaver:
+                _ = (app_id, node_id, node_type, node_execution_id, enclosing_node_id)
+                return NoopDraftVariableSaver()
+
+            queue_manager = WorkflowAppQueueManager(
+                application_generate_entity.task_id,
+                application_generate_entity.user_id,
+                application_generate_entity.invoke_from,
+                AppMode.WORKFLOW,
+            )
             with pytest.raises(GenerateTaskStoppedError):
                 generator._handle_response(
                     application_generate_entity=application_generate_entity,
                     workflow=_app_generator_extra_workflow(),
-                    queue_manager=SimpleNamespace(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                    queue_manager=queue_manager,
                     user=_end_user(),
-                    draft_var_saver_factory=lambda **kwargs: None,  # pyrefly: ignore[bad-argument-type] - unused in this path.
+                    draft_var_saver_factory=draft_var_saver_factory,
                     stream=False,
                 )
 
