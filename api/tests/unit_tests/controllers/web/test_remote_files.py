@@ -100,11 +100,15 @@ def _patch_application_services(remote_files: MagicMock) -> Generator[None]:
 
 
 class TestRemoteFileInfoApi:
-    def test_decodes_url_and_preserves_web_missing_length_default(self, app: Flask) -> None:
+    @pytest.mark.parametrize(("content_length", "expected_length"), [(None, -1), (0, 0), (16, 16)])
+    def test_decodes_url_and_returns_file_length(
+        self, app: Flask, content_length: int | None, expected_length: int
+    ) -> None:
+        """An encoded URL reaches the service decoded. Only a missing length defaults to -1."""
         remote_files = MagicMock()
         remote_files.fetch_info.return_value = RemoteFileInfoResult(
             content_type="text/plain",
-            content_length=None,
+            content_length=content_length,
         )
         target_url = "http://example.com/api/file?name=report.txt"
         encoded_url = urllib.parse.quote(target_url, safe="")
@@ -115,7 +119,7 @@ class TestRemoteFileInfoApi:
         ):
             result = remote_files_module.RemoteFileInfoApi().get(_app_model(), _end_user(), encoded_url)
 
-        assert result == {"file_type": "text/plain", "file_length": -1}
+        assert result == {"file_type": "text/plain", "file_length": expected_length}
         remote_files.fetch_info.assert_called_once_with(url=target_url)
 
     @pytest.mark.parametrize(("service_error_type", "http_error", "error_code", "status"), REMOTE_FILE_ERROR_CASES)
