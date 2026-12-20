@@ -1,7 +1,8 @@
 'use client'
 
 import type { MouseEvent } from 'react'
-// oxlint-disable-next-line no-restricted-imports -- Mobile navigation uses a swipe-left gesture drawer and triggers the mobile GotoAnything bottom sheet.
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
+// oxlint-disable-next-line no-restricted-imports -- Mobile navigation uses a swipeable gesture drawer and triggers the mobile GotoAnything bottom sheet.
 import {
   Drawer,
   DrawerBackdrop,
@@ -9,6 +10,7 @@ import {
   DrawerContent,
   DrawerPopup,
   DrawerPortal,
+  DrawerTitle,
   DrawerTrigger,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
@@ -30,6 +32,7 @@ function isPlainLinkClick(event: MouseEvent) {
 
 export function MainNavMobileBar() {
   const { t } = useTranslation(['common', 'app'])
+  const direction = useDirection()
   const pathname = usePathname()
   const [openedOn, setOpenedOn] = useState<{ pathname: string } | null>(null)
   const isAtLeastMd = useMediaQuery('(width >= 48rem)', {})
@@ -38,6 +41,7 @@ export function MainNavMobileBar() {
   const setOpen = (nextOpen: boolean) => setOpenedOn(nextOpen ? { pathname } : null)
 
   const menuLabel = t(($) => $['navigation.primary'], { ns: 'common' })
+  const swipeDirection = direction === 'rtl' ? 'right' : 'left'
 
   return (
     <header className="flex shrink-0 items-center justify-between bg-background-body ps-4 pe-2 pt-3 pb-2 md:hidden">
@@ -54,7 +58,7 @@ export function MainNavMobileBar() {
             </IconButton>
           }
         />
-        <Drawer swipeDirection="left" open={open} onOpenChange={setOpen}>
+        <Drawer swipeDirection={swipeDirection} open={open} onOpenChange={setOpen}>
           <DrawerTrigger
             render={
               <IconButton aria-label={menuLabel} size="lg">
@@ -65,10 +69,8 @@ export function MainNavMobileBar() {
           <DrawerPortal>
             <DrawerBackdrop />
             <DrawerViewport>
-              <DrawerPopup
-                aria-label={menuLabel}
-                className="bg-background-body data-[swipe-direction=left]:w-60"
-              >
+              <DrawerPopup className="bg-background-body data-[swipe-direction=left]:w-60 data-[swipe-direction=right]:w-60">
+                <DrawerTitle className="sr-only">{menuLabel}</DrawerTitle>
                 <DrawerContent
                   onClick={(event) => {
                     if (isPlainLinkClick(event)) setOpen(false)
