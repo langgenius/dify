@@ -101,8 +101,17 @@ class BillingService:
         return vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
 
     @classmethod
-    def invalidate_vector_space_cache(cls, tenant_id: str) -> None:
-        cls.get_vector_space(tenant_id, bypass_cache=True)
+    def invalidate_vector_space_cache(
+        cls,
+        tenant_id: str,
+        *,
+        vector_space: VectorSpaceClient = billing.subscription_get_subscription_vector_space,
+    ) -> None:
+        """Fetch vector-space quota for the tenant with cache bypass enabled.
+
+        The injected client receives the tenant ID and bypass_cache=True; its errors propagate.
+        """
+        cls.get_vector_space(tenant_id, bypass_cache=True, vector_space=vector_space)
 
     @classmethod
     def get_quota_info(cls, tenant_id: str) -> billing.QuotaGetInfoReply:

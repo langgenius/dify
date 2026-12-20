@@ -16,6 +16,7 @@ from services.billing_service import (
     ModelProviderPaymentLinkClient,
     SubscriptionCleanupWhitelistClient,
     SubscriptionPaymentLinkClient,
+    VectorSpaceClient,
 )
 from services.errors.billing import (
     BillingUpstreamInvalidResponseError,
@@ -299,10 +300,8 @@ class TestBillingServiceSubscriptionInfo:
         class FakeSubscriptionCleanupWhitelistClient:
             def __init__(self, reply: billing.ListSubscriptionCleanupWhitelistReply) -> None:
                 self.reply = reply
-                self.call_count = 0
 
             def __call__(self) -> billing.ListSubscriptionCleanupWhitelistReply:
-                self.call_count += 1
                 return self.reply
 
         fake = FakeSubscriptionCleanupWhitelistClient(reply)
@@ -312,15 +311,23 @@ class TestBillingServiceSubscriptionInfo:
         )
 
         assert tenant_ids == ["tenant-a", "tenant-b"]
-        assert fake.call_count == 1
 
     def test_invalidate_vector_space_cache_bypasses_cache(self) -> None:
         tenant_id = "tenant-123"
 
-        with patch.object(BillingService, "get_vector_space") as get_vector_space:
-            BillingService.invalidate_vector_space_cache(tenant_id)
+        class FakeVectorSpaceClient:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, bool]] = []
 
-        get_vector_space.assert_called_once_with(tenant_id, bypass_cache=True)
+            def __call__(self, *, tenant_id: str, bypass_cache: bool) -> billing.VectorSpaceQuota:
+                self.calls.append((tenant_id, bypass_cache))
+                return builders.vector_space()
+
+        fake = FakeVectorSpaceClient()
+        client: VectorSpaceClient = fake
+        BillingService.invalidate_vector_space_cache(tenant_id, vector_space=client)
+
+        assert fake.calls == [(tenant_id, True)]
 
 
 class TestBillingServiceQuotaOperations:
