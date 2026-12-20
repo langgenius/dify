@@ -169,7 +169,6 @@ from .workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader,
 from .workflow_restore import apply_published_workflow_snapshot_to_draft
 
 if TYPE_CHECKING:
-    from core.model_manager import ModelInstance
     from graphon.model_runtime.entities.model_entities import ModelType
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
@@ -248,7 +247,12 @@ class RBACAccessChecker(Protocol):
 
 
 class _WorkflowLLMProviderName(Protocol):
-    provider: str
+    """Expose provider identity for workflow model validation."""
+
+    @property
+    def provider(self) -> str:
+        """Return the provider identifier used for workflow validation."""
+        ...
 
 
 class _WorkflowLLMModelConfig(Protocol):
@@ -267,7 +271,13 @@ class _WorkflowProviderConfigurations(Protocol):
 class _WorkflowModelManager(Protocol):
     def get_model_instance(
         self, tenant_id: str, provider: str, model_type: "ModelType", model: str
-    ) -> "ModelInstance": ...
+    ) -> object:
+        """Resolve the model and credentials; the returned instance is not inspected here.
+
+        Precondition: the identifiers select a tenant-scoped model.
+        Postcondition: model resolution and credential checks complete, or failure propagates.
+        """
+        ...
 
 
 class _WorkflowProviderManager(Protocol):

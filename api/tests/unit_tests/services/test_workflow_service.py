@@ -21,7 +21,6 @@ from sqlalchemy.engine import Engine as _workflow_service_Engine
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 
-from core.model_manager import ModelInstance
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -128,6 +127,10 @@ from services.workflow_service import (
     _rebuild_single_file,
     _setup_variable_pool,
     _WorkflowLLMModelAssembly,
+    _WorkflowLLMModelConfig,
+    _WorkflowModelManager,
+    _WorkflowProviderConfigurations,
+    _WorkflowProviderManager,
 )
 from tests.helpers import billing_builders as builders
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -152,7 +155,7 @@ class _WorkflowTestModelProvider:
     provider: str
 
 
-class _WorkflowTestModel:
+class _WorkflowTestModel(_WorkflowLLMModelConfig):
     def __init__(self, *, model: str, provider: str, status_error: Exception | None = None) -> None:
         self.model = model
         self.provider = _WorkflowTestModelProvider(provider)
@@ -163,7 +166,7 @@ class _WorkflowTestModel:
             raise self._status_error
 
 
-class _WorkflowTestProviderConfigurations:
+class _WorkflowTestProviderConfigurations(_WorkflowProviderConfigurations):
     def __init__(self, *, tenant_id: str, models: Sequence[_WorkflowTestModel]) -> None:
         self.tenant_id = tenant_id
         self._models = models
@@ -175,18 +178,23 @@ class _WorkflowTestProviderConfigurations:
         return [model for model in self._models if provider is None or model.provider.provider == provider]
 
 
-class _WorkflowTestModelManager:
+class _WorkflowTestModelManager(_WorkflowModelManager):
     def __init__(self, *, error: Exception | None = None) -> None:
         self._error = error
 
-    def get_model_instance(self, tenant_id: str, provider: str, model_type: ModelType, model: str) -> ModelInstance:
+    def get_model_instance(self, tenant_id: str, provider: str, model_type: ModelType, model: str) -> object:
+        """Model the successful resolution side effect or its failure.
+
+        Precondition: the supplied identifiers describe the model under test.
+        Postcondition: the configured error propagates; otherwise an opaque resolved value is returned.
+        """
         _ = tenant_id, provider, model_type, model
         if self._error is not None:
             raise self._error
-        return cast(ModelInstance, MagicMock(spec=ModelInstance))
+        return object()
 
 
-class _WorkflowTestProviderManager:
+class _WorkflowTestProviderManager(_WorkflowProviderManager):
     def __init__(self, *, models: Sequence[_WorkflowTestModel]) -> None:
         self._models = models
 
@@ -195,7 +203,7 @@ class _WorkflowTestProviderManager:
 
 
 @dataclass(frozen=True)
-class _WorkflowTestModelAssembly:
+class _WorkflowTestModelAssembly(_WorkflowLLMModelAssembly):
     tenant_id: str
     _model_manager: _WorkflowTestModelManager
     _provider_manager: _WorkflowTestProviderManager
@@ -215,13 +223,15 @@ class _WorkflowTestModelAssemblyFactory:
         self._models = models
 
     def __call__(self, *, tenant_id: str) -> _WorkflowLLMModelAssembly:
-        return cast(
-            _WorkflowLLMModelAssembly,
-            _WorkflowTestModelAssembly(
-                tenant_id=tenant_id,
-                _model_manager=self._model_manager,
-                _provider_manager=_WorkflowTestProviderManager(models=self._models),
-            ),
+        """Build the injected runtime assembly for one test tenant.
+
+        Precondition: the supplied manager and models satisfy the service validation contracts.
+        Postcondition: the returned assembly exposes those dependencies without changing their behavior.
+        """
+        return _WorkflowTestModelAssembly(
+            tenant_id=tenant_id,
+            _model_manager=self._model_manager,
+            _provider_manager=_WorkflowTestProviderManager(models=self._models),
         )
 
 
@@ -2740,11 +2750,20 @@ class TestWorkflowServiceCases:
         )
         def test_sync_draft_preserves_tool_credentials_and_unfinished_configuration(
             self,
-            workflow_service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
             sqlite_session: Session,
             collaborative: bool,
             credential_settings: dict[str, object],
         ) -> None:
+            """Verify credential sync without dispatching global signal receivers.
+
+            Precondition: the service and persistence session share the SQLite test engine.
+            Postcondition: sync completes while the injected callback suppresses unrelated signal delivery.
+            """
+            workflow_service = WorkflowService(
+                session_maker=sessionmaker(bind=sqlite_engine, expire_on_commit=False),
+                draft_workflow_synced_callback=lambda *_: None,
+            )
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = {
@@ -2762,18 +2781,17 @@ class TestWorkflowServiceCases:
                 ],
                 "edges": list[object](),
             }
-            with patch("services.workflow_service.app_draft_workflow_was_synced"):
-                saved = workflow_service.sync_draft_workflow(
-                    app_model=app,
-                    graph=graph,
-                    features={},
-                    unique_hash=None,
-                    account=account,
-                    environment_variables=[],
-                    conversation_variables=[],
-                    session=sqlite_session,
-                    graph_only=collaborative,
-                )
+            saved = workflow_service.sync_draft_workflow(
+                app_model=app,
+                graph=graph,
+                features={},
+                unique_hash=None,
+                account=account,
+                environment_variables=[],
+                conversation_variables=[],
+                session=sqlite_session,
+                graph_only=collaborative,
+            )
 
             sqlite_session.expire(saved)
             loaded = workflow_service.get_draft_workflow(app, session=sqlite_session)
