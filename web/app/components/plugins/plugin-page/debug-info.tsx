@@ -1,8 +1,10 @@
 'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
+import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +20,9 @@ import { useOpenPluginPricing } from './use-open-plugin-pricing'
 const i18nPrefix = 'debugInfo'
 
 type DebugInfoProps = {
+  iconOnly?: boolean
+  popoverAlign?: PopoverContentProps['align']
+  popoverSide?: PopoverContentProps['side']
   triggerClassName?: string
   triggerContent?: ReactNode
   triggerVariant?: ButtonProps['variant']
@@ -28,6 +33,9 @@ function deniesPluginDebugging(features: object) {
 }
 
 function DebugInfo({
+  iconOnly = false,
+  popoverAlign = 'start',
+  popoverSide = 'top',
   triggerClassName,
   triggerContent,
   triggerVariant = 'secondary',
@@ -51,8 +59,14 @@ function DebugInfo({
     if (system.deployment_edition !== 'CLOUD') return null
 
     return (
-      <Button variant={triggerVariant} className={triggerClassNames} onClick={openPricing}>
-        {triggerContent ?? title}
+      <Button
+        variant={triggerVariant}
+        className={triggerClassNames}
+        aria-label={iconOnly ? title : undefined}
+        onClick={openPricing}
+      >
+        {triggerContent ??
+          (iconOnly ? <span aria-hidden className="i-ri-bug-line size-4" /> : title)}
         <PluginUpgradeBadge />
       </Button>
     )
@@ -60,6 +74,9 @@ function DebugInfo({
 
   return (
     <DebugConnection
+      iconOnly={iconOnly}
+      popoverAlign={popoverAlign}
+      popoverSide={popoverSide}
       title={title}
       triggerClassName={triggerClassNames}
       triggerContent={triggerContent}
@@ -69,6 +86,9 @@ function DebugInfo({
 }
 
 function DebugConnection({
+  iconOnly,
+  popoverAlign,
+  popoverSide,
   title,
   triggerClassName,
   triggerContent,
@@ -83,6 +103,14 @@ function DebugConnection({
 
   const trigger = triggerContent ?? <span aria-hidden className="i-ri-bug-line size-4" />
   if (!info) {
+    if (iconOnly) {
+      return (
+        <IconButton aria-label={title} size="lg" disabled>
+          <span aria-hidden="true" className="i-ri-bug-line size-4" />
+        </IconButton>
+      )
+    }
+
     return (
       <Button variant={triggerVariant} className={triggerClassName} aria-label={title} disabled>
         {trigger}
@@ -95,12 +123,22 @@ function DebugConnection({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant={triggerVariant} className={triggerClassName} aria-label={title}>
-            {trigger}
-          </Button>
+          iconOnly ? (
+            <IconButton aria-label={title} size="lg">
+              <span aria-hidden="true" className="i-ri-bug-line size-4" />
+            </IconButton>
+          ) : (
+            <Button variant={triggerVariant} className={triggerClassName} aria-label={title}>
+              {trigger}
+            </Button>
+          )
         }
       />
-      <PopoverContent side="top" align="start" className="border-0 bg-transparent p-0 shadow-none">
+      <PopoverContent
+        side={popoverSide}
+        align={popoverAlign}
+        className="border-0 bg-transparent p-0 shadow-none"
+      >
         <PluginSidecarPanel
           title={title}
           footer={

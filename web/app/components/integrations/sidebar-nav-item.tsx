@@ -25,7 +25,13 @@ export type IntegrationSidebarNavItemData = {
   stepByStepTourTarget?: string
 }
 
-const renderIcon = (icon: IconComponent | string, className = 'size-4') => {
+export function IntegrationNavIcon({
+  className = 'size-4',
+  icon,
+}: {
+  className?: string
+  icon: IconComponent | string
+}) {
   if (typeof icon === 'string') return <span className={cn(className, icon)} />
 
   const Icon = icon
@@ -80,7 +86,7 @@ export function IntegrationSidebarNavItem({
       >
         <StepByStepTourTargetAnchor target={item.stepByStepTourTarget} />
         <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-          {renderIcon(item.icon, item.iconClassName)}
+          <IntegrationNavIcon icon={item.icon} className={item.iconClassName} />
         </span>
         <span className="min-w-0 truncate" title={item.label}>
           {item.label}
@@ -92,7 +98,7 @@ export function IntegrationSidebarNavItem({
   const content = (
     <>
       <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-        {renderIcon(icon, item.iconClassName)}
+        <IntegrationNavIcon icon={icon} className={item.iconClassName} />
       </span>
       <span className="min-w-0 truncate" title={item.label}>
         {item.label}
