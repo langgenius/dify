@@ -1,19 +1,13 @@
 'use client'
 
-import type { DrawerProps } from '@langgenius/dify-ui/drawer'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+  SheetBody,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -45,27 +39,7 @@ import {
 } from '../state/workflow'
 import { DOCUMENT_TASK_DRAWER_CLOSE_ID, DocumentTaskRow } from './task-row'
 
-export function DocumentDetailTasksDrawer({
-  onOpenChange,
-  open,
-}: Required<Pick<DrawerProps, 'open' | 'onOpenChange'>>) {
-  return (
-    <Drawer open={open} modal swipeDirection="right" onOpenChange={onOpenChange}>
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup className="data-[swipe-direction=right]:w-110 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="bg-components-panel-bg">
-              <DocumentDetailTasksDrawerBody />
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
-  )
-}
-
-function DocumentDetailTasksDrawerBody() {
+export function DocumentDetailTasksDrawerContent() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
   const { t: tCommon } = useTranslation(['common'])
   const currentDocument = useAtomValueRawSync(documentDetailDocumentAtom)
@@ -181,37 +155,27 @@ function DocumentDetailTasksDrawerBody() {
 
   return (
     <>
-      <header className="relative shrink-0 ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-3.5">
-        <DrawerTitle className="pe-9 system-md-semibold text-text-primary">
-          {t(($) => $.backgroundTasks)}
-        </DrawerTitle>
-        <DrawerClose
-          ref={drawerCloseButtonRef}
-          id={DOCUMENT_TASK_DRAWER_CLOSE_ID}
-          render={
-            <IconButton
-              aria-label={tCommon(($) => $['operation.close'])}
-              size="lg"
-              className="absolute inset-e-[calc(1.5rem+env(safe-area-inset-right,0px))] top-[calc(1.25rem+env(safe-area-inset-top,0px))]"
-            >
-              <span aria-hidden className="i-ri-close-line size-5" />
-            </IconButton>
-          }
-        />
-        <DrawerDescription className="mt-1 system-xs-regular text-text-tertiary">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $.backgroundTasks)}</SheetTitle>
+        <SheetDescription>
           {t(($) => $.backgroundTasksDescription, { ns: 'knowledgeTasks' })}
-        </DrawerDescription>
+        </SheetDescription>
         {readOnlyReason && (
           <p
-            className="mt-2 inline-flex items-center gap-1.5 system-xs-regular text-text-warning"
+            className="mt-1.5 inline-flex items-center gap-1.5 system-xs-regular text-text-warning"
             role="status"
           >
             <span aria-hidden className="i-ri-lock-line size-3.5" />
             {readOnlyReason}
           </p>
         )}
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+        <SheetHeaderCloseButton
+          ref={drawerCloseButtonRef}
+          id={DOCUMENT_TASK_DRAWER_CLOSE_ID}
+          aria-label={tCommon(($) => $['operation.close'])}
+        />
+      </SheetHeader>
+      <SheetBody>
         {taskQueryError && (
           <div className="mb-3 rounded-xl border border-divider-regular p-4" role="alert">
             <p className="system-xs-regular text-text-destructive">
@@ -301,7 +265,7 @@ function DocumentDetailTasksDrawerBody() {
             </Button>
           </div>
         )}
-      </div>
+      </SheetBody>
     </>
   )
 }

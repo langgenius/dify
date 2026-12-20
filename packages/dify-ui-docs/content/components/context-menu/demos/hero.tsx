@@ -5,60 +5,48 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
 
-const documents = [
+const files = [
   {
-    name: 'Pricing FAQ.pdf',
-    chunks: '24 chunks',
-    status: 'success',
-    statusLabel: 'Indexed',
+    name: 'Quarterly report.pdf',
+    details: '2.4 MB · Edited today',
     icon: 'i-ri-file-pdf-2-line',
   },
   {
-    name: 'Refund policy.md',
-    chunks: '18 chunks',
-    status: 'success',
-    statusLabel: 'Indexed',
-    icon: 'i-ri-markdown-line',
+    name: 'Team photo.jpg',
+    details: '3.1 MB · Edited yesterday',
+    icon: 'i-ri-file-image-line',
   },
   {
-    name: 'Onboarding guide.docx',
-    chunks: '32 chunks',
-    status: 'warning',
-    statusLabel: 'Paused',
-    icon: 'i-ri-file-word-2-line',
+    name: 'Meeting notes.md',
+    details: '6 KB · Edited Monday',
+    icon: 'i-ri-markdown-line',
   },
 ] as const
 
 const actions = [
   { label: 'Rename', icon: 'i-ri-edit-line' },
   { label: 'Download', icon: 'i-ri-download-2-line' },
-  { label: 'Disable', icon: 'i-ri-forbid-line' },
+  { label: 'Share', icon: 'i-ri-share-line' },
 ] as const
 
 export function ContextMenuHeroDemo() {
   return (
     <div className="flex w-full max-w-sm flex-col gap-2">
-      <p className="px-3 system-xs-regular text-text-tertiary">Right-click a document</p>
+      <p className="px-3 system-xs-regular text-text-tertiary">Right-click a file</p>
       <ul className="flex flex-col divide-y divide-divider-subtle">
-        {documents.map((document) => (
-          <li key={document.name}>
+        {files.map((file) => (
+          <li key={file.name}>
             <ContextMenu>
               <ContextMenuTrigger className="flex w-full items-center gap-3 px-3 py-2.5 transition-colors select-none hover:bg-state-base-hover active:bg-state-base-active data-popup-open:bg-state-base-hover">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-section text-text-tertiary">
-                  <span aria-hidden="true" className={`${document.icon} size-4`} />
+                  <span aria-hidden="true" className={`${file.icon} size-4`} />
                 </span>
                 <div className="min-w-0 grow">
-                  <p className="truncate system-sm-medium text-text-primary">{document.name}</p>
-                  <div className="flex items-center gap-2 system-xs-regular text-text-tertiary">
-                    <span className="inline-flex shrink-0 items-center gap-1.5">
-                      <StatusDot status={document.status} size="sm" />
-                      {document.statusLabel}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate tabular-nums">{document.chunks}</span>
-                  </div>
+                  <p className="truncate system-sm-medium text-text-primary">{file.name}</p>
+                  <p className="truncate system-xs-regular text-text-tertiary tabular-nums">
+                    {file.details}
+                  </p>
                 </div>
               </ContextMenuTrigger>
               <ContextMenuContent className="w-40">

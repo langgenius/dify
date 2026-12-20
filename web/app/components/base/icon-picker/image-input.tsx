@@ -185,7 +185,7 @@ export function ImageIconInput({
               <FileDropTrigger
                 ref={initialFocusRef}
                 aria-describedby={emptyDescribedBy}
-                className="rounded-sm text-text-accent"
+                className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
               >
                 {t(($) => $['imageInput.browse'], { ns: 'common' })}
               </FileDropTrigger>

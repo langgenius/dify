@@ -202,7 +202,7 @@ const WorkspaceRolePicker = ({
             placeholder={t(($) => $['role.searchPlaceholder'], { ns: 'permission' })}
             aria-label={t(($) => $['role.searchPlaceholder'], { ns: 'permission' })}
           />
-          <InputGroupAddon className="ps-1.75 pe-1.25">
+          <InputGroupAddon>
             <span
               className="i-ri-search-line size-4 text-components-input-text-placeholder"
               aria-hidden

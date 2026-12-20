@@ -108,7 +108,7 @@ type DialogPopupProps = BaseDialog.Popup.Props
 function DialogPopup({ className, ...props }: DialogPopupProps) {
   return (
     <BaseDialog.Popup
-      className={(state) => cn('relative', resolveClassName(className, state))}
+      className={(state) => cn('relative outline-hidden', resolveClassName(className, state))}
       {...props}
     />
   )

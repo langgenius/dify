@@ -78,7 +78,6 @@ function PlatformContactPickerContent({ onClose }: { onClose: () => void }) {
         <SearchInput
           ref={searchRef}
           aria-label={t(($) => $['platformPicker.search'])}
-          className="h-8 bg-components-input-bg-normal shadow-none"
           disabled={add.isPending || !canImport}
           placeholder={t(($) => $['platformPicker.search'])}
           value={search}

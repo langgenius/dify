@@ -207,6 +207,9 @@ catalogs:
     '@cucumber/cucumber':
       specifier: 13.3.0
       version: 13.3.0
+    '@date-fns/tz':
+      specifier: 1.5.0
+      version: 1.5.0
     '@daypicker/react':
       specifier: 10.0.2
       version: 10.0.2
@@ -820,21 +823,12 @@ catalogs:
     '@base-ui/utils':
       specifier: ^0.6.0
       version: 0.6.0
-    '@date-fns/tz':
-      specifier: ^1.5.0
-      version: 1.5.0
-    '@daypicker/react':
-      specifier: ^10.0.2
-      version: 10.0.2
     class-variance-authority:
       specifier: ^0.7.1
       version: 0.7.1
     cn:
       specifier: ^0.5.2
       version: 0.5.2
-    date-fns:
-      specifier: ^4.4.0
-      version: 4.4.0
   ts71:
     typescript:
       specifier: 7.1.0-beta
@@ -1092,21 +1086,12 @@ importers:
       '@base-ui/utils':
         specifier: catalog:public-dify-ui
         version: 0.6.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@date-fns/tz':
-        specifier: catalog:public-dify-ui
-        version: 1.5.0
-      '@daypicker/react':
-        specifier: catalog:public-dify-ui
-        version: 10.0.2(@types/react@19.3.3)(react@19.3.1)
       class-variance-authority:
         specifier: catalog:public-dify-ui
         version: 0.7.1
       cn:
         specifier: catalog:public-dify-ui
         version: 0.5.2
-      date-fns:
-        specifier: catalog:public-dify-ui
-        version: 4.4.0
     devDependencies:
       '@arethetypeswrong/core':
         specifier: 'catalog:'
@@ -1114,6 +1099,12 @@ importers:
       '@base-ui/react':
         specifier: 'catalog:'
         version: 1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@date-fns/tz':
+        specifier: 'catalog:'
+        version: 1.5.0
+      '@daypicker/react':
+        specifier: 'catalog:'
+        version: 10.0.2(@types/react@19.3.3)(react@19.3.1)
       '@dify/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

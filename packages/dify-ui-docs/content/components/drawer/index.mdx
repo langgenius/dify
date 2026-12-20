@@ -5,7 +5,6 @@ description: A panel that slides in from a screen edge and dismisses with a swip
 
 import { DrawerBottomSheetDemo } from './demos/bottom-sheet'
 import { DrawerHeroDemo } from './demos/hero'
-import { DrawerNonModalDemo } from './demos/non-modal'
 import { DrawerPayloadDemo } from './demos/payload'
 
 <Demo preview={<DrawerHeroDemo />}>
@@ -15,12 +14,12 @@ import { DrawerPayloadDemo } from './demos/payload'
 ## Usage guidelines
 
 - Use `Drawer` when the panel needs gestures: the user swipes it away or drags it between snap points, as with a bottom sheet or mobile navigation. A panel that slides in from a screen edge without gestures uses [`Sheet`](/components/sheet).
-- Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height panels, and `DrawerPopup` styles each direction from `data-swipe-direction`.
+- Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height panels, and `DrawerPopup` styles each direction from `data-swipe-direction`. Bottom sheets reserve the bottom safe-area inset (`env(safe-area-inset-bottom)`) automatically, and every docked drawer extends its background behind the docked edge (`--drawer-bleed`) to cover rubber-band overscroll; set `[--drawer-bleed:0px]` on a floating drawer inset from the viewport edge.
 - Compose `DrawerPortal`, `DrawerBackdrop`, `DrawerViewport` and `DrawerPopup` explicitly. Put the panel's content in `DrawerContent`, which scrolls and lets mouse users select text without starting a swipe.
 - Every drawer has a `DrawerTitle`, which names it. Add a `DrawerDescription` when a sentence of context helps.
 - `DrawerClose` is unstyled. Compose it with `IconButton` and an `aria-label` for the corner close icon of a side drawer, or with `Button` for a footer action. A bottom sheet with a handle needs no visible close icon; keep a visually hidden `DrawerClose` so screen reader users, who cannot swipe, still have a way out.
 - Use `DrawerTrigger` under the root for a dedicated button. Items of a list open one drawer at the list by passing `payload`; a trigger outside the root connects through `createDrawerHandle`, and controlled `open` is for open state another owner must observe.
-- Set `modal={false}` when the page behind the drawer stays usable while it is open. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
+- Set `modal={false}` when the page behind the drawer stays usable while it is open; `DrawerViewport` passes pointer events through automatically while `DrawerPopup` remains interactive. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
 
 ## Anatomy
 
@@ -75,14 +74,6 @@ A list whose items open the same drawer renders one `Drawer` around the list. Ea
 
 <Demo preview={<DrawerPayloadDemo />}>
   <include meta='title="payload.tsx"'>./demos/payload.tsx</include>
-</Demo>
-
-### Non-modal panel
-
-With `modal={false}` and `disablePointerDismissal`, the page behind stays interactive and clicks on it leave the panel open. Without a backdrop, the viewport passes pointer events through to the page.
-
-<Demo preview={<DrawerNonModalDemo />}>
-  <include meta='title="non-modal.tsx"'>./demos/non-modal.tsx</include>
 </Demo>
 
 ## Keyboard

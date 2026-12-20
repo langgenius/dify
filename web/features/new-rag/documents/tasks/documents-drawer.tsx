@@ -3,18 +3,16 @@
 import type { KnowledgeFsTaskFailureMessageKey } from '../../knowledge-fs-task-error'
 import type { BackgroundTask, DocumentProcessingTask } from '../models'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -79,35 +77,25 @@ function DocumentsTaskDrawerHeader() {
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
 
   return (
-    <header className="relative shrink-0 ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-3.5">
-      <DrawerTitle className="pe-9 system-md-semibold text-text-primary">
-        {t(($) => $.backgroundTasks)}
-      </DrawerTitle>
-      <DrawerClose
-        data-documents-task-drawer-close
-        render={
-          <IconButton
-            aria-label={tCommon(($) => $['operation.close'])}
-            size="lg"
-            className="absolute inset-e-[calc(1.5rem+env(safe-area-inset-right,0px))] top-[calc(1.25rem+env(safe-area-inset-top,0px))]"
-          >
-            <span aria-hidden className="i-ri-close-line size-5" />
-          </IconButton>
-        }
-      />
-      <DrawerDescription className="mt-1 system-xs-regular text-text-tertiary">
+    <SheetHeader>
+      <SheetTitle>{t(($) => $.backgroundTasks)}</SheetTitle>
+      <SheetDescription>
         {t(($) => $.backgroundTasksDescription, { ns: 'knowledgeTasks' })}
-      </DrawerDescription>
+      </SheetDescription>
       {!canWrite && (
         <p
-          className="mt-2 inline-flex items-center gap-1.5 system-xs-regular text-text-warning"
+          className="mt-1.5 inline-flex items-center gap-1.5 system-xs-regular text-text-warning"
           role="status"
         >
           <span aria-hidden className="i-ri-lock-line size-3.5" />
           {t(($) => $.documentPermissionRestricted)}
         </p>
       )}
-    </header>
+      <SheetHeaderCloseButton
+        data-documents-task-drawer-close=""
+        aria-label={tCommon(($) => $['operation.close'])}
+      />
+    </SheetHeader>
   )
 }
 
@@ -622,30 +610,21 @@ export function DocumentsProcessingTasksDrawer() {
   const resetResultsWindow = useSetAtom(resetTaskDrawerResultsWindowAtom)
 
   return (
-    <Drawer
+    <Sheet
       open={open}
-      modal
-      swipeDirection="right"
       onOpenChange={setOpen}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) resetResultsWindow()
       }}
     >
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup className="data-[swipe-direction=right]:w-110 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="bg-components-panel-bg">
-              <DocumentsTaskDrawerHeader />
-              <div className="min-h-0 flex-1 overflow-y-auto ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
-                <DocumentsTaskQueryRecovery />
-                <DocumentsTaskRows />
-                <DocumentsTaskLoadMore />
-              </div>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent className="w-110">
+        <DocumentsTaskDrawerHeader />
+        <SheetBody>
+          <DocumentsTaskQueryRecovery />
+          <DocumentsTaskRows />
+          <DocumentsTaskLoadMore />
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
   )
 }
