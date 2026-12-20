@@ -133,10 +133,10 @@ export function FindingShell({
   )
 }
 
-export function MatchMeter({ label, value }: { label: string; value: number }) {
+export function MatchMeter({ label, percent }: { label: string; percent: number }) {
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <Meter value={Math.round(value * 100)} aria-label={label} className="w-12">
+      <Meter value={percent} aria-label={label} className="w-12">
         <MeterTrack className="h-1">
           <MeterIndicator />
         </MeterTrack>

@@ -104,7 +104,6 @@ const InfoGroup = ({
             {isEdit ? (
               <div className="flex items-center space-x-0.5">
                 <InputCombined
-                  className="h-6"
                   label={item.name}
                   type={item.type}
                   value={item.value}

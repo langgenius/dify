@@ -1,26 +1,25 @@
 'use client'
 
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
+import type { RefObject } from 'react'
 import type { ExternalAgentOverview } from '../../model'
 import type { TestFileRules } from './file-limits'
 import type { TestAgentRunEvent } from './use-test-run'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
@@ -47,6 +46,9 @@ function TestAgentSession({
   overview,
   task,
   onTaskChange,
+  taskRef,
+  expanded,
+  onToggleExpanded,
   files,
   rules,
   executionEnabled,
@@ -54,6 +56,9 @@ function TestAgentSession({
 }: TestAgentProps & {
   task: string
   onTaskChange: (task: string) => void
+  taskRef: RefObject<HTMLTextAreaElement | null>
+  expanded: boolean
+  onToggleExpanded: () => void
   files: ReturnType<typeof useTestAgentFiles>
   rules: TestFileRules | null
   executionEnabled: boolean
@@ -63,12 +68,10 @@ function TestAgentSession({
   const skills = overview.skills
   const { t } = useTranslation(['agentRoster', 'common'])
   const formatForDisplay = useFormatForDisplay()
-  const [expanded, setExpanded] = useState(false)
   const resizeLabel = expanded
     ? t(($) => $['external.overview.collapseTest'])
     : t(($) => $['external.overview.expandTest'])
   const [showAllExamples, setShowAllExamples] = useState(false)
-  const taskRef = useRef<HTMLTextAreaElement>(null)
   const formId = useId()
   const actionLabelId = useId()
   const examplesId = useId()
@@ -103,31 +106,21 @@ function TestAgentSession({
   }
 
   return (
-    <DrawerPopup
-      initialFocus={taskRef}
-      className={cn(
-        'pointer-events-auto data-ending-style:shadow-none data-starting-style:shadow-none data-[swipe-direction=right]:top-1 data-[swipe-direction=right]:right-1 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:max-w-[calc(100vw-0.5rem)] data-[swipe-direction=right]:rounded-2xl data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+0.5rem))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+0.5rem))]',
-        expanded ? 'data-[swipe-direction=right]:w-full' : 'data-[swipe-direction=right]:w-100',
-      )}
-    >
-      <div className="relative shrink-0 px-4 pt-3.5 pb-1">
-        <DrawerTitle className="pe-16 system-xl-semibold text-text-primary">
-          {t(($) => $['external.overview.test'])}
-        </DrawerTitle>
-        <DrawerDescription className="mt-0.5 system-xs-regular text-text-tertiary">
-          {isInProgress
-            ? t(($) => $['external.overview.testRun.runningDescription'])
-            : t(($) => $['external.overview.testDescription'])}
-        </DrawerDescription>
-        <div className="absolute end-2.5 top-2.5 flex">
+    <>
+      <div className="flex shrink-0 items-start justify-between gap-2 px-4 pt-3.5 pb-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <SheetTitle>{t(($) => $['external.overview.test'])}</SheetTitle>
+          <SheetDescription>
+            {isInProgress
+              ? t(($) => $['external.overview.testRun.runningDescription'])
+              : t(($) => $['external.overview.testDescription'])}
+          </SheetDescription>
+        </div>
+        <div className="-me-1.5 -mt-1 flex shrink-0 items-center">
           <Tooltip>
             <TooltipTrigger
               render={
-                <IconButton
-                  size="lg"
-                  aria-label={resizeLabel}
-                  onClick={() => setExpanded((value) => !value)}
-                >
+                <IconButton size="lg" aria-label={resizeLabel} onClick={onToggleExpanded}>
                   <span
                     aria-hidden
                     className={cn(
@@ -140,7 +133,7 @@ function TestAgentSession({
             />
             <TooltipContent side="bottom">{resizeLabel}</TooltipContent>
           </Tooltip>
-          <DrawerClose
+          <SheetClose
             render={
               <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
                 <span aria-hidden className="i-ri-close-line size-4" />
@@ -149,7 +142,7 @@ function TestAgentSession({
           />
         </div>
       </div>
-      <DrawerContent className="gap-3 px-4 pt-3 pb-4">
+      <SheetBody className="flex flex-col gap-3">
         <Form<{ task: string }>
           id={formId}
           className="shrink-0 space-y-2"
@@ -353,8 +346,8 @@ function TestAgentSession({
             <TestAgentResults run={run} tab={tab} onTabChange={setTab} />
           </div>
         )}
-      </DrawerContent>
-    </DrawerPopup>
+      </SheetBody>
+    </>
   )
 }
 
@@ -362,7 +355,9 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
   const { t } = useTranslation(['agentRoster'])
   const workspace = useAtomValue(currentWorkspaceAtom)
   const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [task, setTask] = useState('')
+  const taskRef = useRef<HTMLTextAreaElement>(null)
   const pageSessionId = useTestAgentPageSession()
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
@@ -436,14 +431,16 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
   )
 
   return (
-    <Drawer
+    <Sheet
       modal={false}
       disablePointerDismissal
-      swipeDirection="right"
       open={open}
       onOpenChange={changeOpen}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setExpanded(false)
+      }}
     >
-      <DrawerTrigger render={<Button variant="secondary" aria-labelledby={triggerLabelId} />}>
+      <SheetTrigger render={<Button variant="secondary" aria-labelledby={triggerLabelId} />}>
         <span
           aria-hidden
           className={cn(
@@ -458,21 +455,22 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
             ? t(($) => $['external.overview.testing'])
             : t(($) => $['external.overview.test'])}
         </span>
-      </DrawerTrigger>
-      <DrawerPortal>
-        <DrawerViewport className="pointer-events-none">
-          <TestAgentSession
-            overview={overview}
-            task={task}
-            onTaskChange={setTask}
-            files={files}
-            rules={rules}
-            executionEnabled={capabilities.data?.enabled === true}
-            testRun={testRun}
-          />
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      </SheetTrigger>
+      <SheetContent initialFocus={taskRef} className={expanded ? 'w-full' : 'w-100'}>
+        <TestAgentSession
+          overview={overview}
+          task={task}
+          onTaskChange={setTask}
+          taskRef={taskRef}
+          expanded={expanded}
+          onToggleExpanded={() => setExpanded((value) => !value)}
+          files={files}
+          rules={rules}
+          executionEnabled={capabilities.data?.enabled === true}
+          testRun={testRun}
+        />
+      </SheetContent>
+    </Sheet>
   )
 }
 

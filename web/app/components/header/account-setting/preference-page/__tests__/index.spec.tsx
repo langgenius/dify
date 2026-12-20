@@ -174,7 +174,9 @@ describe('PreferencePage - Interactions', () => {
 
       await user.click(screen.getByRole('combobox', { name: 'common.language.timezone' }))
       await user.type(
-        screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+        screen.getByRole('searchbox', {
+          name: 'accountSettings.account.timezoneSearchPlaceholder',
+        }),
         query,
       )
 
@@ -195,7 +197,7 @@ describe('PreferencePage - Interactions', () => {
 
     await user.click(trigger)
     await user.type(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
       'no-such-timezone',
     )
     expect(await screen.findByText('accountSettings.account.timezoneNoResults')).toBeInTheDocument()
@@ -206,7 +208,7 @@ describe('PreferencePage - Interactions', () => {
     expect(mockRequest).not.toHaveBeenCalled()
     await user.click(trigger)
     expect(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
     ).toHaveValue('')
     expect(
       await screen.findByRole('option', { name: getTimezoneOption('Pacific/Niue').name }),
@@ -320,7 +322,7 @@ describe('PreferencePage - Interactions', () => {
     const trigger = screen.getByRole('combobox', { name: 'common.language.timezone' })
     await user.click(trigger)
     await user.type(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
       midwayTimezone.value,
     )
     await screen.findByRole('option', { name: midwayTimezone.name })

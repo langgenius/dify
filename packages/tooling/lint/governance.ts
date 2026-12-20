@@ -6,6 +6,7 @@ type RuleEntry = NonNullable<OxlintConfig['rules']>[string]
 export const allowedInlineDisableRules = [
   'better-tailwindcss/enforce-logical-properties',
   'dify/no-always-open-overlay',
+  'dify/no-button-triggered-combobox',
   'dify/no-focus-ring',
   // Multi-step orchestrations (several writes behind one mutation) have no single generated procedure.
   'dify/no-mutation-policy-bypass',

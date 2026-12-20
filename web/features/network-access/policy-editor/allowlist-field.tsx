@@ -5,7 +5,7 @@ import type { IpEntryErrorCode } from '@/features/network-access/ip-policy'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Input } from '@langgenius/dify-ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -108,8 +108,8 @@ export function AllowlistField({
           return (
             <Field key={entry.id} invalid={invalid} className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
-                <div className="relative min-w-0 flex-1">
-                  <Input
+                <InputGroup className="min-w-0 flex-1">
+                  <InputGroupInput
                     ref={(input) => {
                       if (input) entryInputsRef.current.set(entry.id, input)
                       else entryInputsRef.current.delete(entry.id)
@@ -117,16 +117,17 @@ export function AllowlistField({
                     value={entry.value}
                     placeholder="10.0.0.0/8"
                     aria-label={t(($) => $['settings.ipPolicyAllowlist'], { ns: 'common' })}
-                    className={invalid ? 'pe-8' : undefined}
                     onChange={(event) => updateEntry(entry.id, event.currentTarget.value)}
                   />
                   {invalid && (
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute inset-e-2.5 top-1/2 i-ri-error-warning-line size-4 -translate-y-1/2 text-text-destructive"
-                    />
+                    <InputGroupAddon align="inline-end">
+                      <span
+                        aria-hidden
+                        className="i-ri-error-warning-line size-4 text-text-destructive"
+                      />
+                    </InputGroupAddon>
                   )}
-                </div>
+                </InputGroup>
                 <IconButton
                   type="button"
                   size="lg"
