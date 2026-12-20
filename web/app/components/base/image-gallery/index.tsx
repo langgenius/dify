@@ -31,6 +31,7 @@ const getWidthStyle = (imgNum: number) => {
 const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
   const { t } = useTranslation(['common'])
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
+  const [failedSrcs, setFailedSrcs] = useState<ReadonlySet<string>>(() => new Set())
   const isPreviewOpen = Boolean(imagePreviewUrl)
 
   // Synchronize embedding surfaces with the preview's lifetime, including
@@ -55,7 +56,7 @@ const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
   return (
     <div className={cn(s[`img-${imgNum}`], 'flex flex-wrap')} data-testid="image-gallery">
       {srcs.map((src, index) =>
-        !src ? null : (
+        !src || failedSrcs.has(src) ? null : (
           <button
             type="button"
             key={index}
@@ -72,7 +73,7 @@ const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
               src={src}
               alt=""
               data-testid="gallery-image" // Added for testing
-              onError={(e) => e.currentTarget.parentElement?.remove()}
+              onError={() => setFailedSrcs((previous) => new Set(previous).add(src))}
             />
           </button>
         ),

@@ -87,4 +87,19 @@ describe('CursorService', () => {
     container.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 60 }))
     expect(onEmit).not.toHaveBeenCalled()
   })
+
+  it('removes the listener from the tracked element even if the ref changes before stop', () => {
+    const onEmit = vi.fn()
+    const removeSpy = vi.spyOn(container, 'removeEventListener')
+    const ref: { current: HTMLElement } = { current: container }
+    const replacement = document.createElement('div')
+    document.body.appendChild(replacement)
+    service.startTracking(ref, onEmit)
+    ref.current = replacement
+
+    service.stopTracking()
+
+    expect(removeSpy).toHaveBeenCalledWith('mousemove', expect.any(Function))
+    replacement.remove()
+  })
 })

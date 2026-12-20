@@ -92,3 +92,15 @@ it('removes an image whose data cannot be decoded from the available preview act
     .element(page.getByRole('button', { name: 'Preview image 1 of 1' }))
     .not.toBeInTheDocument()
 })
+
+it('keeps remaining images previewable after a sibling fails to decode', async () => {
+  const screen = await renderGallery(['data:image/png;base64,aW52YWxpZA==', image])
+
+  await expect
+    .element(screen.getByRole('button', { name: 'Preview image 1 of 2' }))
+    .not.toBeInTheDocument()
+  const remaining = screen.getByRole('button', { name: 'Preview image 2 of 2' })
+  await expect.element(remaining).toBeVisible()
+  await remaining.click()
+  await expect.element(screen.getByRole('dialog')).toBeVisible()
+})

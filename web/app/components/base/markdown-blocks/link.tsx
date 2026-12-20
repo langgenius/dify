@@ -13,28 +13,44 @@ const asAttachmentParamPattern = /[?&]as_attachment=/
 const withFilePreviewAttachment = (href: string) => {
   if (!filePreviewPathPattern.test(href) || asAttachmentParamPattern.test(href)) return href
 
-  const url = new URL(href, 'http://dify.local')
-  url.searchParams.set('as_attachment', 'true')
+  try {
+    const url = new URL(href, 'http://dify.local')
+    url.searchParams.set('as_attachment', 'true')
 
-  return href.startsWith('//') ? url.href.replace(url.protocol, '') : url.href
+    return href.startsWith('//') ? url.href.replace(url.protocol, '') : url.href
+  } catch {
+    return href
+  }
+}
+
+const decodeAbbrHref = (href: string) => {
+  const encoded = href.split('abbr:')[1]
+  if (encoded === undefined) return null
+  try {
+    return decodeURIComponent(encoded)
+  } catch {
+    return null
+  }
 }
 
 const Link = ({ node, children, ...props }: any) => {
   const onSend = useChatContextSelector((value) => value.onSend)
   const commonClassName = 'underline decoration-primary-700! decoration-dashed'
+  const childLabel = node.children?.[0]?.value || ''
+  const label = children || childLabel
   if (node.properties?.href && node.properties.href?.toString().startsWith('abbr')) {
-    const hidden_text = decodeURIComponent(node.properties.href.toString().split('abbr:')[1])
-
+    const hiddenText = decodeAbbrHref(node.properties.href.toString())
+    if (hiddenText === null) return <span>{label}</span>
     return (
       <button
         type="button"
         className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
         onClick={() => {
-          void onSend?.(hidden_text)
+          void onSend?.(hiddenText)
         }}
-        title={node.children[0]?.value || ''}
+        title={childLabel}
       >
-        {node.children[0]?.value || ''}
+        {label}
       </button>
     )
   } else {
