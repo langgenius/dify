@@ -5711,11 +5711,6 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/interactions/resource/knowledge-picker.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/model/selector.tsx": {
     "dify/prefer-react-component": {
       "count": 1
