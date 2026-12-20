@@ -320,7 +320,6 @@
   "pluginPublishGuide": "คู่มือการเผยแพร่ปลั๊กอิน",
   "privilege.admins": "ผู้ดูแลระบบ",
   "privilege.everyone": "ทุกคน",
-  "privilege.noInstallPermissionTooltip": "คุณไม่มีสิทธิ์ในการติดตั้งและจัดการปลั๊กอิน",
   "privilege.noone": "ไม่มีใคร",
   "privilege.permissions": "สิทธิ์",
   "privilege.quickWhoCanDebug": "ใครสามารถดีบักได้บ้าง?",

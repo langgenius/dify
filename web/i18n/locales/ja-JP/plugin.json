@@ -320,7 +320,6 @@
   "pluginPublishGuide": "インテグレーション公開ガイド",
   "privilege.admins": "管理者",
   "privilege.everyone": "みんな",
-  "privilege.noInstallPermissionTooltip": "連携管理の権限がありません",
   "privilege.noone": "誰もいない",
   "privilege.permissions": "権限",
   "privilege.quickWhoCanDebug": "誰がデバッグできますか？",

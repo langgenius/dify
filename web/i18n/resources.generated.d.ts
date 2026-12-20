@@ -6497,7 +6497,6 @@ export default interface Resources {
     pluginPublishGuide: 'Integration publishing guide'
     'privilege.admins': 'Admins'
     'privilege.everyone': 'Everyone'
-    'privilege.noInstallPermissionTooltip': "You don't have permission to install and manage integrations"
     'privilege.noone': 'No one'
     'privilege.permissions': 'Permissions'
     'privilege.quickWhoCanDebug': 'Who can debug?'

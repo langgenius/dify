@@ -320,7 +320,6 @@
   "pluginPublishGuide": "Руководство по публикации плагинов",
   "privilege.admins": "Админы",
   "privilege.everyone": "Каждый",
-  "privilege.noInstallPermissionTooltip": "У вас нет разрешения на установку плагинов и управление ими",
   "privilege.noone": "Никто",
   "privilege.permissions": "Разрешения",
   "privilege.quickWhoCanDebug": "Кто может отлаживать?",
