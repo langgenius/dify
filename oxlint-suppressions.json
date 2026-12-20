@@ -2602,11 +2602,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/members-page/transfer-ownership-content/member-selector.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/declarations.ts": {
     "typescript/no-explicit-any": {
       "count": 4
