@@ -1,12 +1,10 @@
 import type { ComponentProps } from 'react'
 import type { IntegrationSection } from '../routes'
-import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { createInstance } from 'i18next'
 import { createElement, useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { PermissionType } from '@/app/components/plugins/types'
 import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import common from '@/i18n/locales/en-US/common.json'
 import fileScan from '@/i18n/locales/en-US/file-scan.json'
@@ -17,8 +15,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
-import { getPluginCategoryBySection, useIntegrationNav } from '../hooks/use-integration-nav'
-import { IntegrationsMobileBar } from '../mobile-nav-bar'
+import { IntegrationsNavigation } from '../integrations-nav'
 
 vi.unmock('react-i18next')
 
@@ -42,7 +39,7 @@ vi.mock('@/next/link', () => ({
 const integrationsTitle = navigation['mainNav.integrations']
 const toolsGroupTitle = navigation['menus.tools']
 
-function MobileBarHarness({
+function MobileNavigationHarness({
   controlled = false,
   initialSection = 'provider',
 }: {
@@ -50,52 +47,17 @@ function MobileBarHarness({
   initialSection?: IntegrationSection
 }) {
   const [section, setSection] = useState<IntegrationSection>(initialSection)
-  const isAtLeastMd = useMediaQuery('(width >= 48rem)', { defaultMatches: true })
-  const {
-    activeItem,
-    customEndpointItem,
-    dataSourceItem,
-    fileScanItem,
-    integrationHeader,
-    providerItem,
-    secondaryItems,
-    toolItems,
-  } = useIntegrationNav(section)
-  const sectionTitle = integrationHeader?.title ?? activeItem?.label ?? integrationsTitle
-  const activeSectionLabel = activeItem?.label ?? sectionTitle
 
   return (
-    <IntegrationsMobileBar
-      activeSectionLabel={activeSectionLabel}
-      canDebugger
-      canInstallPlugin
-      customEndpointItem={customEndpointItem}
-      dataSourceItem={dataSourceItem}
-      fileScanItem={fileScanItem}
-      installContextCategory={getPluginCategoryBySection(section)}
-      integrationsTitle={integrationsTitle}
-      isAtLeastMd={isAtLeastMd}
-      isPermissionUpdatePending={false}
-      mountActions={!isAtLeastMd}
-      onPermissionChange={() => {}}
+    <IntegrationsNavigation
       onSectionChange={controlled ? setSection : undefined}
       onSwitchToMarketplace={() => {}}
-      permission={{
-        install_permission: PermissionType.everyone,
-        debug_permission: PermissionType.everyone,
-      }}
-      providerItem={providerItem}
-      secondaryItems={secondaryItems}
       section={section}
-      showInstallAction
-      showPermissionQuickPanel
-      showUtilityActions
-      toolItems={toolItems}
     />
   )
 }
 
-async function setupMobileBar({
+async function setupMobileNav({
   controlled = false,
   initialSection = 'provider',
   locale = 'en-US',
@@ -117,6 +79,14 @@ async function setupMobileBar({
                 key: '12345678abcdefghijklmnopqrst87654321',
               }),
             },
+            permission: {
+              fetch: {
+                get: () => ({
+                  install_permission: 'everyone',
+                  debug_permission: 'everyone',
+                }),
+              },
+            },
             tasks: {
               get: () => ({ tasks: [] }),
             },
@@ -135,6 +105,7 @@ async function setupMobileBar({
     resources: { 'en-US': { common, fileScan, navigation, plugin, workflow } },
   })
   const { wrapper: ConsoleQuery } = createConsoleQueryWrapper({
+    workspacePermissionKeys: ['plugin.install', 'plugin.debug', 'plugin.plugin_preferences'],
     features: {
       enable_file_scan: false,
       plugin_debug_enabled: true,
@@ -157,7 +128,7 @@ async function setupMobileBar({
       <I18nextProvider i18n={i18n}>
         <I18nDirectionProvider syncDocument>
           <QueryTestingAdapter>
-            <MobileBarHarness controlled={controlled} initialSection={initialSection} />
+            <MobileNavigationHarness controlled={controlled} initialSection={initialSection} />
           </QueryTestingAdapter>
         </I18nDirectionProvider>
       </I18nextProvider>
@@ -169,7 +140,7 @@ async function setupMobileBar({
 }
 
 it('renders a 44px breadcrumb bar with externalized actions and a bottom-docked sheet showing all 10 sections', async () => {
-  const { screen } = await setupMobileBar()
+  const { screen } = await setupMobileNav()
 
   const breadcrumbTrigger = screen.getByRole('button', {
     name: `${integrationsTitle} / ${navigation['settings.provider']}`,
@@ -237,7 +208,7 @@ it('renders a 44px breadcrumb bar with externalized actions and a bottom-docked 
 })
 
 it('focuses the active section with a visible focus indicator when opened via keyboard', async () => {
-  const { screen } = await setupMobileBar({ initialSection: 'mcp' })
+  const { screen } = await setupMobileNav({ initialSection: 'mcp' })
 
   const breadcrumbTrigger = screen.getByRole('button', {
     name: `${integrationsTitle} / MCP`,
@@ -258,7 +229,7 @@ it('focuses the active section with a visible focus indicator when opened via ke
 })
 
 it('closes the bottom sheet when selecting another section or the active section, and preserves modified link clicks', async () => {
-  const { screen } = await setupMobileBar({ controlled: false, initialSection: 'provider' })
+  const { screen } = await setupMobileNav({ controlled: false, initialSection: 'provider' })
   const breadcrumbTrigger = screen.getByRole('button', {
     name: `${integrationsTitle} / ${navigation['settings.provider']}`,
   })
@@ -288,8 +259,8 @@ it('closes the bottom sheet when selecting another section or the active section
     .not.toBeInTheDocument()
 })
 
-it('closes the bottom sheet in controlled mode and auto-closes when resizing to desktop width', async () => {
-  const { screen } = await setupMobileBar({ controlled: true, initialSection: 'provider' })
+it('closes the bottom sheet in controlled mode and resets open state across mobile -> desktop -> mobile resizes', async () => {
+  const { screen } = await setupMobileNav({ controlled: true, initialSection: 'provider' })
 
   await userEvent.click(
     screen.getByRole('button', {
@@ -314,16 +285,23 @@ it('closes the bottom sheet in controlled mode and auto-closes when resizing to 
     .element(screen.getByRole('dialog', { name: integrationsTitle }))
     .not.toBeInTheDocument()
 
+  // Open on mobile, resize to desktop (>= 768px) to close, then resize back to mobile and verify it stays closed.
   await userEvent.click(mcpTrigger)
   await expect.element(drawer).toBeVisible()
-  await page.viewport(1024, 844)
+  await page.viewport(800, 844)
+  await expect
+    .element(screen.getByRole('dialog', { name: integrationsTitle }))
+    .not.toBeInTheDocument()
+
+  await page.viewport(390, 844)
+  await expect.element(mcpTrigger).toBeVisible()
   await expect
     .element(screen.getByRole('dialog', { name: integrationsTitle }))
     .not.toBeInTheDocument()
 })
 
 it('renders cleanly in RTL with the Tools guide rail on the inline-start (right) side', async () => {
-  const { screen } = await setupMobileBar({ locale: 'ar-TN', initialSection: 'mcp' })
+  const { screen } = await setupMobileNav({ locale: 'ar-TN', initialSection: 'mcp' })
 
   const breadcrumbTrigger = screen.getByRole('button', {
     name: `${integrationsTitle} / MCP`,

@@ -2,7 +2,7 @@ import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { IntegrationSidebarUtilityActions } from '@/app/components/integrations/sidebar-actions'
+import { IntegrationUtilityActions } from '@/app/components/integrations/sidebar-actions'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -18,20 +18,31 @@ async function setup(
 ) {
   const fake = installFakeApi({
     console: {
-      workspaces: { current: { plugin: { debuggingKey: { get: () => debugKey } } } },
+      workspaces: {
+        current: {
+          plugin: {
+            debuggingKey: { get: () => debugKey },
+            permission: {
+              fetch: {
+                get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
+              },
+            },
+          },
+        },
+      },
     },
   })
   onTestFinished(fake)
-  const { wrapper: Providers } = createConsoleQueryWrapper(options)
+  const { wrapper: Providers } = createConsoleQueryWrapper({
+    ...options,
+    workspacePermissionKeys: options.workspacePermissionKeys ?? ['plugin.debug'],
+    systemFeatures: { rbac_enabled: true, ...options.systemFeatures },
+  })
   const onUrlUpdate = vi.fn()
   const screen = await render(
     <Providers>
       <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
-        <IntegrationSidebarUtilityActions
-          canDebugger
-          showPermissionQuickPanel={false}
-          onPermissionChange={() => {}}
-        />
+        <IntegrationUtilityActions />
       </QueryTestingAdapter>
       <button type="button">After debug info</button>
     </Providers>,

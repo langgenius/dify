@@ -3,7 +3,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import type { IntegrationSection } from './routes'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
-import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -12,17 +11,11 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useDocLink } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
-import { IntegrationsDesktopSidebar } from './desktop-sidebar'
 import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
 import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { useIntegrationSection } from './hooks/use-integration-section'
-import { IntegrationsMobileBar } from './mobile-nav-bar'
-import {
-  buildIntegrationPath,
-  buildMarketplaceUrlPathByIntegrationSection,
-  toolCategoryBySection,
-} from './routes'
+import { IntegrationsNavigation } from './integrations-nav'
+import { buildMarketplaceUrlPathByIntegrationSection, toolCategoryBySection } from './routes'
 import IntegrationSectionRenderer from './section-renderer'
 
 type IntegrationsPageProps = {
@@ -30,6 +23,12 @@ type IntegrationsPageProps = {
   section?: IntegrationSection
   syncDocumentTitle?: boolean
 }
+
+const SIDEBAR_WIDTH_STYLE = {
+  '--integrations-sidebar-width': '200px',
+  '--model-provider-warning-left': 'calc(240px + 200px)',
+} as CSSProperties &
+  Record<'--integrations-sidebar-width' | '--model-provider-warning-left', string>
 
 const IntegrationsDocumentTitle = ({ title }: { title: string }) => {
   useDocumentTitle(title)
@@ -79,40 +78,20 @@ export default function IntegrationsPage({
   syncDocumentTitle = false,
 }: IntegrationsPageProps) {
   const { t } = useTranslation(['navigation', 'modelProvider'])
-  const isAtLeastMd = useMediaQuery('(width >= 48rem)', { defaultMatches: true })
   const docLink = useDocLink()
-  const router = useRouter()
   const section = useIntegrationSection(routeSection)
   const {
-    canDebugger,
     canInstallPlugin,
     canDeletePlugin,
     canUpdatePlugin,
-    handlePermissionChange,
-    isPermissionUpdatePending,
     isPluginCategory,
     isReferenceSettingLoading,
-    permission,
-    showPermissionQuickPanel,
     showPluginCategorySetting,
   } = useIntegrationPermissions(section)
   const [providerSearchText, setProviderSearchText] = useState('')
-  const showInstallAction = canInstallPlugin
-  const reserveInstallActionSlot = showInstallAction || isReferenceSettingLoading
-  const showUtilityActions = canDebugger || showPermissionQuickPanel
-  const {
-    activeItem,
-    customEndpointItem,
-    dataSourceItem,
-    fileScanItem,
-    integrationHeader,
-    providerItem,
-    secondaryItems,
-    toolItems,
-  } = useIntegrationNav(section)
+  const { activeItem, integrationHeader } = useIntegrationNav(section)
   const integrationsTitle = t(($) => $['mainNav.integrations'], { ns: 'navigation' })
   const sectionTitle = integrationHeader?.title ?? activeItem?.label ?? integrationsTitle
-  const activeSectionLabel = activeItem?.label ?? sectionTitle
   const isToolSection = Boolean(toolCategoryBySection[section])
   const useFillLayout =
     section === 'provider' ||
@@ -122,11 +101,6 @@ export default function IntegrationsPage({
     isToolSection ||
     isPluginCategory
   const scrollAreaLabel = sectionTitle
-  const sidebarWidthStyle = {
-    '--integrations-sidebar-width': '200px',
-    '--model-provider-warning-left': 'calc(240px + 200px)',
-  } as CSSProperties &
-    Record<'--integrations-sidebar-width' | '--model-provider-warning-left', string>
   const pluginSettingCategory = getPluginCategoryBySection(section)
   const pluginSettingAction =
     showPluginCategorySetting && pluginSettingCategory ? (
@@ -166,69 +140,19 @@ export default function IntegrationsPage({
       'noopener,noreferrer',
     )
   }
-  const handleSelectSection = (nextSection: IntegrationSection) => {
-    if (onSectionChange) {
-      onSectionChange(nextSection)
-      return
-    }
-
-    router.push(buildIntegrationPath(nextSection))
-  }
 
   return (
     <div
       className="flex h-full min-h-0 w-full flex-1 flex-col bg-components-panel-bg max-md:h-auto max-md:min-h-full md:flex-row"
-      style={sidebarWidthStyle}
+      style={SIDEBAR_WIDTH_STYLE}
     >
       {syncDocumentTitle && (
         <IntegrationsDocumentTitle title={`${sectionTitle} · ${integrationsTitle}`} />
       )}
-      <IntegrationsMobileBar
-        activeSectionLabel={activeSectionLabel}
-        canDebugger={canDebugger}
-        canInstallPlugin={canInstallPlugin}
-        customEndpointItem={customEndpointItem}
-        dataSourceItem={dataSourceItem}
-        fileScanItem={fileScanItem}
-        installContextCategory={pluginSettingCategory}
-        integrationsTitle={integrationsTitle}
-        isAtLeastMd={isAtLeastMd}
-        isPermissionUpdatePending={isPermissionUpdatePending}
-        mountActions={!isAtLeastMd}
-        onPermissionChange={handlePermissionChange}
+      <IntegrationsNavigation
         onSectionChange={onSectionChange}
         onSwitchToMarketplace={handleSwitchToMarketplace}
-        permission={permission}
-        providerItem={providerItem}
-        secondaryItems={secondaryItems}
         section={section}
-        showInstallAction={showInstallAction}
-        showPermissionQuickPanel={showPermissionQuickPanel}
-        showUtilityActions={showUtilityActions}
-        toolItems={toolItems}
-      />
-      <IntegrationsDesktopSidebar
-        canDebugger={canDebugger}
-        canInstallPlugin={canInstallPlugin}
-        customEndpointItem={customEndpointItem}
-        dataSourceItem={dataSourceItem}
-        fileScanItem={fileScanItem}
-        installContextCategory={pluginSettingCategory}
-        isPermissionUpdatePending={isPermissionUpdatePending}
-        mountActions={isAtLeastMd}
-        onPermissionChange={handlePermissionChange}
-        onSectionChange={onSectionChange}
-        onSwitchToMarketplace={handleSwitchToMarketplace}
-        onToolsExpand={() => handleSelectSection('builtin')}
-        permission={permission}
-        providerItem={providerItem}
-        reserveInstallActionSlot={reserveInstallActionSlot}
-        secondaryItems={secondaryItems}
-        section={section}
-        showInstallAction={showInstallAction}
-        showPermissionQuickPanel={showPermissionQuickPanel}
-        showUtilityActions={showUtilityActions}
-        toolItems={toolItems}
       />
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
         {useFillLayout ? (

@@ -1,20 +1,16 @@
 'use client'
 
-import type { PermissionSettingKey } from './permission-quick-panel'
 import type { IntegrationSection } from './routes'
-import type { IntegrationSidebarNavItemData } from './sidebar-nav-item'
-import type {
-  Permissions,
-  PermissionType,
-  PluginCategoryEnum,
-} from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import { toolCategoryBySection } from './routes'
-import { IntegrationSidebarActions, IntegrationSidebarUtilityActions } from './sidebar-actions'
+import { useRouter } from '@/next/navigation'
+import { useIntegrationNav } from './hooks/use-integration-nav'
+import { useIntegrationPermissions } from './hooks/use-integration-permissions'
+import { buildIntegrationPath, toolCategoryBySection } from './routes'
+import { IntegrationInstallActions, IntegrationUtilityActions } from './sidebar-actions'
 import { IntegrationSidebarNavItem } from './sidebar-nav-item'
 import {
   integrationSidebarInactiveNavItemClassName,
@@ -23,27 +19,10 @@ import {
 import { ToolsDisclosureIcon } from './tools-disclosure-icon'
 
 type IntegrationsDesktopSidebarProps = {
-  canDebugger: boolean
-  canInstallPlugin: boolean
-  customEndpointItem: IntegrationSidebarNavItemData
-  dataSourceItem: IntegrationSidebarNavItemData
-  fileScanItem: IntegrationSidebarNavItemData | null
-  installContextCategory?: PluginCategoryEnum
-  isPermissionUpdatePending: boolean
   mountActions: boolean
-  onPermissionChange: (key: PermissionSettingKey, value: PermissionType) => void
   onSectionChange?: (section: IntegrationSection) => void
   onSwitchToMarketplace: () => void
-  onToolsExpand: () => void
-  permission?: Permissions
-  providerItem: IntegrationSidebarNavItemData
-  reserveInstallActionSlot: boolean
-  secondaryItems: IntegrationSidebarNavItemData[]
   section: IntegrationSection
-  showInstallAction: boolean
-  showPermissionQuickPanel: boolean
-  showUtilityActions: boolean
-  toolItems: IntegrationSidebarNavItemData[]
 }
 
 const toolsNavItemClassName = cn(
@@ -53,30 +32,24 @@ const toolsNavItemClassName = cn(
 )
 
 export function IntegrationsDesktopSidebar({
-  canDebugger,
-  canInstallPlugin,
-  customEndpointItem,
-  dataSourceItem,
-  fileScanItem,
-  installContextCategory,
-  isPermissionUpdatePending,
   mountActions,
-  onPermissionChange,
   onSectionChange,
   onSwitchToMarketplace,
-  onToolsExpand,
-  permission,
-  providerItem,
-  reserveInstallActionSlot,
-  secondaryItems,
   section,
-  showInstallAction,
-  showPermissionQuickPanel,
-  showUtilityActions,
-  toolItems,
 }: IntegrationsDesktopSidebarProps) {
   const { t } = useTranslation(['navigation'])
+  const router = useRouter()
   const titleId = useId()
+  const { canInstallPlugin, isReferenceSettingLoading } = useIntegrationPermissions(section)
+  const {
+    customEndpointItem,
+    dataSourceItem,
+    fileScanItem,
+    providerItem,
+    secondaryItems,
+    toolItems,
+  } = useIntegrationNav(section)
+
   const isToolSection = Boolean(toolCategoryBySection[section])
   const [isToolsExpanded, setIsToolsExpanded] = useState(isToolSection)
   const [wasToolSection, setWasToolSection] = useState(isToolSection)
@@ -85,9 +58,23 @@ export function IntegrationsDesktopSidebar({
     if (isToolSection) setIsToolsExpanded(true)
   }
 
+  const reserveInstallActionSlot = canInstallPlugin || isReferenceSettingLoading
+  const showInstallPlaceholder = reserveInstallActionSlot && !(mountActions && canInstallPlugin)
+  const remainingItems = [
+    dataSourceItem,
+    ...secondaryItems,
+    customEndpointItem,
+    ...(fileScanItem ? [fileScanItem] : []),
+  ]
+
   const handleToolsOpenChange = (open: boolean) => {
     setIsToolsExpanded(open)
-    if (open && section !== 'builtin') onToolsExpand()
+    if (!open || section === 'builtin') return
+    if (onSectionChange) {
+      onSectionChange('builtin')
+      return
+    }
+    router.push(buildIntegrationPath('builtin'))
   }
 
   return (
@@ -108,16 +95,14 @@ export function IntegrationsDesktopSidebar({
             </div>
           </div>
         </div>
-        {mountActions && showInstallAction && (
-          <IntegrationSidebarActions
-            canManagement={canInstallPlugin}
-            installContextCategory={installContextCategory}
+        {mountActions && (
+          <IntegrationInstallActions
+            layout="sidebar"
             onSwitchToMarketplace={onSwitchToMarketplace}
+            section={section}
           />
         )}
-        {!(mountActions && showInstallAction) && reserveInstallActionSlot && (
-          <div aria-hidden="true" className="h-8 w-full shrink-0" />
-        )}
+        {showInstallPlaceholder && <div aria-hidden="true" className="h-8 w-full shrink-0" />}
         <nav
           aria-labelledby={titleId}
           className={cn('shrink-0 space-y-px', reserveInstallActionSlot ? 'mt-6' : 'py-4')}
@@ -153,12 +138,7 @@ export function IntegrationsDesktopSidebar({
               ))}
             </CollapsiblePanel>
           </Collapsible>
-          <IntegrationSidebarNavItem
-            item={dataSourceItem}
-            onSelect={onSectionChange}
-            section={section}
-          />
-          {secondaryItems.map((item) => (
+          {remainingItems.map((item) => (
             <IntegrationSidebarNavItem
               key={item.label}
               item={item}
@@ -166,29 +146,9 @@ export function IntegrationsDesktopSidebar({
               section={section}
             />
           ))}
-          <IntegrationSidebarNavItem
-            item={customEndpointItem}
-            onSelect={onSectionChange}
-            section={section}
-          />
-          {fileScanItem && (
-            <IntegrationSidebarNavItem
-              item={fileScanItem}
-              onSelect={onSectionChange}
-              section={section}
-            />
-          )}
         </nav>
       </div>
-      {mountActions && showUtilityActions && (
-        <IntegrationSidebarUtilityActions
-          canDebugger={canDebugger}
-          permission={permission}
-          showPermissionQuickPanel={showPermissionQuickPanel}
-          permissionUpdatePending={isPermissionUpdatePending}
-          onPermissionChange={onPermissionChange}
-        />
-      )}
+      {mountActions && <IntegrationUtilityActions layout="sidebar" section={section} />}
     </div>
   )
 }
