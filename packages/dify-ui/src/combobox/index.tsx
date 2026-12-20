@@ -468,7 +468,11 @@ function ComboboxEmpty({ className, ...props }: ComboboxEmptyProps) {
   return (
     <BaseCombobox.Empty
       className={(state) =>
-        cn(filterEmptyClassName, 'empty:h-0 empty:p-0', resolveClassName(className, state))
+        cn(
+          filterEmptyClassName,
+          'pt-2 empty:h-0 empty:p-0 in-[[data-dify-combobox-popup]:has(input)]:pt-0',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     />

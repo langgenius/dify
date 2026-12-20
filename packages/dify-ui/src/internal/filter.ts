@@ -4,4 +4,4 @@ export const filterInputGroupClassName =
 export const filterClearClassName =
   'flex size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary'
 
-export const filterEmptyClassName = 'px-3 py-2 system-sm-regular text-text-tertiary'
+export const filterEmptyClassName = 'px-3 pb-2 system-sm-regular text-text-tertiary'
