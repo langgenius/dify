@@ -163,14 +163,21 @@ class WorkflowResponseConverter:
         application_generate_entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity,
         user: Account | EndUser,
         system_variables: Sequence[Variable],
-    ):
+        truncator: BaseTruncator | None = None,
+    ) -> None:
+        """Prepare conversion state with an optional truncation strategy.
+
+        An injected strategy takes precedence. If omitted, SERVICE_API retains its
+        no-truncation compatibility behavior and other invocations use the configured default.
+        """
         self._application_generate_entity = application_generate_entity
         self._user = user
         self._system_variables = system_variables_to_mapping(system_variables)
         self._workflow_inputs = self._prepare_workflow_inputs()
 
-        # Disable truncation for SERVICE_API calls to keep backward compatibility.
-        if application_generate_entity.invoke_from == InvokeFrom.SERVICE_API:
+        if truncator is not None:
+            self._truncator = truncator
+        elif application_generate_entity.invoke_from == InvokeFrom.SERVICE_API:
             self._truncator = DummyVariableTruncator()
         else:
             self._truncator = VariableTruncator.default()

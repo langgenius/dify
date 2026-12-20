@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, override
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
+from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.common import workflow_response_converter
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter, WorkflowVariableMapping
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
@@ -61,6 +62,7 @@ from models.account import Account as _workflow_response_converter_resumption_Ac
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
+from services.variable_truncator import BaseTruncator, DummyVariableTruncator
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -617,6 +619,37 @@ class TestCase:
     description: str
 
 
+class _ConfiguredVariableTruncator(DummyVariableTruncator):
+    """Provide deterministic mapping results and call history for converter tests."""
+
+    def __init__(
+        self,
+        *,
+        input_mapping: Mapping[str, Any] | None = None,
+        output_mapping: Mapping[str, Any] | None = None,
+        truncated: bool = False,
+        call_log: list[str] | None = None,
+    ) -> None:
+        """Configure one mapping result and optional ordering log."""
+        self._input_mapping = input_mapping
+        self._output_mapping = output_mapping
+        self._truncated = truncated
+        self._call_log = call_log
+        self.mapping_calls: list[Mapping[str, Any]] = []
+
+    @override
+    def truncate_variable_mapping(self, v: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
+        """Record each invocation and return the configured mapping result."""
+        self.mapping_calls.append(v)
+        if self._call_log is not None:
+            self._call_log.append("truncate")
+        if self._input_mapping is None or v != dict(self._input_mapping):
+            return v, False
+        if self._output_mapping is None:
+            return v, self._truncated
+        return self._output_mapping, self._truncated
+
+
 class TestConverterTruncationCases:
     class TestWorkflowResponseConverter:
         """Test truncation in WorkflowResponseConverter."""
@@ -637,8 +670,10 @@ class TestConverterTruncationCases:
                 stream=True,
             )
 
-        def create_workflow_response_converter(self) -> WorkflowResponseConverter:
-            """Create a WorkflowResponseConverter for testing."""
+        def create_workflow_response_converter(
+            self, *, truncator: BaseTruncator | None = None
+        ) -> WorkflowResponseConverter:
+            """Create a converter with an optional injected truncator."""
 
             entity = self.create_generate_entity()
             mock_user = _workflow_response_converter_truncation_Account(
@@ -652,6 +687,7 @@ class TestConverterTruncationCases:
                 application_generate_entity=entity,
                 user=mock_user,
                 system_variables=system_variables,
+                truncator=truncator,
             )
 
         def create_node_started_event(self, *, node_execution_id: str | None = None) -> QueueNodeStartedEvent:
@@ -716,20 +752,20 @@ class TestConverterTruncationCases:
         def test_truncate_mapping_preserves_none_and_empty_mappings(
             self, mapping: WorkflowVariableMapping | None, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            converter = self.create_workflow_response_converter()
+            truncator = _ConfiguredVariableTruncator()
+            converter = self.create_workflow_response_converter(truncator=truncator)
             adapter = MagicMock()
-            truncator = MagicMock()
             monkeypatch.setattr(workflow_response_converter, "_WORKFLOW_VARIABLE_MAPPING_ADAPTER", adapter)
-            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", truncator)
 
             assert converter._truncate_mapping(mapping) == (mapping, False)
             adapter.validate_python.assert_not_called()
-            truncator.assert_not_called()
+            assert not truncator.mapping_calls
 
         def test_truncate_mapping_validates_once_before_truncation(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            converter = self.create_workflow_response_converter()
             raw_mapping: WorkflowVariableMapping = {"value": "raw"}
             calls: list[str] = []
+            truncator = _ConfiguredVariableTruncator(input_mapping=raw_mapping, call_log=calls)
+            converter = self.create_workflow_response_converter(truncator=truncator)
             adapter = workflow_response_converter._WORKFLOW_VARIABLE_MAPPING_ADAPTER
             original_validate_python = TypeAdapter.validate_python
 
@@ -742,13 +778,6 @@ class TestConverterTruncationCases:
 
             monkeypatch.setattr(TypeAdapter, "validate_python", validate_python_spy)
 
-            def fake_truncate(mapping: WorkflowVariableMapping) -> tuple[WorkflowVariableMapping, bool]:
-                calls.append("truncate")
-                assert mapping == raw_mapping
-                return mapping, False
-
-            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", fake_truncate)
-
             result = converter._truncate_mapping(raw_mapping)
 
             assert result == (raw_mapping, False)
@@ -758,31 +787,29 @@ class TestConverterTruncationCases:
         def test_truncate_mapping_propagates_validation_error_without_truncating(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            converter = self.create_workflow_response_converter()
             encoded_mapping: dict[str, object] = {"invalid": object()}
+            truncator = _ConfiguredVariableTruncator()
+            converter = self.create_workflow_response_converter(truncator=truncator)
             encoder = MagicMock()
             encoder.return_value.to_json_encodable.return_value = encoded_mapping
-            truncator = MagicMock()
             monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
-            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", truncator)
 
             with pytest.raises(ValidationError):
                 converter._truncate_mapping({"value": "raw"})
 
             encoder.assert_called_once_with()
             encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
-            truncator.assert_not_called()
+            assert not truncator.mapping_calls
 
         def test_truncate_mapping_propagates_encoding_error_without_truncating(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            converter = self.create_workflow_response_converter()
             encoding_error = RuntimeError("workflow encoding failed")
+            truncator = _ConfiguredVariableTruncator()
+            converter = self.create_workflow_response_converter(truncator=truncator)
             encoder = MagicMock()
             encoder.return_value.to_json_encodable.side_effect = encoding_error
-            truncator = MagicMock()
             monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
-            monkeypatch.setattr(converter._truncator, "truncate_variable_mapping", truncator)
 
             with pytest.raises(RuntimeError, match="workflow encoding failed") as exc_info:
                 converter._truncate_mapping({"value": "raw"})
@@ -790,14 +817,17 @@ class TestConverterTruncationCases:
             assert exc_info.value is encoding_error
             encoder.assert_called_once_with()
             encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
-            truncator.assert_not_called()
+            assert not truncator.mapping_calls
 
         def test_workflow_node_finish_response_uses_truncated_process_data(self) -> None:
             """Test that node finish response uses get_response_process_data()."""
-            converter = self.create_workflow_response_converter()
-
             original_data: WorkflowVariableMapping = {"large_field": "x" * 10000, "metadata": "info"}
             truncated_data: WorkflowVariableMapping = {"large_field": "[TRUNCATED]", "metadata": "info"}
+            converter = self.create_workflow_response_converter(
+                truncator=_ConfiguredVariableTruncator(
+                    input_mapping=original_data, output_mapping=truncated_data, truncated=True
+                )
+            )
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -815,13 +845,6 @@ class TestConverterTruncationCases:
                 node_execution_id=start_event.node_execution_id,
                 process_data=original_data,
             )
-
-            def fake_truncate(mapping: WorkflowVariableMapping) -> tuple[WorkflowVariableMapping, bool]:
-                if mapping == original_data:
-                    return truncated_data, True
-                return mapping, False
-
-            converter._truncator.truncate_variable_mapping = fake_truncate  # type: ignore[assignment]
 
             response = converter.workflow_node_finish_to_stream_response(
                 event=event,
@@ -836,9 +859,10 @@ class TestConverterTruncationCases:
 
         def test_workflow_node_finish_response_without_truncation(self) -> None:
             """Test node finish response when no truncation is applied."""
-            converter = self.create_workflow_response_converter()
-
             original_data = {"small": "data"}
+            converter = self.create_workflow_response_converter(
+                truncator=_ConfiguredVariableTruncator(input_mapping=original_data)
+            )
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -857,11 +881,6 @@ class TestConverterTruncationCases:
                 process_data=original_data,
             )
 
-            def fake_truncate(mapping: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
-                return mapping, False
-
-            converter._truncator.truncate_variable_mapping = fake_truncate  # type: ignore[assignment]
-
             response = converter.workflow_node_finish_to_stream_response(
                 event=event,
                 task_id="test-task-id",
@@ -874,7 +893,7 @@ class TestConverterTruncationCases:
 
         def test_workflow_node_finish_response_with_none_process_data(self) -> None:
             """Test node finish response when process_data is None."""
-            converter = self.create_workflow_response_converter()
+            converter = self.create_workflow_response_converter(truncator=_ConfiguredVariableTruncator())
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -892,11 +911,6 @@ class TestConverterTruncationCases:
                 node_execution_id=start_event.node_execution_id,
                 process_data=None,
             )
-
-            def fake_truncate(mapping: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
-                return mapping, False
-
-            converter._truncator.truncate_variable_mapping = fake_truncate  # type: ignore[assignment]
 
             response = converter.workflow_node_finish_to_stream_response(
                 event=event,
@@ -954,10 +968,13 @@ class TestConverterTruncationCases:
 
         def test_workflow_node_retry_response_uses_truncated_process_data(self) -> None:
             """Test that node retry response uses get_response_process_data()."""
-            converter = self.create_workflow_response_converter()
-
             original_data: WorkflowVariableMapping = {"large_field": "x" * 10000, "metadata": "info"}
             truncated_data: WorkflowVariableMapping = {"large_field": "[TRUNCATED]", "metadata": "info"}
+            converter = self.create_workflow_response_converter(
+                truncator=_ConfiguredVariableTruncator(
+                    input_mapping=original_data, output_mapping=truncated_data, truncated=True
+                )
+            )
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -975,13 +992,6 @@ class TestConverterTruncationCases:
                 node_execution_id=start_event.node_execution_id,
                 process_data=original_data,
             )
-
-            def fake_truncate(mapping: WorkflowVariableMapping) -> tuple[WorkflowVariableMapping, bool]:
-                if mapping == original_data:
-                    return truncated_data, True
-                return mapping, False
-
-            converter._truncator.truncate_variable_mapping = fake_truncate  # type: ignore[assignment]
 
             response = converter.workflow_node_retry_to_stream_response(
                 event=event,
@@ -996,9 +1006,10 @@ class TestConverterTruncationCases:
 
         def test_workflow_node_retry_response_without_truncation(self) -> None:
             """Test node retry response when no truncation is applied."""
-            converter = self.create_workflow_response_converter()
-
             original_data = {"small": "data"}
+            converter = self.create_workflow_response_converter(
+                truncator=_ConfiguredVariableTruncator(input_mapping=original_data)
+            )
 
             converter.workflow_start_to_stream_response(
                 task_id="bootstrap",
@@ -1016,11 +1027,6 @@ class TestConverterTruncationCases:
                 node_execution_id=start_event.node_execution_id,
                 process_data=original_data,
             )
-
-            def fake_truncate(mapping: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
-                return mapping, False
-
-            converter._truncator.truncate_variable_mapping = fake_truncate  # type: ignore[assignment]
 
             response = converter.workflow_node_retry_to_stream_response(
                 event=event,
@@ -1546,6 +1552,20 @@ class TestConverterTruncationCases:
             assert response.data.outputs_truncated
 
 
+class _TestAppQueueManager(AppQueueManager):
+    """Use initialized in-memory queue state without writing to Redis."""
+
+    def __init__(self) -> None:
+        """Initialize base state while suppressing only its Redis ownership write."""
+        with patch("core.app.apps.base_app_queue_manager.redis_client.setex"):
+            super().__init__(task_id="task-id", user_id="user-id", invoke_from=InvokeFrom.SERVICE_API)
+
+    @override
+    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+        """Discard queue events captured by the recording runner instead."""
+        return None
+
+
 class _RecordingWorkflowAppRunner(WorkflowAppRunner):
     published_events: list[AppQueueEvent]
 
@@ -1588,15 +1608,18 @@ def _persist_human_input_form(
 
 
 def _build_runner() -> "_RecordingWorkflowAppRunner":
-    app_entity = SimpleNamespace(
-        app_config=SimpleNamespace(app_id="app-id"),
-        inputs={},
-        files=[],
-        invoke_from=InvokeFrom.SERVICE_API,
-        single_iteration_run=None,
-        single_loop_run=None,
+    app_entity = WorkflowAppGenerateEntity(
+        user_from=UserFrom.END_USER,
+        app_config=WorkflowUIBasedAppConfig(
+            tenant_id="tenant-id", app_id="app-id", workflow_id="workflow-id", app_mode=AppMode.WORKFLOW
+        ),
+        task_id="task-id",
         workflow_execution_id="run-id",
         user_id="user-id",
+        invoke_from=InvokeFrom.SERVICE_API,
+        inputs={},
+        files=[],
+        stream=True,
     )
     workflow = Workflow.new(
         tenant_id="tenant-id",
@@ -1611,10 +1634,10 @@ def _build_runner() -> "_RecordingWorkflowAppRunner":
         rag_pipeline_variables=[],
     )
     workflow.id = "workflow-id"
-    queue_manager = SimpleNamespace(publish=lambda event, pub_from: None)
+    queue_manager = _TestAppQueueManager()
     runner = _RecordingWorkflowAppRunner(
-        application_generate_entity=app_entity,  # pyrefly: ignore[bad-argument-type] - lightweight stand-in.
-        queue_manager=queue_manager,  # pyrefly: ignore[bad-argument-type] - lightweight stand-in.
+        application_generate_entity=app_entity,
+        queue_manager=queue_manager,
         knowledge_retrieval=make_knowledge_retriever(),
         variable_loader=MagicMock(),
         workflow=workflow,
