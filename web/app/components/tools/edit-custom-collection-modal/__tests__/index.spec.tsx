@@ -82,8 +82,6 @@ describe('EditCustomCollectionModal', () => {
         parameters: Array<{ name: string; label: { en_US: string; zh_Hans: string } }>
       }>
     }
-    positionLeft?: boolean
-    dialogClassName?: string
   }) =>
     render(
       <EditCustomCollectionModal
@@ -92,8 +90,6 @@ describe('EditCustomCollectionModal', () => {
         onAdd={mockOnAdd}
         onEdit={mockOnEdit}
         onRemove={mockOnRemove}
-        positionLeft={props?.positionLeft}
-        dialogClassName={props?.dialogClassName}
       />,
     )
 
