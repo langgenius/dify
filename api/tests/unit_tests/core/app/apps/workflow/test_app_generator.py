@@ -2005,7 +2005,7 @@ class TestAppGeneratorExtraCases:
                 workflow=_app_generator_extra_workflow(),
                 user=_end_user(),
                 application_generate_entity=application_generate_entity,
-                graph_runtime_state=SimpleNamespace(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                graph_runtime_state=_runtime_state(),
                 workflow_execution_repository=SimpleNamespace(),
                 workflow_node_execution_repository=SimpleNamespace(),
             )
