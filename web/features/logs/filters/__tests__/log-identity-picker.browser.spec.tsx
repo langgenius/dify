@@ -100,5 +100,14 @@ it('disables additional end users at the per-source cap while keeping selected i
   await selectedEndUserOption.click()
   await expect.element(selectedEndUserOption).toHaveAttribute('aria-selected', 'false')
   await expect.element(extraOption).not.toHaveAttribute('aria-disabled', 'true')
-  await expect.element(limitStatus).not.toBeInTheDocument()
+  await expect.element(limitStatus).toBeEmptyDOMElement()
+
+  const statusNode = limitStatus.element()
+  await selectedEndUserOption.click()
+  await expect
+    .element(limitStatus)
+    .toHaveTextContent(
+      `appLog.filter.identitiesLimitReached:${JSON.stringify({ limit: MAX_LOG_IDENTITIES_PER_SOURCE })}`,
+    )
+  expect(limitStatus.element()).toBe(statusNode)
 })

@@ -221,18 +221,18 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                   {t(($) => $['dynamicSelect.error'], { ns: 'common' })}
                 </div>
               ) : null}
-              {showLimitMessage ? (
-                <div
-                  id={limitMessageId}
-                  role="status"
-                  className="px-3 pb-2 system-sm-regular text-text-tertiary"
-                >
-                  {t(($) => $['filter.identitiesLimitReached'], {
-                    ns: 'appLog',
-                    limit: MAX_LOG_IDENTITIES_PER_SOURCE,
-                  })}
-                </div>
-              ) : null}
+              <div
+                id={limitMessageId}
+                role="status"
+                className="px-3 pb-2 system-sm-regular text-text-tertiary empty:p-0"
+              >
+                {showLimitMessage
+                  ? t(($) => $['filter.identitiesLimitReached'], {
+                      ns: 'appLog',
+                      limit: MAX_LOG_IDENTITIES_PER_SOURCE,
+                    })
+                  : null}
+              </div>
               <SelectEmpty>{emptyMessage}</SelectEmpty>
               <SelectList aria-label={label} className="max-h-60">
                 {filteredItems.map((item) => {
