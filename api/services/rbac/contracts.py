@@ -226,6 +226,9 @@ class ResourceWhitelist(_RBACModel):
 
 class ResourceWhitelistConfig(_RBACModel):
     automatic_include_workspace_members: bool
+    # Filled in by Dify, not by the RBAC service: the name of the policy that turning the toggle on grants,
+    # or None when the default policy applies or the configured policy cannot be resolved.
+    automatic_include_access_policy_name: str | None = None
 
 
 class ResourceWhitelistConfigResource(_RBACModel):

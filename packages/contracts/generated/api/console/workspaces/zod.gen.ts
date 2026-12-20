@@ -1044,6 +1044,7 @@ export const zResourceAccessScopeRequest = z.object({
  * ResourceWhitelistConfig
  */
 export const zResourceWhitelistConfig = z.object({
+  automatic_include_access_policy_name: z.string().nullish(),
   automatic_include_workspace_members: z.boolean(),
 })
 

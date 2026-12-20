@@ -1110,6 +1110,7 @@ export type ResourceAccessScopeRequest = {
 }
 
 export type ResourceWhitelistConfig = {
+  automatic_include_access_policy_name?: string | null
   automatic_include_workspace_members: boolean
 }
 

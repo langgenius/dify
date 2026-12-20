@@ -4,7 +4,10 @@ from configs import dify_config
 from enums import DeploymentEdition
 from services.rbac import contracts as dto
 from services.rbac.ports import CatalogGateway, ResourceAccessGateway, WorkspaceAccessGateway
-from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
+from tasks.initialize_created_app_rbac_access_task import (
+    APP_RBAC_DEFAULT_ACCESS_POLICY_ID,
+    initialize_created_app_rbac_access_task,
+)
 
 
 class DeploymentRBACSettings:
@@ -19,6 +22,14 @@ class DeploymentRBACSettings:
     @property
     def dataset_operator_enabled(self) -> bool:
         return dify_config.DATASET_OPERATOR_ENABLED
+
+    def auto_include_policy_key(self, kind: dto.RBACResourceType) -> str | None:
+        policy_key = {
+            dto.RBACResourceType.APP: dify_config.RBAC_AUTO_INCLUDE_APP_ACCESS_POLICY_KEY,
+            dto.RBACResourceType.DATASET: dify_config.RBAC_AUTO_INCLUDE_DATASET_ACCESS_POLICY_KEY,
+            dto.RBACResourceType.AGENT: dify_config.RBAC_AUTO_INCLUDE_AGENT_ACCESS_POLICY_KEY,
+        }[kind]
+        return None if policy_key == APP_RBAC_DEFAULT_ACCESS_POLICY_ID else policy_key
 
 
 class EnterpriseResourceAccessClients:
