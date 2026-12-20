@@ -97,7 +97,7 @@ export function IntegrationUtilityActions({
     <div
       className={cn(
         'flex shrink-0 empty:hidden',
-        isToolbar ? 'items-center gap-0.5' : 'w-46 flex-col gap-px pt-2 pb-2.5',
+        isToolbar ? 'items-center gap-1.5' : 'w-46 flex-col gap-px pt-2 pb-2.5',
       )}
     >
       {canDebugger && (
@@ -107,7 +107,7 @@ export function IntegrationUtilityActions({
           triggerVariant="ghost"
           triggerClassName={
             isToolbar
-              ? 'h-8 min-w-8 shrink-0 gap-1 px-2 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary'
+              ? "relative h-8 min-w-8 shrink-0 gap-1 px-2 text-text-tertiary transition-colors duration-150 ease-out hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']"
               : sidebarUtilityActionClassName
           }
           triggerContent={
@@ -131,7 +131,11 @@ export function IntegrationUtilityActions({
           <PopoverTrigger
             render={
               isToolbar ? (
-                <IconButton aria-label={permissionsLabel} size="lg">
+                <IconButton
+                  aria-label={permissionsLabel}
+                  size="lg"
+                  className="relative transition-colors duration-150 ease-out data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']"
+                >
                   <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                 </IconButton>
               ) : (

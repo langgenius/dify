@@ -35,7 +35,7 @@ function isPlainLinkClick(event: MouseEvent) {
 }
 
 const mobileNavItemBaseClassName =
-  'flex min-h-11 w-full touch-manipulation items-center gap-2.5 rounded-xl px-3 py-2 text-start system-sm-medium outline-hidden -outline-offset-2 outline-state-accent-solid transition-[transform,background-color,color] duration-150 ease-out select-none active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-solid motion-reduce:transition-none'
+  'flex min-h-11 w-full touch-manipulation items-center gap-2.5 rounded-xl px-3 py-2 text-start system-sm-medium outline-hidden -outline-offset-2 outline-state-accent-solid transition-colors duration-150 ease-out select-none focus-visible:outline-2 focus-visible:outline-solid motion-reduce:transition-none'
 
 const mobileNavItemActiveClassName = 'bg-state-base-active system-sm-semibold text-text-primary'
 const mobileNavItemInactiveClassName =
@@ -175,12 +175,18 @@ function IntegrationsMobileSheet({
   activeSectionLabel,
   integrationsTitle,
   onSectionChange,
+  providerItem,
+  remainingItems,
   section,
+  toolItems,
 }: {
   activeSectionLabel: string
   integrationsTitle: string
   onSectionChange?: (section: IntegrationSection) => void
+  providerItem: IntegrationSidebarNavItemData
+  remainingItems: IntegrationSidebarNavItemData[]
   section: IntegrationSection
+  toolItems: IntegrationSidebarNavItemData[]
 }) {
   const { t } = useTranslation(['navigation', 'common'])
   const mobileTitleId = useId()
@@ -193,21 +199,6 @@ function IntegrationsMobileSheet({
     section: IntegrationSection
   } | null>(null)
   const navigationOpen = navigationOpenedOn?.section === section
-  const {
-    customEndpointItem,
-    dataSourceItem,
-    fileScanItem,
-    providerItem,
-    secondaryItems,
-    toolItems,
-  } = useIntegrationNav(section)
-
-  const remainingItems = [
-    dataSourceItem,
-    ...secondaryItems,
-    customEndpointItem,
-    ...(fileScanItem ? [fileScanItem] : []),
-  ]
   const breadcrumbLabel = `${integrationsTitle} / ${activeSectionLabel}`
 
   const handleSelectSection = (nextSection: IntegrationSection) => {
@@ -232,7 +223,7 @@ function IntegrationsMobileSheet({
           <button
             type="button"
             aria-label={breadcrumbLabel}
-            className="group -ms-1.5 inline-flex h-8 max-w-full min-w-0 touch-manipulation items-center gap-1.5 rounded-lg px-1.5 text-start transition-[transform,background-color,color] duration-150 ease-out select-none hover:bg-state-base-hover active:scale-[0.97] data-popup-open:bg-state-base-hover motion-reduce:transition-none"
+            className="group relative -ms-1.5 inline-flex h-8 max-w-full min-w-0 touch-manipulation items-center gap-1.5 rounded-lg px-1.5 text-start transition-colors duration-150 ease-out select-none hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']"
           />
         }
       >
@@ -258,7 +249,7 @@ function IntegrationsMobileSheet({
                 {integrationsTitle}
               </DrawerTitle>
             </div>
-            <DrawerContent className="px-3 pb-4" onClick={handleDrawerContentClick}>
+            <DrawerContent className="scroll-py-2 px-3 pb-4" onClick={handleDrawerContentClick}>
               <nav aria-labelledby={mobileTitleId} className="space-y-0.5">
                 <MobileIntegrationNavItem
                   activeRef={setActiveNavItemRef}
@@ -317,19 +308,23 @@ export function IntegrationsMobileBar({
   section,
 }: IntegrationsMobileBarProps) {
   const { t } = useTranslation(['navigation'])
-  const { activeItem, integrationHeader } = useIntegrationNav(section)
+  const { activeItem, integrationHeader, providerItem, remainingItems, toolItems } =
+    useIntegrationNav(section)
   const integrationsTitle = t(($) => $['mainNav.integrations'], { ns: 'navigation' })
-  const activeSectionLabel = activeItem?.label ?? integrationHeader?.title ?? integrationsTitle
+  const activeSectionLabel = integrationHeader?.title ?? activeItem?.label ?? integrationsTitle
 
   return (
-    <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-divider-burn px-3 md:hidden">
+    <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-divider-burn px-3 py-1 md:hidden">
       <div className="flex min-w-0 flex-1 items-center">
         {mountInteractive ? (
           <IntegrationsMobileSheet
             activeSectionLabel={activeSectionLabel}
             integrationsTitle={integrationsTitle}
             onSectionChange={onSectionChange}
+            providerItem={providerItem}
+            remainingItems={remainingItems}
             section={section}
+            toolItems={toolItems}
           />
         ) : (
           <div className="-ms-1.5 inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-start">
@@ -341,7 +336,7 @@ export function IntegrationsMobileBar({
         )}
       </div>
       {mountInteractive && (
-        <div className="flex shrink-0 items-center gap-1 empty:hidden">
+        <div className="flex shrink-0 items-center gap-1.5 empty:hidden">
           <IntegrationInstallActions
             layout="toolbar"
             onSwitchToMarketplace={onSwitchToMarketplace}

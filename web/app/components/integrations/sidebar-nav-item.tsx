@@ -51,12 +51,14 @@ const StepByStepTourTargetAnchor = ({ target }: { target?: string }) => {
 }
 
 type IntegrationSidebarNavItemProps = {
+  className?: string
   item: IntegrationSidebarNavItemData
   onSelect?: (section: IntegrationSection) => void
   section: IntegrationSection
 }
 
 export function IntegrationSidebarNavItem({
+  className: classNameProp,
   item,
   onSelect,
   section,
@@ -71,6 +73,7 @@ export function IntegrationSidebarNavItem({
       ? integrationSidebarActiveNavItemClassName
       : integrationSidebarInactiveNavItemClassName,
     item.className,
+    classNameProp,
   )
 
   if (!item.section) {
@@ -81,6 +84,7 @@ export function IntegrationSidebarNavItem({
           integrationSidebarDisabledNavItemClassName,
           item.stepByStepTourTarget && 'relative',
           item.className,
+          classNameProp,
         )}
         aria-disabled="true"
       >

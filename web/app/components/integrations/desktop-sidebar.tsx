@@ -41,14 +41,7 @@ export function IntegrationsDesktopSidebar({
   const router = useRouter()
   const titleId = useId()
   const { canInstallPlugin, isReferenceSettingLoading } = useIntegrationPermissions(section)
-  const {
-    customEndpointItem,
-    dataSourceItem,
-    fileScanItem,
-    providerItem,
-    secondaryItems,
-    toolItems,
-  } = useIntegrationNav(section)
+  const { providerItem, remainingItems, toolItems } = useIntegrationNav(section)
 
   const isToolSection = Boolean(toolCategoryBySection[section])
   const [isToolsExpanded, setIsToolsExpanded] = useState(isToolSection)
@@ -60,12 +53,6 @@ export function IntegrationsDesktopSidebar({
 
   const reserveInstallActionSlot = canInstallPlugin || isReferenceSettingLoading
   const showInstallPlaceholder = reserveInstallActionSlot && !(mountActions && canInstallPlugin)
-  const remainingItems = [
-    dataSourceItem,
-    ...secondaryItems,
-    customEndpointItem,
-    ...(fileScanItem ? [fileScanItem] : []),
-  ]
 
   const handleToolsOpenChange = (open: boolean) => {
     setIsToolsExpanded(open)
@@ -131,6 +118,7 @@ export function IntegrationsDesktopSidebar({
               {toolItems.map((item) => (
                 <IntegrationSidebarNavItem
                   key={item.label}
+                  className="ps-8"
                   item={item}
                   onSelect={onSectionChange}
                   section={section}
