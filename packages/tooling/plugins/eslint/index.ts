@@ -29,7 +29,6 @@ import preferTextLink from './rules/prefer-text-link.ts'
 import requireDisableDirectiveDescription from './rules/require-disable-directive-description.ts'
 import requireI18nNamespace from './rules/require-i18n-namespace.ts'
 import requireTFunctionNamespace from './rules/require-t-function-namespace.ts'
-import requireTitleForTruncatedText from './rules/require-title-for-truncated-text.ts'
 
 const plugin: ESLint.Plugin = {
   meta: {
@@ -67,7 +66,6 @@ const plugin: ESLint.Plugin = {
     'require-disable-directive-description': requireDisableDirectiveDescription,
     'require-i18n-namespace': requireI18nNamespace,
     'require-t-function-namespace': requireTFunctionNamespace,
-    'require-title-for-truncated-text': requireTitleForTruncatedText,
   },
 }
 
