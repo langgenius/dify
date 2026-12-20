@@ -359,21 +359,14 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
   const [task, setTask] = useState('')
   const taskRef = useRef<HTMLTextAreaElement>(null)
   const pageSessionId = useTestAgentPageSession()
+  const notificationToastId = `external-agent-test:${pageSessionId}`
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
       input: { query: { agent_id: overview.asset.id } },
     }),
   )
   const rules = capabilities.data ? getTestFileRules(capabilities.data, overview.inputModes) : null
-  const notificationRef = useRef<string | null>(null)
   const triggerLabelId = useId()
-
-  function dismissNotification() {
-    if (notificationRef.current !== null) {
-      toast.dismiss(notificationRef.current)
-      notificationRef.current = null
-    }
-  }
 
   function trackTestAgent(event: { action: 'opened' } | TestAgentRunEvent) {
     if (!workspace.id || !workspace.plan) return
@@ -387,7 +380,7 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
 
   function changeOpen(nextOpen: boolean) {
     if (nextOpen) {
-      dismissNotification()
+      toast.dismiss(notificationToastId)
       if (!open) trackTestAgent({ action: 'opened' })
     }
     setOpen(nextOpen)
@@ -402,16 +395,16 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
     onCompleted(outcome) {
       // The open panel already presents the result at the action's owner.
       if (open) return
-      dismissNotification()
-      notificationRef.current = toast(
+      toast(
         outcome === 'succeeded'
           ? t(($) => $['external.overview.testRun.finishedToast'])
           : t(($) => $['external.overview.testRun.failedToast']),
         {
+          id: notificationToastId,
           type: outcome === 'succeeded' ? 'success' : 'error',
           actionProps: {
             children: t(($) => $['external.overview.testRun.viewResult']),
-            variant: 'primary',
+            variant: outcome === 'succeeded' ? 'primary' : 'secondary',
             onClick() {
               testRun.setTab('result')
               changeOpen(true)
@@ -423,12 +416,7 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
   })
   const isInProgress = testRun.run?.status === 'running' || testRun.run?.status === 'stopping'
 
-  useEffect(
-    () => () => {
-      if (notificationRef.current !== null) toast.dismiss(notificationRef.current)
-    },
-    [],
-  )
+  useEffect(() => () => toast.dismiss(notificationToastId), [notificationToastId])
 
   return (
     <Sheet

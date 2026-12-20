@@ -69,15 +69,22 @@ const NewChildSegmentModal = ({
       },
       {
         onSuccess(res) {
+          const toastId = `child-segment-added:${datasetId}:${documentId}`
           toast.success(
             t(($) => $['segment.childChunkAdded'], { ns: 'datasetDocuments' }),
             {
-              actionProps: isFullDocMode
-                ? {
-                    children: t(($) => $['operation.view'], { ns: 'common' }),
-                    onClick: viewNewlyAddedChildChunk,
-                  }
-                : undefined,
+              id: toastId,
+              actionProps:
+                isFullDocMode && viewNewlyAddedChildChunk
+                  ? {
+                      children: t(($) => $['operation.view'], { ns: 'common' }),
+                      variant: 'secondary-accent',
+                      onClick: () => {
+                        toast.dismiss(toastId)
+                        viewNewlyAddedChildChunk()
+                      },
+                    }
+                  : undefined,
             },
           )
           handleCancel('add')

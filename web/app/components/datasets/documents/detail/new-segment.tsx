@@ -98,12 +98,18 @@ const NewSegmentModal = ({
       { params: { dataset_id: datasetId, document_id: documentId }, body: params },
       {
         onSuccess() {
+          const toastId = `segment-added:${datasetId}:${documentId}`
           toast.success(
             t(($) => $['segment.chunkAdded'], { ns: 'datasetDocuments' }),
             {
+              id: toastId,
               actionProps: {
                 children: t(($) => $['operation.view'], { ns: 'common' }),
-                onClick: viewNewlyAddedChunk,
+                variant: 'secondary-accent',
+                onClick: () => {
+                  toast.dismiss(toastId)
+                  viewNewlyAddedChunk()
+                },
               },
             },
           )
