@@ -444,9 +444,6 @@
     "dify/prefer-react-component": {
       "count": 1
     },
-    "no-restricted-imports": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     },
