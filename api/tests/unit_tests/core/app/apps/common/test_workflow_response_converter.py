@@ -16,6 +16,7 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.common import workflow_response_converter
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter, WorkflowVariableMapping
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
+from core.app.apps.workflow_app_runner import dispatch_human_input_form_delivery_task
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
@@ -51,6 +52,7 @@ from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprec
 from graphon.enums import BuiltinNodeTypes, NodeType, WorkflowNodeExecutionMetadataKey
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
+from graphon.variable_loader import DUMMY_VARIABLE_LOADER
 from graphon.variables import SecretSegment, SecretVariable, SegmentGroup
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
 from graphon.variables.variables import Variable
@@ -635,12 +637,12 @@ class _ConfiguredVariableTruncator(DummyVariableTruncator):
         self._output_mapping = output_mapping
         self._truncated = truncated
         self._call_log = call_log
-        self.mapping_calls: list[Mapping[str, Any]] = []
+        self.mapping_calls: list[WorkflowVariableMapping] = []
 
     @override
     def truncate_variable_mapping(self, v: Mapping[str, Any]) -> tuple[Mapping[str, Any], bool]:
         """Record each invocation and return the configured mapping result."""
-        self.mapping_calls.append(v)
+        self.mapping_calls.append(WorkflowVariableMapping(v))
         if self._call_log is not None:
             self._call_log.append("truncate")
         if self._input_mapping is None or v != dict(self._input_mapping):
@@ -807,16 +809,26 @@ class TestConverterTruncationCases:
             encoding_error = RuntimeError("workflow encoding failed")
             truncator = _ConfiguredVariableTruncator()
             converter = self.create_workflow_response_converter(truncator=truncator)
-            encoder = MagicMock()
-            encoder.return_value.to_json_encodable.side_effect = encoding_error
-            monkeypatch.setattr(workflow_response_converter, "WorkflowRuntimeTypeConverter", encoder)
+            encoding_calls: list[Mapping[str, Any] | None] = []
+
+            def fail_to_json_encodable(
+                _converter: workflow_response_converter.WorkflowRuntimeTypeConverter,
+                value: Mapping[str, Any] | None,
+            ) -> Mapping[str, Any] | None:
+                encoding_calls.append(value)
+                raise encoding_error
+
+            monkeypatch.setattr(
+                workflow_response_converter.WorkflowRuntimeTypeConverter,
+                "to_json_encodable",
+                fail_to_json_encodable,
+            )
 
             with pytest.raises(RuntimeError, match="workflow encoding failed") as exc_info:
                 converter._truncate_mapping({"value": "raw"})
 
             assert exc_info.value is encoding_error
-            encoder.assert_called_once_with()
-            encoder.return_value.to_json_encodable.assert_called_once_with({"value": "raw"})
+            assert encoding_calls == [{"value": "raw"}]
             assert not truncator.mapping_calls
 
         def test_workflow_node_finish_response_uses_truncated_process_data(self) -> None:
@@ -1639,7 +1651,7 @@ def _build_runner() -> "_RecordingWorkflowAppRunner":
         application_generate_entity=app_entity,
         queue_manager=queue_manager,
         knowledge_retrieval=make_knowledge_retriever(),
-        variable_loader=MagicMock(),
+        variable_loader=DUMMY_VARIABLE_LOADER,
         workflow=workflow,
         system_user_id="sys-user",
         root_node_id=None,
@@ -1805,7 +1817,11 @@ class TestWorkflowPauseEventsCases:
             node_id="node-human",
             node_title="Human Step",
         )
-        monkeypatch.setattr("core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task", MagicMock())
+
+        def ignore_delivery_enqueue(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(dispatch_human_input_form_delivery_task, "apply_async", ignore_delivery_enqueue)
 
         runner.handle_event(workflow_entry, event, pause_reasons=[enriched_reason])
 
