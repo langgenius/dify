@@ -32,9 +32,7 @@ type AgentLogsTableBodyProps = {
   logs: AgentLogListResponse | undefined
   isPending: boolean
   isPlaceholderData: boolean
-  selectedLogId?: string
   logSheet: SheetHandle<AgentLogConversationItemResponse>
-  onSelectLog: (log: AgentLogConversationItemResponse) => void
   isError?: boolean
   onRefresh: () => void
 }
@@ -83,9 +81,7 @@ function AgentLogsTableBody({
   logs: response,
   isPending,
   isPlaceholderData,
-  selectedLogId,
   logSheet,
-  onSelectLog,
   isError,
   onRefresh,
 }: AgentLogsTableBodyProps) {
@@ -108,15 +104,13 @@ function AgentLogsTableBody({
       empty={<AgentLogsEmpty agentId={agentId} />}
     >
       {logs.map((log) => (
-        <LogTableRow key={log.id} selected={selectedLogId === log.id}>
+        <LogTableRow key={log.id}>
           <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
               value={log.title}
               fallbackId={log.conversation_id}
-              render={
-                <SheetTrigger handle={logSheet} payload={log} onClick={() => onSelectLog(log)} />
-              }
+              render={<SheetTrigger handle={logSheet} payload={log} />}
             />
           </td>
           <td>

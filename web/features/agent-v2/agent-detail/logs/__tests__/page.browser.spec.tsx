@@ -37,12 +37,12 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
   const { wrapper: Providers } = createConsoleQueryWrapper({ accountProfile: { timezone: 'UTC' } })
   const title = 'Investigate the failed delivery and follow up with the customer about a refund'
   const source = 'Customer support for international orders'
-  const onSelectLog = vi.fn()
+  const onOpenChange = vi.fn()
   const logSheet = createSheetHandle<AgentLogConversationItemResponse>()
   const screen = await render(
     <Providers>
       <I18nextProvider i18n={await createLogsI18n()}>
-        <Sheet handle={logSheet}>
+        <Sheet handle={logSheet} onOpenChange={onOpenChange}>
           <AgentLogsTable
             agentId={TEST_AGENT_ID}
             logs={{
@@ -73,7 +73,6 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
             isPlaceholderData={false}
             sort={{ field: 'created_at', order: 'desc' }}
             logSheet={logSheet}
-            onSelectLog={onSelectLog}
             onRefresh={vi.fn()}
           />
         </Sheet>
@@ -97,7 +96,7 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
     await screen.getByText(value).first().hover()
     await expect.element(fullText).toBeVisible()
   }
-  expect(onSelectLog).not.toHaveBeenCalled()
+  expect(onOpenChange).not.toHaveBeenCalled()
 })
 
 function mockPaginatedLogs(titles: string[]) {
