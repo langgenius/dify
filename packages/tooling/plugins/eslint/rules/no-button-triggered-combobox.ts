@@ -1,7 +1,7 @@
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
 import type { Rule } from 'eslint'
+import { createComponentImportTracker } from './component-imports.ts'
 
-const COMBOBOX_SOURCE = '@langgenius/dify-ui/combobox'
 const TRIGGER = 'ComboboxTrigger'
 const INPUT_GROUP = 'ComboboxInputGroup'
 
@@ -20,30 +20,22 @@ const rule: TSESLint.RuleModule<'buttonTriggered', []> = {
     defaultOptions: [],
   },
   create(context) {
-    const localNames = new Map<string, string>()
-    const namespaces = new Set<string>()
+    const imports = createComponentImportTracker(
+      new Map([['@langgenius/dify-ui/combobox', new Set([TRIGGER, INPUT_GROUP])]]),
+    )
 
-    function resolve(name: TSESTree.JSXTagNameExpression): string | undefined {
-      if (name.type === 'JSXIdentifier') return localNames.get(name.name)
-      if (
-        name.type === 'JSXMemberExpression' &&
-        name.object.type === 'JSXIdentifier' &&
-        namespaces.has(name.object.name) &&
-        (name.property.name === TRIGGER || name.property.name === INPUT_GROUP)
-      )
-        return name.property.name
-      return undefined
-    }
-
-    // Walks up the JSX tree within the enclosing function; a trigger rendered by another component
-    // inside the group is not visible here.
+    // Stops at the enclosing function, so a trigger rendered by another component inside the
+    // group is reported.
     function isInsideInputGroup(node: TSESTree.JSXOpeningElement) {
       for (
         let current: TSESTree.Node | undefined = node.parent.parent;
         current;
         current = current.parent
       ) {
-        if (current.type === 'JSXElement' && resolve(current.openingElement.name) === INPUT_GROUP)
+        if (
+          current.type === 'JSXElement' &&
+          imports.resolve(current.openingElement.name) === INPUT_GROUP
+        )
           return true
         if (
           current.type === 'ArrowFunctionExpression' ||
@@ -56,24 +48,9 @@ const rule: TSESLint.RuleModule<'buttonTriggered', []> = {
     }
 
     return {
-      ImportDeclaration(node) {
-        if (node.importKind === 'type' || node.source.value !== COMBOBOX_SOURCE) return
-        for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier') {
-            if (specifier.importKind === 'type') continue
-            const importedName =
-              specifier.imported.type === 'Identifier'
-                ? specifier.imported.name
-                : specifier.imported.value
-            if (importedName === TRIGGER || importedName === INPUT_GROUP)
-              localNames.set(specifier.local.name, importedName)
-          } else if (specifier.type === 'ImportNamespaceSpecifier') {
-            namespaces.add(specifier.local.name)
-          }
-        }
-      },
+      ImportDeclaration: imports.ImportDeclaration,
       JSXOpeningElement(node) {
-        if (resolve(node.name) !== TRIGGER || isInsideInputGroup(node)) return
+        if (imports.resolve(node.name) !== TRIGGER || isInsideInputGroup(node)) return
         context.report({ node: node as TSESTree.Node, messageId: 'buttonTriggered' })
       },
     }

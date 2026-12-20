@@ -43,3 +43,14 @@ it('ignores other triggers, local components and type imports', () => {
     ]),
   ).toEqual([])
 })
+
+it('stops at the enclosing function when looking for ComboboxInputGroup', () => {
+  expect(
+    lint([
+      'import { ComboboxInputGroup, ComboboxTrigger } from "@langgenius/dify-ui/combobox"',
+      'function A() { return <ComboboxTrigger /> }',
+      'function B() { return <ComboboxInputGroup><ComboboxTrigger /></ComboboxInputGroup> }',
+      'const C = <ComboboxInputGroup>{() => <ComboboxTrigger />}</ComboboxInputGroup>',
+    ]),
+  ).toEqual([2, 4])
+})
