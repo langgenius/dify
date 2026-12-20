@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from services.billing_client import billing, saas, transport
-from services.billing_service import BillingService, SubscriptionPaymentLinkClient
+from services.billing_service import BillingService, InvoiceClient, SubscriptionPaymentLinkClient
 from services.errors.billing import (
     BillingUpstreamInvalidResponseError,
     BillingUpstreamUnavailableError,
@@ -180,11 +180,21 @@ class TestBillingServiceSubscriptionInfo:
     def test_get_invoices_returns_the_portal_link(self) -> None:
         reply = billing.GetInvoicesReply(url="https://billing.example.com/invoices")
 
-        with patch.object(billing, "invoice_get_invoices", return_value=reply) as get:
-            result = BillingService.get_invoices("user@example.com", TENANT_ID)
+        class FakeInvoiceClient:
+            def __init__(self, reply: billing.GetInvoicesReply) -> None:
+                self.reply = reply
+                self.calls: list[dict[str, str]] = []
+
+            def __call__(self, *, prefilled_email: str, tenant_id: str) -> billing.GetInvoicesReply:
+                self.calls.append({"prefilled_email": prefilled_email, "tenant_id": tenant_id})
+                return self.reply
+
+        fake = FakeInvoiceClient(reply)
+        client: InvoiceClient = fake
+        result = BillingService.get_invoices("user@example.com", TENANT_ID, invoice_client=client)
 
         assert result is reply
-        get.assert_called_once_with(prefilled_email="user@example.com", tenant_id=TENANT_ID)
+        assert fake.calls == [{"prefilled_email": "user@example.com", "tenant_id": TENANT_ID}]
 
     def test_get_model_provider_payment_link_returns_the_generated_reply(self) -> None:
         reply = billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider")

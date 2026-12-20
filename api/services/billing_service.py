@@ -39,6 +39,12 @@ class SubscriptionPaymentLinkClient(Protocol):
     ) -> billing.GetSubscriptionPaymentLinkReply: ...
 
 
+class InvoiceClient(Protocol):
+    """Callable generated-client operation used to retrieve invoices."""
+
+    def __call__(self, *, prefilled_email: str, tenant_id: str) -> billing.GetInvoicesReply: ...
+
+
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
     """The spec types quota metadata as a string map."""
     return {key: value if isinstance(value, str) else str(value) for key, value in (meta or {}).items()}
@@ -237,8 +243,14 @@ class BillingService:
         )
 
     @classmethod
-    def get_invoices(cls, prefilled_email: str = "", tenant_id: str = "") -> billing.GetInvoicesReply:
-        return billing.invoice_get_invoices(prefilled_email=prefilled_email, tenant_id=tenant_id)
+    def get_invoices(
+        cls,
+        prefilled_email: str = "",
+        tenant_id: str = "",
+        *,
+        invoice_client: InvoiceClient = billing.invoice_get_invoices,
+    ) -> billing.GetInvoicesReply:
+        return invoice_client(prefilled_email=prefilled_email, tenant_id=tenant_id)
 
     @classmethod
     def delete_account(cls, account_id: str) -> saas.DeleteAccountReply:
