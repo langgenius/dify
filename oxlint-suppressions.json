@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "packages/dify-ui-docs/content/components/file-tree/demos/hero.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "packages/dify-ui-docs/src/ui/api-reference.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
