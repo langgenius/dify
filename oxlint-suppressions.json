@@ -1977,21 +1977,11 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/completed/child-segment-detail.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
     "dify/prefer-react-component": {
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/common/__tests__/drawer.browser.spec.tsx": {
-    "no-restricted-imports": {
       "count": 1
     }
   },
@@ -2003,11 +1993,6 @@
   "web/app/components/datasets/documents/detail/completed/common/chunk-content.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/common/drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/completed/common/empty.tsx": {
@@ -2039,9 +2024,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/completed/new-child-segment.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -2057,11 +2039,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/segment-detail.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/completed/skeleton/full-doc-list-skeleton.tsx": {
@@ -2098,9 +2075,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }

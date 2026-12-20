@@ -1,8 +1,9 @@
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -140,17 +141,15 @@ const NewSegmentModal = ({
   const isECOIndexing = indexingTechnique === IndexingType.ECONOMICAL
 
   return (
-    <div ref={editorRef} className="flex h-full flex-col">
+    <div ref={editorRef} className="flex min-h-0 flex-1 flex-col">
       <div
         className={cn(
-          'flex items-center justify-between',
-          fullScreen ? 'border border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
+          'flex shrink-0 items-center justify-between',
+          fullScreen ? 'border-b border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
         )}
       >
         <div className="flex flex-col">
-          <DrawerTitle className="system-xl-semibold text-text-primary">
-            {t(($) => $['segment.addChunk'], { ns: 'datasetDocuments' })}
-          </DrawerTitle>
+          <SheetTitle>{t(($) => $['segment.addChunk'], { ns: 'datasetDocuments' })}</SheetTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })} />
             <Dot />
@@ -171,30 +170,34 @@ const NewSegmentModal = ({
               <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.zoomIn'], { ns: 'common' })}
-            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
+          <IconButton
+            aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
+              ns: 'common',
+            })}
+            size="lg"
+            className="me-1"
             onClick={toggleFullScreen}
           >
             <span
               aria-hidden="true"
-              className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+              className={cn(
+                'size-4',
+                fullScreen ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+              )}
             />
-          </button>
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
-            onClick={handleCancel.bind(null, 'esc')}
-          >
-            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
-          </button>
+          </IconButton>
+          <SheetClose
+            render={
+              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="lg">
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
+              </IconButton>
+            }
+          />
         </div>
       </div>
       <div
         className={cn(
-          'flex grow',
+          'flex min-h-0 flex-1',
           fullScreen
             ? 'w-full flex-row justify-center gap-x-8 px-6 pt-6'
             : 'flex-col gap-y-1 px-4 py-3',
@@ -202,8 +205,8 @@ const NewSegmentModal = ({
       >
         <div
           className={cn(
-            'overflow-hidden break-all whitespace-pre-line',
-            fullScreen ? 'w-1/2' : 'grow',
+            'min-h-0 overflow-hidden break-all whitespace-pre-line',
+            fullScreen ? 'w-1/2' : 'flex-1',
           )}
         >
           <ChunkContent
@@ -215,7 +218,9 @@ const NewSegmentModal = ({
             isEditMode={true}
           />
         </div>
-        <div className={cn('flex flex-col', fullScreen ? 'w-[320px] gap-y-2' : 'w-full gap-y-1')}>
+        <div
+          className={cn('flex shrink-0 flex-col', fullScreen ? 'w-80 gap-y-2' : 'w-full gap-y-1')}
+        >
           <ImageUploaderInChunk
             key={imageUploaderKey}
             value={attachments}
@@ -233,7 +238,7 @@ const NewSegmentModal = ({
         </div>
       </div>
       {!fullScreen && (
-        <div className="flex items-center justify-between border-t border-t-divider-subtle p-4 pt-3">
+        <div className="flex shrink-0 items-center justify-between border-t border-t-divider-subtle p-4 pt-3">
           <AddAnother checked={addAnother} onCheckedChange={setAddAnother} />
           <ActionButtons
             target={editorRef}
