@@ -5,6 +5,7 @@ import { Combobox as BaseCombobox } from '@base-ui/react/combobox'
 import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
+import { filterEmptyClassName } from '../internal/filter'
 import { focusRingClassName, insetFocusRingClassName } from '../internal/focus'
 import {
   formLabelClassName,
@@ -466,15 +467,11 @@ function ComboboxSeparator({ className, ...props }: ComboboxSeparatorProps) {
 
 type ComboboxEmptyProps = BaseCombobox.Empty.Props
 
-// Same look as `MenuEmpty`; change both together.
 function ComboboxEmpty({ className, ...props }: ComboboxEmptyProps) {
   return (
     <BaseCombobox.Empty
       className={(state) =>
-        cn(
-          'px-3 py-2 system-sm-regular text-text-tertiary empty:h-0 empty:p-0',
-          resolveClassName(className, state),
-        )
+        cn(filterEmptyClassName, 'empty:h-0 empty:p-0', resolveClassName(className, state))
       }
       {...props}
     />
