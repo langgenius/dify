@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
@@ -117,6 +118,24 @@ class TestFileApi:
         assert kwargs["tenant_id"] == app_model.tenant_id
         expected_extensions = frozenset(DOCUMENT_EXTENSIONS) if expected_source == "datasets" else None
         assert kwargs["allowed_extensions"] == expected_extensions
+
+    @patch("controllers.web.files.application_services")
+    def test_upload_exceeding_limit_rejects_before_service_call(
+        self,
+        mock_application_services: MagicMock,
+        app: Flask,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        config_overrides(UPLOAD_FILE_SIZE_LIMIT=1)
+        file_service = mock_application_services.return_value.files
+
+        data = {"file": (BytesIO(b"x" * (1024 * 1024 + 1)), "big.txt", "text/plain")}
+        with app.test_request_context("/files/upload", method="POST", data=data, content_type="multipart/form-data"):
+            with pytest.raises(FileTooLargeError) as raised:
+                FileApi().post(_app_model(), _end_user())
+
+        assert raised.value.code == 413
+        file_service.upload_file.assert_not_called()
 
     @pytest.mark.parametrize(
         ("service_error", "expected_error", "expected_status", "expected_code", "expected_message"),

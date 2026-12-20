@@ -414,6 +414,25 @@ class TestFilesCases:
             assert call_kwargs["allowed_extensions"] is None
             assert call_kwargs["default_file_size_limit"] is None
 
+        def test_upload_exceeding_limit_rejects_before_service_call(
+            self,
+            app: Flask,
+            mock_account_context: Account,
+            mock_file_service: MagicMock,
+            config_overrides: Callable[..., None],
+        ) -> None:
+            config_overrides(UPLOAD_FILE_SIZE_LIMIT=1)
+            api = FileApi()
+            post_method = inspect.unwrap(api.post)
+
+            data = {"file": (io.BytesIO(b"x" * (1024 * 1024 + 1)), "big.txt")}
+            with app.test_request_context(method="POST", data=data):
+                with pytest.raises(FileTooLargeError) as error_info:
+                    post_method(api, mock_account_context)
+
+            assert error_info.value.code == 413
+            mock_file_service.upload_file.assert_not_called()
+
         def test_file_too_large_error(
             self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
         ) -> None:

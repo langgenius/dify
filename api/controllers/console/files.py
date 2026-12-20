@@ -41,6 +41,7 @@ from models import Account
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileNotExistsError as FileNotExistsServiceError
 from services.feature_service import FeatureService
+from services.file_upload_policy import read_upload_content, upload_content_limit_bytes
 
 register_response_schema_models(
     console_ns,
@@ -104,13 +105,11 @@ def _persist_file_upload(
 
     with _file_upload_errors():
         if source is FileUploadSource.KNOWLEDGE_PIPELINE and knowledge_limit is not None:
-            # Media-specific limits also apply in FileService, so cap the read at the knowledge limit.
+            # Knowledge pipeline uploads are capped by the knowledge limit even for media extensions.
             max_bytes = knowledge_limit * 1024 * 1024
-            content = file.stream.read(max_bytes + 1)
-            if len(content) > max_bytes:
-                raise services.errors.file.FileTooLargeError()
         else:
-            content = file.stream.read()
+            max_bytes = upload_content_limit_bytes(filename=filename, default_file_size_limit=knowledge_limit)
+        content = read_upload_content(stream=file.stream, max_bytes=max_bytes)
 
         return application_services().files.upload_file(
             filename=filename,

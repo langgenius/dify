@@ -12,6 +12,7 @@ import pytest
 from celery import Task
 from celery.exceptions import Retry
 from redis.exceptions import RedisError
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db import session_factory as session_factory_module
@@ -208,6 +209,52 @@ def test_late_add_task_skips_document_rolled_back_to_disabled(
     assert redis.deleted == [f"document_{document.id}_indexing"]
     sqlite_session.expire_all()
     assert sqlite_session.get_one(DocumentSegment, segment.id).enabled is False
+
+
+def test_add_task_rolls_back_index_writes_before_persisting_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    document, _segment = _persist_document(
+        sqlite_session,
+        enabled=True,
+        archived=False,
+        segment_enabled=True,
+    )
+    locks = RecordingLocks()
+    redis = RecordingRedis()
+    monkeypatch.setattr(add_task_module, "RedisKnowledgeIndexingLock", lambda **_kwargs: locks)
+    monkeypatch.setattr(add_task_module, "redis_client", redis)
+
+    class FailingProcessorFactory:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        def init_index_processor(self) -> object:
+            class Processor:
+                def load(self, _dataset: object, _documents: object, **kwargs: object) -> None:
+                    session = kwargs["session"]
+                    assert isinstance(session, Session)
+                    session.execute(
+                        update(Document)
+                        .where(Document.id == document.id)
+                        .values(name="corrupted by failed load")
+                        .execution_options(synchronize_session=False)
+                    )
+                    raise RuntimeError("load failed")
+
+            return Processor()
+
+    monkeypatch.setattr(add_task_module, "IndexProcessorFactory", FailingProcessorFactory)
+
+    add_task_module.add_document_to_index_task(document.id)
+
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get_one(Document, document.id)
+    assert persisted.name == "Document"
+    assert persisted.indexing_status == IndexingStatus.ERROR
+    assert persisted.enabled is False
+    assert persisted.error == "load failed"
 
 
 def test_late_remove_task_preserves_disabled_segment_on_active_document(

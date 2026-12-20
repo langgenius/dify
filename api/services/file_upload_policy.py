@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from typing import IO
 
 from configs import dify_config
 from constants import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
@@ -81,3 +82,24 @@ def file_size_limit(*, extension: str, default_file_size_limit: int | None = Non
 
 def is_file_size_within_limit(*, extension: str, file_size: int, default_file_size_limit: int | None = None) -> bool:
     return file_size <= file_size_limit(extension=extension, default_file_size_limit=default_file_size_limit)
+
+
+def upload_content_limit_bytes(*, filename: str, default_file_size_limit: int | None = None) -> int:
+    """Return the inclusive byte limit for a named upload under the current policy."""
+    extension = os.path.splitext(filename)[1].lstrip(".").lower()
+    return file_size_limit(extension=extension, default_file_size_limit=default_file_size_limit)
+
+
+def read_upload_content(*, stream: IO[bytes], max_bytes: int) -> bytes:
+    """Read an upload without holding more than ``max_bytes`` plus one byte.
+
+    Preconditions: ``stream`` is positioned at the start of the upload and
+    ``max_bytes`` is the effective inclusive limit. Returns the complete content
+    when it fits; otherwise raises ``FileTooLargeError`` after reading at most one
+    byte past the limit.
+    """
+    content = stream.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        limit_mib = max_bytes // _BYTES_PER_MIB
+        raise FileTooLargeError(f"File size exceeded. The limit is {limit_mib} MiB.")
+    return content
