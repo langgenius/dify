@@ -19,6 +19,7 @@ import {
   SelectValue,
   useSelectFilter,
 } from '@langgenius/dify-ui/select'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 type City = { value: string; label: string; country: string }
@@ -37,17 +38,18 @@ const cities: City[] = [
 // Stands in for a server search that answers after a short delay.
 function useCitySearch(query: string) {
   const { contains } = useSelectFilter()
+  const timeout = useTimeout()
   const [state, setState] = React.useState({ query, results: cities })
 
   React.useEffect(() => {
-    const timeout = setTimeout(() => {
+    timeout.start(400, () => {
       setState({
         query,
         results: cities.filter((city) => contains(`${city.label} ${city.country}`, query)),
       })
-    }, 400)
-    return () => clearTimeout(timeout)
-  }, [contains, query])
+    })
+    return timeout.clear
+  }, [contains, query, timeout])
 
   return { results: state.results, pending: state.query !== query }
 }

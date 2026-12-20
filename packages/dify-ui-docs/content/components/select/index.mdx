@@ -160,7 +160,7 @@ An item matches its rendered text by default. Pass `label` to match other text t
 
 ### Filtering on the server
 
-Pass `filter={null}`, control the query with `value` and `onValueChange`, and render the results yourself; drop groups that have no results. Keep the selected records in `items` so `SelectValue` shows their labels when a search leaves them out. `SelectEmpty` shows while no item is rendered, so it carries the searching and no-results messages. An action the list needs, such as retrying a failed search, is an item with a reserved value that `onValueChange` handles, because Tab closes a filterable select before focus can reach a button.
+Pass `filter={null}`, control the query with `value` and `onValueChange`, and render the results yourself. Keep the selected records in `items` so `SelectValue` shows their labels when a search leaves them out. `SelectEmpty` shows while no item is rendered, so it carries the searching and no-results messages.
 
 <Demo preview={<SelectFilterExternalDemo />}>
   <include meta='title="filter-external.tsx"'>./demos/filter-external.tsx</include>
