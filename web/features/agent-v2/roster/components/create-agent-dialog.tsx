@@ -32,7 +32,7 @@ import {
 } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
-type CreateAgentDialogProps = Pick<DialogProps, 'open' | 'onOpenChange'>
+type CreateAgentDialogProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'>
 
 type CreateAgentFormSessionProps = {
   nameInputRef: Ref<HTMLInputElement>
@@ -104,19 +104,16 @@ function CreateAgentFormSession({
   )
 }
 
-export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps) {
+export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDialogProps) {
   const router = useRouter()
   const actionsRef = useRef<DialogActions>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const preparingRef = useRef(false)
   const mutatingRef = useRef(false)
-  const [isPreparingIcon, setIsPreparingIcon] = useState(false)
   const createAgentMutation = useMutation(consoleQuery.agent.post.mutationOptions())
-  const isPending = isPreparingIcon || createAgentMutation.isPending
 
   const handlePreparingChange = useCallback((preparing: boolean) => {
     preparingRef.current = preparing
-    setIsPreparingIcon(preparing)
   }, [])
 
   const handleSubmit = (formValues: AgentFormValues, resolvedIcon: ResolvedAutoAvatarPayload) => {
@@ -153,13 +150,14 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
 
   return (
     <Dialog
+      handle={handle}
       open={open}
       actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
         if (
           !nextOpen &&
           details.reason !== 'imperative-action' &&
-          (preparingRef.current || isPending)
+          (preparingRef.current || createAgentMutation.isPending)
         ) {
           details.cancel()
           return
@@ -171,7 +169,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
       <DialogContent initialFocus={nameInputRef} className="w-130">
         <CreateAgentFormSession
           nameInputRef={nameInputRef}
-          pending={isPending}
+          pending={createAgentMutation.isPending}
           onPreparingChange={handlePreparingChange}
           onSubmit={handleSubmit}
         />
