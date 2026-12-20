@@ -184,6 +184,40 @@ describe('EditCustomCollectionModal', () => {
       })
     })
 
+    it('names the tags picker by its visible label and submits the picked tag', async () => {
+      const user = userEvent.setup()
+      renderModal()
+      const providerInput = screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder')
+      await user.click(providerInput)
+      await user.paste('provider')
+      const schemaInput = screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder')
+      await user.click(schemaInput)
+      await user.paste('{}')
+      await waitFor(() => {
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
+      })
+
+      const tagsTrigger = screen.getByRole('combobox', { name: 'tools.createTool.toolInput.label' })
+      expect(tagsTrigger).toHaveTextContent('tools.createTool.toolInput.labelPlaceholder')
+      await user.click(tagsTrigger)
+      await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      })
+      expect(mockOnHide).not.toHaveBeenCalled()
+      expect(tagsTrigger).toHaveFocus()
+      expect(tagsTrigger).toHaveTextContent('pluginTags.tags.search')
+
+      await act(async () => {
+        await user.click(screen.getByText('common.operation.save'))
+      })
+
+      await waitFor(() => {
+        expect(mockOnAdd).toHaveBeenCalledWith(expect.objectContaining({ labels: ['search'] }))
+      })
+    })
+
     it('should call onHide when cancel is clicked', async () => {
       const user = userEvent.setup()
       renderModal()
