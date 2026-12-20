@@ -313,7 +313,7 @@ class TestAppApisCases:
 
     class TestOpsTraceEndpoints:
         @staticmethod
-        def _trace_app_config_api(tracing_configs: object) -> ops_trace_module.TraceAppConfigApi:
+        def _trace_app_config_api(tracing_configs: AppTracingConfigService | MagicMock) -> ops_trace_module.TraceAppConfigApi:
             if not isinstance(tracing_configs, AppTracingConfigService):
                 raise TypeError("tracing_configs must be an AppTracingConfigService")
             return ops_trace_module.TraceAppConfigApi(
