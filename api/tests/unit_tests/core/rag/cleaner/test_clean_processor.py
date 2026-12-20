@@ -265,6 +265,16 @@ class TestCleanProcessor:
 
         assert result == "Email  and remove  but keep ![diagram](https://example.com/image.png)"
 
+    def test_clean_remove_urls_emails_preserves_markdown_reference_links(self) -> None:
+        """Keep reference-style link and image destinations on their definition lines."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+        text = (
+            "[guide][ref] and ![diagram][img]\n\n"
+            "[ref]: https://example.com/guide\n"
+            "[img]: https://example.com/image.png"
+        )
+        assert CleanProcessor.clean(text, process_rule) == text
+
     @pytest.mark.parametrize(
         "content",
         [
