@@ -690,21 +690,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/workflow-log/__tests__/detail.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/workflow-log/detail.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/workflow-log/list.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/apps/__tests__/app-card.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
