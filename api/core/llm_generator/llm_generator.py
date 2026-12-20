@@ -169,6 +169,16 @@ class StructuredOutputResultDict(TypedDict):
     error: str
 
 
+class WorkflowInstructionSuggestionsCall(TypedDict):
+    """Validated inputs passed from the Console route to suggestion generation."""
+
+    tenant_id: str
+    session: Session
+    mode: Literal["workflow", "advanced-chat"]
+    language: str | None
+    count: int
+
+
 class LLMGenerator:
     @staticmethod
     def _emit_prompt_generation(

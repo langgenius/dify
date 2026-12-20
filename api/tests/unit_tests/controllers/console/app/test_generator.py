@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from inspect import unwrap as _generator_api_unwrap
+from typing import Literal
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,6 +22,7 @@ from controllers.console.app.generator import (
     WorkflowInstructionSuggestionsPayload,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from core.llm_generator.llm_generator import WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.dataset import Dataset
@@ -640,11 +642,28 @@ def test_workflow_instruction_suggestions_route_returns_list(
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
-    captured: dict[str, object] = {}
+    captured: WorkflowInstructionSuggestionsCall | None = None
+    captured_context: str | None = None
 
-    def _suggest(*, tenant_id: str, session: Session, mode: str, language: str | None, count: int) -> list[str]:
-        captured.update(session=session, mode=mode, language=language, count=count)
-        captured["context"] = generator_module.LLMGenerator._build_suggestion_context(tenant_id, session=session)
+    def _suggest(
+        *,
+        tenant_id: str,
+        session: Session,
+        mode: Literal["workflow", "advanced-chat"],
+        language: str | None,
+        count: int,
+    ) -> list[str]:
+        nonlocal captured, captured_context
+        captured = {
+            "tenant_id": tenant_id,
+            "session": session,
+            "mode": mode,
+            "language": language,
+            "count": count,
+        }
+        captured_context = generator_module.LLMGenerator._build_suggestion_context(
+            tenant_id, session=session
+        )
         return ["Summarize a URL", "Translate text"]
 
     monkeypatch.setattr(generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest)
@@ -662,13 +681,13 @@ def test_workflow_instruction_suggestions_route_returns_list(
         )
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
+    assert captured is not None
     assert captured["session"] is sqlite_session
     assert captured["mode"] == "workflow"
     assert captured["language"] == "French"
     assert captured["count"] == 3
-    context = captured["context"]
-    assert isinstance(context, str)
-    assert "Persisted KB" in context
+    assert captured_context is not None
+    assert "Persisted KB" in captured_context
 
     with sqlite_session_factory() as verification_session:
         persisted_dataset = verification_session.get(Dataset, "suggestion-context")

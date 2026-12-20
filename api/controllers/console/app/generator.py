@@ -29,7 +29,7 @@ from core.helper.code_executor.code_node_provider import CodeNodeProvider
 from core.helper.code_executor.javascript.javascript_code_provider import JavascriptCodeProvider
 from core.helper.code_executor.python3.python3_code_provider import Python3CodeProvider
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
-from core.llm_generator.llm_generator import LLMGenerator
+from core.llm_generator.llm_generator import LLMGenerator, WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
@@ -690,13 +690,14 @@ class WorkflowInstructionSuggestionsApi(Resource):
         Failure behavior: Validation failures remain handled by the decorators; the
             generator's soft-failure result is returned as an empty suggestions list.
         """
-        suggestions = LLMGenerator.generate_workflow_instruction_suggestions(
-            tenant_id=current_tenant_id,
-            session=session,
-            mode=req_data.mode,
-            language=req_data.language,
-            count=req_data.count,
-        )
+        call: WorkflowInstructionSuggestionsCall = {
+            "tenant_id": current_tenant_id,
+            "session": session,
+            "mode": req_data.mode,
+            "language": req_data.language,
+            "count": req_data.count,
+        }
+        suggestions = LLMGenerator.generate_workflow_instruction_suggestions(**call)
         return dump_response(WorkflowInstructionSuggestionsResponse, {"suggestions": suggestions})
 
 
