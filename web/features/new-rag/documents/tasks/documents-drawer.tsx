@@ -473,13 +473,21 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
             aria-label={`${dismissLabel} · ${actionTarget}`}
             size="md"
             onClick={() => {
+              const toastId = `knowledge-task-dismissed:${knowledgeSpaceId}:${task.id}`
               dismissTask(task.id)
-              toast.info(
+              toast.success(
                 t(($) => $.taskDismissed, { ns: 'knowledgeTasks' }),
                 {
+                  id: toastId,
+                  description: title,
+                  timeout: 10000,
                   actionProps: {
                     children: t(($) => $.undoTaskDismissal, { ns: 'knowledgeTasks' }),
-                    onClick: () => restoreTask(task.id),
+                    variant: 'secondary-accent',
+                    onClick: () => {
+                      toast.dismiss(toastId)
+                      restoreTask({ knowledgeSpaceId, taskId: task.id })
+                    },
                   },
                 },
               )
