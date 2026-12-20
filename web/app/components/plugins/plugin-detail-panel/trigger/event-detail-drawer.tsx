@@ -3,9 +3,13 @@
 import type { TFunction } from 'i18next'
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { SheetBody, SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
+import {
+  SheetBody,
+  SheetClose,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useTranslation } from 'react-i18next'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import Icon from '@/app/components/plugins/card/base/card-icon'
@@ -72,15 +76,7 @@ export const EventDetailContent = ({ eventInfo, providerInfo }: EventDetailConte
   return (
     <>
       <div className="relative shrink-0 border-b border-divider-subtle p-4 pb-3">
-        <div className="absolute inset-e-3 top-3">
-          <SheetClose
-            render={
-              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
-                <span aria-hidden="true" className="i-ri-close-line size-4" />
-              </IconButton>
-            }
-          />
-        </div>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
         <SheetClose className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid">
           <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
           {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}

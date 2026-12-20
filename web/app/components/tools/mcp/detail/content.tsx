@@ -172,7 +172,7 @@ const MCPDetailContent = ({
             <SheetClose
               ref={closeButtonRef}
               render={
-                <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+                <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
                   <span aria-hidden className="i-ri-close-line size-4" />
                 </IconButton>
               }
