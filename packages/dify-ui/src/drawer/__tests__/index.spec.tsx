@@ -400,6 +400,72 @@ describe('Drawer wrapper', () => {
       const floatingPopup = screen.getByTestId('floating-popup').element()
       expect(Number.parseFloat(getComputedStyle(floatingPopup, '::after').width)).toBe(0)
     })
+
+    it('should clip children inside its rounded corners while keeping the overscroll bleed visible', async () => {
+      const screen = await render(
+        <div>
+          <Drawer open modal={false} swipeDirection="left">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="left-popup">
+                  <DrawerTitle>Navigation</DrawerTitle>
+                  <DrawerContent>
+                    <div className="bg-background-section-burn p-4">Footer content</div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+          <Drawer open modal={false} swipeDirection="down">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="scrolling-bottom-popup">
+                  <DrawerTitle>Tall bottom sheet</DrawerTitle>
+                  <DrawerContent data-testid="scrolling-bottom-content">
+                    <div className="shrink-0" style={{ height: window.innerHeight * 2 }}>
+                      Tall body
+                    </div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+          <Drawer open modal={false} swipeDirection="down">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="short-bottom-popup">
+                  <DrawerTitle>Short bottom sheet</DrawerTitle>
+                  <DrawerContent>
+                    <div className="h-20 shrink-0">Short body</div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        </div>,
+      )
+
+      const leftPopup = screen.getByTestId('left-popup').element()
+      const leftPopupStyle = getComputedStyle(leftPopup)
+      expect(leftPopupStyle.overflow).toBe('visible')
+      expect(Number.parseFloat(getComputedStyle(leftPopup, '::after').width)).toBeGreaterThan(0)
+
+      const clipShell = asHTMLElement(leftPopup.firstElementChild as HTMLElement)
+      const clipShellStyle = getComputedStyle(clipShell)
+      expect(clipShellStyle.overflow).toBe('hidden')
+      expect(clipShellStyle.borderTopRightRadius).toBe(leftPopupStyle.borderTopRightRadius)
+      expect(clipShellStyle.borderBottomRightRadius).toBe(leftPopupStyle.borderBottomRightRadius)
+      expect(Number.parseFloat(clipShellStyle.borderBottomRightRadius)).toBeGreaterThan(0)
+
+      const scrollingPopup = screen.getByTestId('scrolling-bottom-popup').element()
+      const scrollingContent = screen.getByTestId('scrolling-bottom-content').element()
+      expect(scrollingPopup.getBoundingClientRect().height).toBeLessThanOrEqual(window.innerHeight)
+      expect(scrollingContent.scrollHeight).toBeGreaterThan(scrollingContent.clientHeight)
+
+      const shortPopup = screen.getByTestId('short-bottom-popup').element()
+      expect(shortPopup.getBoundingClientRect().height).toBeGreaterThanOrEqual(80)
+      expect(shortPopup.getBoundingClientRect().height).toBeLessThan(window.innerHeight / 2)
+    })
   })
 
   describe('accessibility', () => {

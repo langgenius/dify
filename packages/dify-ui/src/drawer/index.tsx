@@ -109,7 +109,7 @@ function DrawerViewport({ className, ...props }: DrawerViewportProps) {
 
 type DrawerPopupProps = BaseDrawer.Popup.Props
 
-function DrawerPopup({ className, ...props }: DrawerPopupProps) {
+function DrawerPopup({ children, className, ...props }: DrawerPopupProps) {
   return (
     <BaseDrawer.Popup
       className={(state) =>
@@ -130,7 +130,11 @@ function DrawerPopup({ className, ...props }: DrawerPopupProps) {
         )
       }
       {...props}
-    />
+    >
+      <div className="relative flex min-h-0 flex-auto flex-col overflow-hidden rounded-[inherit]">
+        {children}
+      </div>
+    </BaseDrawer.Popup>
   )
 }
 

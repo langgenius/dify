@@ -162,45 +162,43 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
                 'data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+4rem))]',
               )}
             >
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-[inherit]">
-                <DrawerTitle className="sr-only">Dify UI navigation</DrawerTitle>
-                <DrawerClose
-                  className={cn(
-                    'sr-only rounded-lg bg-components-button-primary-bg system-sm-medium text-components-button-primary-text shadow-xs',
-                    'focus:not-sr-only focus:absolute focus:inset-e-5 focus:top-8 focus:z-10 focus:px-3 focus:py-1.5 [@media(max-height:27rem)]:focus:top-6',
-                    focusRingClassName,
-                  )}
-                >
-                  Close navigation
-                </DrawerClose>
-                {mounted && (
-                  <React.Suspense
-                    fallback={
-                      <div className="flex shrink-0 flex-col border-b border-divider-subtle px-4 pt-2.5 pb-3">
-                        <div
-                          aria-hidden="true"
-                          className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
-                        />
-                        <div className="flex h-11 items-center gap-2.5 rounded-xl bg-components-input-bg-normal px-3.5 system-sm-regular text-text-tertiary">
-                          <span
-                            aria-hidden="true"
-                            className="i-ri-loader-4-line size-4.5 shrink-0 motion-safe:animate-spin"
-                          />
-                          Loading navigation…
-                        </div>
-                      </div>
-                    }
-                  >
-                    <LazyMobileNavPanel
-                      renderNavigation={renderNavigation}
-                      onNavLinkClick={handleNavLinkClick}
-                      onSearchNavigate={handleSearchNavigate}
-                      onExpand={handleExpand}
-                      onClose={() => mobileNavHandle.close()}
-                    />
-                  </React.Suspense>
+              <DrawerTitle className="sr-only">Dify UI navigation</DrawerTitle>
+              <DrawerClose
+                className={cn(
+                  'sr-only rounded-lg bg-components-button-primary-bg system-sm-medium text-components-button-primary-text shadow-xs',
+                  'focus:not-sr-only focus:absolute focus:inset-e-5 focus:top-8 focus:z-10 focus:px-3 focus:py-1.5 [@media(max-height:27rem)]:focus:top-6',
+                  focusRingClassName,
                 )}
-              </div>
+              >
+                Close navigation
+              </DrawerClose>
+              {mounted && (
+                <React.Suspense
+                  fallback={
+                    <div className="flex shrink-0 flex-col border-b border-divider-subtle px-4 pt-2.5 pb-3">
+                      <div
+                        aria-hidden="true"
+                        className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
+                      />
+                      <div className="flex h-11 items-center gap-2.5 rounded-xl bg-components-input-bg-normal px-3.5 system-sm-regular text-text-tertiary">
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-loader-4-line size-4.5 shrink-0 motion-safe:animate-spin"
+                        />
+                        Loading navigation…
+                      </div>
+                    </div>
+                  }
+                >
+                  <LazyMobileNavPanel
+                    renderNavigation={renderNavigation}
+                    onNavLinkClick={handleNavLinkClick}
+                    onSearchNavigate={handleSearchNavigate}
+                    onExpand={handleExpand}
+                    onClose={() => mobileNavHandle.close()}
+                  />
+                </React.Suspense>
+              )}
             </DrawerPopup>
           </DrawerViewport>
         </DrawerPortal>
