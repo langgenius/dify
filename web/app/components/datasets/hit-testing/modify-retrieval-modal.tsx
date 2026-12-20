@@ -2,9 +2,16 @@
 import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
+import {
+  SheetBody,
+  SheetClose,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
@@ -20,11 +27,9 @@ import { checkShowMultiModalTip } from '../settings/utils'
 type Props = {
   indexMethod: string
   value: RetrievalConfig
-  onHide: () => void
   onSave: (value: RetrievalConfig) => void
 }
-const ModifyRetrievalModal = ({ indexMethod, value, onHide, onSave }: Props) => {
-  const ref = useRef(null)
+const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const docLink = useDocLink()
   const [retrievalConfig, setRetrievalConfig] = useState(value)
@@ -34,10 +39,6 @@ const ModifyRetrievalModal = ({ indexMethod, value, onHide, onSave }: Props) => 
   const embeddingModelProvider = useDatasetDetailContextWithSelector(
     (state) => state.dataset?.embedding_model_provider,
   )
-  // useClickAway(() => {
-  //   if (ref)
-  //     onHide()
-  // }, ref)
   const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
@@ -89,44 +90,29 @@ const ModifyRetrievalModal = ({ indexMethod, value, onHide, onSave }: Props) => 
   ])
   return (
     <form
-      className="flex w-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9"
-      style={{
-        height: 'calc(100vh - 72px)',
-      }}
-      ref={ref}
+      className="flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => {
         event.preventDefault()
         handleSave()
       }}
     >
-      <div className="flex h-15 shrink-0 justify-between px-3 pt-3.5 pb-1">
-        <div className="text-base font-semibold text-text-primary">
-          <DrawerTitle>
-            {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
-          </DrawerTitle>
-          <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-            <TextLink
-              target="_blank"
-              href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-            >
-              {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-            </TextLink>
-            {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
-          </div>
-        </div>
-        <div className="flex">
-          <button
-            type="button"
-            className="flex size-8 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            onClick={onHide}
+      <SheetHeader>
+        <SheetTitle>
+          {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
+        </SheetTitle>
+        <p className="system-xs-regular wrap-break-word text-text-tertiary">
+          <TextLink
+            target="_blank"
+            href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
           >
-            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
-          </button>
-        </div>
-      </div>
+            {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
+          </TextLink>
+          {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
+        </p>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
 
-      <div className="px-4 py-2">
+      <SheetBody>
         <div className="mb-1 text-[13px] leading-6 font-semibold text-text-secondary">
           {t(($) => $['form.retrievalSetting.method'], { ns: 'datasetSettings' })}
         </div>
@@ -139,15 +125,15 @@ const ModifyRetrievalModal = ({ indexMethod, value, onHide, onSave }: Props) => 
         ) : (
           <EconomicalRetrievalMethodConfig value={retrievalConfig} onChange={setRetrievalConfig} />
         )}
-      </div>
-      <div className="flex justify-end p-4 pt-2">
-        <Button className="me-2 shrink-0" onClick={onHide}>
+      </SheetBody>
+      <SheetFooter>
+        <SheetClose render={<Button />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </Button>
-        <Button type="submit" variant="primary" className="shrink-0">
+        </SheetClose>
+        <Button type="submit" variant="primary">
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
-      </div>
+      </SheetFooter>
     </form>
   )
 }

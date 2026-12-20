@@ -11,14 +11,7 @@ import type {
 import type { ExternalKnowledgeBaseHitTestingRequest, HitTestingRequest } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -316,35 +309,20 @@ const HitTestingPage = ({ datasetId }: Props) => {
           )}
         </div>
       </FloatRightContainer>
-      <Drawer
-        open={isShowModifyRetrievalModal}
-        modal
-        swipeDirection="right"
-        onOpenChange={(open) => {
-          if (!open) setIsShowModifyRetrievalModal(false)
-        }}
-      >
-        <DrawerPortal>
-          <DrawerBackdrop className="sm:bg-transparent" />
-          <DrawerViewport>
-            <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl">
-              <DrawerContent>
-                {retrievalConfig && (
-                  <ModifyRetrievalModal
-                    indexMethod={currentDataset?.indexing_technique || ''}
-                    value={retrievalConfig}
-                    onHide={() => setIsShowModifyRetrievalModal(false)}
-                    onSave={(value) => {
-                      setRetrievalConfig(value)
-                      setIsShowModifyRetrievalModal(false)
-                    }}
-                  />
-                )}
-              </DrawerContent>
-            </DrawerPopup>
-          </DrawerViewport>
-        </DrawerPortal>
-      </Drawer>
+      <Sheet open={isShowModifyRetrievalModal} onOpenChange={setIsShowModifyRetrievalModal}>
+        <SheetContent className="w-160">
+          {retrievalConfig && (
+            <ModifyRetrievalModal
+              indexMethod={currentDataset?.indexing_technique || ''}
+              value={retrievalConfig}
+              onSave={(value) => {
+                setRetrievalConfig(value)
+                setIsShowModifyRetrievalModal(false)
+              }}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }
