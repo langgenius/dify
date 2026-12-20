@@ -6,16 +6,8 @@ import type {
   WorkflowAppLogPartialResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogDetails, WorkflowRunTriggeredFrom } from '@/models/log'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { useState } from 'react'
+import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -48,146 +40,139 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
   const { formatTime } = useTimestamp()
   const dateTimeFormat = t(($) => $.dateTimeFormat)
 
-  const [showDrawer, setShowDrawer] = useState<boolean>(false)
-  const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const [currentLogId, setCurrentLogId] = useState<string>()
 
   const isWorkflow = appDetail?.mode === 'workflow'
-
-  const onCloseDrawer = () => {
-    onRefresh()
-    setShowDrawer(false)
-    setCurrentLog(undefined)
-  }
 
   if (!appDetail) return <LoadingPlaceholder />
 
   return (
     <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
-      <Drawer
-        open={showDrawer}
-        modal
-        swipeDirection="right"
+      <Sheet<WorkflowAppLogPartialResponse>
         onOpenChange={(open) => {
-          if (!open) onCloseDrawer()
+          if (!open) {
+            setCurrentLogId(undefined)
+            onRefresh()
+          }
         }}
       >
-        <LogTable
-          label={t(($) => $.title)}
-          className="min-w-256 wrap-anywhere"
-          page={logs?.page}
-          limit={logs?.limit}
-        >
-          <colgroup>
-            <col className="w-46" />
-            <col className="w-40" />
-            <col className="w-28" />
-            <col className="w-24" />
-            <col />
-            {isWorkflow && <col className="w-40" />}
-          </colgroup>
-          <LogTableHead>
-            <LogColumnHeader>
-              {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
-            </LogColumnHeader>
-            <LogColumnHeader>
-              {t(($) => $['table.header.status'], { ns: 'appLog' })}
-            </LogColumnHeader>
-            <LogColumnHeader>
-              {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
-            </LogColumnHeader>
-            <LogColumnHeader>
-              {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
-            </LogColumnHeader>
-            <LogColumnHeader>
-              {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
-            </LogColumnHeader>
-            {isWorkflow && (
-              <LogColumnHeader>
-                {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
-              </LogColumnHeader>
-            )}
-          </LogTableHead>
-          <LogTableBody
-            columns={isWorkflow ? 6 : 5}
-            isPending={!logs && !isError}
-            isError={isError}
-            onRetry={onRefresh}
-            isEmpty={logs?.total === 0}
-            isPlaceholderData={isPlaceholderData}
-            empty={<EmptyElement appDetail={appDetail} />}
-          >
-            {logs?.data.map((log) => {
-              const run = log.workflow_run
-              return (
-                <LogTableRow key={log.id} selected={currentLog?.id === log.id}>
-                  <td className="whitespace-nowrap">
-                    <DrawerTrigger
-                      {...logDetailTriggerProps}
-                      className="w-full rounded-sm text-start"
-                      onClick={() => {
-                        setCurrentLog(log)
-                        setShowDrawer(true)
-                      }}
-                    >
-                      {log.created_at == null ? (
-                        <LogCellPlaceholder />
-                      ) : (
-                        formatTime(log.created_at, dateTimeFormat)
+        {({ payload }) => (
+          <>
+            <LogTable
+              label={t(($) => $.title)}
+              className="min-w-5xl wrap-anywhere"
+              page={logs?.page}
+              limit={logs?.limit}
+            >
+              <colgroup>
+                <col className="w-46" />
+                <col className="w-40" />
+                <col className="w-28" />
+                <col className="w-24" />
+                <col />
+                {isWorkflow && <col className="w-40" />}
+              </colgroup>
+              <LogTableHead>
+                <LogColumnHeader>
+                  {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
+                </LogColumnHeader>
+                <LogColumnHeader>
+                  {t(($) => $['table.header.status'], { ns: 'appLog' })}
+                </LogColumnHeader>
+                <LogColumnHeader>
+                  {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
+                </LogColumnHeader>
+                <LogColumnHeader>
+                  {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
+                </LogColumnHeader>
+                <LogColumnHeader>
+                  {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
+                </LogColumnHeader>
+                {isWorkflow && (
+                  <LogColumnHeader>
+                    {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
+                  </LogColumnHeader>
+                )}
+              </LogTableHead>
+              <LogTableBody
+                columns={isWorkflow ? 6 : 5}
+                isPending={!logs && !isError}
+                isError={isError}
+                onRetry={onRefresh}
+                isEmpty={logs?.total === 0}
+                isPlaceholderData={isPlaceholderData}
+                empty={<EmptyElement appDetail={appDetail} />}
+              >
+                {logs?.data.map((log) => {
+                  const run = log.workflow_run
+                  return (
+                    <LogTableRow key={log.id} selected={currentLogId === log.id}>
+                      <td className="whitespace-nowrap">
+                        <SheetTrigger<WorkflowAppLogPartialResponse>
+                          {...logDetailTriggerProps}
+                          payload={log}
+                          className="w-full rounded-sm text-start"
+                          onClick={() => setCurrentLogId(log.id)}
+                        >
+                          {log.created_at == null ? (
+                            <LogCellPlaceholder />
+                          ) : (
+                            formatTime(log.created_at, dateTimeFormat)
+                          )}
+                        </SheetTrigger>
+                      </td>
+                      <td>
+                        <LogRunStatus status={run?.status} />
+                      </td>
+                      <td className="whitespace-nowrap tabular-nums">
+                        {run?.elapsed_time == null ? (
+                          <LogCellPlaceholder />
+                        ) : (
+                          `${run.elapsed_time.toFixed(3)}s`
+                        )}
+                      </td>
+                      <td className="tabular-nums">
+                        {run?.total_tokens ?? <LogCellPlaceholder />}
+                      </td>
+                      <td translate="no">
+                        <LogCellText value={getWorkflowLogIdentity(log)?.label} />
+                      </td>
+                      {isWorkflow && (
+                        <td>
+                          {run?.triggered_from ? (
+                            <TriggerByDisplay
+                              triggeredFrom={run.triggered_from as WorkflowRunTriggeredFrom}
+                              triggerMetadata={
+                                (log.details as WorkflowLogDetails | undefined)?.trigger_metadata
+                              }
+                            />
+                          ) : (
+                            <LogCellPlaceholder />
+                          )}
+                        </td>
                       )}
-                    </DrawerTrigger>
-                  </td>
-                  <td>
-                    <LogRunStatus status={run?.status} />
-                  </td>
-                  <td className="whitespace-nowrap tabular-nums">
-                    {run?.elapsed_time == null ? (
-                      <LogCellPlaceholder />
-                    ) : (
-                      `${run.elapsed_time.toFixed(3)}s`
-                    )}
-                  </td>
-                  <td className="tabular-nums">{run?.total_tokens ?? <LogCellPlaceholder />}</td>
-                  <td translate="no">
-                    <LogCellText value={getWorkflowLogIdentity(log)?.label} />
-                  </td>
-                  {isWorkflow && (
-                    <td>
-                      {run?.triggered_from ? (
-                        <TriggerByDisplay
-                          triggeredFrom={run.triggered_from as WorkflowRunTriggeredFrom}
-                          triggerMetadata={
-                            (log.details as WorkflowLogDetails | undefined)?.trigger_metadata
-                          }
-                        />
-                      ) : (
-                        <LogCellPlaceholder />
-                      )}
-                    </td>
-                  )}
-                </LogTableRow>
-              )
-            })}
-          </LogTableBody>
-        </LogTable>
-        <DrawerPortal>
-          <DrawerBackdrop className="sm:bg-transparent" />
-          <DrawerViewport>
-            <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-1">
-              <DrawerContent>
+                    </LogTableRow>
+                  )
+                })}
+              </LogTableBody>
+            </LogTable>
+            <SheetContent initialFocus={closeButtonRef} className="w-150">
+              {payload && (
                 <DetailPanel
                   appId={appDetail.id}
-                  onClose={onCloseDrawer}
-                  runID={currentLog?.workflow_run?.id || ''}
+                  runID={payload.workflow_run?.id || ''}
+                  closeButtonRef={closeButtonRef}
                   canReplay={
-                    currentLog?.workflow_run?.triggered_from === 'app-run' ||
-                    currentLog?.workflow_run?.triggered_from === 'debugging'
+                    payload.workflow_run?.triggered_from === 'app-run' ||
+                    payload.workflow_run?.triggered_from === 'debugging'
                   }
                 />
-              </DrawerContent>
-            </DrawerPopup>
-          </DrawerViewport>
-        </DrawerPortal>
-      </Drawer>
+              )}
+            </SheetContent>
+          </>
+        )}
+      </Sheet>
     </div>
   )
 }
