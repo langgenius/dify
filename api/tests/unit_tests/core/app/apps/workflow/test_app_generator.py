@@ -2070,14 +2070,19 @@ class TestAppGeneratorExtraCases:
             )
 
             generator._generate_worker(
-                flask_app=SimpleNamespace(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                flask_app=Flask("workflow-worker-test"),
                 application_generate_entity=application_generate_entity,
-                queue_manager=SimpleNamespace(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
-                context=SimpleNamespace(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                queue_manager=WorkflowAppQueueManager(
+                    task_id=application_generate_entity.task_id,
+                    user_id=application_generate_entity.user_id,
+                    invoke_from=application_generate_entity.invoke_from,
+                    app_mode=AppMode.WORKFLOW,
+                ),
+                context=contextvars.copy_context(),
                 variable_loader=SimpleNamespace(),
                 workflow_execution_repository=SimpleNamespace(),
                 workflow_node_execution_repository=SimpleNamespace(),
-                graph_runtime_state=SimpleNamespace(),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                graph_runtime_state=_runtime_state(),
             )
 
             assert runner_kwargs["system_user_id"] == "session-id"
