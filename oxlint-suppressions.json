@@ -272,6 +272,9 @@
     }
   },
   "web/app/components/api-key/dataset-scope-dialog.tsx": {
+    "dify/no-button-triggered-combobox": {
+      "count": 1
+    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -732,6 +735,11 @@
   },
   "web/app/components/apps/app-list-dialogs.tsx": {
     "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/components/apps/creators-filter.tsx": {
+    "dify/no-button-triggered-combobox": {
       "count": 1
     }
   },
@@ -1914,6 +1922,11 @@
   },
   "web/app/components/datasets/create/website/watercrawl/options.tsx": {
     "typescript/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "web/app/components/datasets/creator-filter.tsx": {
+    "dify/no-button-triggered-combobox": {
       "count": 1
     }
   },
@@ -5467,6 +5480,11 @@
       "count": 2
     }
   },
+  "web/features/account-profile/timezone-combobox.tsx": {
+    "dify/no-button-triggered-combobox": {
+      "count": 1
+    }
+  },
   "web/features/agent-v2/agent-detail/__tests__/navigation.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -5728,6 +5746,11 @@
       "count": 1
     }
   },
+  "web/features/contacts/management/contact-details-panel.tsx": {
+    "dify/no-button-triggered-combobox": {
+      "count": 1
+    }
+  },
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -5765,6 +5788,11 @@
   },
   "web/features/dify-builder/interactions/resource/index.tsx": {
     "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/interactions/resource/knowledge-picker.tsx": {
+    "dify/no-button-triggered-combobox": {
       "count": 1
     }
   },
@@ -5826,6 +5854,11 @@
   },
   "web/features/log-export/use-log-export.ts": {
     "react/refs": {
+      "count": 1
+    }
+  },
+  "web/features/logs/filters/log-multi-select.tsx": {
+    "dify/no-button-triggered-combobox": {
       "count": 1
     }
   },
@@ -6109,6 +6142,11 @@
       "count": 1
     }
   },
+  "web/features/skills/detail/tags-editor.tsx": {
+    "dify/no-button-triggered-combobox": {
+      "count": 1
+    }
+  },
   "web/features/skills/detail/versions/action-bar.tsx": {
     "react/refs": {
       "count": 1
@@ -6135,11 +6173,17 @@
     }
   },
   "web/features/tag-management/tag-filter.tsx": {
+    "dify/no-button-triggered-combobox": {
+      "count": 1
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
   "web/features/tag-management/tag-selector.tsx": {
+    "dify/no-button-triggered-combobox": {
+      "count": 1
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
