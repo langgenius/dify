@@ -176,15 +176,8 @@ export function AgentLogSourcePicker({
               {!isLoading && !isError ? (
                 <SelectList aria-label={label} className="max-h-48">
                   {unknownSelectedIds.map((id) => (
-                    <SelectItem<AgentLogSourceResponse['id']>
-                      key={id}
-                      value={id}
-                      label={id}
-                      className="h-auto min-h-8 py-1.5"
-                    >
-                      <SelectItemText className="wrap-anywhere whitespace-normal">
-                        {id}
-                      </SelectItemText>
+                    <SelectItem<AgentLogSourceResponse['id']> key={id} value={id} label={id}>
+                      <SelectItemText>{id}</SelectItemText>
                       <SelectItemIndicator />
                     </SelectItem>
                   ))}
@@ -197,11 +190,12 @@ export function AgentLogSourcePicker({
                           key={source.id}
                           value={source.id}
                           label={source.app_name}
-                          className="h-auto min-h-8 py-1.5"
                         >
-                          <SelectItemText className="flex items-start gap-2 whitespace-normal">
+                          <SelectItemText className="flex items-center gap-2">
                             <LogSourceIcon source={source} />
-                            <span className="min-w-0 wrap-anywhere">{source.app_name}</span>
+                            <span className="min-w-0 truncate" title={source.app_name}>
+                              {source.app_name}
+                            </span>
                           </SelectItemText>
                           <SelectItemIndicator />
                         </SelectItem>

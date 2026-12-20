@@ -248,10 +248,11 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                       aria-describedby={
                         itemDisabled && showLimitMessage ? limitMessageId : undefined
                       }
-                      className="h-auto min-h-8 py-1.5"
                     >
-                      <SelectItemText className="flex items-start gap-1 whitespace-normal">
-                        <span className="min-w-0 wrap-anywhere">{item.label}</span>
+                      <SelectItemText className="flex items-center gap-1">
+                        <span className="min-w-0 truncate" title={item.label}>
+                          {item.label}
+                        </span>
                         <span className="shrink-0 text-text-tertiary">
                           {'· '}
                           {t(

@@ -323,9 +323,6 @@ it('reveals a long selected identity when reopening the picker by keyboard', asy
   const selectedOption = picker.getByRole('option', { name: sessionId, exact: false })
   await expect.element(selectedOption).toBeVisible()
   await expect.element(selectedOption).toHaveAttribute('aria-selected', 'true')
-  const selectedText = picker.getByText(sessionId, { exact: true })
-  await expect.element(selectedText).toBeVisible()
-  expect(selectedText.element().scrollWidth).toBeLessThanOrEqual(selectedText.element().clientWidth)
 })
 
 it('previews the message count and submits a Completion export with the list identities', async () => {
