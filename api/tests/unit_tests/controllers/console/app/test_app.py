@@ -1003,7 +1003,6 @@ class TestAppResponseModelsCases:
             icon="first-icon",
             created_at=_ts(15),
         )
-        item_one.permission_keys = ["app.acl.edit"]  # pyrefly: ignore[missing-attribute]
         item_two = _app(
             app_id="00000000-0000-0000-0000-000000000111",
             name="Paginated Two",
