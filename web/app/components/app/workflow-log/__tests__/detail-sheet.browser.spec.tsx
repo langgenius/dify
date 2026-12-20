@@ -178,6 +178,14 @@ it('opens and animates the workflow log sheet immediately while the runLog trans
   const secondRowElement = secondRow.element()
   const restBg = getComputedStyle(secondRowElement).backgroundColor
 
+  const startedTransitions: string[] = []
+  const onTransitionRun = (event: TransitionEvent) => {
+    if (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'dialog')
+      startedTransitions.push(event.propertyName)
+  }
+  document.addEventListener('transitionrun', onTransitionRun)
+  onTestFinished(() => document.removeEventListener('transitionrun', onTransitionRun))
+
   await userEvent.tab()
   await expect.element(firstTrigger).toHaveFocus()
   await userEvent.keyboard('{Enter}')
@@ -189,15 +197,7 @@ it('opens and animates the workflow log sheet immediately while the runLog trans
   await expect
     .element(dialog.getByRole('button', { name: common['operation.close'] }))
     .toHaveFocus()
-  expect(
-    dialog
-      .element()
-      .getAnimations()
-      .some(
-        (animation) =>
-          animation instanceof CSSTransition && animation.transitionProperty === 'translate',
-      ),
-  ).toBe(true)
+  await expect.poll(() => startedTransitions).toContain('translate')
   expect(getComputedStyle(firstRowElement).backgroundColor).toBe(activeBg)
   expect(getComputedStyle(secondRowElement).backgroundColor).toBe(restBg)
 
