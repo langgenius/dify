@@ -5,7 +5,6 @@ description: A panel that slides in from a screen edge and dismisses with a swip
 
 import { DrawerBottomSheetDemo } from './demos/bottom-sheet'
 import { DrawerHeroDemo } from './demos/hero'
-import { DrawerNonModalDemo } from './demos/non-modal'
 import { DrawerPayloadDemo } from './demos/payload'
 
 <Demo preview={<DrawerHeroDemo />}>
@@ -75,14 +74,6 @@ A list whose items open the same drawer renders one `Drawer` around the list. Ea
 
 <Demo preview={<DrawerPayloadDemo />}>
   <include meta='title="payload.tsx"'>./demos/payload.tsx</include>
-</Demo>
-
-### Non-modal panel
-
-With `modal={false}` and `disablePointerDismissal`, the page behind stays interactive and clicks on it leave the panel open. Without a backdrop, the viewport passes pointer events through to the page.
-
-<Demo preview={<DrawerNonModalDemo />}>
-  <include meta='title="non-modal.tsx"'>./demos/non-modal.tsx</include>
 </Demo>
 
 ## Keyboard
