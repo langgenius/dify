@@ -329,7 +329,7 @@ class TraceAppConfigApi(Resource):
         req_data: TraceProviderQuery,
         request_context: RequestContext,
         app_id: UUID,
-    ):
+    ) -> tuple[str, int]:
         """Delete an existing trace app configuration"""
         try:
             self._app_tracing_config_service_factory().delete(

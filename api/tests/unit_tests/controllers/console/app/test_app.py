@@ -916,7 +916,7 @@ class TestAppResponseModelsCases:
         app_obj.use_icon_as_answer_icon = True
         app_obj.max_active_requests = 5
         app_obj.access_mode = "public"
-        app_obj.permission_keys = ["app.acl.view_layout", "app.acl.edit"]  # pyrefly: ignore[missing-attribute]
+        permission_keys = ["app.acl.view_layout", "app.acl.edit"]
         model_config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert model_config is not None
         model_config.opening_statement = "hi"
@@ -929,7 +929,7 @@ class TestAppResponseModelsCases:
             response = app_detail_response(
                 replace(
                     app_record(app_obj, session=sqlite_session, projection="detail-with-site"),
-                    permission_keys=app_obj.permission_keys,  # pyrefly: ignore[missing-attribute]
+                    permission_keys=permission_keys,
                 ),
             )
             assert isinstance(response, app_models.AppDetailWithSite)
