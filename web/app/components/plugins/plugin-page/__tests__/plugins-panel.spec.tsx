@@ -43,14 +43,15 @@ vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list',
 
 // Detail editors and marketplace catalogs are independently tested feature boundaries.
 vi.mock('@/app/components/tools/provider/detail', () => ({
-  default: ({ collection, onHide }: { collection: Collection; onHide: () => void }) => (
-    <section aria-label="Builtin tool details">
-      <span>{collection.id}</span>
-      <button type="button" onClick={onHide}>
-        Close builtin details
-      </button>
-    </section>
-  ),
+  default: ({ collection, onHide }: { collection?: Collection; onHide: () => void }) =>
+    collection ? (
+      <section aria-label="Builtin tool details">
+        <span>{collection.id}</span>
+        <button type="button" onClick={onHide}>
+          Close builtin details
+        </button>
+      </section>
+    ) : null,
 }))
 vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
   default: ({

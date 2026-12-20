@@ -3528,25 +3528,12 @@
       "count": 1
     }
   },
-  "web/app/components/tools/mcp/detail/__tests__/content.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/mcp/detail/content.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/tools/mcp/detail/provider-detail.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "web/app/components/tools/mcp/detail/tool-item.tsx": {
@@ -3581,9 +3568,6 @@
   },
   "web/app/components/tools/provider/detail.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "no-restricted-imports": {
       "count": 1
     },
     "typescript/no-misused-promises": {

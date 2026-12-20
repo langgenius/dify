@@ -20,15 +20,8 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -65,12 +58,17 @@ const toolProvider = consoleClient.workspaces.current.toolProvider
 const toolProviderQuery = consoleQuery.workspaces.current.toolProvider
 
 type Props = {
-  collection: Collection
+  collection?: Collection
   onHide: () => void
   onRefreshData: () => void
 }
 
-const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
+type ContentProps = {
+  collection: Collection
+  onRefreshData: () => void
+}
+
+const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
   const { t } = useTranslation(['common', 'plugin', 'tools'])
   const locale = useLocale()
   const language = getPluginLanguage(locale)
@@ -328,301 +326,299 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   ])
 
   return (
-    <Drawer
+    <div className="flex min-h-0 flex-1 flex-col p-4">
+      <div className="shrink-0">
+        <div className="mb-3 flex">
+          <Icon
+            src={collection.icon}
+            darkSrc={collection.icon_dark}
+            category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+          />
+          <div className="ms-3 w-0 grow">
+            <div className="flex h-5 items-center">
+              <SheetTitle className="sr-only">{collection.label[language]}</SheetTitle>
+              <div
+                aria-hidden="true"
+                className="truncate system-md-semibold text-text-secondary"
+                title={collection.label[language]}
+              >
+                {collection.label[language]}
+              </div>
+            </div>
+            <div className="mt-0.5 mb-1 flex h-4 items-center justify-between">
+              {collection.type === CollectionType.workflow ||
+              collection.type === CollectionType.custom ? (
+                <div className="truncate system-xs-regular text-text-tertiary">
+                  {collection.author &&
+                    `${t(($) => $.author, { ns: 'tools' })} ${collection.author}`}
+                </div>
+              ) : (
+                <OrgInfo
+                  packageNameClassName="w-auto"
+                  orgName={collection.author}
+                  packageName={collection.name}
+                />
+              )}
+            </div>
+          </div>
+          <div className="flex gap-1">
+            <SheetClose
+              render={
+                <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+                  <span aria-hidden="true" className="i-ri-close-line size-4" />
+                </IconButton>
+              }
+            />
+          </div>
+        </div>
+      </div>
+      {!!collection.description[language] && (
+        <Description text={collection.description[language]} descriptionLineRows={2}></Description>
+      )}
+      <div className="-mx-4 flex gap-1 border-b-[0.5px] border-divider-subtle px-4">
+        {/* An editor without the loaded provider would save an empty collection over it. */}
+        {collection.type === CollectionType.custom &&
+          !isDetailLoading &&
+          ((isProviderDetailReady && customCollection) || !canManageTools) && (
+            <Button
+              className={cn('my-3 w-full shrink-0')}
+              onClick={() => setIsShowEditCustomCollectionModal(true)}
+              disabled={!canManageTools}
+            >
+              <span
+                aria-hidden
+                className="i-ri-equalizer-2-line size-4 text-components-button-secondary-text"
+              />
+              <div className="system-sm-medium text-text-secondary">
+                {t(($) => $['createTool.editAction'], { ns: 'tools' })}
+              </div>
+            </Button>
+          )}
+        {collection.type === CollectionType.workflow &&
+          !isDetailLoading &&
+          isProviderDetailReady &&
+          customCollection && (
+            <>
+              <a
+                href={`${basePath}/app/${(customCollection as WorkflowToolProviderResponse).workflow_app_id}/workflow`}
+                rel="noreferrer"
+                target="_blank"
+                className={cn(
+                  buttonVariants({ variant: 'primary' }),
+                  'my-3 h-8 min-w-0 flex-1 rounded-lg py-2',
+                )}
+              >
+                <span className="min-w-0 truncate system-sm-medium">
+                  {t(($) => $.openInStudio, { ns: 'tools' })}
+                </span>
+                <span
+                  aria-hidden
+                  className="i-ri-arrow-right-up-line size-4 shrink-0 rtl:-scale-x-100"
+                />
+              </a>
+              <Button
+                variant="secondary"
+                className={cn('my-3 h-8 min-w-0 flex-1 rounded-lg py-2')}
+                onClick={() => setWorkflowToolDrawerOpen(true)}
+                disabled={!canManageTools}
+              >
+                <span
+                  aria-hidden
+                  className="i-ri-equalizer-2-line size-4 shrink-0 text-components-button-secondary-text"
+                />
+                <span className="min-w-0 truncate system-sm-medium text-components-button-secondary-text">
+                  {t(($) => $['createTool.editAction'], { ns: 'tools' })}
+                </span>
+              </Button>
+            </>
+          )}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col pt-3">
+        {isDetailLoading && (
+          <div className="flex h-50">
+            <LoadingPlaceholder className="h-full" />
+          </div>
+        )}
+        {!isDetailLoading && (
+          <>
+            <div className="shrink-0">
+              {(collection.type === CollectionType.builtIn ||
+                collection.type === CollectionType.model) &&
+                isAuthed && (
+                  <div className="mb-1 flex h-6 items-center justify-between system-sm-semibold-uppercase text-text-secondary">
+                    {t(($) => $['detailPanel.actionNum'], {
+                      ns: 'plugin',
+                      num: visibleToolList.length,
+                      action: visibleToolList.length > 1 ? 'actions' : 'action',
+                    })}
+                    {isModel && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={showSettingAuthModal}
+                        disabled={!canOpenCredentialSettings}
+                      >
+                        <StatusDot status="success" />
+                        {t(($) => $['auth.authorized'], { ns: 'tools' })}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              {isModel && !isAuthed && (
+                <>
+                  <div className="system-sm-semibold-uppercase text-text-secondary">
+                    <span className="">
+                      {t(($) => $.includeToolNum, {
+                        ns: 'tools',
+                        num: visibleToolList.length,
+                        action: visibleToolList.length > 1 ? 'actions' : 'action',
+                      }).toLocaleUpperCase()}
+                    </span>
+                    <span className="px-1">·</span>
+                    <span className="text-util-colors-orange-orange-600">
+                      {t(($) => $['auth.setup'], { ns: 'tools' }).toLocaleUpperCase()}
+                    </span>
+                  </div>
+                  <Button
+                    variant="primary"
+                    className={cn('my-3 w-full shrink-0')}
+                    onClick={showSettingAuthModal}
+                    disabled={!canOpenCredentialSettings}
+                  >
+                    {t(($) => $['auth.unauthorized'], { ns: 'tools' })}
+                  </Button>
+                </>
+              )}
+              {collection.type === CollectionType.custom && (
+                <div className="system-sm-semibold-uppercase text-text-secondary">
+                  <span className="">
+                    {t(($) => $.includeToolNum, {
+                      ns: 'tools',
+                      num: visibleToolList.length,
+                      action: visibleToolList.length > 1 ? 'actions' : 'action',
+                    }).toLocaleUpperCase()}
+                  </span>
+                </div>
+              )}
+              {collection.type === CollectionType.workflow && (
+                <div className="system-sm-semibold-uppercase text-text-secondary">
+                  <span className="">
+                    {t(($) => $['createTool.toolInput.title'], {
+                      ns: 'tools',
+                    }).toLocaleUpperCase()}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="mt-1 flex-1 overflow-y-auto overscroll-contain py-2">
+              {collection.type !== CollectionType.workflow &&
+                visibleToolList.map((tool) => (
+                  <ToolItem
+                    key={tool.name}
+                    disabled={false}
+                    collection={collection}
+                    tool={tool}
+                    isBuiltIn={isBuiltIn}
+                  />
+                ))}
+              {collection.type === CollectionType.workflow &&
+                isProviderDetailReady &&
+                (customCollection as WorkflowToolProviderResponse)?.tool?.parameters.map((item) => (
+                  <div key={item.name} className="mb-1 py-1">
+                    <div className="mb-1 flex items-center gap-2">
+                      <span className="code-sm-semibold text-text-secondary">{item.name}</span>
+                      <span className="system-xs-regular text-text-tertiary">{item.type}</span>
+                      <span className="system-xs-medium text-text-warning-secondary">
+                        {item.required
+                          ? t(($) => $['createTool.toolInput.required'], {
+                              ns: 'tools',
+                            })
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="system-xs-regular text-text-tertiary">
+                      {item.llm_description}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </>
+        )}
+      </div>
+      {canManageTools && (
+        <EditCustomToolModal
+          open={isShowEditCollectionToolModal}
+          payload={customCollection}
+          onHide={() => setIsShowEditCustomCollectionModal(false)}
+          onEdit={doUpdateCustomToolCollection}
+          onRemove={() => setShowConfirmDelete(true)}
+        />
+      )}
+      {canManageTools && (
+        <WorkflowToolDrawer
+          open={workflowToolDrawerOpen}
+          payload={customCollection as unknown as WorkflowToolDrawerPayload}
+          onHide={() => setWorkflowToolDrawerOpen(false)}
+          onRemove={() => setShowConfirmDelete(true)}
+          onSave={updateWorkflowToolProvider}
+        />
+      )}
+      <AlertDialog
+        open={showConfirmDelete}
+        onOpenChange={(open, eventDetails) => {
+          if (!open && isDeleting) {
+            eventDetails.cancel()
+            return
+          }
+          if (!open) setShowConfirmDelete(false)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t(($) => $['createTool.deleteToolConfirmTitle'], { ns: 'tools' })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(($) => $['createTool.deleteToolConfirmContent'], { ns: 'tools' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancelButton disabled={isDeleting}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </AlertDialogCancelButton>
+            <AlertDialogConfirmButton loading={isDeleting} onClick={handleConfirmDelete}>
+              {t(($) => $['operation.confirm'], { ns: 'common' })}
+            </AlertDialogConfirmButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
+  const [shownCollection, setShownCollection] = useState(collection)
+  if (collection && collection !== shownCollection) setShownCollection(collection)
+
+  return (
+    <Sheet
       open={!!collection}
       modal={false}
       disablePointerDismissal
-      swipeDirection="right"
       onOpenChange={(open) => {
         if (!open) onHide()
       }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setShownCollection(undefined)
+      }}
     >
-      <DrawerPortal>
-        <DrawerViewport className="pointer-events-none">
-          <DrawerPopup
-            className={cn(
-              'pointer-events-auto touch-auto justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
-            )}
-          >
-            <DrawerContent>
-              <div className="flex h-full flex-col p-4">
-                <div className="shrink-0">
-                  <div className="mb-3 flex">
-                    <Icon
-                      src={collection.icon}
-                      darkSrc={collection.icon_dark}
-                      category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
-                    />
-                    <div className="ms-3 w-0 grow">
-                      <div className="flex h-5 items-center">
-                        <DrawerTitle
-                          className="truncate system-md-semibold text-text-secondary"
-                          title={collection.label[language]}
-                        >
-                          {collection.label[language]}
-                        </DrawerTitle>
-                      </div>
-                      <div className="mt-0.5 mb-1 flex h-4 items-center justify-between">
-                        {collection.type === CollectionType.workflow ||
-                        collection.type === CollectionType.custom ? (
-                          <div className="truncate system-xs-regular text-text-tertiary">
-                            {collection.author &&
-                              `${t(($) => $.author, { ns: 'tools' })} ${collection.author}`}
-                          </div>
-                        ) : (
-                          <OrgInfo
-                            packageNameClassName="w-auto"
-                            orgName={collection.author}
-                            packageName={collection.name}
-                          />
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex gap-1">
-                      <IconButton
-                        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                        onClick={onHide}
-                      >
-                        <span aria-hidden="true" className="i-ri-close-line size-4" />
-                      </IconButton>
-                    </div>
-                  </div>
-                </div>
-                {!!collection.description[language] && (
-                  <Description
-                    text={collection.description[language]}
-                    descriptionLineRows={2}
-                  ></Description>
-                )}
-                <div className="-mx-4 flex gap-1 border-b-[0.5px] border-divider-subtle px-4">
-                  {/* An editor without the loaded provider would save an empty collection over it. */}
-                  {collection.type === CollectionType.custom &&
-                    !isDetailLoading &&
-                    ((isProviderDetailReady && customCollection) || !canManageTools) && (
-                      <Button
-                        className={cn('my-3 w-full shrink-0')}
-                        onClick={() => setIsShowEditCustomCollectionModal(true)}
-                        disabled={!canManageTools}
-                      >
-                        <span
-                          aria-hidden
-                          className="i-ri-equalizer-2-line size-4 text-components-button-secondary-text"
-                        />
-                        <div className="system-sm-medium text-text-secondary">
-                          {t(($) => $['createTool.editAction'], { ns: 'tools' })}
-                        </div>
-                      </Button>
-                    )}
-                  {collection.type === CollectionType.workflow &&
-                    !isDetailLoading &&
-                    isProviderDetailReady &&
-                    customCollection && (
-                      <>
-                        <a
-                          href={`${basePath}/app/${(customCollection as WorkflowToolProviderResponse).workflow_app_id}/workflow`}
-                          rel="noreferrer"
-                          target="_blank"
-                          className={cn(
-                            buttonVariants({ variant: 'primary' }),
-                            'my-3 h-8 min-w-0 flex-1 rounded-lg py-2',
-                          )}
-                        >
-                          <span className="min-w-0 truncate system-sm-medium">
-                            {t(($) => $.openInStudio, { ns: 'tools' })}
-                          </span>
-                          <span
-                            aria-hidden
-                            className="i-ri-arrow-right-up-line size-4 shrink-0 rtl:-scale-x-100"
-                          />
-                        </a>
-                        <Button
-                          variant="secondary"
-                          className={cn('my-3 h-8 min-w-0 flex-1 rounded-lg py-2')}
-                          onClick={() => setWorkflowToolDrawerOpen(true)}
-                          disabled={!canManageTools}
-                        >
-                          <span
-                            aria-hidden
-                            className="i-ri-equalizer-2-line size-4 shrink-0 text-components-button-secondary-text"
-                          />
-                          <span className="min-w-0 truncate system-sm-medium text-components-button-secondary-text">
-                            {t(($) => $['createTool.editAction'], { ns: 'tools' })}
-                          </span>
-                        </Button>
-                      </>
-                    )}
-                </div>
-                <div className="flex min-h-0 flex-1 flex-col pt-3">
-                  {isDetailLoading && (
-                    <div className="flex h-50">
-                      <LoadingPlaceholder className="h-full" />
-                    </div>
-                  )}
-                  {!isDetailLoading && (
-                    <>
-                      <div className="shrink-0">
-                        {(collection.type === CollectionType.builtIn ||
-                          collection.type === CollectionType.model) &&
-                          isAuthed && (
-                            <div className="mb-1 flex h-6 items-center justify-between system-sm-semibold-uppercase text-text-secondary">
-                              {t(($) => $['detailPanel.actionNum'], {
-                                ns: 'plugin',
-                                num: visibleToolList.length,
-                                action: visibleToolList.length > 1 ? 'actions' : 'action',
-                              })}
-                              {isModel && (
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={showSettingAuthModal}
-                                  disabled={!canOpenCredentialSettings}
-                                >
-                                  <StatusDot status="success" />
-                                  {t(($) => $['auth.authorized'], { ns: 'tools' })}
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        {isModel && !isAuthed && (
-                          <>
-                            <div className="system-sm-semibold-uppercase text-text-secondary">
-                              <span className="">
-                                {t(($) => $.includeToolNum, {
-                                  ns: 'tools',
-                                  num: visibleToolList.length,
-                                  action: visibleToolList.length > 1 ? 'actions' : 'action',
-                                }).toLocaleUpperCase()}
-                              </span>
-                              <span className="px-1">·</span>
-                              <span className="text-util-colors-orange-orange-600">
-                                {t(($) => $['auth.setup'], { ns: 'tools' }).toLocaleUpperCase()}
-                              </span>
-                            </div>
-                            <Button
-                              variant="primary"
-                              className={cn('my-3 w-full shrink-0')}
-                              onClick={showSettingAuthModal}
-                              disabled={!canOpenCredentialSettings}
-                            >
-                              {t(($) => $['auth.unauthorized'], { ns: 'tools' })}
-                            </Button>
-                          </>
-                        )}
-                        {collection.type === CollectionType.custom && (
-                          <div className="system-sm-semibold-uppercase text-text-secondary">
-                            <span className="">
-                              {t(($) => $.includeToolNum, {
-                                ns: 'tools',
-                                num: visibleToolList.length,
-                                action: visibleToolList.length > 1 ? 'actions' : 'action',
-                              }).toLocaleUpperCase()}
-                            </span>
-                          </div>
-                        )}
-                        {collection.type === CollectionType.workflow && (
-                          <div className="system-sm-semibold-uppercase text-text-secondary">
-                            <span className="">
-                              {t(($) => $['createTool.toolInput.title'], {
-                                ns: 'tools',
-                              }).toLocaleUpperCase()}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="mt-1 flex-1 overflow-y-auto py-2">
-                        {collection.type !== CollectionType.workflow &&
-                          visibleToolList.map((tool) => (
-                            <ToolItem
-                              key={tool.name}
-                              disabled={false}
-                              collection={collection}
-                              tool={tool}
-                              isBuiltIn={isBuiltIn}
-                            />
-                          ))}
-                        {collection.type === CollectionType.workflow &&
-                          isProviderDetailReady &&
-                          (customCollection as WorkflowToolProviderResponse)?.tool?.parameters.map(
-                            (item) => (
-                              <div key={item.name} className="mb-1 py-1">
-                                <div className="mb-1 flex items-center gap-2">
-                                  <span className="code-sm-semibold text-text-secondary">
-                                    {item.name}
-                                  </span>
-                                  <span className="system-xs-regular text-text-tertiary">
-                                    {item.type}
-                                  </span>
-                                  <span className="system-xs-medium text-text-warning-secondary">
-                                    {item.required
-                                      ? t(($) => $['createTool.toolInput.required'], {
-                                          ns: 'tools',
-                                        })
-                                      : ''}
-                                  </span>
-                                </div>
-                                <div className="system-xs-regular text-text-tertiary">
-                                  {item.llm_description}
-                                </div>
-                              </div>
-                            ),
-                          )}
-                      </div>
-                    </>
-                  )}
-                </div>
-                {canManageTools && (
-                  <EditCustomToolModal
-                    open={isShowEditCollectionToolModal}
-                    payload={customCollection}
-                    onHide={() => setIsShowEditCustomCollectionModal(false)}
-                    onEdit={doUpdateCustomToolCollection}
-                    onRemove={() => setShowConfirmDelete(true)}
-                  />
-                )}
-                {canManageTools && (
-                  <WorkflowToolDrawer
-                    open={workflowToolDrawerOpen}
-                    payload={customCollection as unknown as WorkflowToolDrawerPayload}
-                    onHide={() => setWorkflowToolDrawerOpen(false)}
-                    onRemove={() => setShowConfirmDelete(true)}
-                    onSave={updateWorkflowToolProvider}
-                  />
-                )}
-                <AlertDialog
-                  open={showConfirmDelete}
-                  onOpenChange={(open, eventDetails) => {
-                    if (!open && isDeleting) {
-                      eventDetails.cancel()
-                      return
-                    }
-                    if (!open) setShowConfirmDelete(false)
-                  }}
-                >
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>
-                        {t(($) => $['createTool.deleteToolConfirmTitle'], { ns: 'tools' })}
-                      </AlertDialogTitle>
-                      <AlertDialogDescription>
-                        {t(($) => $['createTool.deleteToolConfirmContent'], { ns: 'tools' })}
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancelButton disabled={isDeleting}>
-                        {t(($) => $['operation.cancel'], { ns: 'common' })}
-                      </AlertDialogCancelButton>
-                      <AlertDialogConfirmButton loading={isDeleting} onClick={handleConfirmDelete}>
-                        {t(($) => $['operation.confirm'], { ns: 'common' })}
-                      </AlertDialogConfirmButton>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent className="w-100">
+        {shownCollection && (
+          <ProviderDetailContent collection={shownCollection} onRefreshData={onRefreshData} />
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }
+
 export default ProviderDetail
