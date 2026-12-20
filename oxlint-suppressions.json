@@ -5631,11 +5631,6 @@
       "count": 1
     }
   },
-  "web/features/contacts/management/contact-details-panel.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
