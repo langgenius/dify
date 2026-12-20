@@ -164,6 +164,7 @@ After `composer install`, run these commands from this directory:
 php tests/base_url_test.php
 php tests/conversation_pagination_test.php
 php tests/input_object_test.php
+php tests/multipart_test.php
 php tests/streaming_test.php
 ```
 

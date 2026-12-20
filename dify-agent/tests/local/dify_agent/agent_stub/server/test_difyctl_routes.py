@@ -89,8 +89,9 @@ def _build_difyctl_app(
     upstream_transport: httpx.AsyncBaseTransport,
     *,
     trusted_principal: AgentStubPrincipal | None,
+    upstream_timeout: httpx.Timeout | None = None,
 ) -> tuple[FastAPI, httpx.AsyncClient]:
-    upstream_client = httpx.AsyncClient(transport=upstream_transport)
+    upstream_client = httpx.AsyncClient(transport=upstream_transport, timeout=upstream_timeout)
     app = FastAPI()
 
     @app.middleware("http")
@@ -226,6 +227,28 @@ async def test_difyctl_rejects_missing_pat_and_device_oauth() -> None:
         assert not called
     finally:
         await upstream2.aclose()
+
+
+@pytest.mark.anyio
+async def test_difyctl_uses_configured_client_read_timeout() -> None:
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, stream=_ChunkStream([b"ok"]))
+
+    app, upstream = _build_difyctl_app(
+        httpx.MockTransport(handler),
+        trusted_principal=_principal(difyctl_token="pat_valid"),
+        upstream_timeout=httpx.Timeout(connect=1.0, read=7.0, write=2.0, pool=3.0),
+    )
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get("/difyctl/openapi/v1/workspaces")
+        assert resp.status_code == 200
+        assert captured[0].extensions["timeout"]["read"] == 7.0
+    finally:
+        await upstream.aclose()
 
 
 @pytest.mark.anyio

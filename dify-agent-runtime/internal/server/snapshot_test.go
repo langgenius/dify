@@ -412,6 +412,43 @@ func TestSnapshotSaveHomeUnavailable(t *testing.T) {
 	}
 }
 
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	writeDeadlines []time.Time
+	readDeadlines  []time.Time
+}
+
+func (r *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	r.writeDeadlines = append(r.writeDeadlines, deadline)
+	return nil
+}
+
+func (r *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	r.readDeadlines = append(r.readDeadlines, deadline)
+	return nil
+}
+
+func TestSnapshotDeadlinesAreClearedAfterRequest(t *testing.T) {
+	setHome(t)
+	cfg := testConfig()
+	handlers := newSnapshotHandlers(cfg)
+
+	saveWriter := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	handlers.handleSnapshotSave().ServeHTTP(saveWriter, httptest.NewRequest("POST", "/v1/snapshot/save", nil))
+	if len(saveWriter.writeDeadlines) != 2 || !saveWriter.writeDeadlines[1].IsZero() {
+		t.Fatalf("save write deadlines = %v, want set then cleared", saveWriter.writeDeadlines)
+	}
+
+	restoreWriter := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	handlers.handleSnapshotRestore().ServeHTTP(
+		restoreWriter,
+		httptest.NewRequest("POST", "/v1/snapshot/restore", bytes.NewReader([]byte("garbage"))),
+	)
+	if len(restoreWriter.readDeadlines) != 2 || !restoreWriter.readDeadlines[1].IsZero() {
+		t.Fatalf("restore read deadlines = %v, want set then cleared", restoreWriter.readDeadlines)
+	}
+}
+
 func TestSnapshotRoutesRequireAuth(t *testing.T) {
 	setHome(t)
 	cfg := testConfig()
