@@ -5872,16 +5872,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/agent-access/__tests__/mcp-connector-panel.browser.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/agent-access/mcp-connector-panel.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
