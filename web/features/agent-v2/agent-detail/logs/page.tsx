@@ -67,7 +67,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
   const [logSheet] = useState(() => createSheetHandle<AgentLogConversationItemResponse>())
   const popupRef = useRef<HTMLDivElement>(null)
-  const [selectedLogId, setSelectedLogId] = useState<string>()
   const periodItems = agentLogPeriods.map((period) => ({
     value: period,
     label: t(($) => $[`agentDetail.logs.filters.period.${period}`]),
@@ -229,21 +228,14 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           logs={logsQuery.data}
           isPending={logsQuery.isPending}
           isPlaceholderData={logsQuery.isPlaceholderData}
-          selectedLogId={selectedLogId}
           sort={sort}
           logSheet={logSheet}
-          onSelectLog={(log) => setSelectedLogId(log.id)}
           isError={logsQuery.isError && !logsQuery.isFetching}
           onRefresh={() => void logsQuery.refetch()}
         />
       </div>
 
-      <Sheet
-        handle={logSheet}
-        onOpenChange={(open) => {
-          if (!open) setSelectedLogId(undefined)
-        }}
-      >
+      <Sheet handle={logSheet}>
         {({ payload }) => (
           <SheetContent ref={popupRef} initialFocus={popupRef} className="w-150">
             {payload && <AgentLogDetailPanel agentId={agentId} log={payload} />}

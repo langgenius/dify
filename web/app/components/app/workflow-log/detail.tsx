@@ -3,6 +3,7 @@ import type { Ref } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import Run from '@/app/components/workflow/run'
@@ -53,9 +54,11 @@ const DetailPanel = ({ appId, runID, canReplay = false, closeButtonRef }: ILogDe
         />
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col">
-        <WorkflowContextProvider>
-          <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} />
-        </WorkflowContextProvider>
+        <Suspense fallback={null}>
+          <WorkflowContextProvider>
+            <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} />
+          </WorkflowContextProvider>
+        </Suspense>
       </div>
     </>
   )
