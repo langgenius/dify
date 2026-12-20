@@ -1206,11 +1206,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/features/new-feature-panel/conversation-opener/__tests__/drawer.browser.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/base/features/new-feature-panel/conversation-opener/index.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1227,11 +1222,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/features/new-feature-panel/feature-panel-drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/base/features/new-feature-panel/file-upload/setting-content.tsx": {
     "dify/feature-boundary": {
       "count": 3
@@ -1245,9 +1235,6 @@
   "web/app/components/base/features/new-feature-panel/index.tsx": {
     "dify/feature-boundary": {
       "count": 4
-    },
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "web/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal.tsx": {
