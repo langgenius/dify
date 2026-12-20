@@ -1,4 +1,3 @@
-import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
@@ -6,9 +5,9 @@ import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { InputVarType } from '@/app/components/workflow/types'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
 import appOverview from '@/i18n/locales/en-US/app-overview.json'
 import common from '@/i18n/locales/en-US/common.json'
-import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { EmbeddedDialogContent } from '../index'
@@ -64,10 +63,7 @@ it('reaches the copy action and code preview by keyboard at 320px', async () => 
   await page.viewport(320, 900)
   const queryClient = createClient()
   const accountProfile = seedAccountProfileQuery(queryClient)
-  queryClient.setQueryData<UserProfileWithMeta>(
-    consoleQuery.account.profile.get.queryKey(),
-    accountProfile,
-  )
+  queryClient.setQueryData(userProfileQueryOptions().queryKey, accountProfile)
   const screen = await render(await dialogView(queryClient))
   await screen.getByRole('button', { name: triggerLabel }).click()
   const dialog = screen.getByRole('dialog', { name: appOverview[`${prefix}.title`] })
@@ -106,10 +102,7 @@ it('reaches the copy action and code preview by keyboard at 320px', async () => 
 it('edits hidden inputs, switches previews, copies and restores focus on dismissal', async () => {
   const queryClient = createClient()
   const accountProfile = seedAccountProfileQuery(queryClient)
-  queryClient.setQueryData<UserProfileWithMeta>(
-    consoleQuery.account.profile.get.queryKey(),
-    accountProfile,
-  )
+  queryClient.setQueryData(userProfileQueryOptions().queryKey, accountProfile)
   const screen = await render(await dialogView(queryClient))
   const trigger = screen.getByRole('button', { name: triggerLabel })
   await trigger.click()

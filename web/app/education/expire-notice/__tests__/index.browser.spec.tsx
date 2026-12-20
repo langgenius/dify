@@ -90,7 +90,9 @@ it('offers the canonical re-verification route from the real dialog to the keybo
   const verify = screen.getByRole('link', { name: 'Re-verify', exact: true })
   await expect.element(verify).toHaveAttribute('href', '/education/verify')
   await expect
-    .element(screen.getByRole('link', { name: 'Learn how to get education verified' }))
+    .element(
+      screen.getByRole('link', { name: 'Learn how to get education verified (opens in new tab)' }),
+    )
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/cloud/use-dify/workspace/subscription-management#dify-for-education',
@@ -98,7 +100,9 @@ it('offers the canonical re-verification route from the real dialog to the keybo
   await expect.element(screen.getByRole('button', { name: 'Close', exact: true })).toHaveFocus()
   await userEvent.tab()
   await expect
-    .element(screen.getByRole('link', { name: 'Learn how to get education verified' }))
+    .element(
+      screen.getByRole('link', { name: 'Learn how to get education verified (opens in new tab)' }),
+    )
     .toHaveFocus()
   await userEvent.tab()
   await expect.element(screen.getByRole('button', { name: 'Dismiss', exact: true })).toHaveFocus()

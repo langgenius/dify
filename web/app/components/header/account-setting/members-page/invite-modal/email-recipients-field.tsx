@@ -173,7 +173,7 @@ export function EmailRecipientsField({
       </div>
       <InputGroup
         // oxlint-disable-next-line shadcn/no-restyle -- Recipient chips keep the shared field indicator while showing their own navigation highlight.
-        className="max-h-24 flex-wrap content-start gap-1 overflow-y-auto px-2 py-0.75 focus-within:ring-2 focus-within:ring-state-accent-solid"
+        className="max-h-24 flex-wrap content-start gap-1 overflow-y-auto px-2 py-0.75 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid"
       >
         {recipients.length > 0 && (
           <ul
@@ -188,7 +188,7 @@ export function EmailRecipientsField({
                   key={value}
                   className={cn(
                     'flex h-6 max-w-full items-center gap-1 rounded-md bg-components-badge-bg-gray-soft px-2 system-xs-medium text-text-secondary outline-hidden',
-                    'focus-within:ring-1 focus-within:ring-state-accent-solid',
+                    'focus-within:outline-1 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid',
                     !isValid && 'bg-components-badge-bg-red-soft text-text-destructive',
                   )}
                 >
@@ -254,6 +254,7 @@ export function EmailRecipientsField({
               : ''
           }
           value={draft}
+          // oxlint-disable-next-line shadcn/no-restyle -- The draft input wraps inline after the recipient chips, so it sizes to a chip row.
           className={cn('h-6 p-0', recipients.length > 0 ? 'min-w-12' : 'min-w-40')}
           onChange={(event) => {
             updateDraft(event.target.value)

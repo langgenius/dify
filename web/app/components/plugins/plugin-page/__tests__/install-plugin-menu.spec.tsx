@@ -3,13 +3,23 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import InstallPluginMenu from '../install-plugin-menu'
 
 const { upload } = vi.hoisted(() => ({ upload: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: upload,
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.pkg.post': (input: { body: { pkg: File } }) =>
+        upload(input.body.pkg, false),
+      'workspaces.current.plugin.upload.bundle.post': (input: { body: { bundle: File } }) =>
+        upload(input.body.bundle, true),
+    }),
+  }
+})
 // Catalog invalidation is independent of choosing and closing an installer.
 vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: vi.fn() }),
@@ -19,10 +29,19 @@ const renderMenu = (
   systemFeatures: ConsoleQueryTestOptions['systemFeatures'] = { enable_marketplace: true },
 ) => {
   const onSwitchToMarketplaceTab = vi.fn()
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   return {
     ...renderWithConsoleQuery(
-      <InstallPluginMenu onSwitchToMarketplaceTab={onSwitchToMarketplaceTab} {...props} />,
-      { systemFeatures },
+      <UrlProvider>
+        <InstallPluginMenu onSwitchToMarketplaceTab={onSwitchToMarketplaceTab} {...props} />
+      </UrlProvider>,
+      {
+        systemFeatures,
+        features: {
+          plugin_github_install_enabled: true,
+          plugin_local_package_install_enabled: true,
+        },
+      },
     ),
     onSwitchToMarketplaceTab,
   }

@@ -4,6 +4,7 @@ import logging
 import uuid
 from datetime import datetime
 
+import httpx
 from cachetools.func import ttl_cache
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -17,9 +18,7 @@ from services.enterprise.base import (
     MCPTokenError,
 )
 from services.entities.feature_entities import LicenseStatus
-from services.errors.enterprise import (
-    EnterpriseServiceError,
-)
+from services.errors.enterprise import EnterpriseServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +27,6 @@ DEFAULT_WORKSPACE_JOIN_TIMEOUT_SECONDS = 1.0
 LICENSE_STATUS_CACHE_KEY = "enterprise:license:status"
 VALID_LICENSE_CACHE_TTL = 600  # 10 minutes — valid licenses are stable
 INVALID_LICENSE_CACHE_TTL = 30  # 30 seconds — short so admin fixes are picked up quickly
-
-
-PERMISSION_CHECK_MODES: frozenset[WebAppAccessMode] = frozenset(
-    {WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL}
-)
 
 
 class WebAppSettings(BaseModel):
@@ -113,6 +107,11 @@ class EnterpriseService:
     @classmethod
     @ttl_cache(ttl=5)
     def get_info(cls):
+        return cls.get_uncached_info()
+
+    @classmethod
+    def get_uncached_info(cls):
+        """Read current enterprise state for write admission decisions."""
         return EnterpriseRequest.send_request("GET", "/info")
 
     @classmethod
@@ -193,6 +192,24 @@ class EnterpriseService:
         return token, int(expires_at)
 
     @classmethod
+    def verify_mcp_identity_token(cls, token: str, app_id: str) -> str:
+        try:
+            response = EnterpriseRequest.send_request(
+                "POST",
+                "/mcp/verify-token",
+                json={"token": token, "app_id": app_id},
+            )
+        except EnterpriseServiceError as e:
+            raise MCPTokenError(str(e) or "forwarded identity verification failed") from e
+        except (httpx.HTTPError, ValueError) as e:
+            raise MCPTokenError(f"Enterprise API request failed: {type(e).__name__}: {e}") from e
+
+        email = response.get("email") if isinstance(response, dict) else None
+        if not isinstance(email, str) or not email:
+            raise MCPTokenError("invalid response shape from enterprise /mcp/verify-token")
+        return email
+
+    @classmethod
     def initiate_device_flow_sso(cls, signed_state: str) -> dict:
         return EnterpriseRequest.send_request(
             "POST",
@@ -262,11 +279,14 @@ class EnterpriseService:
 
     class WebAppAuth:
         @classmethod
-        def is_user_allowed_to_access_webapp(cls, user_id: str, app_id: str):
+        def is_user_allowed_to_access_webapp(cls, user_id: str, app_id: str) -> bool:
+            """Return only explicit permission decisions, including for callers outside the policy gateway."""
             params = {"userId": user_id, "appId": app_id}
             data = EnterpriseRequest.send_request("GET", "/webapp/permission", params=params)
 
-            return data.get("result", False)
+            if not isinstance(data, dict) or not isinstance(result := data.get("result"), bool):
+                raise EnterpriseServiceError("Invalid Web App permission response.")
+            return result
 
         @classmethod
         def batch_is_user_allowed_to_access_webapps(cls, user_id: str, app_ids: list[str]):

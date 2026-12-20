@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Integration tests exercise the built package in native Node, including its module hooks. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -6,7 +5,6 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { parseDocument } from 'yaml'
 import { rpcProcess } from './rpc.mjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
 

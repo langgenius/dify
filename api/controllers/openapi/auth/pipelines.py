@@ -14,6 +14,8 @@ from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
+from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
 from controllers.openapi.auth.loaders import load_caller
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import (
@@ -25,7 +27,6 @@ from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, reset_auth_ctx, set_auth_ctx
 from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser
@@ -85,24 +86,35 @@ def pipeline_for_subject(subject: Subject) -> Pipeline:
 
 
 class _RequiresCurrentCatalog(Requirement):
-    """The client names the catalog it built the request from, and a request
-    built from any other catalog - or from none - is refused before a handler
-    runs, so a tampered or stale local copy can never pick the route. Fixed on
-    every pipeline rather than declared per route, so no endpoint can leave it
-    out; `_catalog` and `_version` are unguarded and stay reachable to recover.
+    """A client that names the catalog it built the request from (difyctl) is
+    refused before a handler runs when that catalog is not the current one, so
+    a tampered or stale local copy can never pick the route. A request that
+    names none (an MCP client, a script, any other HTTP client) is not checked.
+    Fixed on every pipeline rather than declared per route, so no endpoint can
+    leave it out; `_catalog` and `_version` are unguarded and stay reachable
+    to recover.
     """
 
     rank = Rank.FIRST
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        sent = request.headers.get(CATALOG_HEADER)
+        if sent is None:
+            return
         _, fingerprint = current_catalog()
-        if request.headers.get(CATALOG_HEADER) != fingerprint:
+        if sent != fingerprint:
             raise CatalogStale()
 
 
 class AccountPipeline(Pipeline, serves=AccountSubject):
-    fixed = (_RequiresCurrentCatalog(), CheckPersonalAccess(), ResolveCaller())
+    fixed = (
+        _RequiresCurrentCatalog(),
+        CheckPersonalAccess(),
+        CheckGrantWorkspace(),
+        CheckGrantScope(),
+        ResolveCaller(),
+    )
 
 
 class ResourceAccessPipeline(Pipeline, serves=ResourceAccessSubject):

@@ -1,10 +1,8 @@
-import type { FC } from 'react'
 import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useMemo, useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -52,7 +50,7 @@ const indentLeft: Record<number, string> = {
   10: 'left-[200px]',
 }
 
-const SchemaNode: FC<SchemaNodeProps> = ({
+const SchemaNode = ({
   name,
   required,
   schema,
@@ -60,19 +58,14 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   parentPath,
   depth,
   readOnly,
-}) => {
+}: SchemaNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(true)
   const hoveringProperty = useVisualEditorStore((state) => state.hoveringProperty)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)
   const isAddingNewField = useVisualEditorStore((state) => state.isAddingNewField)
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
 
-  const { run: setHoveringPropertyDebounced } = useDebounceFn(
-    (path: string | null) => {
-      setHoveringProperty(path)
-    },
-    { wait: 50 },
-  )
+  const hoverTimeout = useTimeout()
 
   const hasChildren = useMemo(() => getHasChildren(schema), [schema])
   const type = useMemo(() => getFieldType(schema), [schema])
@@ -85,13 +78,18 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   const handleMouseEnter = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(path.join('.'))
+    const nextPath = path.join('.')
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(nextPath)
+    })
   }
 
   const handleMouseLeave = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(null)
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(null)
+    })
   }
 
   return (
@@ -109,7 +107,7 @@ const SchemaNode: FC<SchemaNodeProps> = ({
               onClick={handleExpand}
               aria-label={name}
               aria-expanded={isExpanded}
-              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             >
               {isExpanded ? (
                 <span aria-hidden className="i-ri-arrow-drop-down-line size-4" />
@@ -197,4 +195,4 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   )
 }
 
-export default React.memo(SchemaNode)
+export default memo(SchemaNode)

@@ -153,6 +153,7 @@ describe('QualityEvaluationPanel', () => {
     serviceMock.getReplay.mockResolvedValue(completedRun)
   })
 
+  // spec: knowledge-quality/no-evaluation-has-been-run
   it('explains the empty state before the first evaluation run', async () => {
     renderPanel()
 
@@ -166,6 +167,7 @@ describe('QualityEvaluationPanel', () => {
     ).toBeEnabled()
   })
 
+  // spec: knowledge-quality/read-the-list-of-runs
   it('shows evaluation creation time as a relative list label', async () => {
     const now = Date.parse(completedRun.created_at) + 2 * 60 * 60 * 1000
     const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(now)
@@ -184,6 +186,7 @@ describe('QualityEvaluationPanel', () => {
     dateNowSpy.mockRestore()
   })
 
+  // spec: knowledge-quality/open-the-evaluation-dialog
   it('opens evaluation settings with the run size and default retrieval mode', async () => {
     const user = userEvent.setup()
     renderPanel()
@@ -233,6 +236,8 @@ describe('QualityEvaluationPanel', () => {
     )
   })
 
+  // spec: knowledge-quality/open-the-evaluation-dialog
+  // spec: knowledge-quality/start-an-evaluation
   it('counts active golden questions across every page before describing the run', async () => {
     const user = userEvent.setup()
     serviceMock.listGoldenQuestions.mockImplementation(
@@ -297,6 +302,8 @@ describe('QualityEvaluationPanel', () => {
     )
   })
 
+  // spec: knowledge-quality/open-the-evaluation-dialog
+  // spec: knowledge-quality/start-an-evaluation
   it('starts each evaluation dialog session with the default retrieval mode', async () => {
     const user = userEvent.setup()
     renderPanel()
@@ -326,6 +333,7 @@ describe('QualityEvaluationPanel', () => {
     ).toBeChecked()
   })
 
+  // spec: knowledge-quality/start-an-evaluation
   it('queues every active golden question and opens the persisted evidence report', async () => {
     const user = userEvent.setup()
     renderPanel()
@@ -365,6 +373,8 @@ describe('QualityEvaluationPanel', () => {
     ).toBeVisible()
   })
 
+  // spec: knowledge-quality/a-listed-run-is-still-in-progress
+  // spec: knowledge-quality/follow-a-running-evaluation
   it('shows the queued run without waiting for the evaluation list to refresh', async () => {
     const user = userEvent.setup()
     const queryClient = new QueryClient({
@@ -407,6 +417,7 @@ describe('QualityEvaluationPanel', () => {
     ).not.toHaveLength(0)
   })
 
+  // spec: knowledge-quality/follow-a-running-evaluation
   it('opens a completed evaluation with the latest progress from the list', async () => {
     const user = userEvent.setup()
     const queryClient = new QueryClient({
@@ -455,6 +466,7 @@ describe('QualityEvaluationPanel', () => {
     expect(screen.getByText('1 / 1')).toBeVisible()
   })
 
+  // spec: knowledge-quality/follow-a-running-evaluation
   it('keeps newer report progress when the evaluation list is stale', async () => {
     const user = userEvent.setup()
     const queryClient = new QueryClient({
@@ -497,6 +509,7 @@ describe('QualityEvaluationPanel', () => {
     expect(screen.getByText('1 / 1')).toBeVisible()
   })
 
+  // spec: knowledge-quality/inspect-a-missed-question
   it('opens evidence hit details and identifies matched and missing passages', async () => {
     const user = userEvent.setup()
     serviceMock.listReplays.mockResolvedValue({ data: [completedRun], next_cursor: null })
@@ -550,6 +563,8 @@ describe('QualityEvaluationPanel', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/no-active-golden-question-exists
+  // spec: knowledge-quality/the-workspace-is-rate-limited
   it.each([
     {
       error: createHttpError(
@@ -582,6 +597,7 @@ describe('QualityEvaluationPanel', () => {
     ).toBeVisible()
   })
 
+  // spec: knowledge-quality/the-start-request-times-out-and-is-retried
   it('reuses the idempotency key when retrying a start whose outcome is unknown', async () => {
     serviceMock.createReplay
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -614,6 +630,7 @@ describe('QualityEvaluationPanel', () => {
     expect(new Set(keys).size).toBe(1)
   })
 
+  // spec: knowledge-quality/the-start-request-times-out-and-is-retried
   it('uses a new idempotency key after a definitive rejection or a changed mode', async () => {
     serviceMock.createReplay
       .mockRejectedValueOnce(
@@ -649,6 +666,8 @@ describe('QualityEvaluationPanel', () => {
     expect(third.headers['Idempotency-Key']).not.toBe(second.headers['Idempotency-Key'])
   })
 
+  // spec: knowledge-quality/one-question-misses-its-evidence
+  // spec: knowledge-quality/read-the-list-of-runs
   it('exposes evaluation runs and report items as tables with column headers', async () => {
     serviceMock.listReplays.mockResolvedValue({ data: [completedRun], next_cursor: null })
     const user = userEvent.setup()

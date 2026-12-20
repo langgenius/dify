@@ -1,175 +1,169 @@
-![cover-v5-optimized](../../images/GitHub_README_if.png)
+<h1 align="center">用 Dify 打造 AI 代理與工作流程</h1>
+
+<p align="center">Dify 是開源的 AI 應用程式開發平台。用畫布串接模型、工具與資料，發布網頁應用程式或 API。</p>
 
 <p align="center">
-  📌 <a href="https://dify.ai/blog/introducing-dify-workflow-file-upload-a-demo-on-ai-podcast">介紹 Dify 工作流程檔案上傳功能：重現 Google NotebookLM Podcast</a>
+  <strong><a href="https://cloud.dify.ai">體驗 Dify Cloud</a></strong> ·
+  <strong><a href="#使用-docker-compose-自行部署">用 Docker 自行部署</a></strong> ·
+  <a href="https://docs.dify.ai/zh/home">使用文件</a>
 </p>
 
 <p align="center">
-  <a href="https://cloud.dify.ai">Dify 雲端服務</a> ·
-  <a href="https://docs.dify.ai/getting-started/install-self-hosted">自行託管</a> ·
-  <a href="https://docs.dify.ai">說明文件</a> ·
-  <a href="https://dify.ai/pricing">產品方案概覽</a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="體驗 Dify Cloud" width="500"></a>
 </p>
 
 <p align="center">
-    <a href="https://dify.ai" target="_blank">
-        <img alt="Static Badge" src="https://img.shields.io/badge/Product-F04438"></a>
-    <a href="https://dify.ai/pricing" target="_blank">
-        <img alt="Static Badge" src="https://img.shields.io/badge/free-pricing?logo=free&color=%20%23155EEF&label=pricing&labelColor=%20%23528bff"></a>
-    <a href="https://discord.gg/FngNHpbcY7" target="_blank">
-        <img src="https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb"
-            alt="chat on Discord"></a>
-    <a href="https://reddit.com/r/difyai" target="_blank">  
-        <img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&logo=reddit&label=r%2Fdifyai&labelColor=white"
-            alt="join Reddit"></a>
-    <a href="https://twitter.com/intent/follow?screen_name=dify_ai" target="_blank">
-        <img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&color=%20%23f5f5f5"
-            alt="follow on X(Twitter)"></a>
-    <a href="https://www.linkedin.com/company/langgenius/" target="_blank">
-        <img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&logoColor=fff"
-            alt="follow on LinkedIn"></a>
-    <a href="https://hub.docker.com/u/langgenius" target="_blank">
-        <img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/langgenius/dify-web?labelColor=%20%23FDB062&color=%20%23f79009"></a>
-    <a href="https://github.com/langgenius/dify/graphs/commit-activity" target="_blank">
-        <img alt="Commits last month" src="https://img.shields.io/github/commit-activity/m/langgenius/dify?labelColor=%20%2332b583&color=%20%2312b76a"></a>
-    <a href="https://github.com/langgenius/dify/" target="_blank">
-        <img alt="Issues closed" src="https://img.shields.io/github/issues-search?query=repo%3Alanggenius%2Fdify%20is%3Aclosed&label=issues%20closed&labelColor=%20%237d89b0&color=%20%235d6b98"></a>
-    <a href="https://github.com/langgenius/dify/discussions/" target="_blank">
-        <img alt="Discussion posts" src="https://img.shields.io/github/discussions/langgenius/dify?labelColor=%20%239b8afb&color=%20%237a5af8"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Health Score" src="https://insights.linuxfoundation.org/api/badge/health-score?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Contributors" src="https://insights.linuxfoundation.org/api/badge/contributors?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Active Contributors" src="https://insights.linuxfoundation.org/api/badge/active-contributors?project=langgenius-dify"></a>
+  <sub>
+    <a href="../../README.md">English</a> ·
+    <strong>繁體中文</strong> ·
+    <a href="../zh-CN/README.md">简体中文</a> ·
+    <a href="../ja-JP/README.md">日本語</a> ·
+    <a href="../es-ES/README.md">Español</a> ·
+    <a href="../fr-FR/README.md">Français</a> ·
+    <a href="../ko-KR/README.md">한국어</a> ·
+    <a href="../ar-SA/README.md">العربية</a> ·
+    <a href="../tr-TR/README.md">Türkçe</a> ·
+    <a href="../vi-VN/README.md">Tiếng&nbsp;Việt</a><br>
+    <a href="../de-DE/README.md">Deutsch</a> ·
+    <a href="../it-IT/README.md">Italiano</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
+    <a href="../sl-SI/README.md">Slovenščina</a> ·
+    <a href="../bn-BD/README.md">বাংলা</a> ·
+    <a href="../hi-IN/README.md">हिन्दी</a> ·
+    <a href="../id-ID/README.md">Bahasa&nbsp;Indonesia</a> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
+  </sub>
 </p>
-
-<p align="center">
-  <a href="../../README.md"><img alt="README in English" src="https://img.shields.io/badge/English-d9d9d9"></a>
-  <a href="../zh-TW/README.md"><img alt="繁體中文文件" src="https://img.shields.io/badge/繁體中文-d9d9d9"></a>
-  <a href="../zh-CN/README.md"><img alt="简体中文文件" src="https://img.shields.io/badge/简体中文-d9d9d9"></a>
-  <a href="../ja-JP/README.md"><img alt="日本語のREADME" src="https://img.shields.io/badge/日本語-d9d9d9"></a>
-  <a href="../es-ES/README.md"><img alt="README en Español" src="https://img.shields.io/badge/Español-d9d9d9"></a>
-  <a href="../fr-FR/README.md"><img alt="README en Français" src="https://img.shields.io/badge/Français-d9d9d9"></a>
-  <a href="../tlh/README.md"><img alt="README tlhIngan Hol" src="https://img.shields.io/badge/Klingon-d9d9d9"></a>
-  <a href="../ko-KR/README.md"><img alt="README in Korean" src="https://img.shields.io/badge/한국어-d9d9d9"></a>
-  <a href="../ar-SA/README.md"><img alt="README بالعربية" src="https://img.shields.io/badge/العربية-d9d9d9"></a>
-  <a href="../tr-TR/README.md"><img alt="Türkçe README" src="https://img.shields.io/badge/Türkçe-d9d9d9"></a>
-  <a href="../vi-VN/README.md"><img alt="README Tiếng Việt" src="https://img.shields.io/badge/Ti%E1%BA%BFng%20Vi%E1%BB%87t-d9d9d9"></a>
-  <a href="../de-DE/README.md"><img alt="README in Deutsch" src="https://img.shields.io/badge/German-d9d9d9"></a>
-  <a href="../it-IT/README.md"><img alt="README in Italiano" src="https://img.shields.io/badge/Italiano-d9d9d9"></a>
-  <a href="../pt-BR/README.md"><img alt="README em Português do Brasil" src="https://img.shields.io/badge/Portugu%C3%AAs%20do%20Brasil-d9d9d9"></a>
-  <a href="../sl-SI/README.md"><img alt="README Slovenščina" src="https://img.shields.io/badge/Sloven%C5%A1%C4%8Dina-d9d9d9"></a>
-  <a href="../bn-BD/README.md"><img alt="README in বাংলা" src="https://img.shields.io/badge/বাংলা-d9d9d9"></a>
-  <a href="../hi-IN/README.md"><img alt="README in हिन्दी" src="https://img.shields.io/badge/Hindi-d9d9d9"></a>
-</p>
-
-Dify 是一個開源的 LLM 應用程式開發平台。其直觀的界面結合了智能代理工作流程、RAG 管道、代理功能、模型管理、可觀察性功能等，讓您能夠快速從原型進展到生產環境。
 
 ## 快速開始
 
-> 安裝 Dify 之前，請確保您的機器符合以下最低系統要求：
->
-> - CPU >= 2 核心
-> - 記憶體 >= 4 GiB
+在 [Dify Cloud](https://cloud.dify.ai) 或[自己的伺服器](#使用-docker-compose-自行部署)上[建立第一個工作流程](https://docs.dify.ai/zh/quick-start)，將一份文件改寫為適合不同社群平台的貼文。
 
-</br>
+## 用 Dify 可以做什麼
 
-啟動 Dify 伺服器最簡單的方式是透過 [docker compose](../../docker/docker-compose.yaml)。在使用以下命令運行 Dify 之前，請確保您的機器已安裝 [Docker](https://docs.docker.com/get-docker/) 和 [Docker Compose](https://docs.docker.com/compose/install/)：
+[工作流程](#用工作流程自動處理任務) · [AI 代理](#為-ai-代理串接工具) · [知識庫與 RAG](#根據文件回答問題rag) · [對話應用程式](#讓對話保留前後文) · [模型與提示詞](#比較模型與提示詞) · [發布與監控](#發布與監控應用程式)
+
+### 用工作流程自動處理任務
+
+根據客服工單撰寫回覆草稿。工作流程會先將客戶的問題分類，再依類別走不同的分支，產生草稿後暫停，等待客服人員審核。你可以排程執行工作流程，或透過 Webhook 觸發。 [工作流程指南](https://docs.dify.ai/zh/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="工作流程編輯器中的節點選擇器與測試執行結果" width="520">
+  </picture>
+</p>
+
+### 為 AI 代理串接工具
+
+讓 AI 代理比較旅遊方案並儲存報告。你可以為它新增技能，串接 MCP 伺服器或自己的 API。AI 代理能在沙箱中執行指令、處理檔案。你可以將 AI 代理發布為對話應用程式，或設為工作流程中的一個節點。 [Dify Agent](https://docs.dify.ai/zh/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="Agent 編輯器中的工具清單與對話預覽" width="520">
+  </picture>
+</p>
+
+### 根據文件回答問題（RAG）
+
+建立一個能根據產品手冊回答問題的客服助理。匯入檔案或網頁，選擇分段和建立索引的方式，再輸入問題，測試能檢索到哪些段落。 [知識庫指南](https://docs.dify.ai/zh/self-host/use-dify/knowledge/knowledge-pipeline/readme)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="知識庫處理流程從檔案與網頁擷取文字，再將文字分段" width="520">
+  </picture>
+</p>
+
+### 讓對話保留前後文
+
+用 Chatflow 建立能記住對話內容的應用程式。顧客查詢訂單後，可以接著問「什麼時候會到？」，無須再次提供訂單編號。 [Chatflow 指南](https://docs.dify.ai/zh/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="可即時預覽對話的 Chatflow 畫布" width="520">
+  </picture>
+</p>
+
+### 比較模型與提示詞
+
+用同一組翻譯提示詞測試不同的模型。將原文和目標語言設為變數，比較由服務商代管或自行部署的模型所產生的譯文。 [模型供應商](https://docs.dify.ai/zh/self-host/use-dify/workspace/model-providers)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="提示詞編輯器中的變數與翻譯預覽" width="520">
+  </picture>
+</p>
+
+### 發布與監控應用程式
+
+- 將應用程式發布到網路上，在網站嵌入聊天機器人，或透過 [API](https://docs.dify.ai/zh/api-reference/guides/workflow) 呼叫工作流程。
+- 查看執行記錄、延遲時間和 Token 用量，找出耗時的步驟。使用 [Opik](https://docs.dify.ai/zh/self-host/use-dify/monitor/integrations/integrate-opik)、[Langfuse](https://docs.dify.ai/zh/self-host/use-dify/monitor/integrations/integrate-langfuse) 或 [Arize Phoenix](https://docs.dify.ai/zh/self-host/use-dify/monitor/integrations/integrate-phoenix) 追蹤請求。
+
+## 使用 Docker Compose 自行部署
+
+至少需要 2 個 CPU 核心和 4 GiB 記憶體。請確認 [Docker](https://docs.docker.com/get-docker/) 常駐程式正在執行，並安裝 Docker Compose v2.35.0 或更新版本以及 OpenSSL。
+
+**全新安裝**時，請在儲存庫根目錄執行以下指令。如果要升級現有部署，請保留原本的 `.env` 檔案，並按照[升級指南](../../docker/README.md#review-configuration-after-an-upgrade)操作。
 
 ```bash
-cd dify
 cd docker
 cp .env.example .env
-docker compose up -d
+openssl rand -hex 32
 ```
 
-運行後，您可以在瀏覽器中通過 [http://localhost/install](http://localhost/install) 訪問 Dify 儀表板並開始初始化過程。
+在 `.env` 中，將 `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` 設為剛才產生的值。使用隨附的服務時，請保留 `COMPOSE_PROFILES` 的預設值。接著在同一個 `docker` 目錄中啟動服務並檢查狀態。
 
-### 尋求幫助
+```bash
+docker compose up -d
+docker compose ps --all
+```
 
-如果您在設置 Dify 時遇到問題，請參考我們的 [常見問題](https://docs.dify.ai/getting-started/install-self-hosted/faqs)。如果仍有疑問，請聯絡 [社區和我們](#社群與聯絡方式)。
+服務就緒後，開啟 [http://localhost/install](http://localhost/install) 完成初始設定。`init_permissions` 服務只會執行一次，結束代碼為 `0` 表示正常。
 
-> 如果您想為 Dify 做出貢獻或進行額外開發，請參考我們的 [從原始碼部署指南](https://docs.dify.ai/getting-started/install-self-hosted/local-source-code)
+[Docker 設定](../../docker/README.md#configure-dify) · [疑難排解](../../docker/README.md#troubleshoot-setup-and-configuration) · [進階設定](ADVANCED_SETUP.md) · [從原始碼執行](https://docs.dify.ai/zh/self-host/deploy/advanced-deployments/local-source-code)
 
-## 核心功能
+使用 Docker Compose 在自己的基礎設施上部署 Dify 社群版。如需單一登入（SSO）、角色型存取控制或專屬支援，請參閱 [Dify Enterprise](https://dify.ai/dify-enterprise)。
 
-**1. 工作流程**：
-在視覺化畫布上建立和測試強大的 AI 工作流程，利用以下所有功能及更多。
+## 社群與支援
 
-**2. 全面的模型支援**：
-無縫整合來自數十個推理提供商和自託管解決方案的數百個專有/開源 LLM，涵蓋 GPT、Mistral、Llama3 和任何與 OpenAI API 兼容的模型。您可以在[此處](https://docs.dify.ai/getting-started/readme/model-providers)找到支援的模型提供商完整列表。
+歡迎在 [GitHub Discussions](https://github.com/langgenius/dify/discussions) 或 [Discord](https://discord.gg/FngNHpbcY7) 提問、分享你的應用程式。請在 [GitHub Issues](https://github.com/langgenius/dify/issues) 回報可重現的錯誤。
 
-![providers-v5](https://github.com/langgenius/dify/assets/13230914/5a17bdbe-097a-4100-8363-40255b70f6e3)
+透過 [Dify Cloud](https://cloud.dify.ai) 體驗 Dify，無須管理伺服器。你可以[比較方案](https://dify.ai/pricing)或[聯絡雲端服務支援團隊](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support)。
 
-**3. 提示詞 IDE**：
-直觀的界面，用於編寫提示詞、比較模型性能，以及為聊天型應用程式添加文字轉語音等額外功能。
+[版本資訊](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
 
-**4. RAG 管道**：
-廣泛的 RAG 功能，涵蓋從文件擷取到檢索的全部流程，內建支援從 PDF、PPT 和其他常見文件格式提取文本。
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" height="48">
+    </picture>
+  </a>
+</p>
 
-**5. 代理功能**：
-您可以基於 LLM 函數調用或 ReAct 定義代理，並為代理添加預構建或自定義工具。Dify 為 AI 代理提供 50 多種內建工具，如 Google 搜尋、DALL·E、Stable Diffusion 和 WolframAlpha。
+<p align="center">
+  <a href="https://discord.gg/FngNHpbcY7" title="Discord · Dify"><img src="https://img.shields.io/badge/%20-5865F2?logo=discord&amp;logoColor=white" alt="Discord" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://reddit.com/r/difyai" title="Reddit · r/difyai"><img src="https://img.shields.io/badge/%20-D93A00?logo=reddit&amp;logoColor=white" alt="Reddit" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://x.com/dify_ai" title="X · @dify_ai"><img src="https://img.shields.io/badge/%20-18181B?logo=x&amp;logoColor=white" alt="X" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/langgenius/" title="LinkedIn · LangGenius"><img src="https://custom-icon-badges.demolab.com/badge/%20-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" width="40" height="32"></a>
+</p>
 
-**6. LLMOps**：
-監控並分析應用程式日誌和長期效能。您可以根據生產數據和標註持續改進提示詞、數據集和模型。
+## 參與貢獻
 
-**7. 後端即服務**：
-Dify 的所有功能都提供相應的 API，因此您可以輕鬆地將 Dify 整合到您自己的業務邏輯中。
-
-## 使用 Dify
-
-- **雲端服務 </br>**
-  我們提供 [Dify Cloud](https://cloud.dify.ai)，無需管理伺服器即可體驗 Dify。最新方案與用量額度請參閱[定價頁面](https://dify.ai/pricing)。
-
-- **自託管 Dify 社區版</br>**
-  使用這份[快速指南](#%E5%BF%AB%E9%80%9F%E9%96%8B%E5%A7%8B)在您的環境中快速運行 Dify。
-  使用我們的[文檔](https://docs.dify.ai)獲取更多參考和深入指導。
-
-- **企業/組織版 Dify</br>**
-  我們提供額外的企業中心功能。[通過這個聊天機器人記錄您的問題](https://udify.app/chat/22L1zSxg6yW1cWQg)或[發送電子郵件給我們](mailto:business@dify.ai?subject=%5BGitHub%5DBusiness%20License%20Inquiry)討論企業需求。</br>
-
-## 保持領先
-
-在 GitHub 上為 Dify 加星，即時獲取新版本通知。
-
-<img width="1344" height="720" alt="star" src="https://github.com/user-attachments/assets/dcd086d1-af0f-471b-ae52-1ad2fa040595" />
-
-## 進階設定
-
-如需自訂設定、可觀測性和部署選項，請參閱[進階設定](ADVANCED_SETUP.md)。
-
-## 貢獻
-
-Dify 歡迎各種形式的貢獻：
-
-- **程式碼**：閱讀[貢獻指南](./CONTRIBUTING.md)，再瀏覽[適合新手的議題](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)。
-- **想法與意見**：發起或加入 [GitHub Discussions](https://github.com/langgenius/dify/discussions)。
-- **翻譯**：依照[國際化指南](https://github.com/langgenius/dify/blob/main/web/i18n/README.md)新增或更新語言。
-- **社群**：分享您建立的應用程式、協助其他使用者，並向更多人介紹 Dify。
-
-### 貢獻者
+閱讀[貢獻指南](CONTRIBUTING.md)，瀏覽[適合新手的議題](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)。若要新增或更新翻譯，請參閱[國際化指南](../../web/i18n/README.md)。
 
 <a href="https://github.com/langgenius/dify/graphs/contributors">
-  <img alt="Dify contributors" src="https://contrib.rocks/image?repo=langgenius/dify" />
+  <img alt="Dify 貢獻者" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
 
-## 社群與聯絡方式
+## 資訊安全
 
-請選擇最符合您問題的管道：
-
-- [GitHub Discussions](https://github.com/langgenius/dify/discussions)：取得協助、分享意見並提出想法。
-- [GitHub Issues](https://github.com/langgenius/dify/issues)：回報可重現的錯誤並追蹤工程工作。建立議題前，請先閱讀[貢獻指南](./CONTRIBUTING.md)。
-- [Discord](https://discord.gg/FngNHpbcY7)：即時交流、分享您的應用程式，並與其他 Dify 使用者互動。
-- [X](https://x.com/dify_ai)：追蹤版本消息與專案更新。
-## 星星歷史
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=langgenius/dify&type=date&legend=top-left)](https://star-history.dera.page/langgenius/dify?type=date&legend=top-left#gh-light-mode-only) [![Star History Chart](https://star-history.dera.page/svg?repos=langgenius/dify&type=date&theme=dark&legend=top-left)](https://star-history.dera.page/langgenius/dify?type=date&legend=top-left#gh-dark-mode-only)
-
-## 安全揭露
-
-請依照[安全政策](../../SECURITY.md)，透過 GitHub Security Advisories 私下回報漏洞，不要在公開議題、討論或 PR 中揭露。
+請透過 GitHub Security Advisories 私下回報漏洞。請遵循我們的[安全政策](../../SECURITY.md)，避免在公開的議題、討論或拉取請求中揭露漏洞細節。
 
 ## 授權條款
 
-本代碼庫採用 [Dify 開源授權](../../LICENSE)，這基本上是 Apache 2.0 授權加上一些額外限制條款。
+[Dify 開源授權條款](../../LICENSE) 以 Apache 2.0 為基礎，另訂有附加條件。

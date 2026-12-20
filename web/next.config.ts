@@ -1,5 +1,4 @@
 import type { NextConfig } from '@/next'
-import { codeInspectorPlugin } from 'code-inspector-plugin'
 import { env } from './env'
 
 const openapiLoader = {
@@ -18,10 +17,6 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['loro-crdt'],
   turbopack: {
     rules: {
-      ...codeInspectorPlugin({
-        bundler: 'turbopack',
-        behavior: { locate: true, defaultAction: 'locate' },
-      }),
       '*.openapi': { loaders: [openapiLoader], as: '*.js' },
       '*.openapi-source': { loaders: [openapiLoader], as: '*.js' },
       '*openapi-namespace.js': { loaders: [openapiLoader], as: '*.js' },
@@ -35,7 +30,6 @@ const nextConfig: NextConfig = {
     })
     return config
   },
-  productionBrowserSourceMaps: false, // enable browser source map generation during the production build
   typescript: {
     // https://nextjs.org/docs/api-reference/next.config.js/ignoring-typescript-errors
     ignoreBuildErrors: true,

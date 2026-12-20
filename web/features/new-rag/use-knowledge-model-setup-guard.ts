@@ -2,6 +2,7 @@
 
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeModelCapability } from './routes'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,13 +23,15 @@ export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
   const { t: tCommon } = useTranslation(['common'])
   const pathname = usePathname()
   const router = useRouter()
-  const [modelSetupDialogOpen, setModelSetupDialogOpen] = useState(false)
-  const [modelReadiness, setModelReadiness] = useState<KnowledgeFsSettingsResponse>()
+  const [dialogHandle] = useState(() =>
+    createDialogHandle<KnowledgeFsSettingsResponse | undefined>(),
+  )
   const blockedCapabilityRef = useRef<KnowledgeModelCapability | undefined>(undefined)
   const checkPromiseRef = useRef<Promise<KnowledgeFsSettingsResponse> | undefined>(undefined)
   const settingsQuery = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.settings.get.queryOptions({
-      context: { silent: true },
+      // ensureModelReady refetches on demand and reports a failed check itself.
+      meta: { errorToast: false },
       input: { params: { control_space_id: knowledgeSpaceId } },
     }),
   )
@@ -65,8 +68,7 @@ export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
           if (readiness.capabilities[capability] || canActivateOnReindex)
             return { readiness, status: 'ready' }
           blockedCapabilityRef.current = capability
-          setModelReadiness(readiness)
-          setModelSetupDialogOpen(true)
+          dialogHandle.openWithPayload(readiness)
           return { readiness, status: 'blocked' }
         })
         .catch((error) => {
@@ -74,11 +76,11 @@ export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
           return { status: 'unavailable' } as const
         })
     },
-    [refetchSettings, tCommon],
+    [dialogHandle, refetchSettings, tCommon],
   )
 
   const configureModelSetup = useCallback(() => {
-    setModelSetupDialogOpen(false)
+    dialogHandle.close()
     const returnTo = `${pathname}${window.location.search}`
     router.push(
       newKnowledgeSettingsReturnPath(knowledgeSpaceId, {
@@ -86,14 +88,12 @@ export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
         returnTo,
       }),
     )
-  }, [knowledgeSpaceId, pathname, router])
+  }, [dialogHandle, knowledgeSpaceId, pathname, router])
 
   return {
     configureModelSetup,
+    dialogHandle,
     ensureModelReady,
-    modelReadiness,
-    modelSetupDialogOpen,
-    setModelSetupDialogOpen,
   }
 }
 

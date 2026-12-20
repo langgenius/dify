@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
-import type { BoxGroupProps, FieldProps } from '.'
+import type { BoxGroupProps } from './box-group'
+import type { FieldProps } from './field'
 import { memo } from 'react'
-import { BoxGroup, Field } from '.'
+import { BoxGroup } from './box-group'
+import { Field } from './field'
 
 type BoxGroupFieldProps = {
   children?: ReactNode

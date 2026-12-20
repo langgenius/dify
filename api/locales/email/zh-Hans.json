@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} 登录验证码",
+    "logo_alt": "Dify 标志",
+    "title": "{application_title} 的登录验证码",
+    "description": "复制并粘贴此验证码，注意验证码仅在接下来的 5 分钟内有效。",
+    "tips": "如果您没有请求登录，请不要担心。您可以安全地忽略此电子邮件。"
+  },
+  "invite_member": {
+    "subject": "立即加入 {application_title} 工作空间",
+    "logo_alt": "Dify 标志",
+    "greeting": "尊敬的 {to}，",
+    "invitation": "{inviter_name} 现邀请您加入我们在 {application_title} 的工作区，这是一个专为 LLM 应用开发而设计的平台。在 {application_title} 上，您可以探索、创造和合作，构建和运营 AI 应用。",
+    "instructions": "点击下方按钮即可登录 {application_title} 并且加入空间。",
+    "button": "在此登录",
+    "fallback": "如果按钮无法使用，请将以下链接复制到浏览器打开：",
+    "signoff": "此致，",
+    "team": "{application_title} 团队"
+  },
+  "reset_password": {
+    "subject": "设置您的 {application_title} 密码",
+    "logo_alt": "Dify 标志",
+    "title": "设置您的 {application_title} 账户密码",
+    "description": "复制并粘贴此验证码，注意验证码仅在接下来的 5 分钟内有效。",
+    "tips": "如果您没有请求，请不要担心。您可以安全地忽略此电子邮件。"
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "重置您的 {application_title} 密码",
+    "logo_alt": "Dify 标志",
+    "title": "看起来您正在使用未注册的电子邮件重置密码",
+    "greeting": "您好,",
+    "description": "我们注意到您尝试重置密码，但此电子邮件未与任何账户关联。",
+    "sign_up_prompt": "请在此注册:",
+    "sign_up_button": "注册",
+    "tips": "如果您没有请求此操作，您可以安全地忽略此电子邮件。",
+    "footer": "请不要直接回复此电子邮件，它是由系统自动发送的。"
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "重置您的 {application_title} 密码",
+    "logo_alt": "Dify 标志",
+    "title": "看起来您正在使用未注册的电子邮件重置密码",
+    "greeting": "您好，",
+    "description": "我们注意到您尝试重置密码，但此电子邮件未与任何账户关联。",
+    "tips": "如果您没有请求此操作，您可以安全地忽略此电子邮件。",
+    "footer": "请不要直接回复此电子邮件，它是由系统自动发送的。"
+  },
+  "email_register": {
+    "subject": "注册您的 {application_title} 账户",
+    "logo_alt": "Dify 标志",
+    "title": "{application_title} 注册验证码",
+    "description": "您的 {application_title} 注册验证码",
+    "branded_description": "您的 {application_title} 注册验证码",
+    "validity": "复制并粘贴此验证码，注意验证码仅在接下来的 5 分钟内有效。",
+    "tips": "如果您没有请求，请不要担心。您可以安全地忽略此电子邮件。",
+    "branded_tips": "如果您没有请求此验证码，请不要担心。您可以安全地忽略此电子邮件。"
+  },
+  "email_register_when_account_exist": {
+    "subject": "注册您的 {application_title} 账户",
+    "logo_alt": "Dify 标志",
+    "title": "您似乎正在使用现有账户注册",
+    "greeting": "您好，{account_name}",
+    "description": "我们注意到您尝试注册，但此电子邮件已注册。 请在此登录:",
+    "button": "登录",
+    "fallback": "如果按钮无法使用，请将以下链接复制到浏览器打开：",
+    "reset_prompt": "如果您忘记了密码，可以在此重置:",
+    "reset_button": "重置密码",
+    "tips": "如果您没有请求此操作，您可以安全地忽略此电子邮件。",
+    "footer": "请不要直接回复此电子邮件，它是由系统自动发送的。"
+  },
+  "change_email_old": {
+    "subject": "确认您当前的邮箱",
+    "logo_alt": "Dify 标志",
+    "title": "验证您的邮箱变更请求",
+    "details": "我们收到了一个变更您 {application_title} 账户关联邮箱地址的请求。\n为了确认此操作，请使用以下验证码。",
+    "branded_details": "我们收到了一个变更您账户关联邮箱地址的请求。\n为了确认此操作，请使用以下验证码。",
+    "validity": "此验证码仅在接下来的5分钟内有效：",
+    "tips": "如果您没有请求变更邮箱地址，请忽略此邮件或立即联系支持。"
+  },
+  "change_email_new": {
+    "subject": "确认您的邮箱地址变更",
+    "logo_alt": "Dify 标志",
+    "title": "确认您的邮箱地址变更",
+    "details": "您正在更新与您的 {application_title} 账户关联的邮箱地址。\n为了确认此操作，请使用以下验证码。",
+    "branded_details": "您正在更新与您的账户关联的邮箱地址。\n为了确认此操作，请使用以下验证码。",
+    "validity": "此验证码仅在接下来的5分钟内有效：",
+    "tips": "如果您没有请求变更邮箱地址，请忽略此邮件或立即联系支持。"
+  },
+  "change_email_completed": {
+    "subject": "您的登录邮箱已更改",
+    "logo_alt": "Dify 标志",
+    "title": "您的登录邮箱已更改",
+    "description": "您现在可以使用新的电子邮件地址登录 {application_title}：",
+    "support_prefix": "如果您没有进行此更改，请发送电子邮件至 ",
+    "support_suffix": "。",
+    "branded_tips": "如果您没有进行此更改，请忽略此电子邮件或立即联系支持。"
+  },
+  "owner_transfer_confirm": {
+    "subject": "验证您转移工作空间所有权的请求",
+    "title": "验证您的工作空间所有权转移请求",
+    "logo_alt": "Dify 标志",
+    "request": "我们收到了将您的工作空间“{WorkspaceName}”的所有权转移的请求。",
+    "instructions": "为了确认此操作，请使用以下验证码。",
+    "expiration": "此验证码仅在5分钟内有效：",
+    "warning": "请注意：",
+    "immediate": "所有权转移一旦确认将立即生效且无法撤销。",
+    "permissions": "转让完成后，您将失去此工作空间的所有者权限，接收转让的成员将成为新的所有者。",
+    "unexpected_request": "如果您没有发起此请求，请忽略此邮件或立即联系客服。"
+  },
+  "owner_transfer_old_notify": {
+    "subject": "工作区所有权已转移",
+    "logo_alt": "Dify 标志",
+    "ownership": "您已成功将工作空间“{WorkspaceName}”的所有权转移给{NewOwnerEmail}。",
+    "permissions": "您不再拥有此工作空间的所有者权限。",
+    "support": "如果您没有发起此转移或对此变更有任何疑问，请立即联系support@dify.ai。",
+    "branded_support": "如果您没有发起此转移或对此变更有任何疑问，请立即联系支持团队。"
+  },
+  "owner_transfer_new_notify": {
+    "subject": "您现在是 {WorkspaceName} 的所有者",
+    "logo_alt": "Dify 标志",
+    "ownership": "您已被分配为工作空间“{WorkspaceName}”的新所有者。",
+    "permissions": "作为新所有者，您现在对该工作空间拥有完全的管理权限。",
+    "support": "如果您有任何问题，请联系support@dify.ai。",
+    "branded_support": "如果您有任何问题，请联系支持团队。"
+  },
+  "account_deletion_success": {
+    "subject": "您的 Dify.AI 账户已成功删除",
+    "logo_alt": "Dify 标志",
+    "confirmation": "我们写信确认，您的 Dify.AI 账户已根据您的请求成功删除。您的账户已无法访问，您也不能再使用之前的凭据登录。如果您将来希望继续使用 Dify.AI 服务，需要在 30 天后重新创建账户。感谢您曾使用 Dify.AI，也对您的离开感到遗憾。有关删除流程的任何问题或疑虑，请随时联系我们的支持团队。",
+    "thanks": "感谢您曾是 Dify.AI 社区的一员。",
+    "signoff": "此致",
+    "team": "Dify.AI 团队"
+  },
+  "account_deletion_verification": {
+    "subject": "Dify.AI 账户删除和验证",
+    "logo_alt": "Dify 标志",
+    "instructions": "我们收到了删除您的 Dify 账户的请求。为了保障账户安全并确认此操作，请使用以下验证码：",
+    "steps_title": "要完成账户删除，请按以下步骤操作：",
+    "step_return": "返回网站上的账户删除页面",
+    "step_enter": "输入上方的验证码",
+    "step_confirm": "点击“确认删除”",
+    "warning": "请注意：",
+    "expiration": "此验证码的有效期为 5 分钟",
+    "workspaces": "您拥有的工作空间将进入队列，等待永久删除。",
+    "user_data": "您的所有用户数据将进入队列，等待永久删除。"
+  },
+  "workflow_comment_mention": {
+    "subject": "你在工作流评论中被提及",
+    "logo_alt": "Dify 标志",
+    "greeting": "你好，{mentioned_name}：",
+    "mention": "{commenter_name} 在 {app_name} 中提及了你。",
+    "reply": "请在 [link]{application_title}[/link] 中查看并回复此评论。"
+  },
+  "log_export_ready": {
+    "subject": "日志导出已完成",
+    "logo_alt": "Dify 标志",
+    "ready": "日志已导出为 CSV，可以下载了。",
+    "app_ready": "应用「{app_name}」的日志已导出为 CSV，可以下载了。",
+    "button": "下载 CSV",
+    "expiration": "有效期至 {expires_at}。"
+  },
+  "document_clean_notify": {
+    "subject": "Dify 知识库自动禁用通知",
+    "logo_alt": "Dify 标志",
+    "document_title": "文档已禁用通知",
+    "heading": "您的知识库中有部分文档已被禁用",
+    "greeting": "尊敬的 {userName}：",
+    "reason": "给您带来不便，敬请谅解。为保持良好的运行性能，您的知识库中在过去 30 天内未更新或访问的文档已被禁用：",
+    "knowledge_detail": "知识库 {{dataset_name}}：{{document_count}} 篇文档",
+    "reenable_hint": "您可以随时重新启用这些文档。",
+    "button": "在 Dify 中重新启用",
+    "signoff": "此致",
+    "team": "Dify 团队"
+  },
+  "queue_monitor_alert": {
+    "subject": "警报：数据集队列待处理任务超过限制",
+    "logo_alt": "Dify 标志",
+    "title": "队列监控警报",
+    "summary": "系统检测到队列状态异常，请及时查看：",
+    "alert_title": "队列任务警报",
+    "alert_detail": "队列“{queue_name}”有 {queue_length} 个待处理任务（阈值：{threshold}）",
+    "steps_title": "建议采取以下措施：",
+    "step_check": "在系统仪表板中查看队列处理状态",
+    "step_verify": "检查是否存在处理瓶颈",
+    "step_scale": "如有需要，考虑增加 Worker 数量",
+    "additional": "其他信息：",
+    "timestamp": "警报触发时间：{alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "验证您的审批表单提交",
+    "instructions": "请使用以下验证码提交审批表单：",
+    "expiration": "此验证码将在 10 分钟后失效。"
+  }
+}

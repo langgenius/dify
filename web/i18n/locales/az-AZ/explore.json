@@ -1,7 +1,6 @@
 {
   "appCard.try": "Təfərrüatlar",
   "appCustomize.nameRequired": "Tətbiqin adı tələb olunur",
-  "appCustomize.subTitle": "Tətbiqin nişanı və adı",
   "appCustomize.title": "{{name}} əsasında tətbiqin yaradılması",
   "apps.allCategories": "Hamısı",
   "apps.description": "İcma və Dify komandası tərəfindən hazırlanmış istifadəyə hazır şablonlar.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Sancaqla",
   "sidebar.action.rename": "Adını dəyiş",
   "sidebar.action.unpin": "Sancaqdan çıxar",
-  "sidebar.webApps": "Veb tətbiqləri",
   "tryApp.agentConfiguration": "Agent konfiqurasiyası",
   "tryApp.category": "Kateqoriya",
   "tryApp.createFromSampleApp": "Bu nümunə tətbiqdən yarat",

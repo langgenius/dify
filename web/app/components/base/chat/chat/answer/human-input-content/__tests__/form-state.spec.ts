@@ -1,4 +1,6 @@
+import type { ChatItem } from '../../../../types'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
+import { areMessagePropsEqual } from '../../../utils'
 import {
   updateFilledHumanInputForm,
   updateHumanInputFormTimeout,
@@ -68,4 +70,37 @@ it('accepts submitted replay without a pending form and ignores its later timeou
   updateFilledHumanInputForm(state, filledForm)
   updateHumanInputFormTimeout(state, { ...filledForm, expiration_time: 200 })
   expect(state).toEqual({ humanInputFilledFormDataList: [filledForm] })
+})
+
+it('lets a memoized paused answer re-render after each form update', () => {
+  const pending = createPendingForm('first')
+  const paused: ChatItem = {
+    id: 'answer',
+    content: '',
+    isAnswer: true,
+    humanInputFormDataList: [pending],
+  }
+  // The chat streams each update into a shallow copy of the answer while nothing is responding.
+  const updateAnswer = (previous: ChatItem, update: (next: ChatItem) => void) => {
+    const next = { ...previous }
+    update(next)
+    expect(
+      areMessagePropsEqual(
+        { item: previous, responding: false },
+        { item: next, responding: false },
+      ),
+    ).toBe(false)
+    return next
+  }
+
+  const timedOut = updateAnswer(paused, (next) =>
+    updateHumanInputFormTimeout(next, { ...pending, expiration_time: 50 }),
+  )
+  expect(paused.humanInputFormDataList).toEqual([pending])
+  const required = updateAnswer(timedOut, (next) =>
+    updatePendingHumanInputForm(next, createPendingForm('second')),
+  )
+  updateAnswer(required, (next) =>
+    updateFilledHumanInputForm(next, { ...filledForm, form_id: 'first' }),
+  )
 })

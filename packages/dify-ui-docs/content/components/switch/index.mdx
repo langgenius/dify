@@ -1,0 +1,88 @@
+---
+title: Switch
+description: An on/off setting that takes effect immediately, with a loading state.
+---
+
+import { SwitchDisabledDemo } from './demos/disabled'
+import { SwitchHeroDemo } from './demos/hero'
+import { SwitchLoadingDemo } from './demos/loading'
+import { SwitchSizesDemo } from './demos/sizes'
+import { SwitchSkeletonDemo } from './demos/skeleton'
+
+<Demo preview={<SwitchHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Switch` for an on/off setting that takes effect immediately. Use `Checkbox` for a boolean value saved with its form, and `Toggle` for the pressed state of a button.
+- Label the switch with a visible `FieldLabel` that wraps it. Use `aria-label` only when no visible label exists.
+- When the change is saved remotely, control `checked` and set `loading` while the request is pending. `loading` blocks interaction, sets `aria-busy` and shows a spinner at `md` and `lg` sizes; update `checked` once the save succeeds.
+- While the saved value itself is still loading, render `SwitchSkeleton` at the same `size` instead of a switch with a guessed value.
+- Use `disabled` for a setting the user cannot change, and say why in `FieldDescription`.
+- `Switch` takes either `checked` or `defaultChecked`, not both.
+
+## Anatomy
+
+```tsx
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
+import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
+```
+
+```tsx
+<Field>
+  <FieldLabel>
+    Label
+    <Switch />
+  </FieldLabel>
+  <FieldDescription />
+</Field>
+```
+
+`Switch` renders its own thumb and loading spinner. `SwitchSkeleton` is a standalone placeholder with the same sizes.
+
+## Examples
+
+### Sizes
+
+`xs`, `sm`, `md` (the default) and `lg` match the density of the surrounding row.
+
+<Demo preview={<SwitchSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Loading
+
+The switch keeps its current value and ignores further presses while the change is saved. It moves only when the save succeeds; a failed save leaves it in place and shows the error. The first attempt in this demo fails.
+
+<Demo preview={<SwitchLoadingDemo />}>
+  <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
+
+### Skeleton
+
+Render `SwitchSkeleton` at the matching `size` while the saved preference is still loading, rather than guessing an initial value.
+
+<Demo preview={<SwitchSkeletonDemo />}>
+  <include meta='title="skeleton.tsx"'>./demos/skeleton.tsx</include>
+</Demo>
+
+### Disabled
+
+Set `disabled` on `Field` to disable the switch and its label together.
+
+<Demo preview={<SwitchDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key     | Action                                                         |
+| ------- | -------------------------------------------------------------- |
+| `Space` | Toggles the focused switch.                                    |
+| `Enter` | Toggles the focused switch.                                    |
+| `Tab`   | Moves focus to the next control. A disabled switch is skipped. |
+
+## API reference
+
+<ApiReference module="switch" />

@@ -6,13 +6,13 @@ import { useEffect, useEffectEvent, useRef } from 'react'
 
 type PreloadDistance = number | ((scrollContainer: Element) => number)
 
-type InfiniteScrollSentinelProps = Readonly<{
+type InfiniteScrollSentinelProps = {
   canLoadMore: boolean
   className?: string
   onLoadMore: () => void
   preloadDistance: PreloadDistance
   scrollContainerRef: RefObject<Element | null>
-}>
+}
 
 export function InfiniteScrollSentinel({
   canLoadMore,
@@ -37,8 +37,10 @@ export function InfiniteScrollSentinel({
     const resolvedPreloadDistance =
       typeof preloadDistance === 'function' ? preloadDistance(scrollContainer) : preloadDistance
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) handleIntersection(entry)
+      (entries) => {
+        // The observer can batch several transitions for the same sentinel.
+        const latestEntry = entries.at(-1)
+        if (latestEntry) handleIntersection(latestEntry)
       },
       {
         root: scrollContainer,

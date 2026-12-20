@@ -10,7 +10,6 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { PricingContent } from './content'
 
@@ -20,7 +19,7 @@ export function PricingDialogContent() {
   return (
     <>
       <DialogBackdrop className="transition-none" />
-      <DialogPopup className="fixed inset-0 size-full overflow-hidden bg-background-default transition-none data-ending-style:scale-100 data-ending-style:opacity-100 data-starting-style:scale-100 data-starting-style:opacity-100">
+      <DialogPopup className="fixed inset-0 size-full overflow-hidden bg-background-default">
         <DialogClose
           render={
             <IconButton
@@ -45,7 +44,7 @@ export function PricingDialogContent() {
           <ScrollAreaScrollbar orientation="horizontal">
             <ScrollAreaThumb />
           </ScrollAreaScrollbar>
-          <ScrollAreaCorner className="bg-saas-background" />
+          <ScrollAreaCorner />
         </ScrollArea>
       </DialogPopup>
     </>

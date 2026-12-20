@@ -13,7 +13,7 @@ from models.model import App, AppMode, IconType
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
 
 

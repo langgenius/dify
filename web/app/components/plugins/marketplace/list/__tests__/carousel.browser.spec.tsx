@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import type { CarouselPage } from '../carousel'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { MARKETPLACE_CONTAINER_ID } from '../../constants'
 import Carousel from '../carousel'
 
@@ -45,6 +46,9 @@ async function expectActivePage(screen: Awaited<ReturnType<typeof setup>>, page:
     })
     .toBe(true)
 }
+// Autoplay is the contract; reduced-motion cases switch back inside the test.
+beforeEach(() => emulateReducedMotion(false))
+
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -113,6 +117,13 @@ it('rotates real pages until keyboard focus enters and keeps rotation stopped af
   )
 })
 
+const waitForAnimationFrames = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve())
+    }),
+  )
+
 it('pauses viewport-managed rotation while hovered or scrolled out, then resumes when visible', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   await page.viewport(800, 600)
@@ -166,12 +177,12 @@ it('pauses viewport-managed rotation while hovered or scrolled out, then resumes
         viewport.element().getBoundingClientRect().top,
     )
     .toBe(true)
-  await new Promise(requestAnimationFrame)
+  await waitForAnimationFrames()
   await vi.advanceTimersByTimeAsync(2000)
   expect(third.element().checkVisibility()).toBe(true)
   viewport.element().scrollTo({ top: 0 })
   await expect.poll(() => viewport.element().scrollTop).toBe(0)
-  await new Promise(requestAnimationFrame)
+  await waitForAnimationFrames()
   await vi.advanceTimersByTimeAsync(1000)
   await expectActivePage(screen, 4)
 })
@@ -196,35 +207,11 @@ it.each([false, true])(
   },
 )
 
-// boundary: Browser Mode cannot toggle the host OS motion preference; only its media-query signal is supplied.
-function motionPreference(initial: boolean) {
-  let reduced = initial
-  const original = window.matchMedia.bind(window)
-  const signal = new EventTarget()
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
-    query === '(prefers-reduced-motion: reduce)'
-      ? (Object.defineProperties(signal, {
-          matches: { configurable: true, get: () => reduced },
-          media: { configurable: true, value: query },
-        }) as MediaQueryList)
-      : original(query),
-  )
-  return (value: boolean) => {
-    reduced = value
-    signal.dispatchEvent(
-      new MediaQueryListEvent('change', {
-        matches: value,
-        media: '(prefers-reduced-motion: reduce)',
-      }),
-    )
-  }
-}
-
 it.each([false, true])(
   'honors reduced motion with real autoplay (managed=%s)',
   async (pauseWhenOffscreen) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const setReducedMotion = motionPreference(true)
+    await emulateReducedMotion(true)
     const screen = await setup({ autoPlay: true, autoPlayInterval: 1000, pauseWhenOffscreen })
     await expectActivePage(screen, 1)
     await new Promise(requestAnimationFrame)
@@ -232,8 +219,25 @@ it.each([false, true])(
     expect(screen.getByRole('textbox', { name: 'Page 1 draft' }).element().checkVisibility()).toBe(
       true,
     )
-    setReducedMotion(false)
+    await emulateReducedMotion(false)
     await vi.advanceTimersByTimeAsync(1000)
     await expectActivePage(screen, 2)
   },
 )
+
+it('keeps reduced-motion autoplay stopped after Embla reinitializes on resize', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await emulateReducedMotion(true)
+  const screen = await setup({
+    autoPlay: true,
+    autoPlayInterval: 1000,
+    pauseWhenOffscreen: false,
+  })
+  await expectActivePage(screen, 1)
+  await page.viewport(720, 600)
+  await waitForAnimationFrames()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(screen.getByRole('textbox', { name: 'Page 1 draft' }).element().checkVisibility()).toBe(
+    true,
+  )
+})

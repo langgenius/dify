@@ -4,11 +4,12 @@ import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/
 import type { ReactNode, RefObject } from 'react'
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
 import type { DatasetCardItem } from '@/app/components/datasets/list/dataset-card/types'
+import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { consoleQuery } from '@/service/console'
 import { KnowledgeUpgradeContext } from './knowledge-upgrade-context-value'
-import { KnowledgeUpgradeDialog } from './knowledge-upgrade-dialog'
+import { KnowledgeUpgradeDialogContent } from './knowledge-upgrade-dialog'
 
 type UpgradeCandidate = {
   dataset: DatasetCardItem
@@ -23,7 +24,7 @@ export function KnowledgeUpgradeProvider({
   onUpgradeStarted: () => void
 }) {
   const queryClient = useQueryClient()
-  const [candidate, setCandidate] = useState<UpgradeCandidate>()
+  const [upgradeDialog] = useState(() => createAlertDialogHandle<UpgradeCandidate>())
   const [upgrades, setUpgrades] = useState<KnowledgeUpgrade[]>([])
   const dismissUpgrade = useCallback((jobId: string) => {
     setUpgrades((current) => current.filter((entry) => entry.job.id !== jobId))
@@ -42,11 +43,7 @@ export function KnowledgeUpgradeProvider({
       { canRetry: false, dataset, job },
       ...current.filter((entry) => entry.dataset.id !== dataset.id),
     ])
-    void queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-    void queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.knowledgeFsUpgradeJobs.get.key(),
-    })
-    setCandidate(undefined)
+    upgradeDialog.close()
     onUpgradeStarted()
   }
 
@@ -56,17 +53,35 @@ export function KnowledgeUpgradeProvider({
         dismissUpgrade,
         enabled: true,
         upgrades,
-        requestUpgrade: (dataset, finalFocus) => setCandidate({ dataset, finalFocus }),
+        requestUpgrade: (dataset, finalFocus) =>
+          upgradeDialog.openWithPayload({ dataset, finalFocus }),
         settleUpgrade,
       }}
     >
       {children}
-      <KnowledgeUpgradeDialog
-        dataset={candidate?.dataset}
-        finalFocus={candidate?.finalFocus}
-        onCancel={() => setCandidate(undefined)}
-        onStarted={handleStarted}
-      />
+      <AlertDialog
+        handle={upgradeDialog}
+        onOpenChange={(open, details) => {
+          if (
+            !open &&
+            details.reason !== 'imperative-action' &&
+            queryClient.isMutating({
+              mutationKey: consoleQuery.datasets.byDatasetId.knowledgeFsUpgrades.post.mutationKey(),
+            }) > 0
+          )
+            details.cancel()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <KnowledgeUpgradeDialogContent
+              dataset={payload.dataset}
+              finalFocus={payload.finalFocus}
+              onStarted={handleStarted}
+            />
+          )
+        }
+      </AlertDialog>
     </KnowledgeUpgradeContext>
   )
 }

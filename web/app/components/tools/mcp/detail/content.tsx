@@ -1,6 +1,5 @@
 'use client'
-import type { FC } from 'react'
-import type { ToolWithProvider } from '../../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,15 +11,13 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
@@ -31,29 +28,29 @@ import ListLoading from './list-loading'
 import OperationMenu from './operation-menu'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+type Props = {
   detail: ToolWithProvider
   onUpdate: () => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-  onHide: () => void
   isTriggerAuthorize: boolean
   onFirstCreate: () => void
-}>
+}
 
-const MCPDetailContent: FC<Props> = ({
+const MCPDetailContent = ({
   detail,
   onUpdate,
   onEdit,
   onDelete,
-  onHide,
   isTriggerAuthorize,
   onFirstCreate,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const canManageMCP = useCanManageMCP()
+  const updateButtonRef = useRef<HTMLButtonElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
-  const queryClient = useQueryClient()
   const { data, isFetching: isGettingTools } = useQuery(
     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryOptions({
       input: { params: { provider_id: detail.id } },
@@ -61,31 +58,23 @@ const MCPDetailContent: FC<Props> = ({
       select: selectToolProviderTools,
     }),
   )
-  const { mutateAsync: updateTools, isPending: isUpdating } = useMutation(
-    consoleQuery.workspaces.current.toolProvider.mcp.update.byProviderId.get.mutationOptions(),
+  const { mutate: updateTools, isPending: isUpdating } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.mcp.update.byProviderId.get.mutationOptions({
+      onSuccess: () => {
+        setIsShowUpdateConfirm(false)
+        onUpdate()
+      },
+    }),
   )
   const { mutateAsync: authorizeMcp, isPending: isAuthorizing } = useMutation(
     consoleQuery.workspaces.current.toolProvider.mcp.auth.post.mutationOptions(),
   )
   const toolList = data?.tools || []
 
-  const [isShowUpdateConfirm, { setTrue: showUpdateConfirm, setFalse: hideUpdateConfirm }] =
-    useBoolean(false)
-
-  const handleUpdateTools = useCallback(async () => {
-    hideUpdateConfirm()
+  const handleUpdateTools = useCallback(() => {
     if (!canManageMCP || !detail) return
-    await updateTools({ params: { provider_id: detail.id } })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryKey({
-        input: { params: { provider_id: detail.id } },
-      }),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.tools.mcp.get.queryKey(),
-    })
-    onUpdate()
-  }, [canManageMCP, detail, hideUpdateConfirm, onUpdate, queryClient, updateTools])
+    updateTools({ params: { provider_id: detail.id } })
+  }, [canManageMCP, detail, updateTools])
 
   const hasTriggeredAuthorizeRef = useRef(false)
 
@@ -131,16 +120,15 @@ const MCPDetailContent: FC<Props> = ({
 
   return (
     <>
-      <div
-        className={cn('shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3')}
-      >
+      <div className="shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3">
         <div className="flex">
-          <div className="shrink-0 overflow-hidden rounded-xl border border-components-panel-border-subtle">
-            <Icon src={detail.icon} />
-          </div>
+          <Icon src={detail.icon} darkSrc={detail.icon_dark} category="mcp" />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
-              <div className="truncate system-md-semibold text-text-primary">{detail.name}</div>
+              <SheetTitle className="sr-only">{detail.name}</SheetTitle>
+              <div aria-hidden="true" className="truncate system-md-semibold text-text-primary">
+                {detail.name}
+              </div>
             </div>
             <div className="mt-0.5 flex items-center gap-1">
               <Tooltip>
@@ -149,8 +137,8 @@ const MCPDetailContent: FC<Props> = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="small"
-                      className="h-auto shrink-0 cursor-pointer rounded bg-transparent p-0 text-start system-xs-regular text-text-secondary hover:bg-transparent"
+                      size="sm"
+                      className="h-auto shrink-0 rounded bg-transparent p-0 text-start system-xs-regular text-text-secondary hover:bg-transparent"
                       onClick={() => copy(detail.server_identifier || '')}
                     >
                       {detail.server_identifier}
@@ -181,12 +169,14 @@ const MCPDetailContent: FC<Props> = ({
                 onRemove={() => onDelete(detail.id)}
               />
             )}
-            <IconButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              onClick={onHide}
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
+            <SheetClose
+              ref={closeButtonRef}
+              render={
+                <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+                  <span aria-hidden className="i-ri-close-line size-4" />
+                </IconButton>
+              }
+            />
           </div>
         </div>
         <div className="mt-5">
@@ -219,7 +209,7 @@ const MCPDetailContent: FC<Props> = ({
           )}
         </div>
       </div>
-      <div className="flex grow flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         {((detail.is_team_authorization && isGettingTools) || isUpdating) && (
           <>
             <div className="flex shrink-0 justify-between gap-2 px-4 pt-2 pb-1">
@@ -247,7 +237,12 @@ const MCPDetailContent: FC<Props> = ({
             <div className="mb-3 system-sm-regular text-text-tertiary">
               {t(($) => $['mcp.toolsEmpty'], { ns: 'tools' })}
             </div>
-            <Button variant="primary" onClick={handleUpdateTools} disabled={!canManageMCP}>
+            <Button
+              ref={updateButtonRef}
+              variant="primary"
+              onClick={handleUpdateTools}
+              disabled={!canManageMCP}
+            >
               {t(($) => $['mcp.getTools'], { ns: 'tools' })}
             </Button>
           </div>
@@ -268,13 +263,18 @@ const MCPDetailContent: FC<Props> = ({
                 )}
               </div>
               <div>
-                <Button size="small" onClick={showUpdateConfirm} disabled={!canManageMCP}>
+                <Button
+                  ref={updateButtonRef}
+                  size="sm"
+                  onClick={() => setIsShowUpdateConfirm(true)}
+                  disabled={!canManageMCP}
+                >
                   <span aria-hidden className="i-ri-loop-left-line size-3.5" />
                   {t(($) => $['mcp.update'], { ns: 'tools' })}
                 </Button>
               </div>
             </div>
-            <div className="flex h-0 w-full grow flex-col gap-2 overflow-y-auto px-4 pb-4">
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 pb-4">
               {toolList.map((tool) => (
                 <ToolItem key={`${detail.id}${tool.name}`} tool={tool} />
               ))}
@@ -302,9 +302,15 @@ const MCPDetailContent: FC<Props> = ({
       </div>
       <AlertDialog
         open={canManageMCP && isShowUpdateConfirm}
-        onOpenChange={(open) => !open && hideUpdateConfirm()}
+        onOpenChange={(open, eventDetails) => {
+          if (isUpdating) {
+            eventDetails.cancel()
+            return
+          }
+          if (!open) setIsShowUpdateConfirm(false)
+        }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent finalFocus={() => updateButtonRef.current ?? closeButtonRef.current}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $['mcp.toolUpdateConfirmTitle'], { ns: 'tools' })}
@@ -314,10 +320,14 @@ const MCPDetailContent: FC<Props> = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton>
+            <AlertDialogCancelButton disabled={isUpdating}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton tone="default" onClick={handleUpdateTools}>
+            <AlertDialogConfirmButton
+              tone="default"
+              loading={isUpdating}
+              onClick={handleUpdateTools}
+            >
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

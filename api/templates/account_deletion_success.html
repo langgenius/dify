@@ -1,0 +1,10 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.subject }}</h1>
+      <p class="text">{{ copy.confirmation }}</p>
+      <p class="text">{{ copy.thanks }}</p>
+      <div class="signoff">
+        <p class="text">{{ copy.signoff }}</p>
+        <p class="text">{{ copy.team }}</p>
+      </div>
+{% endblock %}

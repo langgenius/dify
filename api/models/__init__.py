@@ -8,6 +8,7 @@ from .account import (
     TenantAccountRole,
     TenantStatus,
 )
+from .account_webapp import AccountWebApp
 from .agent import (
     Agent,
     AgentConfigDraft,
@@ -57,10 +58,21 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
+from .dify_builder import (
+    DifyBuilderCheckpoint,
+    DifyBuilderConversationItem,
+    DifyBuilderRun,
+    DifyBuilderSession,
+    DifyBuilderSessionCommit,
+    DifyBuilderSnapshot,
+    DifyBuilderTestInput,
+)
+from .dify_builder_cognition_policy import DifyBuilderCognitionPolicy
+from .dify_builder_material import DifyBuilderMaterial
+from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
     AppTriggerType,
-    CreatorUserRole,
     PermissionEnum,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,
@@ -74,6 +86,27 @@ from .evaluation import (
     EvaluationTargetType,
 )
 from .execution_extra_content import ExecutionExtraContent, HumanInputContent
+from .external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentConnectionRevision,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentHead,
+    ExternalAgentInvocation,
+    ExternalAgentOperation,
+    ExternalAgentVerification,
+    ExternalWorkflowBudget,
+)
+from .external_agent_trace import (
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceDelivery,
+    ExternalAgentTraceReceipt,
+    ExternalAgentTraceRecord,
+    ExternalAgentTraceStep,
+    ExternalAgentTraceTarget,
+    ExternalAgentTraceUsageSummary,
+    ExternalAgentTracingConfig,
+)
 from .file_scan import (
     FileScanFallbackAction,
     FileScanPolicy,
@@ -82,6 +115,7 @@ from .file_scan import (
     FileScanRecord,
     FileScanRecordStatus,
 )
+from .file_transfer import FileTransfer
 from .human_input import HumanInputForm, HumanInputFormUploadFile, HumanInputFormUploadToken
 from .human_input_v2 import (
     ContactSubjectType,
@@ -103,6 +137,8 @@ from .human_input_v2 import (
     IMSyncDirectoryEntryPayload,
     IMSyncIdentitySnapshot,
 )
+from .installed_app_connection import InstalledAppConnectionConfiguration
+from .knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from .knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSApiCredential,
@@ -183,12 +219,18 @@ from .model import (
     Site,
     Tag,
     TagBinding,
-    TenantCreditPool,
     TraceAppConfig,
     TrialApp,
     UploadFile,
 )
-from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
+from .oauth import (
+    DatasourceOauthParamConfig,
+    DatasourceProvider,
+    OAuthAccessToken,
+    OAuthClient,
+    OAuthGrant,
+    OAuthRefreshToken,
+)
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .provider import (
@@ -254,6 +296,7 @@ __all__ = [
     "AccountStatus",
     "AccountStepByStepTourState",
     "AccountTrialAppRecord",
+    "AccountWebApp",
     "Agent",
     "AgentConfigDraft",
     "AgentConfigDraftType",
@@ -281,6 +324,7 @@ __all__ = [
     "App",
     "AppAnnotationHitHistory",
     "AppAnnotationSetting",
+    "AppConnection",
     "AppDatasetJoin",
     "AppKnowledgeFSSpaceJoin",
     "AppMCPServer",
@@ -299,7 +343,6 @@ __all__ = [
     "ContactSubjectType",
     "Conversation",
     "ConversationVariable",
-    "CreatorUserRole",
     "CredentialPermission",
     "CredentialPermissionType",
     "CustomizedSnippet",
@@ -316,11 +359,21 @@ __all__ = [
     "DatasetRetrieverResource",
     "DatasourceOauthParamConfig",
     "DatasourceProvider",
+    "DifyBuilderCheckpoint",
+    "DifyBuilderCognitionPolicy",
+    "DifyBuilderConversationItem",
+    "DifyBuilderMaterial",
+    "DifyBuilderRun",
+    "DifyBuilderSession",
+    "DifyBuilderSessionCommit",
+    "DifyBuilderSnapshot",
+    "DifyBuilderTestInput",
     "DifySetup",
     "Document",
     "DocumentSegment",
     "Embedding",
     "EndUser",
+    "EndUserConnection",
     "EvaluationConfiguration",
     "EvaluationRun",
     "EvaluationRunItem",
@@ -329,14 +382,32 @@ __all__ = [
     "EvaluationTargetType",
     "ExecutionExtraContent",
     "ExporleBanner",
+    "ExternalAgentCommand",
+    "ExternalAgentConnectionRevision",
+    "ExternalAgentContextSlot",
+    "ExternalAgentDataTombstone",
+    "ExternalAgentFileLease",
+    "ExternalAgentHead",
+    "ExternalAgentInvocation",
+    "ExternalAgentOperation",
+    "ExternalAgentTraceDelivery",
+    "ExternalAgentTraceReceipt",
+    "ExternalAgentTraceRecord",
+    "ExternalAgentTraceStep",
+    "ExternalAgentTraceTarget",
+    "ExternalAgentTraceUsageSummary",
+    "ExternalAgentTracingConfig",
+    "ExternalAgentVerification",
     "ExternalKnowledgeApis",
     "ExternalKnowledgeBindings",
+    "ExternalWorkflowBudget",
     "FileScanFallbackAction",
     "FileScanPolicy",
     "FileScanProvider",
     "FileScanProviderStatus",
     "FileScanRecord",
     "FileScanRecordStatus",
+    "FileTransfer",
     "HumanInputContactIdentity",
     "HumanInputContent",
     "HumanInputEmailProvider",
@@ -360,7 +431,10 @@ __all__ = [
     "IMSyncIdentitySnapshot",
     "IconType",
     "InstalledApp",
+    "InstalledAppConnectionConfiguration",
     "InvitationCode",
+    "KnowledgeAgentGrantSpace",
+    "KnowledgeAgentWorkspaceSetting",
     "KnowledgeFSApiCredential",
     "KnowledgeFSApiCredentialStatus",
     "KnowledgeFSAppSpaceJoinStatus",
@@ -412,6 +486,9 @@ __all__ = [
     "MessageFeedback",
     "MessageFile",
     "OAuthAccessToken",
+    "OAuthClient",
+    "OAuthGrant",
+    "OAuthRefreshToken",
     "OperationLog",
     "PermissionEnum",
     "PersonalAccessToken",
@@ -427,6 +504,7 @@ __all__ = [
     "ResourceAccessTokenRelation",
     "ResourceAccessTokenResourceType",
     "SavedMessage",
+    "SessionConnection",
     "Site",
     "Skill",
     "SkillDraftFile",
@@ -439,7 +517,6 @@ __all__ = [
     "Tenant",
     "TenantAccountJoin",
     "TenantAccountRole",
-    "TenantCreditPool",
     "TenantDefaultModel",
     "TenantPreferredModelProvider",
     "TenantStatus",

@@ -7,7 +7,7 @@ import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 
 type UploadMethodFieldProps = {
   label: string
@@ -62,20 +62,20 @@ const UploadMethodField = ({ label, labelOptions, className }: UploadMethodField
         }
       >
         <div className="flex h-6 items-center">
-          <FieldsetLegend id={labelId} className={cn('mb-0 py-0', labelOptions?.className)}>
+          <FieldsetLegend id={labelId} className={labelOptions?.className}>
             {label}
           </FieldsetLegend>
           {!labelOptions?.isRequired && labelOptions?.showOptional && (
-            <span className="ml-1 system-xs-regular text-text-tertiary">
+            <span className="ms-1 system-xs-regular text-text-tertiary">
               {t(($) => $['label.optional'], { ns: 'common' })}
             </span>
           )}
           {labelOptions?.isRequired && (
-            <span className="ml-1 system-xs-regular text-text-destructive-secondary">*</span>
+            <span className="ms-1 system-xs-regular text-text-destructive-secondary">*</span>
           )}
           {labelOptions?.tooltip && (
             <Infotip>
-              <InfotipTrigger aria-labelledby={labelId} className="ml-0.5" />
+              <InfotipTrigger aria-labelledby={labelId} className="ms-0.5" />
               <InfotipContent aria-labelledby={labelId} className="w-50">
                 {labelOptions.tooltip}
               </InfotipContent>
@@ -89,7 +89,7 @@ const UploadMethodField = ({ label, labelOptions, className }: UploadMethodField
                 <RadioItem<TransferMethod>
                   value={option.value}
                   className={cn(
-                    'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:shadow-xs',
+                    'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:shadow-xs',
                     'data-unchecked:cursor-pointer data-unchecked:hover:border-components-option-card-option-border-hover data-unchecked:hover:bg-components-option-card-option-bg-hover data-unchecked:hover:shadow-xs',
                   )}
                 >

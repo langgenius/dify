@@ -1,3 +1,4 @@
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -10,7 +11,7 @@ vi.mock('../../context', () => ({
   useDocumentContext: (select: (state: { canEdit: boolean }) => unknown) =>
     select({ canEdit: true }),
 }))
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (
     select: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
   ) => select({ fullScreen: false, toggleFullScreen: vi.fn() }),
@@ -28,17 +29,28 @@ function setup() {
   render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <ChildSegmentDetail
-        chunkId="parent-1"
-        childChunkInfo={{ id: 'child-1', content: 'Original', position: 1 }}
-        docForm={ChunkingMode.parentChild}
-        onUpdate={onUpdate}
-        onCancel={onCancel}
-      />
+      <Sheet open>
+        <SheetContent>
+          <ChildSegmentDetail
+            chunkId="parent-1"
+            childChunkInfo={{ id: 'child-1', content: 'Original', position: 1 }}
+            docForm={ChunkingMode.parentChild}
+            onUpdate={onUpdate}
+            onCancel={onCancel}
+          />
+        </SheetContent>
+      </Sheet>
     </EventEmitterContextProvider>,
   )
   return { onUpdate, onCancel, emit: (event: string) => act(() => emit(event)) }
 }
+
+it('names the drawer after the child chunk editor', () => {
+  setup()
+  expect(
+    screen.getByRole('dialog', { name: 'datasetDocuments.segment.editChildChunk' }),
+  ).toBeInTheDocument()
+})
 
 it('saves edited content with parent and child identities and blocks duplicate saves while updating', async () => {
   const user = userEvent.setup()

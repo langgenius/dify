@@ -2,13 +2,15 @@ import type { ReactElement } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render as browserRender } from 'vitest-browser-react'
 import { ChatContext } from '@/app/components/base/chat/chat/context'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import Link from '../link'
 
 const onSend = vi.fn()
 const render = (ui: ReactElement) =>
   browserRender(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its custom Provider.
-    <ChatContext.Provider value={{ chatList: [], onSend }}>{ui}</ChatContext.Provider>,
+    <ContextSelectorProvider context={ChatContext} value={{ chatList: [], onSend }}>
+      {ui}
+    </ContextSelectorProvider>,
   )
 
 beforeEach(() => onSend.mockReset())

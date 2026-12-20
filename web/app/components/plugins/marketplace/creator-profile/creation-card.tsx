@@ -6,8 +6,8 @@ import { useTranslation } from '#i18n'
 import AppIcon from '@/app/components/base/app-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
 import Link from '@/next/link'
-
-const MAX_VISIBLE_DEPENDENCIES = 7
+import DependencyIcons from '../dependency-icons'
+import PluginIdentityIcon from '../plugin-identity-icon'
 
 type CreationCardProps = {
   creation: CreatorCreation
@@ -15,12 +15,10 @@ type CreationCardProps = {
 }
 
 const cardClassName =
-  'group relative flex h-[152px] min-w-0 w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 text-left shadow-xs outline-hidden transition-shadow hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-md focus-visible:ring-2 focus-visible:ring-state-accent-solid'
+  'group relative flex h-[152px] min-w-0 w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 text-left shadow-xs outline-hidden transition-shadow hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid'
 
 function CreationCardContent({ creation }: { creation: CreatorCreation }) {
   const { t } = useTranslation(['plugin'])
-  const visibleDependencies = creation.dependencyIcons.slice(0, MAX_VISIBLE_DEPENDENCIES)
-  const remainingDependencies = Math.max(0, creation.dependencyCount - visibleDependencies.length)
 
   return (
     <>
@@ -32,8 +30,15 @@ function CreationCardContent({ creation }: { creation: CreatorCreation }) {
         )}
       />
 
-      <div className="flex min-w-0 shrink-0 items-center gap-3 px-4 pt-4 pr-20 pb-2">
-        {creation.icon.type === 'image' ? (
+      <div className="flex min-w-0 shrink-0 items-center gap-3 px-4 pe-20 pt-4 pb-2">
+        {creation.kind === 'plugin' && creation.icon.type === 'image' ? (
+          <PluginIdentityIcon
+            size={40}
+            src={creation.icon.src}
+            darkSrc={creation.icon.darkSrc}
+            category={creation.icon.category}
+          />
+        ) : creation.icon.type === 'image' ? (
           <AppIcon
             size="large"
             icon={{
@@ -60,22 +65,7 @@ function CreationCardContent({ creation }: { creation: CreatorCreation }) {
         {creation.description}
       </p>
 
-      <div className="mt-auto flex min-h-7 items-center gap-1 overflow-hidden px-4 py-1">
-        {visibleDependencies.map((icon) => (
-          <img
-            key={icon}
-            alt=""
-            aria-hidden
-            src={icon}
-            className="size-6 shrink-0 rounded-md border-[0.5px] border-effects-icon-border object-cover"
-          />
-        ))}
-        {remainingDependencies > 0 && (
-          <span className="shrink-0 system-xs-regular text-text-tertiary">
-            +{remainingDependencies}
-          </span>
-        )}
-      </div>
+      <DependencyIcons icons={creation.dependencyIcons} total={creation.dependencyCount} />
     </>
   )
 }

@@ -63,11 +63,16 @@ def _slack_directory(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
 
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("http_proxy", raising=False)
+    monkeypatch.delenv("https_proxy", raising=False)
+
     def local_web_client(*, token: str, retry_handlers: list[RetryHandler]) -> WebClient:
         return WebClient(
             token=token,
             base_url=f"http://127.0.0.1:{server.server_port}/api/",
-            proxy="",
+            proxy=None,
             timeout=5,
             retry_handlers=retry_handlers,
         )

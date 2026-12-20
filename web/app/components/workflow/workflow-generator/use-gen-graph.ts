@@ -1,5 +1,5 @@
 import type { WorkflowGenerateResponse } from '@dify/contracts/api/console/workflow-generate/types.gen'
-import { useSessionStorageState } from 'ahooks'
+import { useSessionStorage } from 'foxact/use-session-storage'
 import { useCallback, useEffect, useRef } from 'react'
 
 const KEY_PREFIX = 'workflow-gen-'
@@ -9,6 +9,7 @@ const KEY_PREFIX = 'workflow-gen-'
 // whole origin — an unbounded history can hit the quota mid-session and
 // silently stop persisting. Ten comfortably covers "compare a few attempts".
 const MAX_VERSIONS = 10
+const EMPTY_VERSIONS: WorkflowGenerateResponse[] = []
 
 type Params = {
   storageKey: string
@@ -22,28 +23,28 @@ type Params = {
  * version selector) matches the existing Prompt Generator.
  */
 const useGenGraph = ({ storageKey }: Params) => {
-  const [versions, setVersions] = useSessionStorageState<WorkflowGenerateResponse[]>(
+  const [versions, setVersions] = useSessionStorage<WorkflowGenerateResponse[]>(
     `${KEY_PREFIX}${storageKey}-versions`,
-    { defaultValue: [] },
+    EMPTY_VERSIONS,
   )
 
-  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorageState<number>(
+  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorage<number>(
     `${KEY_PREFIX}${storageKey}-version-index`,
-    { defaultValue: 0 },
+    0,
   )
 
   // Clamp the persisted index into bounds — sessionStorage can hold an index
   // from a longer, since-capped history (or one cleared by another tab).
-  const safeIndex = Math.min(currentVersionIndex ?? 0, Math.max((versions?.length ?? 0) - 1, 0))
-  const current = versions?.[safeIndex]
+  const safeIndex = Math.min(currentVersionIndex, Math.max(versions.length - 1, 0))
+  const current = versions[safeIndex]
 
   // Version count including adds React hasn't committed yet. addVersion can
   // run twice inside one batch (the functional setVersions appends both), so
   // the selected-index math must not read `versions` from the render closure
   // — it would be one add behind and select the wrong entry.
-  const versionCountRef = useRef(versions?.length ?? 0)
+  const versionCountRef = useRef(versions.length)
   useEffect(() => {
-    versionCountRef.current = versions?.length ?? 0
+    versionCountRef.current = versions.length
   }, [versions])
 
   const addVersion = useCallback(

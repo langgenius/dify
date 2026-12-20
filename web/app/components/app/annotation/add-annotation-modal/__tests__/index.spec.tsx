@@ -1,8 +1,14 @@
 import type { consoleClient } from '@/service/console'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery, seedFeatures } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery,
+  seedFeatures,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import AddAnnotationDialog from '../index'
 
@@ -38,6 +44,8 @@ async function setup(quota = { size: 0, limit: 10 }) {
   const user = userEvent.setup()
   const onAdded = vi.fn()
   const view = renderWithConsoleQuery(<AddAnnotationDialog appId="app-id" onAdded={onAdded} />, {
+    // Like the app's client: an annotation write refreshes the app's annotation reads and quota.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     features: { annotation_quota_limit: quota },
   })
   const features = seedFeatures(view.queryClient, { annotation_quota_limit: quota })
@@ -82,31 +90,33 @@ it('creates an annotation, refreshes its owner, and closes on success', async ()
   expect(api.features).toHaveBeenCalled()
 })
 
-it.each([false, true])(
-  'preserves a failed draft for retry with create next %s',
-  async (createNext) => {
-    api.add.mockRejectedValueOnce(new Error('Save failed'))
-    const { user, onAdded } = await setup()
-    await fill(user)
-    if (createNext) await user.click(next())
-    await user.click(submit())
-    await waitFor(() => expect(submit()).not.toHaveAttribute('aria-disabled', 'true'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
-    expect(question()).toHaveValue('Question value')
-    expect(answer()).toHaveValue('Answer value')
-    expect(onAdded).not.toHaveBeenCalled()
-    await user.click(submit())
-    await waitFor(() => expect(onAdded).toHaveBeenCalledOnce())
-    expect(api.add).toHaveBeenCalledTimes(2)
-    if (createNext) {
-      await waitFor(() => expect(question()).toHaveValue(''))
-      expect(answer()).toHaveValue('')
-      expect(next()).toBeChecked()
-    } else {
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    }
-  },
-)
+async function expectFailedDraftRetry(createNext: boolean) {
+  api.add.mockRejectedValueOnce(new Error('Save failed'))
+  const { user, onAdded } = await setup()
+  await fill(user)
+  if (createNext) await user.click(next())
+  await user.click(submit())
+  await waitFor(() => expect(submit()).not.toHaveAttribute('aria-disabled', 'true'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  expect(question()).toHaveValue('Question value')
+  expect(answer()).toHaveValue('Answer value')
+  expect(onAdded).not.toHaveBeenCalled()
+  await user.click(submit())
+  await waitFor(() => expect(onAdded).toHaveBeenCalledOnce())
+  expect(api.add).toHaveBeenCalledTimes(2)
+}
+
+it('preserves a failed draft for retry and closes after success', async () => {
+  await expectFailedDraftRetry(false)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+it('preserves a failed draft for retry and resets inputs when create next is checked', async () => {
+  await expectFailedDraftRetry(true)
+  await waitFor(() => expect(question()).toHaveValue(''))
+  expect(answer()).toHaveValue('')
+  expect(next()).toBeChecked()
+})
 
 it('keeps the in-flight draft stable and prevents duplicate submission or dismissal', async () => {
   const request =
@@ -152,13 +162,28 @@ it('rechecks quota after creation before allowing the next annotation', async ()
   expect(api.add).toHaveBeenCalledOnce()
 })
 
-it.each([
-  { quota: { size: 10, limit: 10 }, disabled: true },
-  { quota: { size: 10, limit: 0 }, disabled: false },
-])('honors quota $quota.limit', async ({ quota, disabled }) => {
-  await setup(quota)
-  if (disabled) expect(submit()).toBeDisabled()
-  else expect(submit()).toBeEnabled()
+it('disables saving when the annotation quota limit is reached', async () => {
+  await setup({ size: 10, limit: 10 })
+  expect(submit()).toBeDisabled()
+})
+
+it('enables saving when the annotation quota limit is zero (unlimited)', async () => {
+  await setup({ size: 10, limit: 0 })
+  expect(submit()).toBeEnabled()
+})
+
+it('shows the translated reason when creation fails', async () => {
+  api.add.mockRejectedValueOnce(
+    createHttpError(new Response(null, { status: 400 }), {
+      code: 'app_unavailable',
+      message: 'Server says why',
+    }),
+  )
+  const { user, onAdded } = await setup()
+  await fill(user)
+  await user.click(submit())
+  expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.app_unavailable')
+  expect(onAdded).not.toHaveBeenCalled()
 })
 
 it('blocks saving until quota loads and lets a failed quota request retry', async () => {
@@ -175,7 +200,7 @@ it('blocks saving until quota loads and lets a failed quota request retry', asyn
   expect(screen.getByRole('alert')).toHaveTextContent('common.api.actionFailed')
   expect(submit()).toBeDisabled()
   api.features.mockResolvedValue(
-    zGetFeaturesResponse.parse({ annotation_quota_limit: { size: 0, limit: 10 } }),
+    createFeaturesFixture({ annotation_quota_limit: { size: 0, limit: 10 } }),
   )
   await user.click(retry)
   await waitFor(() => expect(submit()).toBeEnabled())

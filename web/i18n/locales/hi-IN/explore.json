@@ -1,7 +1,6 @@
 {
   "appCard.try": "विवरण",
   "appCustomize.nameRequired": "ऐप का नाम आवश्यक है",
-  "appCustomize.subTitle": "ऐप आइकन और नाम",
   "appCustomize.title": "{{name}} से ऐप बनाएँ",
   "apps.allCategories": "सभी",
   "apps.description": "समुदाय और Dify टीम के उपयोग के लिए तैयार टेम्पलेट।",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "पिन करें",
   "sidebar.action.rename": "नाम बदलें",
   "sidebar.action.unpin": "पिन हटाएँ",
-  "sidebar.webApps": "वेब ऐप्स",
   "tryApp.agentConfiguration": "एजेंट कॉन्फ़िगरेशन",
   "tryApp.category": "श्रेणी",
   "tryApp.createFromSampleApp": "इस नमूना ऐप से बनाएं",

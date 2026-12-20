@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
@@ -23,7 +24,6 @@ vi.mock('@/service/base', () => ({
     url.endsWith('/account/profile') && options.request.method === 'GET'
       ? mockGet(url, init, options)
       : mockRequest(url, init, options),
-  sseGeneratorPost: vi.fn(),
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -54,7 +54,11 @@ const createUserProfile = (
 })
 
 const renderPage = () => {
-  const queryClient = createAccountProfileQueryClient(mockUserProfile)
+  const queryClient = createAccountProfileQueryClient(
+    mockUserProfile,
+    {},
+    { caches: createErrorToastCaches() },
+  )
   return render(
     <QueryClientProvider client={queryClient}>
       <PreferencePage />
@@ -170,7 +174,9 @@ describe('PreferencePage - Interactions', () => {
 
       await user.click(screen.getByRole('combobox', { name: 'common.language.timezone' }))
       await user.type(
-        screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+        screen.getByRole('searchbox', {
+          name: 'accountSettings.account.timezoneSearchPlaceholder',
+        }),
         query,
       )
 
@@ -191,7 +197,7 @@ describe('PreferencePage - Interactions', () => {
 
     await user.click(trigger)
     await user.type(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
       'no-such-timezone',
     )
     expect(await screen.findByText('accountSettings.account.timezoneNoResults')).toBeInTheDocument()
@@ -202,7 +208,7 @@ describe('PreferencePage - Interactions', () => {
     expect(mockRequest).not.toHaveBeenCalled()
     await user.click(trigger)
     expect(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
     ).toHaveValue('')
     expect(
       await screen.findByRole('option', { name: getTimezoneOption('Pacific/Niue').name }),
@@ -265,7 +271,7 @@ describe('PreferencePage - Interactions', () => {
     expect(mockRefresh).toHaveBeenCalledOnce()
   })
 
-  it('should show one request-layer error and restore controls when language saving fails', async () => {
+  it('should show one cache-level error and restore controls when language saving fails', async () => {
     const chinese = getLanguageOption('zh-Hans')
     await mockProfileFailure('Update failed')
 
@@ -316,7 +322,7 @@ describe('PreferencePage - Interactions', () => {
     const trigger = screen.getByRole('combobox', { name: 'common.language.timezone' })
     await user.click(trigger)
     await user.type(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
       midwayTimezone.value,
     )
     await screen.findByRole('option', { name: midwayTimezone.name })
@@ -333,7 +339,7 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() => expect(trigger).toHaveTextContent(midwayTimezone.name))
   }, 15000)
 
-  it('should show one request-layer error and preserve the saved timezone on failure', async () => {
+  it('should show one cache-level error and preserve the saved timezone on failure', async () => {
     const midwayTimezone = getTimezoneOption('Pacific/Midway')
     await mockProfileFailure('Timezone failed')
 
