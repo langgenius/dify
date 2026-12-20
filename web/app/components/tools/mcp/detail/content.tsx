@@ -11,9 +11,8 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -34,7 +33,6 @@ type Props = {
   onUpdate: () => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-  onHide: () => void
   isTriggerAuthorize: boolean
   onFirstCreate: () => void
 }
@@ -44,7 +42,6 @@ const MCPDetailContent = ({
   onUpdate,
   onEdit,
   onDelete,
-  onHide,
   isTriggerAuthorize,
   onFirstCreate,
 }: Props) => {
@@ -123,16 +120,15 @@ const MCPDetailContent = ({
 
   return (
     <>
-      <div
-        className={cn('shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3')}
-      >
+      <div className="shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3">
         <div className="flex">
           <Icon src={detail.icon} darkSrc={detail.icon_dark} category="mcp" />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
-              <DrawerTitle className="truncate system-md-semibold text-text-primary">
+              <SheetTitle className="sr-only">{detail.name}</SheetTitle>
+              <div aria-hidden="true" className="truncate system-md-semibold text-text-primary">
                 {detail.name}
-              </DrawerTitle>
+              </div>
             </div>
             <div className="mt-0.5 flex items-center gap-1">
               <Tooltip>
@@ -173,13 +169,14 @@ const MCPDetailContent = ({
                 onRemove={() => onDelete(detail.id)}
               />
             )}
-            <IconButton
+            <SheetClose
               ref={closeButtonRef}
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              onClick={onHide}
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
+              render={
+                <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+                  <span aria-hidden className="i-ri-close-line size-4" />
+                </IconButton>
+              }
+            />
           </div>
         </div>
         <div className="mt-5">
@@ -212,7 +209,7 @@ const MCPDetailContent = ({
           )}
         </div>
       </div>
-      <div className="flex grow flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         {((detail.is_team_authorization && isGettingTools) || isUpdating) && (
           <>
             <div className="flex shrink-0 justify-between gap-2 px-4 pt-2 pb-1">
@@ -277,7 +274,7 @@ const MCPDetailContent = ({
                 </Button>
               </div>
             </div>
-            <div className="flex h-0 w-full grow flex-col gap-2 overflow-y-auto px-4 pb-4">
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 pb-4">
               {toolList.map((tool) => (
                 <ToolItem key={`${detail.id}${tool.name}`} tool={tool} />
               ))}

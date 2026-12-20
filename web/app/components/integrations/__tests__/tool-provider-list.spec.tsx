@@ -347,8 +347,7 @@ it('opens the builtin provider details and clears selection when changing catego
   const user = userEvent.setup()
   renderProviderList()
   await user.click(screen.getByRole('button', { name: /Google Search/ }))
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('Google Search')).toBeInTheDocument()
+  expect(await screen.findByRole('dialog', { name: 'Google Search' })).toBeInTheDocument()
   await waitFor(() =>
     expect(api.builtinTools).toHaveBeenCalledWith({ params: { provider: 'google-search' } }),
   )
@@ -490,8 +489,7 @@ it.each([
   await waitFor(() =>
     expect(screen.queryByRole('dialog', { name: 'tools.mcp.modal.title' })).not.toBeInTheDocument(),
   )
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('New MCP')).toBeInTheDocument()
+  const detail = await screen.findByRole('dialog', { name: 'New MCP' })
   expect(
     await within(detail).findByRole('button', { name: 'tools.auth.authorized' }),
   ).toBeInTheDocument()
