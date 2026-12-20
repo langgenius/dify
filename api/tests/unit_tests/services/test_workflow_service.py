@@ -178,11 +178,18 @@ class _WorkflowTestProviderConfigurations(_WorkflowProviderConfigurations):
         return [model for model in self._models if provider is None or model.provider.provider == provider]
 
 
+@dataclass(frozen=True)
+class _WorkflowTestModelInstance:
+    provider: str
+
+
 class _WorkflowTestModelManager(_WorkflowModelManager):
     def __init__(self, *, error: Exception | None = None) -> None:
         self._error = error
 
-    def get_model_instance(self, tenant_id: str, provider: str, model_type: ModelType, model: str) -> object:
+    def get_model_instance(
+        self, tenant_id: str, provider: str, model_type: ModelType, model: str
+    ) -> _WorkflowTestModelInstance:
         """Model the successful resolution side effect or its failure.
 
         Precondition: the supplied identifiers describe the model under test.
@@ -191,7 +198,7 @@ class _WorkflowTestModelManager(_WorkflowModelManager):
         _ = tenant_id, provider, model_type, model
         if self._error is not None:
             raise self._error
-        return object()
+        return _WorkflowTestModelInstance(provider=provider)
 
 
 class _WorkflowTestProviderManager(_WorkflowProviderManager):
@@ -2762,7 +2769,7 @@ class TestWorkflowServiceCases:
             """
             workflow_service = WorkflowService(
                 session_maker=sessionmaker(bind=sqlite_engine, expire_on_commit=False),
-                draft_workflow_synced_callback=lambda *_: None,
+                draft_workflow_synced_callback=lambda _app, _workflow: None,
             )
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
