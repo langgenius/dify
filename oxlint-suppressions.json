@@ -5449,11 +5449,6 @@
       "count": 2
     }
   },
-  "web/features/account-profile/timezone-combobox.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-detail/__tests__/navigation.spec.tsx": {
     "react/button-has-type": {
       "count": 1
