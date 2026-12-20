@@ -2,8 +2,6 @@
 
 import type { IntegrationSection } from './routes'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,21 +11,15 @@ import PluginTasks from '@/app/components/plugins/plugin-page/plugin-tasks'
 import { getPluginCategoryBySection } from './hooks/use-integration-nav'
 import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { PermissionQuickPanel } from './permission-quick-panel'
-import {
-  integrationSidebarInactiveNavItemClassName,
-  integrationSidebarNavItemClassName,
-} from './sidebar-nav-item-styles'
-
-type IntegrationActionsLayout = 'sidebar' | 'toolbar'
 
 type IntegrationInstallActionsProps = {
-  layout?: IntegrationActionsLayout
+  isAtLeastMd?: boolean
   onSwitchToMarketplace: () => void
   section: IntegrationSection
 }
 
 export function IntegrationInstallActions({
-  layout = 'sidebar',
+  isAtLeastMd = true,
   onSwitchToMarketplace,
   section,
 }: IntegrationInstallActionsProps) {
@@ -36,22 +28,17 @@ export function IntegrationInstallActions({
   const actionRowRef = useRef<HTMLDivElement>(null)
   if (!canInstallPlugin) return null
 
-  const isToolbar = layout === 'toolbar'
   const installLabel = t(($) => $.installAction, { ns: 'plugin' })
   const installContextCategory = getPluginCategoryBySection(section)
 
   return (
-    <div ref={actionRowRef} className={cn('flex shrink-0 items-center', !isToolbar && 'w-full')}>
+    <div ref={actionRowRef} className="flex shrink-0 items-center md:mt-0.5 md:w-46">
       <InstallPluginMenu
-        rootClassName={isToolbar ? 'shrink-0' : 'min-w-0 flex-1'}
+        rootClassName="shrink-0 md:min-w-0 md:flex-1"
         triggerVariant="primary"
-        triggerClassName={
-          isToolbar
-            ? 'h-8 w-auto shrink-0 gap-1.5 px-2.5 py-0 system-xs-semibold whitespace-nowrap data-popup-open:bg-components-button-primary-bg-hover'
-            : 'h-8 w-full min-w-0 justify-start gap-2 px-2.5 py-2 system-sm-medium transition-[width] data-popup-open:bg-components-button-primary-bg-hover'
-        }
+        triggerClassName="h-8 w-auto shrink-0 gap-1.5 px-2.5 py-0 system-xs-semibold whitespace-nowrap data-popup-open:bg-components-button-primary-bg-hover md:w-full md:min-w-0 md:justify-start md:gap-2 md:py-2 md:system-sm-medium md:transition-[width]"
         triggerLabel={installLabel}
-        popupAlign={isToolbar ? 'end' : 'start'}
+        popupAlign={isAtLeastMd ? 'start' : 'end'}
         popupClassName="w-50"
         installContextCategory={installContextCategory}
         showTriggerArrow={false}
@@ -62,19 +49,16 @@ export function IntegrationInstallActions({
   )
 }
 
-const sidebarUtilityActionClassName = cn(
-  integrationSidebarNavItemClassName,
-  integrationSidebarInactiveNavItemClassName,
-  'justify-start border-none bg-transparent shadow-none',
-)
+const utilityActionTriggerClassName =
+  "relative h-8 min-w-8 shrink-0 gap-1 rounded-lg px-2 text-text-tertiary transition-colors duration-150 ease-out hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-[''] md:w-full md:justify-start md:gap-2 md:border-none md:bg-transparent md:py-1 md:ps-2 md:pe-1 md:text-start md:system-sm-medium md:text-components-menu-item-text md:shadow-none md:-outline-offset-2 md:hover:text-components-menu-item-text-hover md:data-popup-open:text-components-menu-item-text-hover pointer-coarse:md:after:content-none"
 
 type IntegrationUtilityActionsProps = {
-  layout?: IntegrationActionsLayout
+  isAtLeastMd?: boolean
   section?: IntegrationSection
 }
 
 export function IntegrationUtilityActions({
-  layout = 'sidebar',
+  isAtLeastMd = true,
   section = 'provider',
 }: IntegrationUtilityActionsProps) {
   const { t } = useTranslation(['plugin'])
@@ -89,40 +73,32 @@ export function IntegrationUtilityActions({
   const showPermissions = showPermissionQuickPanel && Boolean(permission)
   if (!canDebugger && !showPermissions) return null
 
-  const isToolbar = layout === 'toolbar'
   const debugLabel = t(($) => $['debugInfo.title'], { ns: 'plugin' })
   const permissionsLabel = t(($) => $['privilege.permissions'], { ns: 'plugin' })
 
   return (
-    <div
-      className={cn(
-        'flex shrink-0 empty:hidden',
-        isToolbar ? 'items-center gap-1.5' : 'w-46 flex-col gap-px pt-2 pb-2.5',
-      )}
-    >
+    <div className="flex shrink-0 items-center gap-1.5 empty:hidden md:w-46 md:flex-col md:items-stretch md:gap-px md:pt-2 md:pb-2.5">
       {canDebugger && (
         <DebugInfo
-          popoverSide={isToolbar ? 'bottom' : 'top'}
-          popoverAlign={isToolbar ? 'end' : 'start'}
+          popoverSide={isAtLeastMd ? 'top' : 'bottom'}
+          popoverAlign={isAtLeastMd ? 'start' : 'end'}
           triggerVariant="ghost"
-          triggerClassName={
-            isToolbar
-              ? "relative h-8 min-w-8 shrink-0 gap-1 px-2 text-text-tertiary transition-colors duration-150 ease-out hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']"
-              : sidebarUtilityActionClassName
-          }
+          triggerClassName={utilityActionTriggerClassName}
           triggerContent={
-            isToolbar ? (
-              <span aria-hidden="true" className="i-ri-bug-line size-4" />
-            ) : (
-              <>
-                <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-                  <span className="i-ri-bug-line size-4" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-start" title={debugLabel}>
-                  {debugLabel}
-                </span>
-              </>
-            )
+            <>
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center justify-center md:size-5"
+              >
+                <span className="i-ri-bug-line size-4" />
+              </span>
+              <span
+                className="max-md:sr-only md:min-w-0 md:flex-1 md:truncate md:text-start"
+                title={debugLabel}
+              >
+                {debugLabel}
+              </span>
+            </>
           }
         />
       )}
@@ -130,29 +106,22 @@ export function IntegrationUtilityActions({
         <Popover>
           <PopoverTrigger
             render={
-              isToolbar ? (
-                <IconButton
-                  aria-label={permissionsLabel}
-                  size="lg"
-                  className="relative transition-colors duration-150 ease-out data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']"
+              <Button variant="ghost" className={utilityActionTriggerClassName}>
+                <span
+                  aria-hidden="true"
+                  className="flex shrink-0 items-center justify-center md:size-5"
                 >
-                  <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
-                </IconButton>
-              ) : (
-                <Button variant="ghost" className={sidebarUtilityActionClassName}>
-                  <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-                    <span className="i-ri-equalizer-2-line size-4" />
-                  </span>
-                  <span className="min-w-0 truncate" title={permissionsLabel}>
-                    {permissionsLabel}
-                  </span>
-                </Button>
-              )
+                  <span className="i-ri-equalizer-2-line size-4" />
+                </span>
+                <span className="max-md:sr-only md:min-w-0 md:truncate" title={permissionsLabel}>
+                  {permissionsLabel}
+                </span>
+              </Button>
             }
           />
           <PopoverContent
-            side={isToolbar ? 'bottom' : 'top'}
-            align={isToolbar ? 'end' : 'start'}
+            side={isAtLeastMd ? 'top' : 'bottom'}
+            align={isAtLeastMd ? 'start' : 'end'}
             sideOffset={4}
             className="border-0 bg-transparent p-0 shadow-none"
           >

@@ -1,6 +1,6 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { IntegrationUtilityActions } from '@/app/components/integrations/sidebar-actions'
 import { consoleQuery } from '@/service/console'
@@ -89,6 +89,19 @@ it.each(['system', 'workspace', 'entitlement'])(
 )
 
 // spec: plugin-management/non-cloud-deployments-hide-unavailable-remote-debugging
+it('preserves both Debugging and Upgrade in the accessible name on Cloud at mobile width', async () => {
+  await page.viewport(390, 844)
+  const { screen, getDebugKey } = await setup(debugKey, {
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: { plugin_debug_enabled: false },
+  })
+  const trigger = screen.getByRole('button', {
+    name: 'plugin.debugInfo.title billing.upgradeBtn.encourageShort',
+  })
+  await expect.element(trigger).toBeVisible()
+  expect(getDebugKey).not.toHaveBeenCalled()
+})
+
 it('hides debugging outside Cloud when the system switch denies access', async () => {
   const systemFeatures = { deployment_edition: 'ENTERPRISE' as const, can_debug_plugin: false }
   const { screen, getDebugKey } = await setup(debugKey, {

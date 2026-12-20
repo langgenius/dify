@@ -61,12 +61,14 @@ async function setupMobileNav({
   controlled = false,
   initialSection = 'provider',
   locale = 'en-US',
+  viewport = { width: 390, height: 844 },
 }: {
   controlled?: boolean
   initialSection?: IntegrationSection
   locale?: 'en-US' | 'ar-TN'
+  viewport?: { width: number; height: number }
 } = {}) {
-  await page.viewport(390, 844)
+  await page.viewport(viewport.width, viewport.height)
   const fake = installFakeApi({
     console: {
       workspaces: {
@@ -109,6 +111,7 @@ async function setupMobileNav({
     features: {
       enable_file_scan: false,
       plugin_debug_enabled: true,
+      plugin_github_install_enabled: true,
       plugin_local_package_install_enabled: true,
     },
     systemFeatures: {
@@ -325,4 +328,32 @@ it('renders cleanly in RTL with the Tools guide rail on the inline-start (right)
   expect(Math.abs(listRect.left - groupRect.left)).toBeLessThanOrEqual(1)
   // Logical before:inset-s-0 anchors the vertical guide rail to the right edge in RTL.
   expect(getComputedStyle(toolsListEl, '::before').right).toBe('0px')
+})
+
+it('keeps an open GitHub install dialog, entered URL, and input focus intact when resizing across 48rem', async () => {
+  const { screen } = await setupMobileNav({ viewport: { width: 1024, height: 844 } })
+
+  await userEvent.click(screen.getByRole('button', { name: plugin.installAction }))
+  await userEvent.click(screen.getByRole('menuitem', { name: plugin['source.github'] }))
+
+  const dialog = screen.getByRole('dialog', {
+    name: plugin['installFromGitHub.installPlugin'],
+  })
+  await expect.element(dialog).toBeVisible()
+
+  const repoInput = dialog.getByRole('textbox')
+  await expect.element(repoInput).toHaveFocus()
+  await userEvent.type(repoInput, 'https://github.com/langgenius/dify-official-plugins')
+  await expect.element(repoInput).toHaveValue('https://github.com/langgenius/dify-official-plugins')
+
+  // Simulate desktop browser zoom crossing the 48rem (768px) breakpoint and back.
+  await page.viewport(390, 844)
+  await expect.element(dialog).toBeVisible()
+  await expect.element(repoInput).toHaveValue('https://github.com/langgenius/dify-official-plugins')
+  await expect.element(repoInput).toHaveFocus()
+
+  await page.viewport(1024, 844)
+  await expect.element(dialog).toBeVisible()
+  await expect.element(repoInput).toHaveValue('https://github.com/langgenius/dify-official-plugins')
+  await expect.element(repoInput).toHaveFocus()
 })

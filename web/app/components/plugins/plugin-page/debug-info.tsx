@@ -56,12 +56,7 @@ function DebugInfo({
     if (system.deployment_edition !== 'CLOUD') return null
 
     return (
-      <Button
-        variant={triggerVariant}
-        className={triggerClassNames}
-        aria-label={title}
-        onClick={openPricing}
-      >
+      <Button variant={triggerVariant} className={triggerClassNames} onClick={openPricing}>
         {triggerContent ?? title}
         <PluginUpgradeBadge />
       </Button>
