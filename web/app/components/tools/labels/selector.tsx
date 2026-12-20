@@ -48,7 +48,7 @@ function LabelSelector({ label, value, onChange }: LabelSelectorProps) {
         value={value}
         onValueChange={(nextValue) => onChange(nextValue)}
       >
-        {label && <SelectLabel className="py-2 text-text-primary">{label}</SelectLabel>}
+        {label ? <SelectLabel className="py-2 text-text-primary">{label}</SelectLabel> : null}
         <SelectTrigger size="lg">
           <SelectValue<string, true>>
             {(selected) => (selected?.length ? selected.map(getTagLabel).join(', ') : placeholder)}
