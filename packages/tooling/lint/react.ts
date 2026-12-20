@@ -189,7 +189,6 @@ export const webReactOverrides = [
       'dify/no-button-triggered-combobox': 'error',
       'dify/no-overlay-delay-override': 'error',
       'dify/no-redundant-cursor-pointer': 'error',
-      'dify/require-title-for-truncated-text': 'warn',
     },
   },
   {

@@ -9,7 +9,6 @@
 
 Web owns application-specific requirements and consumes shared architecture guidance from skills and primitive contracts from Dify UI. Link to those owners instead of redefining their rules here.
 
-- For truncated text disclosure and native `title` decisions, follow [Truncated Text Disclosure].
 - Before adding or keeping a toast, follow [Toasts]. A toast is only for a result the user cannot see where they acted.
 - When adding or changing page layouts, navigation, or landmark elements, follow [Page landmarks] and inspect the composed page, including parent layouts.
 - User-facing strings must use `web/i18n/locales/en-US/` keys. When adding or renaming a key, update every supported locale with the correct localized value.
@@ -51,6 +50,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 [Responsive layout]: docs/responsive-layout.md
 [Selection]: ../packages/dify-ui-docs/content/guides/selection/index.mdx
 [Toasts]: docs/toasts.md
-[Truncated Text Disclosure]: docs/truncated-text-disclosure.md
 [form contract]: ../packages/dify-ui-docs/content/guides/forms/index.mdx
 [useTimeout]: ../packages/dify-ui-docs/content/utilities/use-timeout/index.mdx
