@@ -1,5 +1,5 @@
 import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
-import { createDrawerHandle, Drawer } from '@langgenius/dify-ui/drawer'
+import { createSheetHandle, Sheet } from '@langgenius/dify-ui/sheet'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -38,11 +38,11 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
   const title = 'Investigate the failed delivery and follow up with the customer about a refund'
   const source = 'Customer support for international orders'
   const onSelectLog = vi.fn()
-  const logDrawer = createDrawerHandle<AgentLogConversationItemResponse>()
+  const logSheet = createSheetHandle<AgentLogConversationItemResponse>()
   const screen = await render(
     <Providers>
       <I18nextProvider i18n={await createLogsI18n()}>
-        <Drawer handle={logDrawer}>
+        <Sheet handle={logSheet}>
           <AgentLogsTable
             agentId={TEST_AGENT_ID}
             logs={{
@@ -72,11 +72,11 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
             isPending={false}
             isPlaceholderData={false}
             sort={{ field: 'created_at', order: 'desc' }}
-            logDrawer={logDrawer}
+            logSheet={logSheet}
             onSelectLog={onSelectLog}
             onRefresh={vi.fn()}
           />
-        </Drawer>
+        </Sheet>
       </I18nextProvider>
     </Providers>,
   )
