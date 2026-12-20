@@ -1,21 +1,28 @@
 import type { consoleClient } from '@/service/console'
 import { Button } from '@langgenius/dify-ui/button'
+import { Field } from '@langgenius/dify-ui/field'
 import {
-  Combobox,
-  ComboboxIcon,
-  ComboboxInput,
-  ComboboxInputGroup,
-  ComboboxItem,
-  ComboboxItemIndicator,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxTrigger,
-} from '@langgenius/dify-ui/combobox'
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { useDifyBuilderLocale } from '../../i18n/use-builder-locale'
@@ -37,7 +44,8 @@ export function KnowledgePicker({
   const { t } = useTranslation(['workflow', 'common', 'knowledgeSpace', 'dataset'], { lng: locale })
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
-  const query = useDebouncedValue(search.trim(), 200)
+  const trimmedSearch = search.trim()
+  const query = useDebouncedValue(trimmedSearch, 200)
   const catalogue = useInfiniteQuery({
     ...consoleQuery.difyBuilder.knowledgeBases.get.infiniteOptions({
       initialPageParam: 1,
@@ -46,10 +54,20 @@ export function KnowledgePicker({
     }),
     enabled: open,
   })
-  const items = catalogue.data?.pages.flatMap((page) => page.data) ?? []
+  const items = useMemo(
+    () => catalogue.data?.pages.flatMap((page) => page.data) ?? [],
+    [catalogue.data],
+  )
+  const knownItems = useMemo(() => {
+    const byId = new Map<string, KnowledgeOption>()
+    for (const item of selected) byId.set(item.id, item)
+    for (const item of items) byId.set(item.id, item)
+    return Array.from(byId.values(), (item) => ({ value: item, label: item.label }))
+  }, [items, selected])
   const selectedIds = new Set(selected.map((item) => item.id))
   const agentCount = selected.filter((item) => item.id.startsWith('knowledge-fs:')).length
   const title = t(($) => $['nodes.knowledgeRetrieval.knowledge'], { ns: 'workflow' })
+  const isSearchPending = catalogue.isPending || trimmedSearch !== query
   const kind = (item: KnowledgeOption) =>
     item.id.startsWith('dataset:')
       ? t(($) => $['view.classic'], { ns: 'knowledgeSpace' })
@@ -67,122 +85,142 @@ export function KnowledgePicker({
   }
 
   return (
-    <div className="mt-2">
-      <div className="mb-1 system-xs-medium text-text-secondary">{title}</div>
-      <Combobox
-        multiple
-        items={items}
+    <Field className="mt-2">
+      <SelectFilterProvider
         filter={null}
-        value={selected}
-        onValueChange={onChange}
-        itemToStringLabel={(item) => item.label}
-        isItemEqualToValue={(a, b) => a.id === b.id}
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setSearch('')
+        value={search}
+        onValueChange={(nextValue, eventDetails) => {
+          if (eventDetails.isItemPress) {
+            eventDetails.cancel()
+            return
+          }
+          setSearch(nextValue)
         }}
-        inputValue={search}
-        onInputValueChange={(value, details) => {
-          if (details.reason === 'input-change' || details.reason === 'input-clear')
-            setSearch(value)
-        }}
-        disabled={busy}
       >
-        <ComboboxTrigger
-          aria-label={title}
-          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg bg-components-input-bg-normal px-2 py-1.5 text-start"
+        <Select<KnowledgeOption, true>
+          multiple
+          items={knownItems}
+          value={selected}
+          onValueChange={(nextValue) => onChange(nextValue)}
+          itemToStringLabel={(item) => item.label}
+          isItemEqualToValue={(a, b) => a.id === b.id}
+          open={open}
+          onOpenChange={setOpen}
+          disabled={busy}
         >
-          <span className="flex min-w-0 flex-wrap gap-1">
-            {selected.length
-              ? selected.map((item) => (
+          <SelectLabel className="py-0 system-xs-medium">{title}</SelectLabel>
+          <SelectTrigger className="h-auto min-h-9 gap-2 py-1.5 ps-2 pe-2">
+            <SelectValue<
+              KnowledgeOption,
+              true
+            > className="not-data-placeholder:flex not-data-placeholder:flex-wrap not-data-placeholder:gap-1 not-data-placeholder:overflow-visible not-data-placeholder:whitespace-normal">
+              {(values) =>
+                values?.length
+                  ? values.map((item) => (
+                      <span
+                        key={item.id}
+                        className="rounded-md bg-background-default px-1.5 py-0.5 system-xs-medium text-text-primary"
+                      >
+                        {item.label} <span className="text-text-tertiary">{kind(item)}</span>
+                      </span>
+                    ))
+                  : t(($) => $['operation.search'], { ns: 'common' })
+              }
+            </SelectValue>
+            <SelectIcon />
+          </SelectTrigger>
+          <SelectPortal>
+            <SelectPositioner>
+              <SelectPopup className="w-(--anchor-width)">
+                <SelectInputGroup>
                   <span
-                    key={item.id}
-                    className="rounded-md bg-background-default px-1.5 py-0.5 system-xs-medium text-text-primary"
-                  >
-                    {item.label} <span className="text-text-tertiary">{kind(item)}</span>
-                  </span>
-                ))
-              : t(($) => $['operation.search'], { ns: 'common' })}
-          </span>
-          <ComboboxIcon />
-        </ComboboxTrigger>
-        <ComboboxPortal>
-          <ComboboxPositioner>
-            <ComboboxPopup
-              aria-label={title}
-              className="w-(--anchor-width) max-w-(--available-width)"
-            >
-              <div className="p-2">
-                <ComboboxInputGroup>
-                  <ComboboxInput
+                    aria-hidden="true"
+                    className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                  />
+                  <SelectInput
                     aria-label={t(($) => $['operation.search'], { ns: 'common' })}
                     placeholder={t(($) => $['placeholder.search'], { ns: 'common' })}
+                    enterKeyHint="search"
                   />
-                </ComboboxInputGroup>
-              </div>
-              {catalogue.isPending && (
-                <p role="status" className="px-3 py-2">
-                  {t(($) => $.loading, { ns: 'common' })}
-                </p>
-              )}
-              {catalogue.isError && (
-                <div className="p-2">
-                  <p role="alert">{t(($) => $['dynamicSelect.error'], { ns: 'common' })}</p>
-                  <Button onClick={() => void catalogue.refetch()}>
-                    {t(($) => $['operation.retry'], { ns: 'common' })}
-                  </Button>
-                </div>
-              )}
-              {catalogue.isSuccess && !items.length && (
-                <p role="status" className="px-3 py-2">
-                  {search.trim()
-                    ? t(($) => $['dataSource.notion.selector.noSearchResult'], { ns: 'common' })
-                    : t(($) => $['firstEmpty.noCreatePermission'], { ns: 'dataset' })}
-                </p>
-              )}
-              <ComboboxList<KnowledgeOption>>
-                {(item) => (
-                  <ComboboxItem
-                    key={item.id}
-                    value={item}
-                    disabled={
-                      !selectedIds.has(item.id) &&
-                      (!!item.disabled_reason ||
-                        (item.id.startsWith('knowledge-fs:') && agentCount >= 10))
-                    }
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="break-words">{item.label}</span>
-                      {item.disabled_reason && (
-                        <span className="block system-xs-regular text-text-tertiary">
-                          {reason(item)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="system-xs-regular text-text-tertiary">{kind(item)}</span>
-                    <ComboboxItemIndicator />
-                  </ComboboxItem>
+                  <SelectClear />
+                </SelectInputGroup>
+                {catalogue.isError ? (
+                  <div className="flex flex-col items-start gap-2 px-3 pb-2">
+                    <p role="alert" className="system-sm-regular text-text-secondary">
+                      {t(($) => $['dynamicSelect.error'], { ns: 'common' })}
+                    </p>
+                    <Button type="button" size="sm" onClick={() => void catalogue.refetch()}>
+                      {t(($) => $['operation.retry'], { ns: 'common' })}
+                    </Button>
+                  </div>
+                ) : (
+                  <SelectEmpty>
+                    {isSearchPending
+                      ? t(($) => $.loading, { ns: 'common' })
+                      : trimmedSearch
+                        ? t(($) => $['dataSource.notion.selector.noSearchResult'], { ns: 'common' })
+                        : t(($) => $['firstEmpty.noCreatePermission'], { ns: 'dataset' })}
+                  </SelectEmpty>
                 )}
-              </ComboboxList>
-              {selected.length > 0 && (
-                <Button size="sm" variant="ghost" onClick={() => onChange([])}>
-                  {t(($) => $['operation.clear'], { ns: 'common' })}
-                </Button>
-              )}
-              {catalogue.hasNextPage && (
-                <Button
-                  className="w-full"
-                  loading={catalogue.isFetchingNextPage}
-                  onClick={() => void catalogue.fetchNextPage()}
-                >
-                  {t(($) => $['common.loadMore'], { ns: 'workflow' })}
-                </Button>
-              )}
-            </ComboboxPopup>
-          </ComboboxPositioner>
-        </ComboboxPortal>
-      </Combobox>
-    </div>
+                <SelectList>
+                  {items.map((item) => (
+                    <SelectItem<KnowledgeOption>
+                      key={item.id}
+                      value={item}
+                      disabled={
+                        !selectedIds.has(item.id) &&
+                        (!!item.disabled_reason ||
+                          (item.id.startsWith('knowledge-fs:') && agentCount >= 10))
+                      }
+                      className="h-auto min-h-8 gap-2 py-1.5"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <SelectItemText className="me-0 block wrap-break-word text-clip whitespace-normal">
+                          {item.label}
+                        </SelectItemText>
+                        {item.disabled_reason ? (
+                          <span className="block system-xs-regular text-text-tertiary">
+                            {reason(item)}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 system-xs-regular text-text-tertiary">
+                        {kind(item)}
+                      </span>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectList>
+                {selected.length > 0 || catalogue.hasNextPage ? (
+                  <div className="flex flex-col gap-1 border-t border-divider-subtle p-1.5">
+                    {selected.length > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="self-start"
+                        onClick={() => onChange([])}
+                      >
+                        {t(($) => $['operation.clear'], { ns: 'common' })}
+                      </Button>
+                    ) : null}
+                    {catalogue.hasNextPage ? (
+                      <Button
+                        type="button"
+                        className="w-full"
+                        loading={catalogue.isFetchingNextPage}
+                        onClick={() => void catalogue.fetchNextPage()}
+                      >
+                        {t(($) => $['common.loadMore'], { ns: 'workflow' })}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </SelectPopup>
+            </SelectPositioner>
+          </SelectPortal>
+        </Select>
+      </SelectFilterProvider>
+    </Field>
   )
 }
