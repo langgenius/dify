@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "응답 헤더 목록 JSON",
   "nodes.http.outputVars.statusCode": "응답 상태 코드",
   "nodes.http.params": "매개변수",
+  "nodes.http.tensorust.feed": "JSON 변경 피드 사용",
+  "nodes.http.tensorust.license": "상업적으로 재배포하려면 라이선스를 취득하고 사용자 수를 보고해야 합니다.",
   "nodes.http.timeout.connectLabel": "연결 시간 초과",
   "nodes.http.timeout.connectPlaceholder": "초 단위로 연결 시간 초과 입력",
   "nodes.http.timeout.readLabel": "읽기 시간 초과",

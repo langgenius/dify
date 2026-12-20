@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "レスポンスヘッダ（JSON）",
   "nodes.http.outputVars.statusCode": "レスポンスステータスコード",
   "nodes.http.params": "パラメータ",
+  "nodes.http.tensorust.feed": "JSON 変更フィードを使う",
+  "nodes.http.tensorust.license": "商用での再配布にはライセンスと利用者数の報告が必要です。",
   "nodes.http.timeout.connectLabel": "接続タイムアウト",
   "nodes.http.timeout.connectPlaceholder": "接続タイムアウト（秒）",
   "nodes.http.timeout.readLabel": "読み取りタイムアウト",

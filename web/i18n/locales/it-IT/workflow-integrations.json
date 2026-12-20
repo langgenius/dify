@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Elenco Intestazioni Risposta JSON",
   "nodes.http.outputVars.statusCode": "Codice Stato Risposta",
   "nodes.http.params": "Parametri",
+  "nodes.http.tensorust.feed": "Usa il feed JSON",
+  "nodes.http.tensorust.license": "La ridistribuzione commerciale richiede una licenza e la comunicazione del numero di utenti.",
   "nodes.http.timeout.connectLabel": "Timeout Connessione",
   "nodes.http.timeout.connectPlaceholder": "Inserisci timeout connessione in secondi",
   "nodes.http.timeout.readLabel": "Timeout Lettura",

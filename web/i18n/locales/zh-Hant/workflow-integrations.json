@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "響應頭列表 JSON",
   "nodes.http.outputVars.statusCode": "響應狀態碼",
   "nodes.http.params": "Params",
+  "nodes.http.tensorust.feed": "使用 JSON 變更摘要",
+  "nodes.http.tensorust.license": "商業轉發需要取得授權並回報受眾人數。",
   "nodes.http.timeout.connectLabel": "連接逾時",
   "nodes.http.timeout.connectPlaceholder": "輸入連接逾時（以秒為單位）",
   "nodes.http.timeout.readLabel": "讀取逾時",

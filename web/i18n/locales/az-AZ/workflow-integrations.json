@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "JSON formatında cavab başlıqlarının siyahısı",
   "nodes.http.outputVars.statusCode": "Cavabın vəziyyət kodu",
   "nodes.http.params": "Parametrlər",
+  "nodes.http.tensorust.feed": "JSON lentindən istifadə et",
+  "nodes.http.tensorust.license": "Kommersiya məqsədli təkrar yayım üçün lisenziya və auditoriya hesabatı tələb olunur.",
   "nodes.http.timeout.connectLabel": "Qoşulma üçün vaxt həddi",
   "nodes.http.timeout.connectPlaceholder": "Qoşulma üçün vaxt həddini saniyə ilə daxil edin",
   "nodes.http.timeout.readLabel": "Oxuma üçün vaxt həddi",

@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Список заголовков ответа JSON",
   "nodes.http.outputVars.statusCode": "Код состояния ответа",
   "nodes.http.params": "Параметры",
+  "nodes.http.tensorust.feed": "Использовать JSON-ленту",
+  "nodes.http.tensorust.license": "Для коммерческого распространения нужны лицензия и отчёты о числе пользователей.",
   "nodes.http.timeout.connectLabel": "Тайм-аут подключения",
   "nodes.http.timeout.connectPlaceholder": "Введите тайм-аут подключения в секундах",
   "nodes.http.timeout.readLabel": "Тайм-аут чтения",

@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Response Header List JSON",
   "nodes.http.outputVars.statusCode": "Response Status Code",
   "nodes.http.params": "Params",
+  "nodes.http.tensorust.feed": "JSON-feed gebruiken",
+  "nodes.http.tensorust.license": "Commerciële herdistributie vereist een licentie en rapportage van het aantal gebruikers.",
   "nodes.http.timeout.connectLabel": "Connection Timeout",
   "nodes.http.timeout.connectPlaceholder": "Enter connection timeout in seconds",
   "nodes.http.timeout.readLabel": "Read Timeout",

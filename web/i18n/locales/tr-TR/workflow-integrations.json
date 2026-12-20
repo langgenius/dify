@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Yanıt Başlık Listesi JSON",
   "nodes.http.outputVars.statusCode": "Yanıt Durum Kodu",
   "nodes.http.params": "Parametreler",
+  "nodes.http.tensorust.feed": "JSON akışını kullan",
+  "nodes.http.tensorust.license": "Ticari yeniden dağıtım için lisans alınması ve kullanıcı sayısının bildirilmesi gerekir.",
   "nodes.http.timeout.connectLabel": "Bağlantı Zaman Aşımı",
   "nodes.http.timeout.connectPlaceholder": "Bağlantı zaman aşımını saniye cinsinden girin",
   "nodes.http.timeout.readLabel": "Okuma Zaman Aşımı",

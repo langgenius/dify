@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Seznam odzivnih glav JSON",
   "nodes.http.outputVars.statusCode": "Statusna koda odgovora",
   "nodes.http.params": "Parametri",
+  "nodes.http.tensorust.feed": "Uporabi vir JSON",
+  "nodes.http.tensorust.license": "Za komercialno nadaljnjo distribucijo sta potrebna licenca in poročanje o številu uporabnikov.",
   "nodes.http.timeout.connectLabel": "Čas povezave je potekel",
   "nodes.http.timeout.connectPlaceholder": "Vnesite časovne omejitve povezave v sekundah",
   "nodes.http.timeout.readLabel": "Časovna omejitev branja",

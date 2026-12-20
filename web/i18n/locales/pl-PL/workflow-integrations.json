@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Lista nagłówków odpowiedzi w formacie JSON",
   "nodes.http.outputVars.statusCode": "Kod statusu odpowiedzi",
   "nodes.http.params": "Parametry",
+  "nodes.http.tensorust.feed": "Użyj kanału JSON",
+  "nodes.http.tensorust.license": "Komercyjna redystrybucja wymaga licencji i raportowania liczby odbiorców.",
   "nodes.http.timeout.connectLabel": "Limit czasu połączenia",
   "nodes.http.timeout.connectPlaceholder": "Wpisz limit czasu połączenia w sekundach",
   "nodes.http.timeout.readLabel": "Limit czasu odczytu",

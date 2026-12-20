@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Lista de cabeçalhos da resposta em JSON",
   "nodes.http.outputVars.statusCode": "Código de status da resposta",
   "nodes.http.params": "Parâmetros",
+  "nodes.http.tensorust.feed": "Usar o feed JSON",
+  "nodes.http.tensorust.license": "A redistribuição comercial exige uma licença e relatórios de audiência.",
   "nodes.http.timeout.connectLabel": "Timeout de conexão",
   "nodes.http.timeout.connectPlaceholder": "Digite o timeout de conexão em segundos",
   "nodes.http.timeout.readLabel": "Timeout de leitura",

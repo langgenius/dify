@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Liste des en-têtes de réponse JSON",
   "nodes.http.outputVars.statusCode": "Code de statut de la réponse",
   "nodes.http.params": "Paramètres",
+  "nodes.http.tensorust.feed": "Utiliser le flux JSON",
+  "nodes.http.tensorust.license": "La redistribution commerciale exige une licence et la déclaration du nombre d’utilisateurs.",
   "nodes.http.timeout.connectLabel": "Délai de connexion",
   "nodes.http.timeout.connectPlaceholder": "Entrez le délai de connexion en secondes",
   "nodes.http.timeout.readLabel": "Délai de lecture",

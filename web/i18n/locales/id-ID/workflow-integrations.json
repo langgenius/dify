@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Daftar Header Respons JSON",
   "nodes.http.outputVars.statusCode": "Kode Status Respons",
   "nodes.http.params": "Parameter",
+  "nodes.http.tensorust.feed": "Gunakan umpan JSON",
+  "nodes.http.tensorust.license": "Distribusi ulang komersial memerlukan lisensi dan pelaporan jumlah pengguna.",
   "nodes.http.timeout.connectLabel": "Batas Waktu Koneksi",
   "nodes.http.timeout.connectPlaceholder": "Masukkan batas waktu koneksi dalam hitungan detik",
   "nodes.http.timeout.readLabel": "Baca Batas Waktu",
