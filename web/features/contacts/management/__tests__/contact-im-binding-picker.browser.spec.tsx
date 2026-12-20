@@ -167,6 +167,9 @@ it('closes only the Select popup on Escape without dismissing the parent IM bind
 
     const selectPopup = screen.getByRole('dialog', { name: 'contacts.imBinding.contactLabel' })
     await expect.element(selectPopup).toBeVisible()
+    await expect
+      .element(selectPopup.getByRole('listbox', { name: 'contacts.imBinding.contactLabel' }))
+      .toBeVisible()
 
     const searchInput = selectPopup.getByRole('searchbox', {
       name: /imBinding\.searchProvider.*Feishu/,

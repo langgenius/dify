@@ -455,7 +455,7 @@ function ImBindingEditor({
                             : t(($) => $['imBinding.empty'])}
                         </SelectEmpty>
                       )}
-                      <SelectList>
+                      <SelectList aria-label={t(($) => $['imBinding.contactLabel'])}>
                         {options.map((option) => (
                           <SelectItem<IMIdentityOption>
                             key={option.id}
