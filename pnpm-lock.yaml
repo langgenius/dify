@@ -559,8 +559,8 @@ catalogs:
       specifier: 16.20.5
       version: 16.20.5
     fumadocs-mdx:
-      specifier: 16.1.2
-      version: 16.1.2
+      specifier: 15.6.6
+      version: 15.6.6
     fumadocs-typescript:
       specifier: 5.6.5
       version: 5.6.5
@@ -1191,7 +1191,7 @@ importers:
         version: 16.20.5(@mdx-js/mdx@3.1.1(supports-color@11.0.0))(@pierre/highlights@0.7.0)(@tanstack/react-router@1.171.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.3)(next@16.5.2(@babel/core@7.29.7(supports-color@11.0.0))(@playwright/test@1.66.0)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@11.0.0)(zod@4.6.7)
       fumadocs-mdx:
         specifier: 'catalog:'
-        version: 16.1.2(dc88cbf93e6a28a8dc34f3180776260a)
+        version: 15.6.6(dc88cbf93e6a28a8dc34f3180776260a)
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -6930,9 +6930,9 @@ packages:
       zod:
         optional: true
 
-  fumadocs-mdx@16.1.2:
-    resolution: {integrity: sha512-gwDKYNTc7Z3PjOtCLUKFTZj2tJNHX4TpcXYzMH8xud19gPyoAfx2OQS8FJIQFzqFhU3rgQJSyseFEWKMVajnSQ==}
-    engines: {node: ^22.15.0 || >=23.5.0}
+  fumadocs-mdx@15.6.6:
+    resolution: {integrity: sha512-MPOcGQu8gokf+9ahK+IcF4Mw0uhCs1VS8g0Ex993ZdyBNW3Rdf1AjFzP7MQ00YxAys0Q/DAK/Ac4jfeZRjTQow==}
+    hasBin: true
     peerDependencies:
       '@fumadocs/satteri': 0.x.x
       '@types/mdast': '*'
@@ -14335,20 +14335,24 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  fumadocs-mdx@16.1.2(dc88cbf93e6a28a8dc34f3180776260a):
+  fumadocs-mdx@15.6.6(dc88cbf93e6a28a8dc34f3180776260a):
     dependencies:
       '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.162.0)
       '@mdx-js/mdx': 3.1.1(supports-color@11.0.0)
       '@standard-schema/spec': 1.1.0
-      estree-util-build-jsx: 3.0.1
-      estree-util-to-js: 2.0.0
+      chokidar: 6.0.1
+      esbuild: 0.28.2
       estree-util-value-to-estree: 3.5.0
       fumadocs-core: 16.20.5(@mdx-js/mdx@3.1.1(supports-color@11.0.0))(@pierre/highlights@0.7.0)(@tanstack/react-router@1.171.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.3)(next@16.5.2(@babel/core@7.29.7(supports-color@11.0.0))(@playwright/test@1.66.0)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@11.0.0)(zod@4.6.7)
+      github-slugger: 2.0.0
       magic-string: 1.4.5
+      mdast-util-mdx: 3.0.0(supports-color@11.0.0)
+      picocolors: 1.1.1
       picomatch: 4.0.7
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       unified: 11.0.5
+      unist-util-remove-position: 5.0.0
       vfile: 6.0.3
       yaml: 2.9.1
       zod: 4.6.7
@@ -17549,7 +17553,7 @@ time:
   fast-deep-equal@3.1.3: '2020-06-08T07:27:28.474Z'
   foxact@0.3.14: '2026-12-10T20:43:50.552Z'
   fumadocs-core@16.20.5: '2026-12-13T12:14:14.747Z'
-  fumadocs-mdx@16.1.2: '2026-12-11T13:54:50.578Z'
+  fumadocs-mdx@15.6.6: '2026-12-04T20:58:00.184Z'
   fumadocs-typescript@5.6.5: '2026-12-04T20:57:21.209Z'
   fuse.js@7.5.0: '2026-07-13T17:23:36.705Z'
   happy-dom@21.0.4: '2026-10-20T18:05:53.295Z'
