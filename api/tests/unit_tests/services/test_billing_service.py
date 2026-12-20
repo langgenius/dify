@@ -14,6 +14,7 @@ from services.billing_service import (
     BillingService,
     InvoiceClient,
     ModelProviderPaymentLinkClient,
+    SubscriptionCleanupWhitelistClient,
     SubscriptionPaymentLinkClient,
 )
 from services.errors.billing import (
@@ -295,8 +296,23 @@ class TestBillingServiceSubscriptionInfo:
             ]
         )
 
-        with patch.object(billing, "subscription_list_subscription_cleanup_whitelist", return_value=reply):
-            assert BillingService.get_expired_subscription_cleanup_whitelist() == ["tenant-a", "tenant-b"]
+        class FakeSubscriptionCleanupWhitelistClient:
+            def __init__(self, reply: billing.ListSubscriptionCleanupWhitelistReply) -> None:
+                self.reply = reply
+                self.call_count = 0
+
+            def __call__(self) -> billing.ListSubscriptionCleanupWhitelistReply:
+                self.call_count += 1
+                return self.reply
+
+        fake = FakeSubscriptionCleanupWhitelistClient(reply)
+        client: SubscriptionCleanupWhitelistClient = fake
+        tenant_ids = BillingService.get_expired_subscription_cleanup_whitelist(
+            subscription_cleanup_whitelist_client=client
+        )
+
+        assert tenant_ids == ["tenant-a", "tenant-b"]
+        assert fake.call_count == 1
 
     def test_invalidate_vector_space_cache_bypasses_cache(self) -> None:
         tenant_id = "tenant-123"

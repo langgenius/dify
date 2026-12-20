@@ -53,6 +53,12 @@ class ModelProviderPaymentLinkClient(Protocol):
     ) -> billing.GetModelProviderPaymentLinkReply: ...
 
 
+class SubscriptionCleanupWhitelistClient(Protocol):
+    """Callable generated-client operation used to retrieve the subscription cleanup whitelist."""
+
+    def __call__(self) -> billing.ListSubscriptionCleanupWhitelistReply: ...
+
+
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
     """The spec types quota metadata as a string map."""
     return {key: value if isinstance(value, str) else str(value) for key, value in (meta or {}).items()}
@@ -467,8 +473,19 @@ class BillingService:
         return tenant_plans
 
     @classmethod
-    def get_expired_subscription_cleanup_whitelist(cls) -> Sequence[str]:
-        reply = billing.subscription_list_subscription_cleanup_whitelist()
+    def get_expired_subscription_cleanup_whitelist(
+        cls,
+        *,
+        subscription_cleanup_whitelist_client: SubscriptionCleanupWhitelistClient = (
+            billing.subscription_list_subscription_cleanup_whitelist
+        ),
+    ) -> Sequence[str]:
+        """Return cleanup-whitelisted tenant IDs in the order returned by billing.
+
+        The injected client is called once without arguments. A reply with no data yields an
+        empty list.
+        """
+        reply = subscription_cleanup_whitelist_client()
         return [item.tenant_id for item in reply.data or []]
 
     @classmethod
