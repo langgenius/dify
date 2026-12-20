@@ -254,6 +254,7 @@ export function EmailRecipientsField({
               : ''
           }
           value={draft}
+          // oxlint-disable-next-line shadcn/no-restyle -- The draft input wraps inline after the recipient chips, so it sizes to a chip row.
           className={cn('h-6 p-0', recipients.length > 0 ? 'min-w-12' : 'min-w-40')}
           onChange={(event) => {
             updateDraft(event.target.value)

@@ -11,6 +11,7 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import {
   createPopoverHandle,
@@ -24,7 +25,8 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SearchInput } from '@/app/components/base/search-input'
+import { SearchInputClear } from '@/app/components/base/search-input'
+import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { toast } from '@/app/notifications'
 import {
@@ -198,7 +200,13 @@ function WorkspaceSkillSelector({
   onSelect: (skill: SkillResponse) => void
 }) {
   const { t } = useTranslation(['agentV2'])
+  const { t: tCommon } = useTranslation(['common'])
   const [keyword, setKeyword] = useState('')
+  const {
+    inputProps: searchInputProps,
+    canClear: canClearSearch,
+    clearProps: searchClearProps,
+  } = useSearchInput({ value: keyword, onValueChange: setKeyword })
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const [previewSkillId, setPreviewSkillId] = useState<string | undefined>(undefined)
   const selectorRef = useRef<HTMLDivElement>(null)
@@ -255,19 +263,28 @@ function WorkspaceSkillSelector({
     <div ref={selectorRef} className="relative h-130 w-[320px]">
       <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg backdrop-blur-[5px]">
         <div className="border-b border-divider-subtle p-2">
-          <div className="relative">
-            <SearchInput
-              className={keyword ? '[&_input]:pe-14' : '[&_input]:pe-9'}
-              value={keyword}
-              onValueChange={setKeyword}
+          <InputGroup>
+            <InputGroupInput
+              {...searchInputProps}
+              name="query"
+              autoComplete="off"
+              enterKeyHint="search"
+              aria-label={tCommon(($) => $['operation.search'])}
               placeholder={t(($) => $['agentDetail.configure.skills.workspaceSelector.search'])}
             />
-            <div
-              className={cn(
-                'absolute top-1/2 size-6 -translate-y-1/2',
-                keyword ? 'inset-e-7' : 'inset-e-1.5',
+            <InputGroupAddon>
+              <span
+                className="i-ri-search-line size-4 text-components-input-text-placeholder"
+                aria-hidden="true"
+              />
+            </InputGroupAddon>
+            <InputGroupAddon align="inline-end" className="gap-1">
+              {canClearSearch && (
+                <SearchInputClear
+                  {...searchClearProps}
+                  aria-label={tCommon(($) => $['operation.clear'])}
+                />
               )}
-            >
               <TagFilter
                 iconOnly
                 type="skill"
@@ -277,8 +294,8 @@ function WorkspaceSkillSelector({
                 showTagManagement={false}
                 triggerClassName="bg-transparent hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
               />
-            </div>
-          </div>
+            </InputGroupAddon>
+          </InputGroup>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1" onScroll={handleListScroll}>
           {skillsQuery.isPending && (

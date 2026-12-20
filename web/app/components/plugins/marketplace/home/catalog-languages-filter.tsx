@@ -141,7 +141,7 @@ export default function CatalogLanguagesFilter() {
                 onValueChange={setSearchText}
                 placeholder={t(($) => $['marketplace.searchFilterLanguage'], { ns: 'plugin' })}
               />
-              <InputGroupAddon className="ps-1.75 pe-0.75">
+              <InputGroupAddon>
                 <span
                   aria-hidden
                   className="i-ri-search-line size-4 text-components-input-text-placeholder"

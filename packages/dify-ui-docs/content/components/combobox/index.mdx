@@ -14,10 +14,11 @@ import { ComboboxMultipleChipsDemo } from './demos/multiple-chips'
 
 ## Usage guidelines
 
-- Use `Combobox` to select and remember one or more values from a searchable collection. Use `Select` to choose from a closed, scannable list without text entry, and `Autocomplete` for free-form text with optional suggestions, where the value is the typed text.
-- Give the input an accessible name. An input-based combobox inside a `Field` takes `FieldLabel`; a trigger-based combobox takes `ComboboxLabel`, and a popup that holds its own search input is named with `aria-label`.
+- Use `Combobox` when the text input itself is the control: an input that opens the list, with chips for multiple values, or a list that stays in place under its input. When a button opens the list and the search input sits inside the popup, use a filterable `Select`. Use `Autocomplete` for free-form text with optional suggestions, where the value is the typed text.
+- Give the input an accessible name: `FieldLabel` inside a `Field`, otherwise `ComboboxLabel` or `aria-label`.
 - Pass `items` to the root so filtering, typeahead and `ComboboxValue` share one source of truth. Keep the caller's value type with `Combobox<Value, Multiple, Item>`; in multiple mode the second generic is the literal `true` and matches `multiple`.
-- Use `ComboboxClear` to clear the selected value, in the input group outside the popup. When the search input sits inside the popup, do not add a control that clears the typed query: the popup resets the query itself, and a second clear button adds a tab stop that means something other than clearing the selection.
+- Use `ComboboxClear` to clear the selected value, in the input group.
+- Set `size` on `ComboboxInputGroup` (`sm`, `md`, or `lg`; `md` by default). `ComboboxInput`, `ComboboxClear`, and `ComboboxInputTrigger` inherit it from the group; a `ComboboxClear` rendered outside `ComboboxInputGroup` defaults to `md` and can be sized via `className`.
 - Render chips through `ComboboxValue` around `ComboboxChips`, and label the chips container only while it has chips and the `toolbar` role. Localize the chip's Backspace/Delete description, each `ComboboxChipRemove` name, and the input's selection count and Left Arrow hint.
 - The popup follows the anchor width and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
 
@@ -82,7 +83,7 @@ import {
 </Combobox>
 ```
 
-Chips are for multiple selection only; a single combobox puts `ComboboxInput` directly in the input group. For a select-like field, render `ComboboxLabel` and a `ComboboxTrigger` with `ComboboxValue` and `ComboboxIcon`, and move the input group into `ComboboxPopup`.
+Chips are for multiple selection only; a single combobox puts `ComboboxInput` directly in the input group. For a select-like field with search, use a filterable `Select` instead.
 
 ## Examples
 
@@ -102,9 +103,9 @@ Pass grouped `{ label, items }` objects to `items` and render them with `Combobo
   <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
 </Demo>
 
-### ID values with a popup search input
+### ID values
 
-`createComboboxItems` keeps full records for the list while the value stays a stable ID. `getLabel` drives filtering and the trigger text. An unpublished app is a disabled item: it stays visible but cannot be chosen. `ComboboxClear` sits beside the trigger to clear the selected value, while the search input inside the popup has no clear button of its own.
+`createComboboxItems` keeps full records for the list while the value stays a stable ID. `getLabel` drives filtering and the input text. An unpublished app is a disabled item: it stays visible but cannot be chosen.
 
 <Demo preview={<ComboboxItemIdsDemo />}>
   <include meta='title="item-ids.tsx"'>./demos/item-ids.tsx</include>
@@ -115,7 +116,6 @@ Pass grouped `{ label, items }` objects to `items` and render them with `Combobo
 | Key                    | Action                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------ |
 | `ArrowDown`, `ArrowUp` | Opens the popup from the input and moves the highlight between items.                      |
-| `Enter`, `ArrowDown`   | Opens the popup from a `ComboboxTrigger` and moves focus to its search input.              |
 | `Enter`                | Selects the highlighted item. In single mode it fills the input and closes the popup.      |
 | `Escape`               | Closes the popup and restores the input. With the popup closed, clears the selected value. |
 | `ArrowLeft`            | Moves focus from the start of the input to the last chip, then to the previous chip.       |

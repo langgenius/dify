@@ -70,7 +70,167 @@ describe('Drawer wrapper', () => {
     })
   })
 
+  describe('Motion', () => {
+    it('should end a fast swipe release sooner than another close, with the backdrop in step', async () => {
+      const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
+      const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
+      flags.BASE_UI_ANIMATIONS_DISABLED = false
+      onTestFinished(() => {
+        flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+      })
+      const screen = await render(
+        <Drawer swipeDirection="right">
+          <DrawerTrigger>Open settings</DrawerTrigger>
+          <DrawerPortal>
+            <DrawerBackdrop data-testid="drawer-backdrop" />
+            <DrawerViewport>
+              <DrawerPopup data-testid="drawer-popup">
+                <DrawerTitle>Settings</DrawerTitle>
+                <DrawerClose>Close</DrawerClose>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+      const popup = () => document.querySelector<HTMLElement>('[data-testid="drawer-popup"]')
+      const backdrop = () => document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
+      const open = async () => {
+        await screen.getByRole('button', { name: 'Open settings' }).click()
+        await vi.waitFor(() => expect(popup()).toHaveAttribute('data-open'))
+        await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+        await vi.waitFor(() => expect(popup()!.getAnimations()).toHaveLength(0))
+      }
+      const exitDurations = async () => {
+        await vi.waitFor(() => expect(popup()).toHaveAttribute('data-ending-style'))
+        const durations = [popup()!, backdrop()!].map((element) =>
+          Number.parseFloat(getComputedStyle(element).transitionDuration),
+        )
+        await vi.waitFor(() => expect(popup()).not.toBeInTheDocument())
+        return durations
+      }
+
+      await open()
+      const element = popup()!
+      const { left, top, height } = element.getBoundingClientRect()
+      const y = top + height / 2
+      const pointer = {
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        button: 0,
+      }
+      element.dispatchEvent(
+        new PointerEvent('pointerdown', { ...pointer, buttons: 1, clientX: left + 20, clientY: y }),
+      )
+      for (let step = 1; step <= 6; step++) {
+        element.dispatchEvent(
+          new PointerEvent('pointermove', {
+            ...pointer,
+            buttons: 1,
+            clientX: left + 20 + step * 60,
+            clientY: y,
+          }),
+        )
+      }
+      element.dispatchEvent(
+        new PointerEvent('pointerup', { ...pointer, buttons: 0, clientX: left + 380, clientY: y }),
+      )
+      const [swipePopupDuration, swipeBackdropDuration] = await exitDurations()
+
+      await open()
+      await screen.getByRole('button', { name: 'Close' }).click()
+      const [closeDuration] = await exitDurations()
+
+      expect(swipePopupDuration).toBeLessThan(closeDuration!)
+      expect(swipeBackdropDuration).toBe(swipePopupDuration)
+    })
+  })
+
   describe('Rendering', () => {
+    it('should render the backdrop of a modal drawer opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Inspector</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Endpoint settings</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Endpoint settings' })).toBeVisible()
+      await expect.element(screen.getByTestId('nested-backdrop')).toBeInTheDocument()
+    })
+
+    it('should let an explicit forceRender of false keep the nested drawer backdrop hidden', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Inspector</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop forceRender={false} data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Endpoint settings</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Endpoint settings' })).toBeVisible()
+      expect(document.querySelector('[data-testid="nested-backdrop"]')).toBeNull()
+    })
+
+    it('should render only the parent backdrop when a modal drawer opens inside a modal drawer', async () => {
+      const screen = await render(
+        <Drawer open swipeDirection="right">
+          <DrawerPortal>
+            <DrawerBackdrop data-testid="parent-backdrop" />
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Parent drawer</DrawerTitle>
+                <Drawer open swipeDirection="right">
+                  <DrawerPortal>
+                    <DrawerBackdrop data-testid="nested-backdrop" />
+                    <DrawerViewport>
+                      <DrawerPopup>
+                        <DrawerTitle>Nested drawer</DrawerTitle>
+                      </DrawerPopup>
+                    </DrawerViewport>
+                  </DrawerPortal>
+                </Drawer>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Nested drawer' })).toBeVisible()
+      await expect.element(screen.getByTestId('parent-backdrop')).toBeInTheDocument()
+      expect(document.querySelector('[data-testid="nested-backdrop"]')).toBeNull()
+    })
+
     it('should size the backdrop to the viewport rather than a document taller than it', async () => {
       const relativeBody = document.createElement('style')
       relativeBody.textContent = 'body { position: relative }'

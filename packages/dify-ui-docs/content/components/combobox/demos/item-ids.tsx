@@ -1,23 +1,20 @@
-import { Button } from '@langgenius/dify-ui/button'
 import {
   Combobox,
   ComboboxClear,
   ComboboxEmpty,
-  ComboboxIcon,
   ComboboxInput,
   ComboboxInputGroup,
+  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
-  ComboboxLabel,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
-  ComboboxTrigger,
-  ComboboxValue,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import * as React from 'react'
 
 type App = {
@@ -60,40 +57,17 @@ export function ComboboxItemIdsDemo() {
   const [appId, setAppId] = React.useState<string | null>('app_81c2')
 
   return (
-    <div className="flex w-full max-w-72 flex-col gap-1">
+    <Field className="w-full max-w-72">
+      <FieldLabel>Fallback app</FieldLabel>
       <Combobox<string, false, App> items={appItems} value={appId} onValueChange={setAppId}>
-        <ComboboxLabel>Fallback app</ComboboxLabel>
-        <div className="flex items-center gap-1">
-          <ComboboxTrigger
-            render={
-              <Button
-                variant="secondary"
-                className="min-w-0 flex-1 justify-between data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
-              />
-            }
-          >
-            <span className="min-w-0 truncate">
-              <ComboboxValue placeholder="Select an app" />
-            </span>
-            <ComboboxIcon />
-          </ComboboxTrigger>
-          <div className="size-8 shrink-0">
-            <ComboboxClear
-              aria-label="Clear fallback app"
-              className="size-8 rounded-lg hover:bg-state-base-hover"
-            />
-          </div>
-        </div>
+        <ComboboxInputGroup>
+          <ComboboxInput placeholder="e.g. Invoice extractor" />
+          <ComboboxClear aria-label="Clear fallback app" />
+          <ComboboxInputTrigger />
+        </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>
-            <ComboboxPopup aria-label="Fallback app">
-              <ComboboxInputGroup>
-                <span
-                  aria-hidden="true"
-                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
-                />
-                <ComboboxInput aria-label="Search apps" placeholder="e.g. Invoice extractor" />
-              </ComboboxInputGroup>
+            <ComboboxPopup>
               <ComboboxEmpty>No app matches.</ComboboxEmpty>
               <ComboboxList<App>>
                 {(app) => (
@@ -116,6 +90,6 @@ export function ComboboxItemIdsDemo() {
         Saved value:{' '}
         <code className="font-mono system-xs-medium text-text-secondary">{appId ?? 'null'}</code>
       </p>
-    </div>
+    </Field>
   )
 }
