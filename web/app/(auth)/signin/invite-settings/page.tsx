@@ -257,11 +257,13 @@ export default function InviteSettingsPage() {
                 </SelectContent>
               </Select>
             </Field>
-            <TimezoneSelect
-              label={t(($) => $.timezone, { ns: 'login' })}
-              value={timezone}
-              onValueChange={setTimezone}
-            />
+            <Field name="timezone">
+              <TimezoneSelect
+                label={t(($) => $.timezone, { ns: 'login' })}
+                value={timezone}
+                onValueChange={setTimezone}
+              />
+            </Field>
           </>
         )}
         {isWorkspaceFull && (

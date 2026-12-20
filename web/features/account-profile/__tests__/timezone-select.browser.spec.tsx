@@ -1,4 +1,5 @@
 import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
+import { Field } from '@langgenius/dify-ui/field'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -18,12 +19,8 @@ const niue = getTimezone('Pacific/Niue')
 
 async function renderTimezoneSelect({
   initialValue = shanghai.value,
-  label = 'Time Zone',
-  readOnly = false,
 }: {
   initialValue?: string | null
-  label?: string
-  readOnly?: boolean
 } = {}) {
   onTestFinished(guardUnexpectedFetch())
   const onValueChange = vi.fn<(value: string, details: SelectChangeEventDetails) => void>()
@@ -31,17 +28,16 @@ async function renderTimezoneSelect({
   function Owner() {
     const [value, setValue] = useState<string | null>(initialValue)
     return (
-      <div className="w-80">
+      <Field className="w-80">
         <TimezoneSelect
-          label={label}
+          label="Time Zone"
           value={value}
-          readOnly={readOnly}
           onValueChange={(nextValue, details) => {
             onValueChange(nextValue, details)
             setValue(nextValue)
           }}
         />
-      </div>
+      </Field>
     )
   }
 

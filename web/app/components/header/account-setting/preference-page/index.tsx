@@ -1,6 +1,7 @@
 'use client'
 import type { ThemePreference } from '@/features/theme/theme'
 import type { Locale } from '@/i18n/locale'
+import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
@@ -116,12 +117,14 @@ export default function PreferencePage() {
           </SelectContent>
         </Select>
       </div>
-      <TimezoneSelect
-        label={t(($) => $['language.timezone'], { ns: 'common' })}
-        value={userProfile.timezone}
-        readOnly={updateProfile.isPending}
-        onValueChange={(timezone) => updateProfile.mutate({ body: { timezone } })}
-      />
+      <Field>
+        <TimezoneSelect
+          label={t(($) => $['language.timezone'], { ns: 'common' })}
+          value={userProfile.timezone}
+          readOnly={updateProfile.isPending}
+          onValueChange={(timezone) => updateProfile.mutate({ body: { timezone } })}
+        />
+      </Field>
     </div>
   )
 }
