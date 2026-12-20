@@ -8,15 +8,13 @@ import type {
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import {
-  Sheet,
   SheetBody,
-  SheetContent,
   SheetHeader,
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { AuthType } from '@/app/components/tools/types'
@@ -24,36 +22,12 @@ import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import ConfigCredentials from './config-credentials'
 
-type Props = {
-  open?: boolean
+type TestApiContentProps = {
   customCollection: CustomCollectionBackend
   tool: CustomParamSchema
-  onHide: () => void
 }
 
-const TestApi = ({ open = true, customCollection, tool, onHide }: Props) => {
-  const { t } = useTranslation(['common', 'tools'])
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen) onHide()
-    },
-    [onHide],
-  )
-
-  return (
-    <Sheet open={open} modal disablePointerDismissal onOpenChange={handleOpenChange}>
-      <SheetContent className="w-150">
-        <SheetHeader>
-          <SheetTitle>{`${t(($) => $['test.title'], { ns: 'tools' })}  ${tool.operation_id}`}</SheetTitle>
-          <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </SheetHeader>
-        <TestApiContent customCollection={customCollection} tool={tool} />
-      </SheetContent>
-    </Sheet>
-  )
-}
-
-function TestApiContent({ customCollection, tool }: Omit<Props, 'open' | 'onHide'>) {
+export function TestApiContent({ customCollection, tool }: TestApiContentProps) {
   const { t } = useTranslation(['common', 'tools'])
   const parameterId = useId()
   const locale = useLocale()
@@ -90,6 +64,10 @@ function TestApiContent({ customCollection, tool }: Omit<Props, 'open' | 'onHide
 
   return (
     <>
+      <SheetHeader>
+        <SheetTitle>{`${t(($) => $['test.title'], { ns: 'tools' })}  ${tool.operation_id}`}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
       <form
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
@@ -198,4 +176,3 @@ function TestApiContent({ customCollection, tool }: Omit<Props, 'open' | 'onHide
     </>
   )
 }
-export default memo(TestApi)

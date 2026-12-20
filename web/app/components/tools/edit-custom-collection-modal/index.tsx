@@ -5,6 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import {
+  createSheetHandle,
   Sheet,
   SheetBody,
   SheetClose,
@@ -13,6 +14,7 @@ import {
   SheetHeader,
   SheetHeaderCloseButton,
   SheetTitle,
+  SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
@@ -34,7 +36,7 @@ import { AuthHeaderPrefix, AuthType } from '../types'
 import { selectApiSchemaParameters } from '../utils/query-select'
 import ConfigCredentials from './config-credentials'
 import GetSchema from './get-schema'
-import TestApi from './test-api'
+import { TestApiContent } from './test-api'
 
 type Props = {
   open?: boolean
@@ -183,10 +185,7 @@ function EditCustomCollectionModalContent({
     setCustomCollection(newCollection)
   }
 
-  const [currTool, setCurrTool] = useState<CustomParamSchema | null>(null)
-  const [retainedTool, setRetainedTool] = useState<CustomParamSchema | null>(null)
-  const [isShowTestApi, setIsShowTestApi] = useState(false)
-  if (isShowTestApi && currTool && currTool !== retainedTool) setRetainedTool(currTool)
+  const [testApiSheet] = useState(() => createSheetHandle<CustomParamSchema>())
 
   const handleLabelSelect = (value: string[]) => {
     setLabels(value)
@@ -379,17 +378,15 @@ function EditCustomCollectionModalContent({
                         <bdi dir="ltr">{getPath(item.server_url)}</bdi>
                       </td>
                       <td className="w-15.5 p-2 ps-3">
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setCurrTool(item)
-                            setIsShowTestApi(true)
-                          }}
+                        <SheetTrigger<CustomParamSchema>
+                          handle={testApiSheet}
+                          payload={item}
+                          render={<Button size="sm" />}
                         >
                           {t(($) => $['createTool.availableTools.test'], {
                             ns: 'tools',
                           })}
-                        </Button>
+                        </SheetTrigger>
                       </td>
                     </tr>
                   ))}
@@ -495,14 +492,13 @@ function EditCustomCollectionModalContent({
         onChange={setCredential}
         onHide={() => setCredentialsModalShow(false)}
       />
-      {retainedTool && (
-        <TestApi
-          open={isShowTestApi}
-          tool={retainedTool}
-          customCollection={customCollection}
-          onHide={() => setIsShowTestApi(false)}
-        />
-      )}
+      <Sheet handle={testApiSheet} modal disablePointerDismissal>
+        {({ payload: testTool }) => (
+          <SheetContent className="w-150">
+            {testTool && <TestApiContent customCollection={customCollection} tool={testTool} />}
+          </SheetContent>
+        )}
+      </Sheet>
     </>
   )
 }
