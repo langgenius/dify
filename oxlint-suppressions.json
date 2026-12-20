@@ -1294,11 +1294,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-uploader/file-uploader-in-chat-input/__tests__/file-preview.browser.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/base/file-uploader/file-uploader-in-chat-input/file-list.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1405,11 +1400,6 @@
       "count": 5
     }
   },
-  "web/app/components/base/image-uploader/__tests__/image-preview.browser.spec.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/base/image-uploader/image-list.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -1445,11 +1435,6 @@
   },
   "web/app/components/base/markdown-blocks/link.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/markdown-blocks/mermaid-diagram/__tests__/diagram.browser.spec.tsx": {
-    "no-restricted-imports": {
       "count": 1
     }
   },
@@ -1763,11 +1748,6 @@
   },
   "web/app/components/datasets/common/document-status-with-action/index-failed.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/common/image-previewer/__tests__/index.browser.spec.tsx": {
-    "no-restricted-imports": {
       "count": 1
     }
   },
