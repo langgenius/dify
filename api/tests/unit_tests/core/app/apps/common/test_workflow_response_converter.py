@@ -625,8 +625,8 @@ class _ConfiguredVariableTruncator(DummyVariableTruncator):
     def __init__(
         self,
         *,
-        input_mapping: Mapping[str, Any] | None = None,
-        output_mapping: Mapping[str, Any] | None = None,
+        input_mapping: WorkflowVariableMapping | None = None,
+        output_mapping: WorkflowVariableMapping | None = None,
         truncated: bool = False,
         call_log: list[str] | None = None,
     ) -> None:
@@ -708,7 +708,7 @@ class TestConverterTruncationCases:
             self,
             *,
             node_execution_id: str,
-            process_data: Mapping[str, Any] | None = None,
+            process_data: WorkflowVariableMapping | None = None,
         ) -> QueueNodeSucceededEvent:
             """Create a QueueNodeSucceededEvent for testing."""
             return QueueNodeSucceededEvent(
@@ -728,7 +728,7 @@ class TestConverterTruncationCases:
             self,
             *,
             node_execution_id: str,
-            process_data: Mapping[str, Any] | None = None,
+            process_data: WorkflowVariableMapping | None = None,
         ) -> QueueNodeRetryEvent:
             """Create a QueueNodeRetryEvent for testing."""
             return QueueNodeRetryEvent(
@@ -859,7 +859,7 @@ class TestConverterTruncationCases:
 
         def test_workflow_node_finish_response_without_truncation(self) -> None:
             """Test node finish response when no truncation is applied."""
-            original_data = {"small": "data"}
+            original_data: WorkflowVariableMapping = {"small": "data"}
             converter = self.create_workflow_response_converter(
                 truncator=_ConfiguredVariableTruncator(input_mapping=original_data)
             )
@@ -1006,7 +1006,7 @@ class TestConverterTruncationCases:
 
         def test_workflow_node_retry_response_without_truncation(self) -> None:
             """Test node retry response when no truncation is applied."""
-            original_data = {"small": "data"}
+            original_data: WorkflowVariableMapping = {"small": "data"}
             converter = self.create_workflow_response_converter(
                 truncator=_ConfiguredVariableTruncator(input_mapping=original_data)
             )
