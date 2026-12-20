@@ -23,8 +23,8 @@ export function DrawerNonModalDemo() {
     <Drawer swipeDirection="right" modal={false} disablePointerDismissal>
       <DrawerTrigger render={<Button />}>Tool details</DrawerTrigger>
       <DrawerPortal>
-        <DrawerViewport className="pointer-events-none">
-          <DrawerPopup className="pointer-events-auto data-ending-style:shadow-none data-starting-style:shadow-none data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:rounded-2xl data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+1rem))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+1rem))]">
+        <DrawerViewport>
+          <DrawerPopup className="[--drawer-bleed:0px] data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:rounded-2xl data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+1rem))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+1rem))]">
             <div className="flex shrink-0 items-start gap-4 px-6 pt-6 pb-4">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <DrawerTitle className="title-xl-semi-bold text-text-primary">

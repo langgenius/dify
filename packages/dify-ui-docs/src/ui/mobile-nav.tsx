@@ -141,9 +141,7 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
               // expanded and fading cleanly to 0 on enter/exit (Base UI sets swipe-progress to 1
               // at the lower snap stop).
               'opacity-[calc(1-0.4*var(--drawer-swipe-progress,0))]',
-              'duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
               'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)]',
-              'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out',
             )}
           />
           <DrawerViewport className="flex items-end justify-center">
@@ -152,23 +150,16 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
               initialFocus={popupRef}
               finalFocus={() => !skipFinalFocusRef.current}
               className={cn(
-                'relative overflow-visible will-change-transform',
+                'relative [--drawer-bleed:4rem]',
                 'data-[swipe-direction=down]:inset-x-auto data-[swipe-direction=down]:bottom-auto',
                 'data-[swipe-direction=down]:w-full sm:data-[swipe-direction=down]:mx-auto sm:data-[swipe-direction=down]:w-[calc(100%-4rem)] sm:data-[swipe-direction=down]:max-w-160',
                 'data-[swipe-direction=down]:h-[calc(100dvh-0.5rem)] data-[swipe-direction=down]:max-h-none [@media(min-height:27rem)]:data-[swipe-direction=down]:h-[calc(100dvh-var(--docs-header-height))]',
                 // Keep the sheet content aligned to the viewport bottom across peek <-> full
                 // transitions without squishing header and footer while swiping down past peek.
-                'pb-[clamp(0px,calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)),var(--drawer-snap-point-offset,0px))]',
-                'transition-[transform,padding-bottom,opacity,box-shadow] duration-340 ease-[cubic-bezier(0.32,0.72,0,1)]',
-                'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)] data-swiping:duration-0',
-                'data-ending-style:shadow-none data-starting-style:shadow-none',
-                'data-starting-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))]',
+                'data-[swipe-direction=down]:pb-[clamp(0px,calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)),var(--drawer-snap-point-offset,0px))]',
+                'transition-[transform,padding-bottom,opacity,box-shadow] duration-340',
+                'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)]',
                 'data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+4rem))]',
-                "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-16 after:bg-components-panel-bg after:content-['']",
-                'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out',
-                'motion-reduce:data-ending-style:opacity-0 motion-reduce:data-starting-style:opacity-0',
-                'motion-reduce:data-starting-style:data-[swipe-direction=down]:transform-[translateY(var(--drawer-snap-point-offset,0px))]',
-                'motion-reduce:data-ending-style:data-[swipe-direction=down]:transform-[translateY(var(--drawer-snap-point-offset,0px))]',
               )}
             >
               <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-[inherit]">
