@@ -1173,7 +1173,9 @@ class TestWorkflowServiceCases:
                 sync_agent_bindings=False,
             )
 
-            assert "FOR UPDATE" in str(statements[0].compile(dialect=postgresql.dialect()))
+            statement = statements[0]
+            assert isinstance(statement, ClauseElement)
+            assert "FOR UPDATE" in str(statement.compile(dialect=postgresql.dialect()))
             assert result.environment_variables == [remote_variable]
             assert commits == []
 
@@ -1747,7 +1749,9 @@ class TestWorkflowServiceCases:
                 session=sqlite_session,
             )
 
-            compiled_statement = str(statements[0].compile(dialect=postgresql.dialect()))
+            statement = statements[0]
+            assert isinstance(statement, ClauseElement)
+            compiled_statement = str(statement.compile(dialect=postgresql.dialect()))
             assert "FOR UPDATE" in compiled_statement
             assert sqlite_session.get(Workflow, workflow.id) is workflow
 
