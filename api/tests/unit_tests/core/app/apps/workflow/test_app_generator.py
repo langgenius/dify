@@ -32,6 +32,7 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
+from core.app.entities.task_entities import WorkflowAppBlockingResponse
 from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
@@ -585,20 +586,30 @@ class TestWorkflowAppGeneratorCases:
             execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=make_knowledge_retriever(),
             repository_session_factory=sqlite_session_factory,
+            app_config_factory=app_generator_module.WorkflowAppConfigManager.get_app_config,
+            file_access_scope_factory=WorkflowAppGenerator._bind_file_access_scope,
             trace_scope_factory=create_trace_scope,
         )
         app_model, workflow, end_user = _persist_generator_rows(sqlite_session)
 
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppGenerator._bind_file_access_scope",
-            lambda *args, **kwargs: contextlib.nullcontext(),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppConfigManager.get_app_config",
-            lambda *args, **kwargs: _app_config(app_model, workflow),
-        )
         trace_scope = _trace_scope(_TraceRecorder(), app=app_model, end_user=end_user)
         recording_scopes = _RecordingTraceScopes(trace_scope)
+        generated_response = WorkflowAppBlockingResponse(
+            task_id="task-1",
+            workflow_run_id="workflow-run-1",
+            data=WorkflowAppBlockingResponse.Data(
+                id="workflow-run-1",
+                workflow_id=workflow.id,
+                status=WorkflowExecutionStatus.RUNNING,
+                outputs={},
+                error=None,
+                elapsed_time=0.0,
+                total_tokens=0,
+                total_steps=0,
+                created_at=1,
+                finished_at=None,
+            ),
+        )
 
         captured_entity: WorkflowAppGenerateEntity | None = None
         captured_workflow_repository: WorkflowExecutionRepository | None = None
@@ -617,7 +628,7 @@ class TestWorkflowAppGeneratorCases:
             root_node_id: str | None,
             graph_engine_layers: Sequence[Layer],
             pause_state_config: PauseStateLayerConfig | None,
-        ) -> Mapping[str, object]:
+        ) -> WorkflowAppBlockingResponse:
             nonlocal captured_entity, captured_workflow_repository, captured_node_repository
             _ = (
                 app_model,
@@ -632,7 +643,7 @@ class TestWorkflowAppGeneratorCases:
             captured_entity = application_generate_entity
             captured_workflow_repository = workflow_execution_repository
             captured_node_repository = workflow_node_execution_repository
-            return {"data": {}}
+            return generated_response
 
         monkeypatch.setattr(generator, "_generate", fake_generate)
 
@@ -660,7 +671,7 @@ class TestWorkflowAppGeneratorCases:
                 call_depth=0,
             )
 
-        assert result == {"data": {}}
+        assert result is generated_response
         assert captured_entity is not None
         application_generate_entity = captured_entity
         extras = application_generate_entity.extras
@@ -912,7 +923,22 @@ class TestWorkflowAppGeneratorCases:
             MagicMock(return_value=queue_manager),
         )
 
-        def handle_response(**_kwargs: object) -> str:
+        def handle_response(
+            application_generate_entity: WorkflowAppGenerateEntity,
+            workflow: Workflow,
+            queue_manager: AppQueueManager,
+            user: Account | EndUser,
+            draft_var_saver_factory: DraftVariableSaverFactory,
+            stream: bool = False,
+        ) -> str:
+            _ = (
+                application_generate_entity,
+                workflow,
+                queue_manager,
+                user,
+                draft_var_saver_factory,
+                stream,
+            )
             assert_default_file_access()
             return "raw-response"
 
@@ -1613,9 +1639,10 @@ class TestAppGeneratorExtraCases:
                 node_id="node-2",
                 user=user,
                 execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
-                args=SimpleNamespace(inputs={"foo": "bar"}, trace_session_id="session-1"),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                args=LoopNodeRunPayload(inputs={"foo": "bar"}),
                 streaming=False,
                 session=sqlite_session,
+                trace_session_id="session-1",
             )
 
             captured_entity = captured["application_generate_entity"]
@@ -1633,7 +1660,7 @@ class TestAppGeneratorExtraCases:
                     node_id="node",
                     user=_end_user(),
                     execution_identity=WorkflowExecutionIdentity(user_id=_end_user().id, user_from=UserFrom.END_USER),
-                    args=SimpleNamespace(inputs=None),  # pyrefly: ignore[bad-argument-type] - test stand-in.
+                    args=LoopNodeRunPayload(inputs=None),
                     streaming=False,
                     session=sqlite_session,
                 )
