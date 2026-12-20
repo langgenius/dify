@@ -661,9 +661,7 @@ def test_workflow_instruction_suggestions_route_returns_list(
             "language": language,
             "count": count,
         }
-        captured_context = generator_module.LLMGenerator._build_suggestion_context(
-            tenant_id, session=session
-        )
+        captured_context = generator_module.LLMGenerator._build_suggestion_context(tenant_id, session=session)
         return ["Summarize a URL", "Translate text"]
 
     monkeypatch.setattr(generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest)
