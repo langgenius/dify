@@ -1,3 +1,4 @@
+import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
@@ -28,29 +29,29 @@ export function SelectTypedValueDemo() {
 
   return (
     <div className="flex w-full max-w-64 flex-col gap-2">
-      <Select<Region>
-        items={regions}
-        value={region}
-        onValueChange={(value) => {
-          if (value) setRegion(value)
-        }}
-      >
-        <div className="flex flex-col gap-1">
+      <Field>
+        <Select<Region>
+          items={regions}
+          value={region}
+          onValueChange={(value) => {
+            if (value) setRegion(value)
+          }}
+        >
           <SelectLabel>Deployment region</SelectLabel>
           <SelectTrigger>
             <SelectValue />
             <SelectIcon />
           </SelectTrigger>
-        </div>
-        <SelectContent>
-          {regions.map((item) => (
-            <SelectItem<Region> key={item.value} value={item.value}>
-              <SelectItemText>{item.label}</SelectItemText>
-              <SelectItemIndicator />
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectContent>
+            {regions.map((item) => (
+              <SelectItem<Region> key={item.value} value={item.value}>
+                <SelectItemText>{item.label}</SelectItemText>
+                <SelectItemIndicator />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
       <p aria-live="polite" className="system-xs-regular text-text-tertiary">
         Deploying to {regionLabel} (<code className="font-mono text-text-secondary">{region}</code>)
       </p>
