@@ -78,7 +78,8 @@ function DrawerBackdrop({ className, forceRender, ...props }: DrawerBackdropProp
         cn(
           backdropPositionClassName,
           'bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
-          'transition-opacity duration-200 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*200ms)] data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none',
+          'transition-opacity duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*300ms)] data-starting-style:opacity-0 data-swiping:duration-0',
+          'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out motion-reduce:data-ending-style:duration-150',
           resolveClassName(className, state),
         )
       }
@@ -90,11 +91,14 @@ function DrawerBackdrop({ className, forceRender, ...props }: DrawerBackdropProp
 type DrawerViewportProps = BaseDrawer.Viewport.Props
 
 function DrawerViewport({ className, ...props }: DrawerViewportProps) {
+  const { modal } = useOverlayModality()
+
   return (
     <BaseDrawer.Viewport
       className={(state) =>
         cn(
           'fixed inset-0 touch-none overflow-hidden overscroll-contain outline-hidden',
+          !modal && 'pointer-events-none',
           resolveClassName(className, state),
         )
       }
@@ -105,26 +109,32 @@ function DrawerViewport({ className, ...props }: DrawerViewportProps) {
 
 type DrawerPopupProps = BaseDrawer.Popup.Props
 
-function DrawerPopup({ className, ...props }: DrawerPopupProps) {
+function DrawerPopup({ children, className, ...props }: DrawerPopupProps) {
   return (
     <BaseDrawer.Popup
       className={(state) =>
         cn(
-          'fixed flex min-h-0 touch-none flex-col overflow-hidden bg-components-panel-bg text-text-primary shadow-xl ring-[0.5px] ring-components-panel-border outline-hidden',
-          'transition-[transform,opacity,box-shadow] duration-200 data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*200ms)] data-swiping:duration-0 data-swiping:select-none motion-reduce:transition-none',
-          'data-[swipe-direction=right]:inset-y-0 data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:h-dvh data-[swipe-direction=right]:w-120 data-[swipe-direction=right]:max-w-[calc(100vw-2rem)] data-[swipe-direction=right]:transform-[translateX(var(--drawer-swipe-movement-x,0px))] data-[swipe-direction=right]:rounded-l-2xl',
-          'data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+2px))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+2px))]',
-          'data-[swipe-direction=left]:inset-y-0 data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:h-dvh data-[swipe-direction=left]:w-120 data-[swipe-direction=left]:max-w-[calc(100vw-2rem)] data-[swipe-direction=left]:transform-[translateX(var(--drawer-swipe-movement-x,0px))] data-[swipe-direction=left]:rounded-r-2xl',
-          'data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(-100%-2px))] data-starting-style:data-[swipe-direction=left]:transform-[translateX(calc(-100%-2px))]',
-          'data-[swipe-direction=down]:inset-x-0 data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:max-h-[calc(100dvh-2rem)] data-[swipe-direction=down]:w-full data-[swipe-direction=down]:transform-[translateY(calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)))] data-[swipe-direction=down]:rounded-t-2xl',
-          'data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))] data-starting-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))]',
-          'data-[swipe-direction=up]:inset-x-0 data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:max-h-[calc(100dvh-2rem)] data-[swipe-direction=up]:w-full data-[swipe-direction=up]:transform-[translateY(var(--drawer-swipe-movement-y,0px))] data-[swipe-direction=up]:rounded-b-2xl',
-          'data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(-100%-2px))] data-starting-style:data-[swipe-direction=up]:transform-[translateY(calc(-100%-2px))]',
+          'pointer-events-auto fixed flex min-h-0 touch-none flex-col overflow-visible bg-components-panel-bg text-text-primary shadow-xl ring-[0.5px] ring-components-panel-border outline-hidden will-change-transform [--drawer-bleed:3rem]',
+          "after:pointer-events-none after:absolute after:bg-inherit after:content-['']",
+          'transition-[transform,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:shadow-none data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*300ms)] data-starting-style:shadow-none data-swiping:duration-0 data-swiping:select-none',
+          'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150 motion-reduce:data-starting-style:opacity-0',
+          'data-[swipe-direction=right]:inset-y-0 data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:h-dvh data-[swipe-direction=right]:w-120 data-[swipe-direction=right]:max-w-[calc(100vw-2rem)] data-[swipe-direction=right]:transform-[translateX(var(--drawer-swipe-movement-x,0px))] data-[swipe-direction=right]:rounded-l-2xl data-[swipe-direction=right]:after:inset-y-0 data-[swipe-direction=right]:after:left-full data-[swipe-direction=right]:after:w-(--drawer-bleed)',
+          'data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+2px))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+2px))] motion-reduce:data-ending-style:data-[swipe-direction=right]:transform-[translateX(0px)] motion-reduce:data-starting-style:data-[swipe-direction=right]:transform-[translateX(0px)]',
+          'data-[swipe-direction=left]:inset-y-0 data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:h-dvh data-[swipe-direction=left]:w-120 data-[swipe-direction=left]:max-w-[calc(100vw-2rem)] data-[swipe-direction=left]:transform-[translateX(var(--drawer-swipe-movement-x,0px))] data-[swipe-direction=left]:rounded-r-2xl data-[swipe-direction=left]:after:inset-y-0 data-[swipe-direction=left]:after:right-full data-[swipe-direction=left]:after:w-(--drawer-bleed)',
+          'data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(-100%-2px))] data-starting-style:data-[swipe-direction=left]:transform-[translateX(calc(-100%-2px))] motion-reduce:data-ending-style:data-[swipe-direction=left]:transform-[translateX(0px)] motion-reduce:data-starting-style:data-[swipe-direction=left]:transform-[translateX(0px)]',
+          'data-[swipe-direction=down]:inset-x-0 data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:max-h-[calc(100dvh-2rem)] data-[swipe-direction=down]:w-full data-[swipe-direction=down]:transform-[translateY(calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)))] data-[swipe-direction=down]:rounded-t-2xl data-[swipe-direction=down]:pb-[env(safe-area-inset-bottom,0px)] data-[swipe-direction=down]:after:inset-x-0 data-[swipe-direction=down]:after:top-full data-[swipe-direction=down]:after:h-(--drawer-bleed)',
+          'data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))] data-starting-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))] motion-reduce:data-ending-style:data-[swipe-direction=down]:transform-[translateY(var(--drawer-snap-point-offset,0px))] motion-reduce:data-starting-style:data-[swipe-direction=down]:transform-[translateY(var(--drawer-snap-point-offset,0px))]',
+          'data-[swipe-direction=up]:inset-x-0 data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:max-h-[calc(100dvh-2rem)] data-[swipe-direction=up]:w-full data-[swipe-direction=up]:transform-[translateY(var(--drawer-swipe-movement-y,0px))] data-[swipe-direction=up]:rounded-b-2xl data-[swipe-direction=up]:after:inset-x-0 data-[swipe-direction=up]:after:bottom-full data-[swipe-direction=up]:after:h-(--drawer-bleed)',
+          'data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(-100%-2px))] data-starting-style:data-[swipe-direction=up]:transform-[translateY(calc(-100%-2px))] motion-reduce:data-ending-style:data-[swipe-direction=up]:transform-[translateY(0px)] motion-reduce:data-starting-style:data-[swipe-direction=up]:transform-[translateY(0px)]',
           resolveClassName(className, state),
         )
       }
       {...props}
-    />
+    >
+      <div className="relative flex min-h-0 flex-auto flex-col overflow-hidden rounded-[inherit]">
+        {children}
+      </div>
+    </BaseDrawer.Popup>
   )
 }
 

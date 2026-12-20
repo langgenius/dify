@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
+import { cdp } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../../icon-button'
@@ -67,6 +68,45 @@ describe('Drawer wrapper', () => {
       await vi.waitFor(() => {
         expect(document.body.querySelector('[role="dialog"]')).not.toBeInTheDocument()
       })
+    })
+
+    it('should pass pointer events through the viewport when non-modal while keeping the popup interactive', async () => {
+      const onOutsideClick = vi.fn()
+      const onInsideClick = vi.fn()
+      const screen = await render(
+        <div>
+          <button type="button" onClick={onOutsideClick}>
+            Outside action
+          </button>
+          <Drawer open modal={false} disablePointerDismissal swipeDirection="right">
+            <DrawerPortal>
+              <DrawerViewport data-testid="drawer-viewport">
+                <DrawerPopup
+                  data-testid="drawer-popup"
+                  className="data-[swipe-direction=right]:w-40"
+                >
+                  <DrawerTitle>Inspector</DrawerTitle>
+                  <button type="button" onClick={onInsideClick}>
+                    Inside action
+                  </button>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        </div>,
+      )
+
+      const viewport = screen.getByTestId('drawer-viewport').element()
+      const popup = screen.getByTestId('drawer-popup').element()
+      expect(getComputedStyle(viewport).pointerEvents).toBe('none')
+      expect(getComputedStyle(popup).pointerEvents).toBe('auto')
+
+      await screen.getByRole('button', { name: 'Outside action' }).click()
+      expect(onOutsideClick).toHaveBeenCalledTimes(1)
+      await expect.element(screen.getByRole('dialog', { name: 'Inspector' })).toBeVisible()
+
+      await screen.getByRole('button', { name: 'Inside action' }).click()
+      expect(onInsideClick).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -144,6 +184,62 @@ describe('Drawer wrapper', () => {
 
       expect(swipePopupDuration).toBeLessThan(closeDuration!)
       expect(swipeBackdropDuration).toBe(swipePopupDuration)
+    })
+
+    it('should fade in place without sliding when reduced motion is preferred', async () => {
+      const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
+      const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
+      flags.BASE_UI_ANIMATIONS_DISABLED = false
+      await cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      })
+      onTestFinished(async () => {
+        flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+        await cdp().send('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+        })
+      })
+
+      const screen = await render(
+        <Drawer swipeDirection="right">
+          <DrawerTrigger>Open settings</DrawerTrigger>
+          <DrawerPortal>
+            <DrawerBackdrop data-testid="drawer-backdrop" />
+            <DrawerViewport>
+              <DrawerPopup data-testid="drawer-popup">
+                <DrawerTitle>Settings</DrawerTitle>
+                <DrawerClose>Close</DrawerClose>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      const popup = () => document.querySelector<HTMLElement>('[data-testid="drawer-popup"]')
+      const backdrop = () => document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
+
+      await screen.getByRole('button', { name: 'Open settings' }).click()
+      await vi.waitFor(() => expect(popup()).toHaveAttribute('data-open'))
+      await vi.waitFor(() => expect(popup()).not.toHaveAttribute('data-starting-style'))
+      await vi.waitFor(() => expect(popup()!.getAnimations()).toHaveLength(0))
+
+      expect(getComputedStyle(popup()!).transitionProperty).toBe('opacity')
+      expect(Number.parseFloat(getComputedStyle(popup()!).transitionDuration)).toBeCloseTo(0.15, 2)
+      expect(Number.parseFloat(getComputedStyle(backdrop()!).transitionDuration)).toBeCloseTo(
+        0.15,
+        2,
+      )
+
+      await screen.getByRole('button', { name: 'Close' }).click()
+      await vi.waitFor(() => expect(popup()).toHaveAttribute('data-ending-style'))
+
+      const endingPopupStyle = getComputedStyle(popup()!)
+      const endingBackdropStyle = getComputedStyle(backdrop()!)
+      expect(endingPopupStyle.transform).toBe('matrix(1, 0, 0, 1, 0, 0)')
+      expect(Number.parseFloat(endingPopupStyle.transitionDuration)).toBeCloseTo(0.15, 2)
+      expect(Number.parseFloat(endingBackdropStyle.transitionDuration)).toBeCloseTo(0.15, 2)
+
+      await vi.waitFor(() => expect(popup()).not.toBeInTheDocument())
     })
   })
 
@@ -255,6 +351,120 @@ describe('Drawer wrapper', () => {
       expect(document.body.scrollHeight).toBeGreaterThan(window.innerHeight)
       const backdrop = screen.getByTestId('drawer-backdrop').element()
       expect(backdrop.getBoundingClientRect().height).toBe(window.innerHeight)
+    })
+
+    it('should extend the popup background behind the docked edge and respect --drawer-bleed', async () => {
+      const screen = await render(
+        <div>
+          <Drawer open swipeDirection="down">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="bottom-popup">
+                  <DrawerTitle>Bottom sheet</DrawerTitle>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+          <Drawer open modal={false} swipeDirection="right">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="side-popup" className="bg-background-body">
+                  <DrawerTitle>Side sheet</DrawerTitle>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+          <Drawer open modal={false} swipeDirection="right">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="floating-popup" className="[--drawer-bleed:0px]">
+                  <DrawerTitle>Floating sheet</DrawerTitle>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        </div>,
+      )
+
+      const bottomPopup = screen.getByTestId('bottom-popup').element()
+      const bottomAfter = getComputedStyle(bottomPopup, '::after')
+      expect(Number.parseFloat(bottomAfter.height)).toBeGreaterThan(0)
+      expect(bottomAfter.pointerEvents).toBe('none')
+      expect(bottomAfter.backgroundColor).toBe(getComputedStyle(bottomPopup).backgroundColor)
+
+      const sidePopup = screen.getByTestId('side-popup').element()
+      const sideAfter = getComputedStyle(sidePopup, '::after')
+      expect(Number.parseFloat(sideAfter.width)).toBeGreaterThan(0)
+      expect(sideAfter.backgroundColor).toBe(getComputedStyle(sidePopup).backgroundColor)
+
+      const floatingPopup = screen.getByTestId('floating-popup').element()
+      expect(Number.parseFloat(getComputedStyle(floatingPopup, '::after').width)).toBe(0)
+    })
+
+    it('should clip children inside its rounded corners while keeping the overscroll bleed visible', async () => {
+      const screen = await render(
+        <div>
+          <Drawer open modal={false} swipeDirection="left">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="left-popup">
+                  <DrawerTitle>Navigation</DrawerTitle>
+                  <DrawerContent>
+                    <div className="bg-background-section-burn p-4">Footer content</div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+          <Drawer open modal={false} swipeDirection="down">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="scrolling-bottom-popup">
+                  <DrawerTitle>Tall bottom sheet</DrawerTitle>
+                  <DrawerContent data-testid="scrolling-bottom-content">
+                    <div className="shrink-0" style={{ height: window.innerHeight * 2 }}>
+                      Tall body
+                    </div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+          <Drawer open modal={false} swipeDirection="down">
+            <DrawerPortal>
+              <DrawerViewport>
+                <DrawerPopup data-testid="short-bottom-popup">
+                  <DrawerTitle>Short bottom sheet</DrawerTitle>
+                  <DrawerContent>
+                    <div className="h-20 shrink-0">Short body</div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        </div>,
+      )
+
+      const leftPopup = screen.getByTestId('left-popup').element()
+      const leftPopupStyle = getComputedStyle(leftPopup)
+      expect(leftPopupStyle.overflow).toBe('visible')
+      expect(Number.parseFloat(getComputedStyle(leftPopup, '::after').width)).toBeGreaterThan(0)
+
+      const clipShell = asHTMLElement(leftPopup.firstElementChild as HTMLElement)
+      const clipShellStyle = getComputedStyle(clipShell)
+      expect(clipShellStyle.overflow).toBe('hidden')
+      expect(clipShellStyle.borderTopRightRadius).toBe(leftPopupStyle.borderTopRightRadius)
+      expect(clipShellStyle.borderBottomRightRadius).toBe(leftPopupStyle.borderBottomRightRadius)
+      expect(Number.parseFloat(clipShellStyle.borderBottomRightRadius)).toBeGreaterThan(0)
+
+      const scrollingPopup = screen.getByTestId('scrolling-bottom-popup').element()
+      const scrollingContent = screen.getByTestId('scrolling-bottom-content').element()
+      expect(scrollingPopup.getBoundingClientRect().height).toBeLessThanOrEqual(window.innerHeight)
+      expect(scrollingContent.scrollHeight).toBeGreaterThan(scrollingContent.clientHeight)
+
+      const shortPopup = screen.getByTestId('short-bottom-popup').element()
+      expect(shortPopup.getBoundingClientRect().height).toBeGreaterThanOrEqual(80)
+      expect(shortPopup.getBoundingClientRect().height).toBeLessThan(window.innerHeight / 2)
     })
   })
 
