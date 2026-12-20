@@ -2,7 +2,6 @@ import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { checkJinaReaderTaskStatus, createJinaReaderTask } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
@@ -18,10 +17,28 @@ vi.mock('@/next/navigation', () => ({
   }),
 }))
 
-vi.mock('@/service/datasets', () => ({
-  createJinaReaderTask: vi.fn(),
-  checkJinaReaderTaskStatus: vi.fn(),
+const { createJinaReaderTask, checkJinaReaderTaskStatus } = vi.hoisted(() => ({
+  createJinaReaderTask:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  checkJinaReaderTaskStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
 }))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'jinareader' },
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': createJinaReaderTask,
+      'website.crawl.status.byJobId.get': checkJinaReaderTaskStatus,
+    }),
+  }
+})
 
 vi.mock('@/utils', () => ({
   sleep: vi.fn(() => Promise.resolve()),
@@ -99,24 +116,15 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       // Find the limit input by its associated label text
-      const limitLabel = screen.queryByText('datasetCreation.stepOne.website.limit')
-
-      if (limitLabel) {
-        // The limit input is a number input (spinbutton role) within the same container
-        const limitInput = limitLabel
-          .closest('div')
-          ?.parentElement?.querySelector('input[type="number"]')
-
-        if (limitInput) {
-          await user.clear(limitInput)
-          await user.type(limitInput, '20')
-
-          expect(onCrawlOptionsChange).toHaveBeenCalled()
-        }
-      } else {
-        // Options might not be visible, just verify component renders
-        expect(screen.getByText('datasetCreation.stepOne.website.options')).toBeInTheDocument()
-      }
+      const limitLabel = screen.getByText('datasetCreation.stepOne.website.limit')
+      const limitInput =
+        limitLabel.parentElement?.parentElement?.querySelector<HTMLInputElement>(
+          'input[type="number"]',
+        )
+      expect(limitInput).toBeInstanceOf(HTMLInputElement)
+      await user.clear(limitInput!)
+      await user.type(limitInput!, '20')
+      expect(onCrawlOptionsChange).toHaveBeenCalled()
     })
   })
 
@@ -303,8 +311,11 @@ describe('JinaReader', () => {
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://api-test.com',
-          options: crawlOptions,
+          body: {
+            url: 'https://api-test.com',
+            options: crawlOptions,
+            provider: 'jinareader',
+          },
         })
       })
     })
@@ -357,7 +368,9 @@ describe('JinaReader', () => {
       expect(
         await screen.findByText('datasetCreation.stepOne.website.unknownError'),
       ).toBeInTheDocument()
-      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith('cancelled-job')
+      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith(
+        statusInput('cancelled-job'),
+      )
       expect(sleep).not.toHaveBeenCalled()
     })
 
@@ -419,7 +432,7 @@ describe('JinaReader', () => {
       await user.type(screen.getByRole('textbox'), 'https://example.com')
       await user.click(screen.getByRole('button', { name: /run/i }))
       await waitFor(() => expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('1/5'))
-      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith('limit-job')
+      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith(statusInput('limit-job'))
       await act(async () => resume())
       await screen.findByText('Test Page Title')
       expect(props.onCheckedCrawlResultChange).toHaveBeenLastCalledWith([createCrawlResultItem()])
@@ -905,12 +918,15 @@ describe('JinaReader', () => {
       })
 
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
-        url: 'https://full-workflow.com',
-        options: props.crawlOptions,
+        body: {
+          url: 'https://full-workflow.com',
+          options: props.crawlOptions,
+          provider: 'jinareader',
+        },
       })
       expect(mockCheckStatus).toHaveBeenCalledTimes(2)
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, 'full-workflow-job')
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, 'full-workflow-job')
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, statusInput('full-workflow-job'))
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, statusInput('full-workflow-job'))
       // Assert - checked results should be updated
       expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
         [1, 2, 3, 4, 5].map((index) =>

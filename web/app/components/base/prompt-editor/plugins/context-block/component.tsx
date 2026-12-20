@@ -1,6 +1,5 @@
-import type { FC } from 'react'
 import type { Dataset } from '../../types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,12 +15,29 @@ type ContextBlockComponentProps = {
   canNotAddContext?: boolean
 }
 
-const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
+function DatasetUpdates({
+  eventEmitter,
+  onUpdate,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onUpdate: (datasets: Dataset[]) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (typeof event === 'string') return
+
+    if (event.type === UPDATE_DATASETS_EVENT_EMITTER && Array.isArray(event.payload))
+      onUpdate(event.payload)
+  })
+
+  return null
+}
+
+const ContextBlockComponent = ({
   nodeKey,
   datasets = [],
   onAddContext,
   canNotAddContext,
-}) => {
+}: ContextBlockComponentProps) => {
   const { t } = useTranslation(['common'])
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND, {
     notifyOnRangeDelete: true,
@@ -30,18 +46,12 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
   const { eventEmitter } = useEventEmitterContextContext()
   const [localDatasets, setLocalDatasets] = useState<Dataset[]>(datasets)
 
-  eventEmitter?.useSubscription((event?: EventEmitterValue) => {
-    if (typeof event === 'string') return
-
-    if (event?.type === UPDATE_DATASETS_EVENT_EMITTER && Array.isArray(event.payload))
-      setLocalDatasets(event.payload)
-  })
-
   return (
     <div
       className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent bg-util-colors-purple-purple-50 ps-1 pe-0.5 text-util-colors-purple-purple-700 hover:bg-util-colors-purple-purple-100 ${open ? 'bg-util-colors-purple-purple-100' : ''} ${isSelected && 'border-util-colors-purple-purple-400!'} `}
       ref={ref}
     >
+      {eventEmitter && <DatasetUpdates eventEmitter={eventEmitter} onUpdate={setLocalDatasets} />}
       <span
         className="me-1 i-custom-vender-solid-files-file-05 h-3.5 w-3.5"
         data-testid="file-icon"
@@ -95,7 +105,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                 </div>
                 <button
                   type="button"
-                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={onAddContext}
                 >
                   <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular">

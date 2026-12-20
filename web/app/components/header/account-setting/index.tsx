@@ -1,6 +1,6 @@
 'use client'
 
-import type { AccountSettingTab } from '@/app/components/header/account-setting/constants'
+import type { AccountSettingTab } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
@@ -14,10 +14,9 @@ import { useAtomValue } from 'jotai'
 import { lazy, Suspense, useDeferredValue, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
 import CustomPage from '@/app/components/custom/custom-page'
-import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
@@ -34,8 +33,10 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import AccessRulesPage from './access-rules-page'
+import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
+import MenuDialog from './menu-dialog'
 import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
@@ -289,7 +290,7 @@ function AccountSettingContent({
                     type="button"
                     key={item.key}
                     className={cn(
-                      'mb-0.5 flex h-8 w-full items-center justify-center rounded-lg px-2 text-start text-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden sm:justify-start sm:px-3',
+                      'mb-0.5 flex h-8 w-full items-center justify-center rounded-lg px-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:justify-start sm:px-3',
                       activeMenu === item.key
                         ? 'bg-state-base-active system-sm-semibold text-components-menu-item-text-active'
                         : 'system-sm-medium text-components-menu-item-text',
@@ -326,15 +327,9 @@ function AccountSettingContent({
                   <p className="mt-1 system-sm-regular wrap-break-word whitespace-normal text-text-tertiary">
                     {activeItem.description}
                     {activeItem?.docLink && (
-                      <a
-                        href={activeItem.docLink.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ms-0.5 inline-flex items-center text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                      >
+                      <TextLink href={activeItem.docLink.href} target="_blank" className="ms-0.5">
                         {activeItem.docLink.label}
-                        <span aria-hidden className="i-ri-external-link-line size-3" />
-                      </a>
+                      </TextLink>
                     )}
                   </p>
                 )}

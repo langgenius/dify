@@ -10,77 +10,108 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 // boundary: supply the Console API response while the generated mutation executes its cache policy.
 vi.mock('@/service/console/browser', () => ({ consoleBrowserLink: { call } }))
 
-it.each(['rename', 'delete'] as const)(
-  'syncs Agent tags, roster, detail and Workflow options after %s',
-  async (operation) => {
-    // The tag's own catalogs are written from the response; the fallback refreshes the rest.
-    const client = createTestQueryClient(undefined, { invalidation: createMutationInvalidation() })
-    const agentTag = { id: 'agent-tag', name: 'Research', type: 'agent' }
-    const appTag = { id: 'app-tag', name: 'Research', type: 'app' }
-    const agentCatalog = consoleQuery.tags.get.queryKey({ input: { query: { type: 'agent' } } })
-    const appCatalog = consoleQuery.tags.get.queryKey({ input: { query: { type: 'app' } } })
-    const financeSearch = consoleQuery.tags.get.queryKey({
-      input: { query: { type: 'agent', keyword: 'Finance' } },
-    })
-    const agentResults = [
-      consoleQuery.agent.get.key({
-        type: 'infinite',
-        input: { query: { tag_ids: [agentTag.id] } },
-      }),
-      consoleQuery.agent.inviteOptions.get.key({
-        type: 'infinite',
-        input: { query: { tag_ids: [agentTag.id] } },
-      }),
-      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      consoleQuery.externalAgents.get.key({
-        type: 'infinite',
-        input: { query: { tag_ids: [agentTag.id] } },
-      }),
-      consoleQuery.externalAgents.byAgentId.get.queryKey({
-        input: { params: { agent_id: 'agent-1' } },
-      }),
-    ]
-    const appResults = consoleQuery.apps.get.key({ type: 'infinite' })
-    for (const key of [...agentResults, appResults]) client.setQueryData(key, {})
-    client.setQueryData(agentCatalog, [agentTag])
-    client.setQueryData(appCatalog, [appTag])
-    client.setQueryData(financeSearch, [])
-    await client.invalidateQueries({ queryKey: appCatalog })
+async function setupAgentTagSync() {
+  // The tag's own catalogs are written from the response; the fallback refreshes the rest.
+  const client = createTestQueryClient(undefined, { invalidation: createMutationInvalidation() })
+  const agentTag = { id: 'agent-tag', name: 'Research', type: 'agent' }
+  const appTag = { id: 'app-tag', name: 'Research', type: 'app' }
+  const agentCatalog = consoleQuery.tags.get.queryKey({ input: { query: { type: 'agent' } } })
+  const appCatalog = consoleQuery.tags.get.queryKey({ input: { query: { type: 'app' } } })
+  const financeSearch = consoleQuery.tags.get.queryKey({
+    input: { query: { type: 'agent', keyword: 'Finance' } },
+  })
+  const agentResults = [
+    consoleQuery.agent.get.key({
+      type: 'infinite',
+      input: { query: { tag_ids: [agentTag.id] } },
+    }),
+    consoleQuery.agent.inviteOptions.get.key({
+      type: 'infinite',
+      input: { query: { tag_ids: [agentTag.id] } },
+    }),
+    consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
+    consoleQuery.externalAgents.get.key({
+      type: 'infinite',
+      input: { query: { tag_ids: [agentTag.id] } },
+    }),
+    consoleQuery.externalAgents.byAgentId.get.queryKey({
+      input: { params: { agent_id: 'agent-1' } },
+    }),
+  ]
+  const appResults = consoleQuery.apps.get.key({ type: 'infinite' })
+  for (const key of [...agentResults, appResults]) client.setQueryData(key, {})
+  client.setQueryData(agentCatalog, [agentTag])
+  client.setQueryData(appCatalog, [appTag])
+  client.setQueryData(financeSearch, [])
+  await client.invalidateQueries({ queryKey: appCatalog })
 
-    const staleRead = createDeferred<TagResponse[]>()
-    call.mockReturnValueOnce(staleRead.promise)
-    const pendingRead = client.query(
-      consoleQuery.tags.get.queryOptions({ input: { query: { type: 'agent' } }, staleTime: 0 }),
-    )
-    const params = { tag_id: agentTag.id }
-    const updatedTag = { ...agentTag, name: 'Finance' }
-    if (operation === 'rename') {
-      call.mockResolvedValueOnce(updatedTag)
-      await new MutationObserver(client, consoleQuery.tags.byTagId.patch.mutationOptions()).mutate({
-        params,
-        body: { name: updatedTag.name },
-      })
-      // The catalog refresh no longer holds the rename.
-      await vi.waitFor(() => expect(client.getQueryState(financeSearch)?.isInvalidated).toBe(true))
-    } else {
-      call.mockResolvedValueOnce(undefined)
-      await new MutationObserver(client, consoleQuery.tags.byTagId.delete.mutationOptions()).mutate(
-        { params },
-      )
-    }
+  const staleRead = createDeferred<TagResponse[]>()
+  call.mockReturnValueOnce(staleRead.promise)
+  const pendingRead = client.query(
+    consoleQuery.tags.get.queryOptions({ input: { query: { type: 'agent' } }, staleTime: 0 }),
+  )
 
-    await vi.waitFor(() => expect(client.getQueryState(agentResults[0]!)?.isInvalidated).toBe(true))
-    // The policy cancels the unobserved pre-write read before writing: whoever awaits it gets
-    // the catalog as it was when the read started.
-    staleRead.resolve([agentTag])
-    await expect(pendingRead).resolves.toEqual([agentTag])
-    for (const key of agentResults) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-    expect(client.getQueryData(appCatalog)).toEqual([appTag])
-    expect(client.getQueryState(appCatalog)?.isInvalidated).toBe(true)
-    // A renamed or deleted tag may be on any tagged resource, so app lists refresh too.
-    expect(client.getQueryState(appResults)?.isInvalidated).toBe(true)
-  },
-)
+  return {
+    client,
+    agentTag,
+    appTag,
+    appCatalog,
+    financeSearch,
+    agentResults,
+    appResults,
+    staleRead,
+    pendingRead,
+    params: { tag_id: agentTag.id },
+  }
+}
+
+async function expectAgentTagSyncCompleted({
+  client,
+  agentTag,
+  appTag,
+  appCatalog,
+  agentResults,
+  appResults,
+  staleRead,
+  pendingRead,
+}: Awaited<ReturnType<typeof setupAgentTagSync>>) {
+  await vi.waitFor(() => expect(client.getQueryState(agentResults[0]!)?.isInvalidated).toBe(true))
+  // The policy cancels the unobserved pre-write read before writing: whoever awaits it gets
+  // the catalog as it was when the read started.
+  staleRead.resolve([agentTag])
+  await expect(pendingRead).resolves.toEqual([agentTag])
+  for (const key of agentResults) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+  expect(client.getQueryData(appCatalog)).toEqual([appTag])
+  expect(client.getQueryState(appCatalog)?.isInvalidated).toBe(true)
+  // A renamed or deleted tag may be on any tagged resource, so app lists refresh too.
+  expect(client.getQueryState(appResults)?.isInvalidated).toBe(true)
+}
+
+it('syncs Agent tags, roster, detail and Workflow options after rename', async () => {
+  const ctx = await setupAgentTagSync()
+  const updatedTag = { ...ctx.agentTag, name: 'Finance' }
+  call.mockResolvedValueOnce(updatedTag)
+  await new MutationObserver(ctx.client, consoleQuery.tags.byTagId.patch.mutationOptions()).mutate({
+    params: ctx.params,
+    body: { name: updatedTag.name },
+  })
+  // The catalog refresh no longer holds the rename.
+  await vi.waitFor(() =>
+    expect(ctx.client.getQueryState(ctx.financeSearch)?.isInvalidated).toBe(true),
+  )
+  await expectAgentTagSyncCompleted(ctx)
+})
+
+it('syncs Agent tags, roster, detail and Workflow options after delete', async () => {
+  const ctx = await setupAgentTagSync()
+  call.mockResolvedValueOnce(undefined)
+  await new MutationObserver(ctx.client, consoleQuery.tags.byTagId.delete.mutationOptions()).mutate(
+    {
+      params: ctx.params,
+    },
+  )
+  await expectAgentTagSyncCompleted(ctx)
+})
 
 it.each(['rename', 'delete'] as const)(
   'keeps the %s over an unobserved Agent tag catalog read started before it',

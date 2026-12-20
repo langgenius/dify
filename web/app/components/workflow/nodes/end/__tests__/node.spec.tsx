@@ -18,10 +18,7 @@ function EndNodePreview({ data }: { data: EndNodeType }) {
   return nodes.length === 3 && edges.length === 2 ? <Node id="end" data={data} /> : null
 }
 
-it.each([
-  { source: 'source-node', title: 'Source Node' },
-  { source: 'missing-node', title: 'Start' },
-])('resolves output labels from the graph with $source', async ({ source, title }) => {
+async function renderEndNodeForSource(source: string, expectedTitle: string) {
   const data: EndNodeType = {
     title: 'End',
     desc: '',
@@ -55,10 +52,19 @@ it.each([
       createEdge({ source: 'source-node', target: 'end' }),
     ],
   })
-  expect(await screen.findByText(title)).toBeInTheDocument()
+  expect(await screen.findByText(expectedTitle)).toBeInTheDocument()
   expect(screen.getByText('answer')).toBeInTheDocument()
-  if (source === 'source-node') expect(screen.getByText('String')).toBeInTheDocument()
   expect(screen.queryByText('unconfigured')).not.toBeInTheDocument()
+}
+
+it('resolves output labels and type from a connected source node', async () => {
+  await renderEndNodeForSource('source-node', 'Source Node')
+  expect(screen.getByText('String')).toBeInTheDocument()
+})
+
+it('falls back to Start output labels when the source node is missing', async () => {
+  await renderEndNodeForSource('missing-node', 'Start')
+  expect(screen.getByText('answer')).toBeInTheDocument()
 })
 
 vi.mock('@/service/console', async (importOriginal) => {

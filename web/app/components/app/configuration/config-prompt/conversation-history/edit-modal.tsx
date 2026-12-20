@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ConversationHistoriesRole } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -10,19 +9,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   isShow: boolean
   saveLoading: boolean
   data: ConversationHistoriesRole
   onClose: () => void
   onSave: (data: any) => void
-}>
+}
 
-const EditModal: FC<Props> = ({ isShow, saveLoading, data, onClose, onSave }) => {
+const EditModal = ({ isShow, saveLoading, data, onClose, onSave }: Props) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const [tempData, setTempData] = useState(data)
   return (
@@ -93,4 +91,4 @@ const EditModal: FC<Props> = ({ isShow, saveLoading, data, onClose, onSave }) =>
   )
 }
 
-export default React.memo(EditModal)
+export default memo(EditModal)

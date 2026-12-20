@@ -1,13 +1,9 @@
 'use client'
 import type { ReactNode } from 'react'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
+import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogClose, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { FileTreeFile } from '@langgenius/dify-ui/file-tree'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -247,7 +243,7 @@ function AgentFilePreviewFallback({
           }}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 system-sm-medium text-text-accent outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className={cn(buttonVariants({ variant: 'ghost-accent' }), 'min-w-0')}
         >
           <span
             aria-hidden
@@ -434,23 +430,6 @@ function AgentFileTextPreview({ content, fileName }: { content: string; fileName
         </div>
       ))}
     </div>
-  )
-}
-
-export function AgentSkillDetailDialog({
-  skillName,
-  detail,
-}: {
-  skillName: string
-  detail: AgentSkillDetail
-}) {
-  return (
-    <DialogContent
-      backdropProps={{ forceRender: true, className: 'fixed' }}
-      className="h-180 w-240 overflow-hidden"
-    >
-      <AgentSkillDetailBody skillName={skillName} detail={detail} />
-    </DialogContent>
   )
 }
 

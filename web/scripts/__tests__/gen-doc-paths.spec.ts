@@ -16,8 +16,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+async function generateDocPathsSource(pages: readonly string[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        navigation: {
+          pages: ['en/cloud/use-dify/getting-started/introduction', ...pages],
+        },
+      }),
+    ),
+  )
+
+  await import('../gen-doc-paths')
+  await vi.waitFor(() => expect(writeFile).toHaveBeenCalledOnce())
+
+  const [, source] = vi.mocked(writeFile).mock.calls[0]!
+  return source
+}
+
+it('omits channel help availability from missing navigation', async () => {
+  const source = await generateDocPathsSource([])
+  expect(source).not.toContain('/use-dify/workspace/channels/')
+})
+
 it.each([
-  ['missing', [], []],
   ['Cloud-only', ['en/cloud/use-dify/workspace/channels/overview'], ['cloud']],
   ['self-host-only', ['zh/self-host/use-dify/workspace/channels/overview'], ['self-host']],
   [
@@ -31,26 +54,7 @@ it.each([
 ] as const)(
   'derives channel help availability from %s navigation',
   async (_scenario, pages, products) => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(
-        Response.json({
-          navigation: {
-            pages: ['en/cloud/use-dify/getting-started/introduction', ...pages],
-          },
-        }),
-      ),
-    )
-
-    await import('../gen-doc-paths')
-    await vi.waitFor(() => expect(writeFile).toHaveBeenCalledOnce())
-
-    const [, source] = vi.mocked(writeFile).mock.calls[0]!
-    if (products.length === 0) {
-      expect(source).not.toContain('/use-dify/workspace/channels/')
-      return
-    }
-
+    const source = await generateDocPathsSource(pages)
     const channelPath = '/use-dify/workspace/channels/overview'
     expect(source).toContain(`  | '${channelPath}'`)
     expect(source).toContain(

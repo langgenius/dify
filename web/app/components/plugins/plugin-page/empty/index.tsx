@@ -1,20 +1,18 @@
 'use client'
+import type { ChangeEvent } from 'react'
 import type { PluginPageContentInset } from '../content-inset'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
-import { useMarketplace } from '@/features/marketplace/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useInstalledPluginList } from '@/service/use-plugins'
 import Line from '../../marketplace/empty/line'
 import {
@@ -22,11 +20,13 @@ import {
   pluginPageContentInsetClassNames,
 } from '../content-inset'
 import { usePluginPageContext } from '../context'
+import { usePluginInstallSources } from '../install-sources'
+import { PluginUpgradeBadge } from '../plugin-upgrade-badge'
 
-type InstallMethod = {
-  iconClassName: string
-  text: string
-  action: string
+const sourceIcons = {
+  marketplace: 'i-custom-vender-solid-mediaAndDevices-magic-box',
+  github: 'i-custom-vender-solid-general-github',
+  local: 'i-custom-vender-solid-files-file-zip',
 }
 
 type EmptyProps = {
@@ -48,15 +48,11 @@ const Empty = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [retainedFile, setRetainedFile] = useState<File | null>(null)
   if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
-  const enable_marketplace = useMarketplace() !== null
-  const { data: plugin_installation_permission } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.plugin_installation_permission,
-  })
+  const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
   const setActiveTab = usePluginPageContext((v) => v.setActiveTab)
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!canInstall) {
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (!canInstall || !canInstallLocal) {
       setSelectedFile(null)
       return
     }
@@ -81,31 +77,6 @@ const Empty = ({
     filters.searchQuery,
   ])
 
-  const installMethods = useMemo<InstallMethod[]>(() => {
-    if (!canInstall) return []
-
-    const methods: InstallMethod[] = []
-    if (enable_marketplace)
-      methods.push({
-        iconClassName: 'i-custom-vender-solid-mediaAndDevices-magic-box',
-        text: t(($) => $['source.marketplace'], { ns: 'plugin' }),
-        action: 'marketplace',
-      })
-
-    if (plugin_installation_permission.restrict_to_marketplace_only) return methods
-
-    methods.push({
-      iconClassName: 'i-custom-vender-solid-general-github',
-      text: t(($) => $['source.github'], { ns: 'plugin' }),
-      action: 'github',
-    })
-    methods.push({
-      iconClassName: 'i-custom-vender-solid-files-file-zip',
-      text: t(($) => $['source.local'], { ns: 'plugin' }),
-      action: 'local',
-    })
-    return methods
-  }, [canInstall, plugin_installation_permission, enable_marketplace, t])
   const contentPaddingClassName = pluginPageContentInsetClassNames[contentInset]
   const contentFrameClassName = cn(
     pluginPageContentFrameClassNames[contentInset],
@@ -149,46 +120,56 @@ const Empty = ({
               <input
                 type="file"
                 ref={fileInputRef}
+                disabled={!canInstall || !canInstallLocal}
                 style={{ display: 'none' }}
                 onChange={handleFileChange}
                 accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
               />
               <div className="flex w-full flex-col gap-y-1">
-                {installMethods.map(({ iconClassName, text, action }) => {
-                  const button = (
-                    <Button
-                      key={action}
-                      variant="secondary"
-                      title={text}
-                      className="h-8 w-full justify-start py-2 system-sm-medium"
-                      onClick={() => {
-                        beginGitHubPluginIntent(queryClient)
-                        if (action === 'local') fileInputRef.current?.click()
-                        else if (action === 'marketplace')
-                          onSwitchToMarketplace ? onSwitchToMarketplace() : setActiveTab('discover')
-                      }}
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          iconClassName,
-                          'size-4 text-components-button-secondary-text',
-                        )}
-                      />
-                      <span className="min-w-0 flex-1 truncate text-start">{text}</span>
-                    </Button>
-                  )
-                  return action === 'github' ? (
-                    <GitHubInstallDialog
-                      key={action}
-                      installContextCategory={installContextCategory}
-                    >
-                      <DialogTrigger render={button} />
-                    </GitHubInstallDialog>
-                  ) : (
-                    button
-                  )
-                })}
+                {canInstall &&
+                  sources.map(({ action, text, requiresUpgrade }) => {
+                    const button = (
+                      <Button
+                        key={action}
+                        variant="secondary"
+                        className="h-8 w-full justify-start py-2 system-sm-medium"
+                        onClick={() => {
+                          if (requiresUpgrade) {
+                            openPricing()
+                            return
+                          }
+                          beginGitHubPluginIntent(queryClient)
+                          if (action === 'local') fileInputRef.current?.click()
+                          else if (action === 'marketplace')
+                            onSwitchToMarketplace
+                              ? onSwitchToMarketplace()
+                              : setActiveTab('discover')
+                        }}
+                      >
+                        <span
+                          aria-hidden
+                          className={cn(
+                            sourceIcons[action],
+                            'size-4 text-components-button-secondary-text',
+                          )}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-start" title={text}>
+                          {text}
+                        </span>
+                        {requiresUpgrade && <PluginUpgradeBadge />}
+                      </Button>
+                    )
+                    return action === 'github' && !requiresUpgrade ? (
+                      <GitHubInstallDialog
+                        key={action}
+                        installContextCategory={installContextCategory}
+                      >
+                        <DialogTrigger render={button} />
+                      </GitHubInstallDialog>
+                    ) : (
+                      button
+                    )
+                  })}
               </div>
             </div>
           </div>
@@ -209,4 +190,4 @@ const Empty = ({
 
 Empty.displayName = 'Empty'
 
-export default React.memo(Empty)
+export default memo(Empty)

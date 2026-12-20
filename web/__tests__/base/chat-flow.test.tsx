@@ -1,5 +1,5 @@
 import type { ChatConfig } from '@/app/components/base/chat/types'
-import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
+import type { AppData, AppMeta, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -68,11 +68,7 @@ const defaultHookReturn: HookReturn = {
     limit: 20,
   },
   appConversationDataLoading: false,
-  appChatListData: {
-    data: [] as ConversationItem[],
-    has_more: false,
-    limit: 20,
-  } as AppConversationData,
+  appChatListData: undefined,
   appChatListDataLoading: false,
   appPrevChatTree: [],
   pinnedConversationList: [],

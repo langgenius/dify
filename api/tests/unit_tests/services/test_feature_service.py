@@ -11,10 +11,70 @@ from services import feature_service as feature_service_module
 from services.account_education_service import EDUCATION_EDITIONS
 from services.billing_client import billing, transport
 from services.entities.feature_entities import FeatureModel, LimitationModel, Quota
-from services.errors.billing import BillingUpstreamUnavailableError
-from services.feature_service import FeatureService, ProviderCatalogBilling
+from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
+from services.feature_service import FeatureService, ProviderCatalogBilling, WorkflowPublishEntitlement
 from services.system_feature_service import SystemFeatureService
 from tests.helpers import billing_builders as builders
+
+
+@pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
+def test_local_workflow_publish_entitlement_never_calls_billing(
+    config_overrides: Callable[..., None], edition: DeploymentEdition
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+    with patch(
+        "services.feature_service.BillingService.get_info",
+        side_effect=AssertionError("unexpected billing lookup"),
+    ):
+        assert FeatureService.get_workflow_publish_entitlement("tenant-1") is None
+
+
+@pytest.mark.parametrize(("plan", "depth"), [("sandbox", 30), ("professional", 100), ("team", 150)])
+def test_cloud_workflow_publish_entitlement_reads_subscription_info(
+    config_overrides: Callable[..., None], plan: str, depth: int
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    with patch(
+        "services.feature_service.BillingService.get_info",
+        return_value=builders.subscription_info(plan, workflow_max_tree_depth=depth),
+    ) as get_info:
+        assert FeatureService.get_workflow_publish_entitlement("tenant-1") == WorkflowPublishEntitlement(
+            plan=CloudPlan(plan),
+            workflow_max_tree_depth=depth,
+        )
+    get_info.assert_called_once_with("tenant-1", exclude_vector_space=True)
+
+
+def test_cloud_workflow_publish_entitlement_requires_a_positive_limit(config_overrides: Callable[..., None]) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    with (
+        patch(
+            "services.feature_service.BillingService.get_info",
+            return_value=builders.subscription_info(workflow_max_tree_depth=0),
+        ),
+        pytest.raises(BillingUpstreamInvalidResponseError),
+    ):
+        FeatureService.get_workflow_publish_entitlement("tenant-1")
+
+
+def test_get_features_rejects_non_positive_cloud_workflow_depth(config_overrides: Callable[..., None]) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    with (
+        patch(
+            "services.feature_service.BillingService.get_info",
+            return_value=builders.subscription_info("professional", workflow_max_tree_depth=0),
+        ),
+        patch(
+            "services.feature_service.BillingService.get_quota_info",
+            return_value=billing.QuotaGetInfoReply(
+                trigger_event=billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0),
+                api_rate_limit=billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0),
+                app_runs=None,
+            ),
+        ),
+        pytest.raises(BillingUpstreamInvalidResponseError),
+    ):
+        FeatureService.get_features("tenant-1", exclude_vector_space=True)
 
 
 def test_education_feature_is_disabled_by_default() -> None:
@@ -147,6 +207,122 @@ def test_can_use_evaluation_looks_up_the_plan_only_when_enabled_on_cloud(
 
     assert FeatureService.can_use_evaluation("tenant-1") is expected
     assert plan_lookups == (["tenant-1"] if enabled and edition == DeploymentEdition.CLOUD else [])
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [FeatureService.can_install_local_plugin_package, FeatureService.can_debug_plugin],
+)
+@pytest.mark.parametrize(
+    ("edition", "plan", "expected"),
+    [
+        (DeploymentEdition.CLOUD, CloudPlan.SANDBOX, False),
+        (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL, True),
+        (DeploymentEdition.CLOUD, CloudPlan.TEAM, True),
+        (DeploymentEdition.COMMUNITY, None, True),
+        (DeploymentEdition.ENTERPRISE, None, True),
+    ],
+)
+def test_can_install_local_plugin_package_and_debug_gate_cloud_sandbox_only(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    capability: Callable[[str], bool],
+    edition: DeploymentEdition,
+    plan: CloudPlan | None,
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+    plan_lookups: list[str] = []
+
+    def get_workspace_plan(tenant_id: str) -> CloudPlan:
+        plan_lookups.append(tenant_id)
+        assert plan is not None
+        return plan
+
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", get_workspace_plan)
+
+    assert capability("tenant-1") is expected
+    assert plan_lookups == (["tenant-1"] if edition == DeploymentEdition.CLOUD else [])
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [FeatureService.can_install_local_plugin_package, FeatureService.can_debug_plugin],
+)
+def test_can_install_local_plugin_package_and_debug_deny_empty_tenant_on_cloud(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    capability: Callable[[str], bool],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+    def fail_lookup(_tenant_id: str) -> CloudPlan:
+        raise AssertionError("billing must not be queried for an empty tenant")
+
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", fail_lookup)
+
+    assert capability("") is False
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [FeatureService.can_install_local_plugin_package, FeatureService.can_debug_plugin],
+)
+def test_can_install_local_plugin_package_and_debug_propagate_billing_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    capability: Callable[[str], bool],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    error = BillingUpstreamUnavailableError("billing unavailable")
+
+    def fail_lookup(_tenant_id: str) -> CloudPlan:
+        raise error
+
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", fail_lookup)
+
+    with pytest.raises(BillingUpstreamUnavailableError) as exc_info:
+        capability("tenant-1")
+
+    assert exc_info.value is error
+
+
+@pytest.mark.parametrize(
+    ("edition", "plan", "expected"),
+    [
+        (DeploymentEdition.CLOUD, CloudPlan.SANDBOX, False),
+        (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL, True),
+        (DeploymentEdition.CLOUD, CloudPlan.TEAM, True),
+        (DeploymentEdition.COMMUNITY, None, True),
+        (DeploymentEdition.ENTERPRISE, None, True),
+    ],
+)
+def test_get_features_exposes_plugin_install_and_debug_flags_without_extra_plan_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    plan: CloudPlan | None,
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+
+    def fill_billing(features: FeatureModel, *_args: object, **_kwargs: object) -> None:
+        assert edition == DeploymentEdition.CLOUD
+        assert plan is not None
+        features.billing.subscription.plan = plan
+
+    def fail_extra_plan_lookup(_tenant_id: str) -> CloudPlan:
+        raise AssertionError("get_features must reuse the loaded subscription plan")
+
+    monkeypatch.setattr(FeatureService, "_fulfill_params_from_billing_api", fill_billing)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", fail_extra_plan_lookup)
+    monkeypatch.setattr(feature_service_module.EnterpriseService, "get_workspace_info", lambda _tenant_id: {})
+
+    features = FeatureService.get_features("tenant-1")
+
+    assert features.plugin_local_package_install_enabled is expected
+    assert features.plugin_github_install_enabled is expected
+    assert features.plugin_debug_enabled is expected
 
 
 @pytest.mark.parametrize("plan", list(CloudPlan))
@@ -634,6 +810,7 @@ def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_over
         model_load_balancing_enabled=True,
         knowledge_pipeline_publish_enabled=True,
         next_credit_reset_date=1775001600,
+        workflow_max_tree_depth=150,
     )
 
     config_overrides(
@@ -649,6 +826,7 @@ def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_over
             return_value=billing.QuotaGetInfoReply(
                 trigger_event=billing.QuotaFeatureInfo(usage=1, limit=3000, reset_date=0),
                 api_rate_limit=billing.QuotaFeatureInfo(usage=2, limit=5000, reset_date=0),
+                app_runs=None,
             ),
         ),
     ):
@@ -666,6 +844,7 @@ def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_over
     assert features.model_load_balancing_enabled is True
     assert features.knowledge_pipeline.publish_enabled is True
     assert features.next_credit_reset_date == 1775001600
+    assert features.workflow_max_tree_depth == 150
     get_info.assert_called_once_with(tenant_id, exclude_vector_space=True)
 
 

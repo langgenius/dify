@@ -1,9 +1,11 @@
 import type { CoachmarkProps } from '..'
 import * as React from 'react'
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import {
   Coachmark,
+  CoachmarkActions,
   CoachmarkArrow,
   CoachmarkClose,
   CoachmarkDescription,
@@ -14,8 +16,11 @@ import {
   CoachmarkStepLabel,
   CoachmarkTitle,
 } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Button } from '../../button'
 import { Dialog, DialogContent, DialogTitle } from '../../dialog'
 import { DirectionProvider } from '../../direction-provider'
+import { Switch } from '../../switch'
 
 type Step = 'first' | 'second'
 
@@ -228,6 +233,10 @@ it('waits for declared highlight parts and ignores elements that appear later in
   document.body.append(part)
   const coachmark = screen.getByRole('dialog', { name: 'Start here' })
   await expect.element(coachmark).toBeVisible()
+  // The opening scale transition changes the popup's measured bounds.
+  await expect.element(coachmark).not.toHaveAttribute('data-starting-style')
+  await expect.poll(() => coachmark.element().getAnimations()).toHaveLength(0)
+
   const readRect = (element: Element) => {
     const { top, right, bottom, left, width, height, x, y } = element.getBoundingClientRect()
     return { top, right, bottom, left, width, height, x, y }
@@ -1167,4 +1176,195 @@ it('repositions the popup when a highlight part grows vertically while the targe
   await expect
     .poll(() => coachmark.element().getBoundingClientRect().top)
     .toBeCloseTo(part.getBoundingClientRect().bottom + 25, 0)
+})
+
+it('completes a multi-step tour transitioning from modal walkthrough steps to an allow-target action step', async () => {
+  type TourStep = {
+    id: 'invite' | 'keys' | 'security'
+    title: string
+    description: string
+    side: 'bottom' | 'inline-end'
+    action?: string
+  }
+
+  const tourSteps: TourStep[] = [
+    {
+      id: 'invite',
+      title: 'Invite your team',
+      description: 'Members you invite can build and publish apps in this workspace.',
+      side: 'bottom',
+      action: 'Next',
+    },
+    {
+      id: 'keys',
+      title: 'Manage API keys',
+      description: 'Create keys for each environment and revoke the ones you no longer use.',
+      side: 'inline-end',
+      action: 'Next',
+    },
+    {
+      id: 'security',
+      title: 'Turn on two-factor sign-in to finish',
+      description: 'Members will confirm sign-in with a code from their phone.',
+      side: 'bottom',
+    },
+  ]
+
+  function SettingsTour() {
+    const [index, setIndex] = React.useState<number | null>(null)
+    const [twoFactor, setTwoFactor] = React.useState(false)
+    const [targets, setTargets] = React.useState<
+      Partial<Record<TourStep['id'], HTMLElement | null>>
+    >({})
+    const [targetRefs] = React.useState(() => ({
+      invite: (element: HTMLElement | null) =>
+        setTargets((current) => ({ ...current, invite: element })),
+      keys: (element: HTMLElement | null) =>
+        setTargets((current) => ({ ...current, keys: element })),
+      security: (element: HTMLElement | null) =>
+        setTargets((current) => ({ ...current, security: element })),
+    }))
+    const step = index === null ? undefined : tourSteps[index]
+    const actionRef = React.useRef<HTMLButtonElement>(null)
+
+    return (
+      <div className="flex flex-col gap-4 p-6">
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setTwoFactor(false)
+            setIndex(0)
+          }}
+        >
+          Start tour
+        </Button>
+        <a ref={targetRefs.keys} href="#keys">
+          API keys
+        </a>
+        <Button ref={targetRefs.invite} variant="primary">
+          Invite members
+        </Button>
+        <div>
+          <span id="two-factor-label">Two-factor sign-in</span>
+          <Switch
+            ref={targetRefs.security}
+            aria-labelledby="two-factor-label"
+            checked={twoFactor}
+            onCheckedChange={(checked) => {
+              setTwoFactor(checked)
+              if (checked && step?.id === 'security') setIndex(null)
+            }}
+          />
+        </div>
+        <Coachmark
+          open={step !== undefined}
+          onOpenChange={() => setIndex(null)}
+          target={step ? (targets[step.id] ?? null) : null}
+          modal={step?.action ? true : 'allow-target'}
+          payload={step && index !== null ? { index, step } : undefined}
+        >
+          {({ payload: { index: shownIndex, step: shown } }) => (
+            <CoachmarkPortal>
+              <CoachmarkSpotlight />
+              <CoachmarkPositioner side={shown.side}>
+                <CoachmarkPopup initialFocus={shown.action ? actionRef : undefined}>
+                  <CoachmarkArrow />
+                  <CoachmarkTitle>
+                    <CoachmarkStepLabel>
+                      Step {shownIndex + 1} of {tourSteps.length}
+                    </CoachmarkStepLabel>
+                    {shown.title}
+                  </CoachmarkTitle>
+                  <CoachmarkDescription>{shown.description}</CoachmarkDescription>
+                  <CoachmarkActions>
+                    <CoachmarkClose>Skip tour</CoachmarkClose>
+                    {shown.action && (
+                      <Button
+                        ref={actionRef}
+                        variant="primary"
+                        onClick={() => setIndex(shownIndex + 1)}
+                      >
+                        {shown.action}
+                      </Button>
+                    )}
+                  </CoachmarkActions>
+                </CoachmarkPopup>
+              </CoachmarkPositioner>
+            </CoachmarkPortal>
+          )}
+        </Coachmark>
+      </div>
+    )
+  }
+
+  const screen = await render(<SettingsTour />)
+  await screen.getByRole('button', { name: 'Start tour' }).click()
+
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Step 1 of 3 Invite your team' }))
+    .toBeVisible()
+  await expect.element(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
+  await screen.getByRole('button', { name: 'Next' }).click()
+
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Step 2 of 3 Manage API keys' }))
+    .toBeVisible()
+  await expect.element(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
+  await screen.getByRole('button', { name: 'Next' }).click()
+
+  const finalStep = screen.getByRole('dialog', {
+    name: 'Step 3 of 3 Turn on two-factor sign-in to finish',
+  })
+  await expect.element(finalStep).toBeVisible()
+  await expect.element(finalStep).toHaveFocus()
+
+  const toggle = screen.getByRole('switch', { name: 'Two-factor sign-in' })
+  await toggle.click()
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  await expect.element(toggle).toBeChecked()
+})
+
+describe('accessibility', () => {
+  it('should have no violations in light and dark themes when open', async () => {
+    function CoachmarkA11yDemo() {
+      const [target, setTarget] = React.useState<HTMLButtonElement | null>(null)
+      return (
+        <div className="p-8">
+          <Button ref={setTarget} variant="primary">
+            Invite members
+          </Button>
+          <Coachmark open target={target}>
+            <CoachmarkPortal>
+              <CoachmarkSpotlight />
+              <CoachmarkPositioner side="bottom">
+                <CoachmarkPopup>
+                  <CoachmarkArrow />
+                  <CoachmarkTitle>
+                    <CoachmarkStepLabel>Step 1 of 3</CoachmarkStepLabel>
+                    Invite your team
+                  </CoachmarkTitle>
+                  <CoachmarkDescription>
+                    Members you invite can build and publish apps in this workspace.
+                  </CoachmarkDescription>
+                  <CoachmarkActions>
+                    <CoachmarkClose>Skip tour</CoachmarkClose>
+                    <Button variant="primary">Next</Button>
+                  </CoachmarkActions>
+                </CoachmarkPopup>
+              </CoachmarkPositioner>
+            </CoachmarkPortal>
+          </Coachmark>
+        </div>
+      )
+    }
+
+    await expectA11yThemes({
+      render: () => <CoachmarkA11yDemo />,
+      play: async ({ screen }) => {
+        await expect
+          .element(screen.getByRole('dialog', { name: 'Step 1 of 3 Invite your team' }))
+          .toBeVisible()
+      },
+    })
+  })
 })

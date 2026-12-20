@@ -153,6 +153,11 @@ class FeatureModel(FeatureResponseModel):
     enable_skill: bool = True
     enable_knowledge_fs: bool = False
     enable_file_scan: bool = False
+    workflow_max_tree_depth: int | None = Field(
+        default=None,
+        gt=0,
+        description="Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit.",
+    )
     workflow_collaboration_enabled: bool = False
     workflow_collaboration_upgrade_available: bool = False
     # Evaluation (including Snippet evaluation) is usable now; the upgrade flag marks Cloud Sandbox.
@@ -167,6 +172,7 @@ class FeatureModel(FeatureResponseModel):
     can_replace_logo: bool = False
     model_load_balancing_enabled: bool = False
     webapp_copyright_enabled: bool = False
+    dify_builder_enabled: bool = False
     workspace_members: LicenseLimitationModel = LicenseLimitationModel(enabled=False, size=0, limit=0)
     is_allow_transfer_workspace: bool = True
     trigger_event: Quota = Quota(usage=0, limit=3000, reset_date=0)
@@ -183,6 +189,18 @@ class FeatureModel(FeatureResponseModel):
     im_centrally_managed: bool = False
     # Agent App preview (draft) chat runs; Build chat is not gated by this flag.
     agent_preview_enabled: bool = False
+    plugin_local_package_install_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may upload or install local plugin packages and bundles.",
+    )
+    plugin_github_install_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may upload, install, or upgrade plugins from GitHub releases.",
+    )
+    plugin_debug_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may obtain a plugin remote-debugging key.",
+    )
     knowledge_pipeline: KnowledgePipeline = KnowledgePipeline()
     # Workspace and model-provider credit responses own the public reset-date contract.
     next_credit_reset_date: int = Field(default=0, exclude=True)

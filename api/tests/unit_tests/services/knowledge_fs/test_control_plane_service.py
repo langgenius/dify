@@ -20,11 +20,11 @@ from models.knowledge_fs import (
     KnowledgeFSLifecycleOutbox,
 )
 from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneService
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSMemberBindingPayload,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandError
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
@@ -249,6 +249,7 @@ def test_member_visibility_and_external_policy_updates_bump_authorization_epochs
     assert external.revision == 1
 
 
+# spec: knowledge-spaces/access-channels-of-a-new-knowledge-base
 def test_personal_agents_default_to_allowed_and_toggle_without_touching_channel_grants(
     sqlite_session: Session,
 ) -> None:
@@ -542,6 +543,7 @@ def test_external_access_narrowing_rolls_back_when_revoke_enqueue_fails(sqlite_s
     ],
     indirect=True,
 )
+# spec: knowledge-space-settings/a-member-is-removed
 def test_member_revoke_atomically_enqueues_exact_grants_once(sqlite_session: Session) -> None:
     space = KnowledgeFSControlSpace(
         tenant_id="tenant-1",
@@ -623,6 +625,7 @@ def test_member_revoke_atomically_enqueues_exact_grants_once(sqlite_session: Ses
     ],
     indirect=True,
 )
+# spec: knowledge-space-settings/a-member-s-role-is-lowered
 def test_member_role_downgrade_atomically_revokes_existing_write_grants_once(sqlite_session: Session) -> None:
     space = KnowledgeFSControlSpace(
         tenant_id="tenant-1",

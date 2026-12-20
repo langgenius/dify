@@ -12,7 +12,7 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
-import { installFakeApi } from '@/test/fake-api'
+import { installFakeApi, route } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
@@ -214,20 +214,19 @@ describe('AppDetailSection', () => {
       .toHaveAttribute('href', '/app/app-1/evaluation')
   })
 
-  it('explains why evaluation is disabled before the workflow is published', async () => {
+  it('links to evaluation before the workflow is published so it can preview the page', async () => {
     const screen = await renderSection({
       mode: 'workflow',
       permissions: [AppACLPermission.ViewLayout],
       evaluation: 'enabled',
     })
 
-    const evaluation = screen.getByRole('button', { name: 'evaluation.title' })
-    await expect.element(evaluation).toHaveAttribute('aria-disabled', 'true')
     await expect
       .element(screen.getByRole('link', { name: 'evaluation.title' }))
+      .toHaveAttribute('href', '/app/app-1/evaluation')
+    await expect
+      .element(screen.getByRole('button', { name: 'evaluation.title' }))
       .not.toBeInTheDocument()
-    await userEvent.hover(evaluation)
-    await expect.element(screen.getByText('evaluation.unavailableUntilPublished')).toBeVisible()
   })
 
   it('links evaluation when the workspace can upgrade into it so it can preview the page', async () => {
@@ -363,6 +362,7 @@ describe('AppDetailSection', () => {
         const expectedLogsKey = getInitialChatLogListQueryOptions({
           appId: TEST_APP_ID,
           planState: 'unrestricted',
+          timezone: 'Asia/Shanghai',
         }).queryKey
         const expectedAnnotationsCountKey =
           consoleQuery.apps.byAppId.annotations.count.get.queryKey({
@@ -428,7 +428,7 @@ describe('AppDetailSection', () => {
       }
     })
 
-    it('ignores disabled evaluation tabs and skips active route on keyboard focus', async () => {
+    it('prefetches the publish check for an unpublished evaluation tab and skips active route on keyboard focus', async () => {
       vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
       try {
         const fake = installFakeApi({
@@ -453,6 +453,10 @@ describe('AppDetailSection', () => {
           },
         })
         onTestFinished(fake)
+        // The backend answers an unpublished app with a `null` body, which the contract does not declare.
+        fake.use({
+          routes: [route('GET', 'console', '/apps/:app_id/workflows/publish', () => null)],
+        })
 
         const { screen } = await renderPrefetchSection({
           mode: 'workflow',
@@ -463,10 +467,11 @@ describe('AppDetailSection', () => {
           permissions: [AppACLPermission.ViewLayout, AppACLPermission.LogAndAnnotation],
         })
 
-        // Disabled Evaluation button never triggers any prefetch.
-        const evaluationButton = screen.getByRole('button', { name: 'evaluation.title' })
-        await userEvent.hover(evaluationButton)
-        await new Promise((resolve) => setTimeout(resolve, 180))
+        // The Evaluation link stays open before publishing and checks for a published version.
+        await userEvent.hover(screen.getByRole('link', { name: 'evaluation.title' }))
+        await expect
+          .poll(() => fake.route('GET', 'console', '/apps/:app_id/workflows/publish').mock.calls)
+          .toHaveLength(1)
 
         // Active Logs route does not trigger a duplicate prefetch when focused.
         const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })

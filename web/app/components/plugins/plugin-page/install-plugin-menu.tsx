@@ -13,24 +13,23 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiAddCircleFill, RiArrowDownSLine } from '@remixicon/react'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
-import { useMarketplace } from '@/features/marketplace/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import {
   GithubInstallSourceIcon,
   LocalPackageInstallSourceIcon,
   MarketplaceInstallSourceIcon,
 } from './install-source-icons'
+import { usePluginInstallSources } from './install-sources'
+import { PluginUpgradeBadge } from './plugin-upgrade-badge'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onSwitchToMarketplaceTab: () => void
   popupClassName?: string
@@ -40,12 +39,12 @@ type Props = Readonly<{
   triggerVariant?: ButtonProps['variant']
   installContextCategory?: PluginCategoryEnum
   showTriggerArrow?: boolean
-}>
+}
 
-type InstallMethod = {
-  icon: React.ComponentType<{ className?: string }>
-  text: string
-  action: string
+const sourceIcons = {
+  marketplace: MarketplaceInstallSourceIcon,
+  github: GithubInstallSourceIcon,
+  local: LocalPackageInstallSourceIcon,
 }
 
 const InstallPluginMenu = ({
@@ -68,16 +67,13 @@ const InstallPluginMenu = ({
   const [retainedFile, setRetainedFile] = useState<File | null>(null)
   if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
   const buttonLabel = triggerLabel ?? t(($) => $.installPlugin, { ns: 'plugin' })
-  const enable_marketplace = useMarketplace() !== null
-  const { data: plugin_installation_permission } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.plugin_installation_permission,
-  })
+  const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
+  if (sources.length === 0) return null
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null
     event.target.value = ''
-    if (disabled) return
+    if (disabled || !canInstallLocal) return
 
     if (file) {
       setSelectedFile(file)
@@ -90,32 +86,12 @@ const InstallPluginMenu = ({
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const installMethods = useMemo<InstallMethod[]>(() => {
-    const methods: InstallMethod[] = []
-    if (enable_marketplace)
-      methods.push({
-        icon: MarketplaceInstallSourceIcon,
-        text: t(($) => $['source.marketplace'], { ns: 'plugin' }),
-        action: 'marketplace',
-      })
-
-    if (plugin_installation_permission.restrict_to_marketplace_only) return methods
-
-    methods.push({
-      icon: GithubInstallSourceIcon,
-      text: t(($) => $['source.github'], { ns: 'plugin' }),
-      action: 'github',
-    })
-    methods.push({
-      icon: LocalPackageInstallSourceIcon,
-      text: t(($) => $['source.local'], { ns: 'plugin' }),
-      action: 'local',
-    })
-    return methods
-  }, [plugin_installation_permission, enable_marketplace, t])
-
-  const handleInstallMethodSelect = (action: string) => {
+  const handleInstallMethodSelect = ({ action, requiresUpgrade }: (typeof sources)[number]) => {
     if (disabled) return
+    if (requiresUpgrade) {
+      openPricing()
+      return
+    }
 
     beginGitHubPluginIntent(queryClient)
     if (action === 'local') {
@@ -142,7 +118,7 @@ const InstallPluginMenu = ({
           <input
             type="file"
             ref={fileInputRef}
-            disabled={disabled}
+            disabled={disabled || !canInstallLocal}
             style={{ display: 'none' }}
             onChange={handleFileChange}
             accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
@@ -158,25 +134,38 @@ const InstallPluginMenu = ({
                   triggerClassName,
                 )}
               >
-                <RiAddCircleFill className="size-4 shrink-0" />
+                <span aria-hidden="true" className="i-ri-add-circle-fill size-4 shrink-0" />
                 <span className={cn(!showTriggerArrow && 'min-w-0 flex-1 text-start')}>
                   {buttonLabel}
                 </span>
-                {showTriggerArrow && <RiArrowDownSLine className="size-4" />}
+                {showTriggerArrow && (
+                  <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+                )}
               </Button>
             }
           />
-          <MenuContent align="start" className={cn('w-50 pb-2', popupClassName)}>
+          <MenuContent
+            align="start"
+            className={cn(
+              'w-50 pb-2',
+              popupClassName,
+              sources.some((source) => source.requiresUpgrade) && 'w-max min-w-60',
+            )}
+          >
             <MenuGroup>
               <MenuGroupLabel>{t(($) => $.installFrom, { ns: 'plugin' })}</MenuGroupLabel>
-              {installMethods.map(({ icon: Icon, text, action }) => (
-                <MenuItem key={action} onClick={() => handleInstallMethodSelect(action)}>
-                  <div className="flex items-center gap-1">
-                    <Icon className="size-4 text-text-tertiary" />
-                    <span className="px-1 system-md-regular text-text-secondary">{text}</span>
-                  </div>
-                </MenuItem>
-              ))}
+              {sources.map((source) => {
+                const Icon = sourceIcons[source.action]
+                return (
+                  <MenuItem key={source.action} onClick={() => handleInstallMethodSelect(source)}>
+                    <Icon />
+                    <span className="grow px-1 system-md-regular text-text-secondary">
+                      {source.text}
+                    </span>
+                    {source.requiresUpgrade && <PluginUpgradeBadge />}
+                  </MenuItem>
+                )
+              })}
             </MenuGroup>
           </MenuContent>
         </div>

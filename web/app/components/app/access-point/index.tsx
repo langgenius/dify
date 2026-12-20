@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -72,7 +73,7 @@ function AccessPointContent({
     environment === selectedEnvironment ? highlightedAccessPoint : null
 
   const accessPoints = (
-    <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+    <ScrollArea className="min-h-0 flex-1 overflow-hidden">
       <ScrollAreaViewport
         {...(!showEnvironmentTabs && { 'aria-labelledby': 'access-point-title', role: 'region' })}
         className="overscroll-contain"
@@ -186,6 +187,7 @@ export default function AccessPoint({ appId }: AccessPointProps) {
       userProfileQueryOptions(),
     ],
   })
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const capabilities = getAppACLCapabilities(appDetail?.permission_keys, {
     currentUserId: userProfile.profile.id,
@@ -193,6 +195,7 @@ export default function AccessPoint({ appId }: AccessPointProps) {
     workspacePermissionKeys,
   })
   const showEnvironmentTabs =
+    deploymentEdition === 'ENTERPRISE' &&
     (appDetail?.mode === 'workflow' || appDetail?.mode === 'advanced-chat') &&
     capabilities.canViewAccessPoint
 

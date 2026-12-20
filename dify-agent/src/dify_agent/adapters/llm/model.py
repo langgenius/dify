@@ -51,19 +51,17 @@ from pydantic_ai.messages import (
     FilePart,
     FinishReason,
     ImageUrl,
+    InstructionPart,
     ModelMessage,
     ModelRequest,
     ModelResponse,
     ModelResponsePart,
     ModelResponseStreamEvent,
     MultiModalContent,
-    RetryPromptPart,
-    SpeechPart,
     SystemPromptPart,
     TextContent,
     TextPart,
     ThinkingPart,
-    ToolAvailabilityDeltaPart,
     ToolCallPart,
     ToolReturnPart,
     UploadedFile,
@@ -71,7 +69,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
     VideoUrl,
 )
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse, _sendable_request_parts
 from pydantic_ai.profiles import ModelProfileSpec
 from pydantic_ai.providers import Provider
 from pydantic_ai.settings import ModelSettings
@@ -211,12 +209,15 @@ class DifyLLMAdapterModel(Model[DifyLLMClient]):
         shared prompt parts so later requests cannot replay rejected content.
         """
         prepared_settings, prepared_params = self.prepare_request(model_settings, model_request_parameters)
+        instruction_parts = self._get_instruction_parts(messages, prepared_params) or []
 
         def open_chunks() -> AsyncGenerator[LLMResultChunk, None]:
             return self.dify_provider.client.iter_llm_result_chunks(
                 provider=self.model_provider,
                 model=self.model_name,
-                prompt_messages=_map_messages_to_prompt_messages(messages, prepared_params, self._tool_round_messages),
+                prompt_messages=_map_messages_to_prompt_messages(
+                    messages, instruction_parts, self._tool_round_messages
+                ),
                 model_parameters=_map_model_settings_to_parameters(prepared_settings),
                 tools=_map_tool_definitions_to_prompt_tools(prepared_params),
                 stop=_get_stop_sequences(prepared_settings),
@@ -467,8 +468,8 @@ class DifyStreamedResponse(StreamedResponse):
             if chunk.delta.usage is not None:
                 self._dify_usage = chunk.delta.usage
                 self._usage: RequestUsage = _map_usage(chunk.delta.usage)
-            if chunk.delta.finish_reason is not None:
-                self.finish_reason: FinishReason | None = _normalize_finish_reason(chunk.delta.finish_reason)
+            if (finish_reason := _normalize_finish_reason(chunk.delta.finish_reason)) is not None:
+                self.finish_reason = finish_reason
 
             tool_call_ids = self._allocate_chunk_tool_call_ids(
                 chunk.delta.message.tool_calls,
@@ -687,7 +688,7 @@ def _next_available_id(
 
 def _map_messages_to_prompt_messages(
     messages: Sequence[ModelMessage],
-    model_request_parameters: ModelRequestParameters,
+    instruction_parts: Sequence[InstructionPart],
     tool_round_messages: Mapping[str, AssistantPromptMessage],
 ) -> list[PromptMessage]:
     prompt_messages: list[PromptMessage] = []
@@ -710,9 +711,7 @@ def _map_messages_to_prompt_messages(
             assert_never(message)
 
     instruction_messages = [
-        SystemPromptMessage(content=part.content)
-        for part in (Model._get_instruction_parts(messages, model_request_parameters) or [])
-        if part.content.strip()
+        SystemPromptMessage(content=part.content) for part in instruction_parts if part.content.strip()
     ]
     prompt_messages = _order_system_messages_first(prompt_messages, instruction_messages)
 
@@ -772,7 +771,7 @@ def _map_model_request_to_prompt_messages(
 ) -> list[PromptMessage]:
     prompt_messages: list[PromptMessage] = []
 
-    for part in message.parts:
+    for part in _sendable_request_parts(message.parts):
         if isinstance(part, SystemPromptPart):
             if part.content.strip():
                 prompt_messages.append(SystemPromptMessage(content=part.content))
@@ -785,21 +784,8 @@ def _map_model_request_to_prompt_messages(
                     tool_call_id=provider_tool_call_ids.get(part.tool_call_id, part.tool_call_id),
                 )
             )
-        elif isinstance(part, RetryPromptPart):
-            if part.tool_name is None:
-                prompt_messages.append(UserPromptMessage(content=part.model_response()))
-            else:
-                prompt_messages.append(
-                    ToolPromptMessage(
-                        content=part.model_response(),
-                        tool_call_id=provider_tool_call_ids.get(part.tool_call_id, part.tool_call_id),
-                        name=part.tool_name,
-                    )
-                )
-        elif isinstance(part, SpeechPart | ToolAvailabilityDeltaPart):
-            raise UnexpectedModelBehavior(f"Unsupported request part for daemon adapter: {type(part).__name__}")
         else:
-            assert_never(part)
+            raise UnexpectedModelBehavior(f"Unsupported request part for daemon adapter: {type(part).__name__}")
 
     return prompt_messages
 
@@ -1050,13 +1036,58 @@ def _map_usage(usage: LLMUsage) -> RequestUsage:
     return RequestUsage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens)
 
 
-def _normalize_finish_reason(finish_reason: str) -> FinishReason:
-    lowered = finish_reason.lower()
-    if lowered in {"stop", "length", "content_filter", "error", "tool_call"}:
-        return cast(FinishReason, lowered)
-    if lowered in {"tool_calls", "function_call", "function_calls"}:
-        return "tool_call"
-    return "error"
+# Dify model plugins forward raw provider stop reasons (e.g. Anthropic, Gemini, Bedrock)
+# through the LLM gateway, so normalize them to Pydantic AI's FinishReason literals here
+# at the adapter boundary without changing plugin or gateway contracts.
+_FINISH_REASON_MAP: dict[str, FinishReason] = {
+    # stop
+    "stop": "stop",
+    "end_turn": "stop",
+    "stop_sequence": "stop",
+    "compaction": "stop",
+    "completed": "stop",
+    "complete": "stop",
+    "eos_token": "stop",
+    # length
+    "length": "length",
+    "max_tokens": "length",
+    "max_output_tokens": "length",
+    "model_context_window_exceeded": "length",
+    "model_length": "length",
+    "continuation": "length",
+    # tool_call
+    "tool_call": "tool_call",
+    "tool_calls": "tool_call",
+    "function_call": "tool_call",
+    "function_calls": "tool_call",
+    "tool_use": "tool_call",
+    # content_filter
+    "content_filter": "content_filter",
+    "refusal": "content_filter",
+    "content_filtered": "content_filter",
+    "guardrail_intervened": "content_filter",
+    "safety": "content_filter",
+    "recitation": "content_filter",
+    "blocklist": "content_filter",
+    "prohibited_content": "content_filter",
+    "spii": "content_filter",
+    "image_safety": "content_filter",
+    "image_prohibited_content": "content_filter",
+    "image_recitation": "content_filter",
+    "model_armor": "content_filter",
+    "sensitive": "content_filter",
+}
+
+
+def _normalize_finish_reason(finish_reason: str | None) -> FinishReason | None:
+    """Normalize a provider finish reason, returning ``None`` for absent or blank values.
+
+    Blank strings are treated as absent so trailing usage-only chunks with ``finish_reason=""``
+    do not overwrite an earlier finish reason with ``"error"``.
+    """
+    if finish_reason is None or not (normalized := finish_reason.strip().lower()):
+        return None
+    return _FINISH_REASON_MAP.get(normalized, "error")
 
 
 def _normalize_tool_call_id(tool_call_id: str | None) -> str | None:

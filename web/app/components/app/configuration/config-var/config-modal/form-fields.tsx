@@ -1,6 +1,6 @@
 'use client'
 import type { TFunction } from 'i18next'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { Item as SelectOptionItem } from './type-select'
 import type { ConfigModalValidationError } from './utils'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -12,6 +12,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -25,9 +26,10 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FileUploadSetting from '@/app/components/workflow/nodes/_base/components/file-upload-setting'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -64,7 +66,7 @@ type ConfigModalFormFieldsProps = {
   t: TFunction<['appDebug']>
 }
 
-const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
+const ConfigModalFormFields = ({
   checkboxDefaultSelectValue,
   isStringInput,
   jsonSchemaStr,
@@ -82,8 +84,8 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   tempPayload,
   validationError,
   t,
-}) => {
-  const hiddenLabelId = React.useId()
+}: ConfigModalFormFieldsProps) => {
+  const hiddenLabelId = useId()
 
   const fileInputTypes: readonly InputVarType[] = [InputVarType.singleFile, InputVarType.multiFiles]
 
@@ -99,7 +101,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   )
   const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
-  const fieldId = React.useId()
+  const fieldId = useId()
   const errorId = `${fieldId}-error`
   const getError = (field: ConfigModalValidationError['field']) =>
     validationError?.field === field ? validationError.message : undefined
@@ -234,10 +236,11 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
             <SelectLabel className="block w-full py-0 system-sm-semibold leading-8! text-text-secondary">
               {t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' })}
             </SelectLabel>
-            <SelectTrigger size="large" className="w-full">
+            <SelectTrigger size="lg">
               <SelectValue
                 placeholder={t(($) => $['variableConfig.selectDefaultValue'], { ns: 'appDebug' })}
               />
+              <SelectIcon />
             </SelectTrigger>
             <SelectPortal>
               <SelectPositioner>
@@ -292,12 +295,13 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
                 <SelectLabel className="block w-full py-0 system-sm-semibold leading-8! text-text-secondary">
                   {t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' })}
                 </SelectLabel>
-                <SelectTrigger size="large" className="w-full">
+                <SelectTrigger size="lg">
                   <SelectValue
                     placeholder={t(($) => $['variableConfig.selectDefaultValue'], {
                       ns: 'appDebug',
                     })}
                   />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectPortal>
                   <SelectPositioner>
@@ -384,7 +388,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
             tabIndex={-1}
             aria-labelledby={`${fieldId}-json-schema`}
             {...getErrorProps('json_schema')}
-            className="rounded-[10px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <CodeEditor
               language={CodeLanguage.json}
@@ -430,14 +434,12 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
                   ns="appDebug"
                   components={{
                     docLink: (
-                      <a
+                      <TextLink
                         href={docLink('/use-dify/nodes/user-input#hide-and-pre-fill-input-fields')}
                         target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent hover:underline"
                       >
                         {tCommon(($) => $['operation.learnMore'], { ns: 'common' })}
-                      </a>
+                      </TextLink>
                     ),
                   }}
                 />
@@ -450,4 +452,4 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   )
 }
 
-export default React.memo(ConfigModalFormFields)
+export default memo(ConfigModalFormFields)

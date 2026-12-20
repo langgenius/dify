@@ -1,10 +1,11 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ReactElement } from 'react'
-import type { QueryParam } from '../list-query'
+import type { QueryParam } from '../log-filters'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
@@ -12,6 +13,7 @@ import {
   seedFeatures,
 } from '@/test/console/query-data'
 import Filter from '../filter'
+import { useLogFilterOptions } from '../log-filters'
 
 let mockAnnotationsCountLoading = false
 let mockAnnotationsCountData: { count: number } | null = { count: 10 }
@@ -57,11 +59,15 @@ const initialQuery: QueryParam = { period: '2', annotation_status: 'all', keywor
 const onChange = vi.fn()
 function ControlledFilter({ isChatMode = true }: { isChatMode?: boolean }) {
   const [queryParams, setQueryParams] = useState(initialQuery)
+  const planState = useCloudSandboxPlanStatus()
+  const filterOptions = useLogFilterOptions('test-app-id', planState)
   return (
     <Filter
       appId="test-app-id"
       isChatMode={isChatMode}
+      filterOptions={filterOptions}
       queryParams={queryParams}
+      timezone="UTC"
       setQueryParams={(value) => {
         onChange(value)
         setQueryParams(value)
@@ -102,7 +108,8 @@ it('keeps the period list restricted while the plan is pending and follows cache
   act(() => {
     seedFeatures(queryClient, { billing: { subscription: { plan: 'professional' } } })
   })
-  await waitFor(() => expect(options.getAllByRole('option')).toHaveLength(9))
+  await waitFor(() => expect(options.getAllByRole('option')).toHaveLength(10))
+  expect(options.getByRole('option', { name: 'appLog.filter.period.custom' })).toBeVisible()
   act(() => {
     seedFeatures(queryClient, { billing: { subscription: { plan: 'sandbox' } } })
   })
@@ -115,19 +122,7 @@ it.each(['COMMUNITY', 'ENTERPRISE'] as const)('keeps every period in %s', async 
   const user = userEvent.setup()
   render(<ControlledFilter />)
   await user.click(screen.getByRole('combobox', { name: /last7days/ }))
-  expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(9)
-})
-
-it.each([
-  ['sandbox', '1', /today/],
-  ['professional', '9', /allTime/],
-] as const)('clears the period to the permitted default for %s', async (plan, period, label) => {
-  scenario.planType = plan
-  const user = userEvent.setup()
-  render(<ControlledFilter />)
-  await user.click(screen.getByRole('button', { name: /operation.clear.*last7days/ }))
-  expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period })
-  expect(screen.getByRole('combobox', { name: label })).toBeInTheDocument()
+  expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(10)
 })
 
 it('changes period and annotation through real selectors while preserving the other filters', async () => {
@@ -136,16 +131,27 @@ it('changes period and annotation through real selectors while preserving the ot
   await user.click(screen.getByRole('combobox', { name: /last7days/ }))
   await user.click(await screen.findByRole('option', { name: /allTime/ }))
   expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period: '9' })
-  await user.click(screen.getByRole('combobox', { name: /annotation.all/ }))
-  await user.click(await screen.findByRole('option', { name: /annotation.annotated/ }))
+  const annotation = screen.getByRole('combobox', { name: /annotationStatus.*annotation.all/ })
+  expect(annotation.textContent).toBe('appLog.filter.annotationStatus')
+  await user.click(annotation)
+  expect(await screen.findByRole('option', { name: /annotation.all/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  const annotated = await screen.findByRole('option', { name: /annotation.annotated.*10/ })
+  await user.click(annotated)
   expect(onChange).toHaveBeenLastCalledWith({
     ...initialQuery,
     period: '9',
     annotation_status: 'annotated',
   })
-  expect(screen.getByRole('combobox', { name: /annotation.annotated.*10/ })).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: /operation.clear.*annotation.annotated/ }))
+  expect(screen.queryByRole('button', { name: /operation.clear/ })).not.toBeInTheDocument()
+  expect(annotation).toHaveAccessibleName('appLog.filter.annotationStatus appLog.filter.annotated')
+  expect(annotation.textContent).toBe('appLog.filter.annotated')
+  await user.click(annotation)
+  await user.click(await screen.findByRole('option', { name: /annotation.all/ }))
   expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period: '9' })
+  expect(annotation.textContent).toBe('appLog.filter.annotationStatus')
 })
 
 it('combines text search, sort field and direction, then clears only the keyword', async () => {
@@ -176,6 +182,10 @@ it.each(['loading', 'unavailable'] as const)(
     mockAnnotationsCountData = null
     render(<ControlledFilter />)
     expect(screen.getByRole('searchbox')).toBeEnabled()
-    expect(screen.getByRole('combobox', { name: 'appLog.filter.annotation.all' })).toBeDisabled()
+    expect(
+      screen.getByRole('combobox', {
+        name: 'appLog.filter.annotationStatus appLog.filter.annotation.all',
+      }),
+    ).toBeDisabled()
   },
 )

@@ -25,7 +25,7 @@ export const PromptMenuItem = memo(
         role="option"
         aria-selected={isSelected && !disabled}
         disabled={disabled}
-        className={`flex h-6 w-full items-center rounded-md border-0 bg-transparent px-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden ${isSelected && !disabled ? 'bg-state-base-hover!' : ''} ${disabled ? 'cursor-not-allowed opacity-30' : ''} `}
+        className={`flex h-6 w-full items-center rounded-md border-0 bg-transparent px-3 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid ${isSelected && !disabled ? 'bg-state-base-hover!' : ''} ${disabled ? 'cursor-not-allowed opacity-30' : ''} `}
         tabIndex={-1}
         ref={setRefElement}
         onMouseEnter={() => {

@@ -159,44 +159,58 @@ describe('Classic document deletion', () => {
   })
 })
 
-it.each(['pencil', 'menu'])(
-  'returns focus to the selected row after cancelling rename from its %s entry',
-  async (entry) => {
-    // The exit transition is where the draft must survive.
-    await emulateReducedMotion(false)
-    const { screen } = await setup(['Alpha', 'Beta'])
-    const row = screen.getByRole('row', { name: /Beta/ })
-    await row.getByRole('link', { name: 'Beta' }).hover()
-    const rename = 'datasetDocuments.list.table.rename'
-    const trigger = row.getByRole('button', {
-      name: entry === 'pencil' ? rename : 'common.operation.more',
-    })
-    if (entry === 'pencil') {
-      row.getByRole('link', { name: 'Beta' }).element().focus()
-      await userEvent.tab()
-      await expect.element(trigger).toHaveFocus()
-      await userEvent.keyboard('{Enter}')
-    } else {
-      await trigger.click()
-      await screen.getByRole('menuitem', { name: rename }).click()
-    }
-    const dialog = screen.getByRole('dialog', { name: rename })
-    const textbox = dialog.getByRole('textbox')
-    await expect.element(textbox).toHaveValue('Beta')
-    const expectedName = entry === 'pencil' ? 'Unsubmitted draft' : 'Beta'
-    if (entry === 'pencil') await textbox.fill(expectedName)
+const RENAME_LABEL = 'datasetDocuments.list.table.rename'
 
-    const popup = dialog.element()
-    const input = textbox.element() as HTMLInputElement
-    await expect.poll(() => getComputedStyle(popup).opacity).toBe('1')
-    const exitingName = vi.fn()
-    popup.addEventListener('transitionstart', (event) => {
-      if (event.target === popup && popup.hasAttribute('data-ending-style'))
-        exitingName(input.value)
-    })
-    await userEvent.keyboard('{Escape}')
-    await expect.poll(() => exitingName.mock.calls.flat()).toContain(expectedName)
-    await expect.element(dialog).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
-  },
-)
+async function setupBetaRow(buttonName: string) {
+  // The exit transition is where the draft must survive.
+  await emulateReducedMotion(false)
+  const { screen } = await setup(['Alpha', 'Beta'])
+  const row = screen.getByRole('row', { name: /Beta/ })
+  await row.getByRole('link', { name: 'Beta' }).hover()
+  const trigger = row.getByRole('button', { name: buttonName })
+  return { screen, row, trigger }
+}
+
+async function cancelRenameAndExpectFocusRestored(
+  screen: Awaited<ReturnType<typeof setup>>['screen'],
+  trigger: ReturnType<Awaited<ReturnType<typeof setup>>['screen']['getByRole']>,
+  expectedExitingName: string,
+) {
+  const dialog = screen.getByRole('dialog', { name: RENAME_LABEL })
+  const input = dialog.getByRole('textbox').element() as HTMLInputElement
+  const popup = dialog.element()
+  await expect.poll(() => getComputedStyle(popup).opacity).toBe('1')
+  const exitingName = vi.fn()
+  popup.addEventListener('transitionstart', (event) => {
+    if (event.target === popup && popup.hasAttribute('data-ending-style')) exitingName(input.value)
+  })
+  await userEvent.keyboard('{Escape}')
+  await expect.poll(() => exitingName.mock.calls.flat()).toContain(expectedExitingName)
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
+}
+
+it('returns focus to the selected row after cancelling rename from its pencil entry', async () => {
+  const { screen, row, trigger } = await setupBetaRow(RENAME_LABEL)
+  row.getByRole('link', { name: 'Beta' }).element().focus()
+  await userEvent.tab()
+  await expect.element(trigger).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+
+  const textbox = screen.getByRole('dialog', { name: RENAME_LABEL }).getByRole('textbox')
+  await expect.element(textbox).toHaveValue('Beta')
+  await textbox.fill('Unsubmitted draft')
+
+  await cancelRenameAndExpectFocusRestored(screen, trigger, 'Unsubmitted draft')
+})
+
+it('returns focus to the selected row after cancelling rename from its menu entry', async () => {
+  const { screen, trigger } = await setupBetaRow('common.operation.more')
+  await trigger.click()
+  await screen.getByRole('menuitem', { name: RENAME_LABEL }).click()
+
+  const textbox = screen.getByRole('dialog', { name: RENAME_LABEL }).getByRole('textbox')
+  await expect.element(textbox).toHaveValue('Beta')
+
+  await cancelRenameAndExpectFocusRestored(screen, trigger, 'Beta')
+})

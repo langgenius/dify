@@ -122,67 +122,85 @@ it('shows the unavailable state after an execution-log failure', async () => {
   ).not.toBeInTheDocument()
 })
 
-it.each([true, false])(
-  'submits edited inputs with preview=%s and applies the appropriate completion effects',
-  async (isPreview) => {
-    const user = userEvent.setup()
-    const response = createDeferred<{
-      data: {
-        outputs: { total_segments: number; preview: { content: string }[]; qa_preview: never[] }
-      }
-    }>()
-    mockRun.mockReturnValueOnce(response.promise)
-    const queryClient = setup()
-    await screen.findByRole('textbox', { name: /Separator/ })
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
-      ).toBeEnabled(),
-    )
-    const input = screen.getByRole('textbox', { name: /Separator/ })
-    await user.clear(input)
-    await user.type(input, '|||')
-    const action = screen.getAllByRole('button', {
-      name: isPreview
-        ? 'datasetPipeline.addDocuments.stepTwo.previewChunks'
-        : 'datasetPipeline.operations.saveAndProcess',
-    })[0]!
-    await user.click(action)
-    await waitFor(() =>
-      expect(mockRun).toHaveBeenCalledExactlyOnceWith({
-        params: { pipeline_id: 'pipeline-123' },
-        body: {
-          inputs: { separator: '|||' },
-          start_node_id: 'source-1',
-          datasource_type: DatasourceType.localFile,
-          datasource_info_list: [log.datasource_info],
-          is_preview: isPreview,
-          response_mode: 'blocking',
-          ...(!isPreview ? { original_document_id: 'document-456' } : {}),
-        },
-      }),
-    )
-    await waitFor(() => expect(action).toBeDisabled())
-    if (isPreview)
-      expect(screen.queryByText('datasetCreation.stepTwo.previewChunkTip')).not.toBeInTheDocument()
-    await user.click(action)
-    expect(mockRun).toHaveBeenCalledOnce()
-    const outputs = { total_segments: 1, preview: [{ content: 'Preview chunk' }], qa_preview: [] }
-    await act(async () => response.resolve({ data: { outputs } }))
-    if (isPreview) {
-      expect(await screen.findByText('Preview chunk')).toBeInTheDocument()
-      expect(
-        screen.getByText('datasetCreation.stepTwo.previewChunkCount:{\"count\":1}'),
-      ).toBeInTheDocument()
-      expect(mockPush).not.toHaveBeenCalled()
-      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
-    } else {
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-123/documents'))
-      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true)
+async function submitPipelineInputs({
+  isPreview,
+  buttonName,
+  extraBody,
+}: {
+  isPreview: boolean
+  buttonName: string
+  extraBody: Record<string, unknown>
+}) {
+  const user = userEvent.setup()
+  const response = createDeferred<{
+    data: {
+      outputs: { total_segments: number; preview: { content: string }[]; qa_preview: never[] }
     }
-  },
-)
+  }>()
+  mockRun.mockReturnValueOnce(response.promise)
+  const queryClient = setup()
+  await screen.findByRole('textbox', { name: /Separator/ })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
+    ).toBeEnabled(),
+  )
+  const input = screen.getByRole('textbox', { name: /Separator/ })
+  await user.clear(input)
+  await user.type(input, '|||')
+  const action = screen.getAllByRole('button', { name: buttonName })[0]!
+  await user.click(action)
+  await waitFor(() =>
+    expect(mockRun).toHaveBeenCalledExactlyOnceWith({
+      params: { pipeline_id: 'pipeline-123' },
+      body: {
+        inputs: { separator: '|||' },
+        start_node_id: 'source-1',
+        datasource_type: DatasourceType.localFile,
+        datasource_info_list: [log.datasource_info],
+        is_preview: isPreview,
+        response_mode: 'blocking',
+        ...extraBody,
+      },
+    }),
+  )
+  await waitFor(() => expect(action).toBeDisabled())
+  return { user, queryClient, action, response }
+}
+
+it('submits edited inputs in preview mode and renders preview results without navigating', async () => {
+  const { user, queryClient, action, response } = await submitPipelineInputs({
+    isPreview: true,
+    buttonName: 'datasetPipeline.addDocuments.stepTwo.previewChunks',
+    extraBody: {},
+  })
+  expect(screen.queryByText('datasetCreation.stepTwo.previewChunkTip')).not.toBeInTheDocument()
+  await user.click(action)
+  expect(mockRun).toHaveBeenCalledOnce()
+  const outputs = { total_segments: 1, preview: [{ content: 'Preview chunk' }], qa_preview: [] }
+  await act(async () => response.resolve({ data: { outputs } }))
+  expect(await screen.findByText('Preview chunk')).toBeInTheDocument()
+  expect(
+    screen.getByText('datasetCreation.stepTwo.previewChunkCount:{"count":1}'),
+  ).toBeInTheDocument()
+  expect(mockPush).not.toHaveBeenCalled()
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
+})
+
+it('submits edited inputs in save-and-process mode and invalidates queries before navigating', async () => {
+  const { user, queryClient, action, response } = await submitPipelineInputs({
+    isPreview: false,
+    buttonName: 'datasetPipeline.operations.saveAndProcess',
+    extraBody: { original_document_id: 'document-456' },
+  })
+  await user.click(action)
+  expect(mockRun).toHaveBeenCalledOnce()
+  const outputs = { total_segments: 1, preview: [{ content: 'Preview chunk' }], qa_preview: [] }
+  await act(async () => response.resolve({ data: { outputs } }))
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-123/documents'))
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
+  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true)
+})
 
 it.each([
   [

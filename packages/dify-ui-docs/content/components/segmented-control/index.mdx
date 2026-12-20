@@ -1,0 +1,78 @@
+---
+title: Segmented Control
+description: A compact row of options that switches one mode, view or filter.
+---
+
+import { SegmentedControlDividerDisabledDemo } from './demos/divider-disabled'
+import { SegmentedControlHeroDemo } from './demos/hero'
+import { SegmentedControlIconsDemo } from './demos/icons'
+import { SegmentedControlTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<SegmentedControlHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `SegmentedControl` for one mode, view or filter for content that stays in place. Use `Tabs` when the choice swaps the panel it controls, and `RadioGroup` for one persistent field value from a small set of options that all stay visible.
+- Pass `value` or `defaultValue`. One item is always selected and the selected item cannot be cleared, so the control has no empty state.
+- Name the group with `aria-label`, or with `aria-labelledby` when visible text already labels it. Items take their name from their text; give an icon-only item an `aria-label`, mark its icon `aria-hidden` and pair it with a `Tooltip` that shows the same words.
+- Keep the caller's value type. `SegmentedControl<Value>` and `SegmentedControlItem<Value>` accept unions and numbers; type each item when its value is not a string.
+- Items render native `type="button"` elements, so they never submit a surrounding form. The control owns the track, the focus ring and the sliding selection thumb; keep its density and dimensions when adopting it.
+- Use `RadioGroup` with `RadioItem` instead when the options need a custom single-choice surface, such as separate filter pills.
+
+## Anatomy
+
+```tsx
+import {
+  SegmentedControl,
+  SegmentedControlDivider,
+  SegmentedControlItem,
+} from '@langgenius/dify-ui/segmented-control'
+```
+
+```tsx
+<SegmentedControl>
+  <SegmentedControlItem />
+  <SegmentedControlDivider />
+  <SegmentedControlItem />
+</SegmentedControl>
+```
+
+## Examples
+
+### Icons and icon-only items
+
+Put a decorative icon before the label, or use the icon alone with an `aria-label` on the item and a `Tooltip` that shows the same words, with the item as the `render` of `TooltipTrigger`. Wrap adjacent tooltips in `TooltipProvider` so moving between items skips the open delay.
+
+<Demo preview={<SegmentedControlIconsDemo />}>
+  <include meta='title="icons.tsx"'>./demos/icons.tsx</include>
+</Demo>
+
+### Typed controlled value
+
+Control the value with `value` and `onValueChange` when another part of the page reads it. Here the value is a number union, typed on the root and on each item.
+
+<Demo preview={<SegmentedControlTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
+
+### Dividers and disabled items
+
+`SegmentedControlDivider` separates items and hides itself next to the selected one. A disabled item stays visible and is skipped by the keyboard.
+
+<Demo preview={<SegmentedControlDividerDisabledDemo />}>
+  <include meta='title="divider-disabled.tsx"'>./demos/divider-disabled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                       | Action                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `Tab`                     | Moves focus into the control on the selected item, then out of it.              |
+| `ArrowRight`, `ArrowDown` | Moves focus to the next enabled item and selects it, wrapping at the end.       |
+| `ArrowLeft`, `ArrowUp`    | Moves focus to the previous enabled item and selects it, wrapping at the start. |
+
+## API reference
+
+<ApiReference module="segmented-control" />

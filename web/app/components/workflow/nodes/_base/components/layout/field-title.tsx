@@ -61,7 +61,7 @@ export const FieldTitle = memo(
                 type="button"
                 aria-expanded={!collapsedMerged}
                 disabled={disabled}
-                className="flex items-center rounded-sm border-0 bg-transparent p-0 text-start text-inherit uppercase after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed"
+                className="flex items-center rounded-sm border-0 bg-transparent p-0 text-start text-inherit uppercase after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed"
                 onClick={() => {
                   if (!disabled) {
                     setCollapsedLocal(!collapsedMerged)

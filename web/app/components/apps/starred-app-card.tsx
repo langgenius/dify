@@ -19,6 +19,8 @@ import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
 import { AppCardInteractions } from './app-card/interactions'
+import { AppPublishStatus } from './app-publish-status'
+import { showsAppPublishStatus } from './app-type'
 import { StudioListLink } from './list-navigation'
 
 type StarredAppCardProps = {
@@ -66,7 +68,7 @@ export const StarredAppCard = memo(
     })
     const cardClassName = cn(
       'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -82,6 +84,7 @@ export const StarredAppCard = memo(
       },
     })
     const appNameId = useId()
+    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
     const cardContent = (
       <>
         <div className="relative shrink-0">
@@ -97,7 +100,16 @@ export const StarredAppCard = memo(
             {app.name}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
-            {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
+            {app.author_name && (
+              <span
+                className={cn(
+                  'max-w-full shrink-0 truncate',
+                  editTimeText && '[@media(hover:none)]:max-w-1/2',
+                )}
+              >
+                {app.author_name}
+              </span>
+            )}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
           </div>
@@ -109,18 +121,20 @@ export const StarredAppCard = memo(
       <li
         ref={itemRef}
         className={cn(
-          "group relative isolate overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid has-[>button:focus-visible]:after:inset-ring-2 has-[>button:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
+          "group relative isolate overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
           !isPreviewOnly &&
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
+        {publishStatusId && <AppPublishStatus id={publishStatusId} />}
         {isPreviewOnly ? (
           <button
             type="button"
             aria-labelledby={appNameId}
+            aria-describedby={publishStatusId}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(cardClassName, 'text-start')}
+            className={cn(cardClassName, 'w-full text-start')}
             onClick={showPreviewOnlyAccessWarning}
           >
             {cardContent}
@@ -134,9 +148,10 @@ export const StarredAppCard = memo(
             <StudioListLink
               href={href}
               aria-labelledby={appNameId}
+              aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cardClassName}
+              className={cn(cardClassName, publishStatusId && '[@media(hover:none)]:pe-22')}
               {...intentHandlers}
             >
               {cardContent}

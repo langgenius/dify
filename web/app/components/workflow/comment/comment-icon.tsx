@@ -2,7 +2,7 @@
 
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverHandle } from '@langgenius/dify-ui/popover'
-import type { FC, PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -27,8 +27,8 @@ type CommentIconProps = {
   onPreview?: (commentId: string) => void
 }
 
-export const CommentIcon: FC<CommentIconProps> = memo(
-  ({ comment, threadHandle, isActive = false, onPositionUpdate, onPreview }) => {
+export const CommentIcon = memo(
+  ({ comment, threadHandle, isActive = false, onPositionUpdate, onPreview }: CommentIconProps) => {
     const markerId = getCommentMarkerId(comment.id)
     const { t } = useTranslation(['workflow'])
     const descriptionId = useId()
@@ -305,8 +305,6 @@ export const CommentIcon: FC<CommentIconProps> = memo(
                 participants={participants}
                 selected={isActive}
                 className={cursorClass}
-                onMouseEnter={openPreview}
-                onMouseLeave={handleMouseLeave}
               />
             </IconButton>
           }
@@ -317,6 +315,14 @@ export const CommentIcon: FC<CommentIconProps> = memo(
           }}
           data-role="comment-marker"
           {...pointerEventHandlers}
+          onMouseOver={(event) => {
+            // A closing preview can unmount under the cursor without a mouseout, which
+            // React needs to synthesize mouseenter from another element in the canvas.
+            const from = event.relatedTarget
+            if (from instanceof Node && event.currentTarget.contains(from)) return
+            openPreview()
+          }}
+          onMouseLeave={handleMouseLeave}
           onClick={(event) => {
             if (dragEndedRef.current) {
               dragEndedRef.current = false

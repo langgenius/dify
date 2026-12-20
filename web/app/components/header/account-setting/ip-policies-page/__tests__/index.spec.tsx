@@ -465,70 +465,92 @@ describe('IpPoliciesPage', () => {
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Other Policy')
   })
 
-  it.each(['create_empty', 'create', 'edit', 'delete'] as const)(
-    'stops %s when manager permission is revoked',
-    async (action) => {
-      const user = userEvent.setup()
-      const queryClient = createConsoleQueryClient()
-      seedNetworkAccessGroups(queryClient, {
-        groups: action === 'create_empty' ? [] : [createNetworkAccessGroupFixture()],
-      })
-      renderWithConsoleQuery(
-        <NuqsTestingAdapter>
-          <IpPoliciesPage />
-        </NuqsTestingAdapter>,
-        {
-          queryClient,
-          currentWorkspace: { role: 'admin' },
-          systemFeatures: { deployment_edition: 'CLOUD' },
-        },
-      )
+  async function revokeManagerPermissionDuringAction(
+    groups: ReturnType<typeof createNetworkAccessGroupFixture>[],
+    startAction: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+  ) {
+    const user = userEvent.setup()
+    const queryClient = createConsoleQueryClient()
+    seedNetworkAccessGroups(queryClient, { groups })
+    renderWithConsoleQuery(
+      <NuqsTestingAdapter>
+        <IpPoliciesPage />
+      </NuqsTestingAdapter>,
+      {
+        queryClient,
+        currentWorkspace: { role: 'admin' },
+        systemFeatures: { deployment_edition: 'CLOUD' },
+      },
+    )
 
-      if (action === 'create' || action === 'create_empty') {
-        await user.click(
-          screen.getByRole('button', {
-            name: action === 'create_empty' ? 'Create an IP policy' : 'Add',
-          }),
-        )
+    await startAction(user)
+
+    await act(async () => {
+      seedCurrentWorkspaceQuery(queryClient, { role: 'editor' })
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Create an IP policy' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /^(Create|Save|Delete)$/ }),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    })
+  }
+
+  function expectNoMutationRequests() {
+    expect(
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.filter(([input, init]) => new Request(input, init).method !== 'GET'),
+    ).toHaveLength(0)
+  }
+
+  it.each([
+    {
+      action: 'create_empty',
+      groups: [] as ReturnType<typeof createNetworkAccessGroupFixture>[],
+      start: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByRole('button', { name: 'Create an IP policy' }))
         await user.type(screen.getByRole('textbox', { name: 'Name' }), 'New policy')
         await user.type(screen.getByPlaceholderText('10.0.0.0/8'), '10.0.0.0/8')
-      } else {
-        await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
-        await user.click(
-          screen.getByRole('menuitem', { name: action === 'edit' ? 'Edit' : 'Delete' }),
-        )
-        if (action === 'edit')
-          await user.type(screen.getByRole('textbox', { name: 'Name' }), ' draft')
-      }
-
-      await act(async () => {
-        seedCurrentWorkspaceQuery(queryClient, { role: 'editor' })
-      })
-
-      await waitFor(() => {
-        expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
-        expect(
-          screen.queryByRole('button', { name: 'Create an IP policy' }),
-        ).not.toBeInTheDocument()
-        expect(
-          screen.queryByRole('button', { name: /^(Create|Save|Delete)$/ }),
-        ).not.toBeInTheDocument()
-        expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-      })
-      if (action === 'edit') {
-        expect(screen.getByRole('dialog', { name: 'Internal Network' })).toBeInTheDocument()
-        expect(screen.queryByText('Internal Network draft')).not.toBeInTheDocument()
-      } else {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      }
-      expect(
-        vi
-          .mocked(globalThis.fetch)
-          .mock.calls.filter(([input, init]) => new Request(input, init).method !== 'GET'),
-      ).toHaveLength(0)
+      },
     },
-  )
+    {
+      action: 'create',
+      groups: [createNetworkAccessGroupFixture()],
+      start: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByRole('button', { name: 'Add' }))
+        await user.type(screen.getByRole('textbox', { name: 'Name' }), 'New policy')
+        await user.type(screen.getByPlaceholderText('10.0.0.0/8'), '10.0.0.0/8')
+      },
+    },
+    {
+      action: 'delete',
+      groups: [createNetworkAccessGroupFixture()],
+      start: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
+        await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+      },
+    },
+  ])('closes $action when manager permission is revoked', async ({ groups, start }) => {
+    await revokeManagerPermissionDuringAction(groups, start)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expectNoMutationRequests()
+  })
+
+  it('switches edit to read-only view and discards unsaved draft when manager permission is revoked', async () => {
+    await revokeManagerPermissionDuringAction([createNetworkAccessGroupFixture()], async (user) => {
+      await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), ' draft')
+    })
+    expect(screen.getByRole('dialog', { name: 'Internal Network' })).toBeInTheDocument()
+    expect(screen.queryByText('Internal Network draft')).not.toBeInTheDocument()
+    expectNoMutationRequests()
+  })
 
   it.each(['normal', 'dataset_operator'] as const)(
     'does not query or render policies for %s',
@@ -1002,92 +1024,94 @@ describe('IpPoliciesPage', () => {
     },
   )
 
-  it.each([true, false])(
-    'waits for deletion and only closes on success (success: %s)',
-    async (succeeds) => {
-      const user = userEvent.setup()
-      const queryClient = createConsoleQueryClient()
-      const group = createNetworkAccessGroupFixture({ version: 7, used_by_count: 2 })
-      seedNetworkAccessGroups(queryClient, { groups: [group] })
-      let resolveDeletion!: (response: Response) => void
-      const deletion = new Promise<Response>((resolve) => {
-        resolveDeletion = resolve
-      })
-      const deleteRequests: Request[] = []
-      vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-        const request = input instanceof Request ? input : new Request(String(input), init)
-        if (request.method === 'DELETE') {
-          deleteRequests.push(request)
-          return deletion
-        }
-        return new Response(JSON.stringify({ groups: [], entitled: true }), {
-          headers: { 'content-type': 'application/json' },
-        })
-      })
-      renderWithConsoleQuery(
-        <NuqsTestingAdapter>
-          <IpPoliciesPage />
-        </NuqsTestingAdapter>,
-        { queryClient, systemFeatures: { deployment_edition: 'CLOUD' } },
-      )
-
-      await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
-      await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
-      const dialog = screen.getByRole('alertdialog', { name: 'Delete “Internal Network”?' })
-      const deleteButton = within(dialog).getByRole('button', { name: 'Delete' })
-      await user.click(deleteButton)
-
-      await waitFor(() => expect(deleteButton).toHaveAttribute('aria-disabled', 'true'))
-      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
-      expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled()
-      await user.click(deleteButton)
-      await user.keyboard('{Escape}')
-      expect(dialog).toBeInTheDocument()
-      expect(deleteRequests).toHaveLength(1)
-      expect(deleteRequests[0]?.url).toContain(`${TEST_NETWORK_ACCESS_GROUP_ID}?expected_version=7`)
-      expect(
-        vi
-          .mocked(trackEvent)
-          .mock.calls.filter(([, props]) => String(props?.action).startsWith('delete_')),
-      ).toEqual([
-        [
-          'ip_policy_interaction',
-          { action: 'delete_attempted', policy_id: TEST_NETWORK_ACCESS_GROUP_ID },
-        ],
-        [
-          'ip_policy_interaction',
-          {
-            action: 'delete_confirmed',
-            policy_id: TEST_NETWORK_ACCESS_GROUP_ID,
-            referenced_app_count: 2,
-          },
-        ],
-      ])
-
-      await act(async () => {
-        resolveDeletion(
-          succeeds
-            ? new Response(null, { status: 204 })
-            : new Response(JSON.stringify({ message: 'Unable to delete policy' }), {
-                status: 500,
-                headers: { 'content-type': 'application/json' },
-              }),
-        )
-      })
-
-      if (succeeds) {
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-        expect(screen.queryByRole('button', { name: 'Internal Network' })).not.toBeInTheDocument()
-      } else {
-        await waitFor(() => expect(deleteButton).not.toHaveAttribute('aria-disabled', 'true'))
-        expect(dialog).toBeInTheDocument()
-        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled()
-        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-        expect(screen.getByRole('button', { name: 'Internal Network' })).toBeInTheDocument()
+  async function startPendingPolicyDeletion() {
+    const user = userEvent.setup()
+    const queryClient = createConsoleQueryClient()
+    const group = createNetworkAccessGroupFixture({ version: 7, used_by_count: 2 })
+    seedNetworkAccessGroups(queryClient, { groups: [group] })
+    let resolveDeletion!: (response: Response) => void
+    const deletion = new Promise<Response>((resolve) => {
+      resolveDeletion = resolve
+    })
+    const deleteRequests: Request[] = []
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(String(input), init)
+      if (request.method === 'DELETE') {
+        deleteRequests.push(request)
+        return deletion
       }
-    },
-  )
+      return new Response(JSON.stringify({ groups: [], entitled: true }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    renderWithConsoleQuery(
+      <NuqsTestingAdapter>
+        <IpPoliciesPage />
+      </NuqsTestingAdapter>,
+      { queryClient, systemFeatures: { deployment_edition: 'CLOUD' } },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete “Internal Network”?' })
+    const deleteButton = within(dialog).getByRole('button', { name: 'Delete' })
+    await user.click(deleteButton)
+
+    await waitFor(() => expect(deleteButton).toHaveAttribute('aria-disabled', 'true'))
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled()
+    await user.click(deleteButton)
+    await user.keyboard('{Escape}')
+    expect(dialog).toBeInTheDocument()
+    expect(deleteRequests).toHaveLength(1)
+    expect(deleteRequests[0]?.url).toContain(`${TEST_NETWORK_ACCESS_GROUP_ID}?expected_version=7`)
+    expect(
+      vi
+        .mocked(trackEvent)
+        .mock.calls.filter(([, props]) => String(props?.action).startsWith('delete_')),
+    ).toEqual([
+      [
+        'ip_policy_interaction',
+        { action: 'delete_attempted', policy_id: TEST_NETWORK_ACCESS_GROUP_ID },
+      ],
+      [
+        'ip_policy_interaction',
+        {
+          action: 'delete_confirmed',
+          policy_id: TEST_NETWORK_ACCESS_GROUP_ID,
+          referenced_app_count: 2,
+        },
+      ],
+    ])
+    return { user, dialog, deleteButton, resolveDeletion }
+  }
+
+  it('waits for deletion and closes once deletion succeeds', async () => {
+    const { resolveDeletion } = await startPendingPolicyDeletion()
+    await act(async () => {
+      resolveDeletion(new Response(null, { status: 204 }))
+    })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Internal Network' })).not.toBeInTheDocument()
+  })
+
+  it('keeps deletion confirmation open on failure and retains policy when canceled', async () => {
+    const { user, dialog, deleteButton, resolveDeletion } = await startPendingPolicyDeletion()
+    await act(async () => {
+      resolveDeletion(
+        new Response(JSON.stringify({ message: 'Unable to delete policy' }), {
+          status: 500,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    })
+    await waitFor(() => expect(deleteButton).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Internal Network' })).toBeInTheDocument()
+  })
 
   it.each(['owner', 'admin'] as const)(
     'opens edit directly from the policy row for %s',
@@ -1143,64 +1167,75 @@ describe('IpPoliciesPage', () => {
     },
   )
 
-  it.each(['view', 'edit', 'delete'] as const)(
-    'links agent and regular app references correctly in %s',
-    async (mode) => {
-      const user = userEvent.setup()
-      const queryClient = createConsoleQueryClient()
-      seedNetworkAccessGroups(queryClient, {
-        groups: [
-          createNetworkAccessGroupFixture({
-            used_by_count: 2,
-            enforcing_count: 1,
-            apps: [
-              {
-                id: 'backing-app',
-                bound_agent_id: 'agent-1',
-                name: 'New Agent',
-                mode: 'workflow',
-                icon: null,
-                icon_type: null,
-                icon_background: null,
-              },
-              {
-                id: 'app-2',
-                name: 'Workflow',
-                mode: 'workflow',
-                icon: null,
-                icon_type: null,
-                icon_background: null,
-              },
-            ],
-          }),
-        ],
-      })
-      renderWithConsoleQuery(
-        <NuqsTestingAdapter>
-          <IpPoliciesPage />
-        </NuqsTestingAdapter>,
-        {
-          queryClient,
-          currentWorkspace: { role: mode === 'view' ? 'editor' : 'owner' },
-          systemFeatures: { deployment_edition: 'CLOUD' },
-        },
-      )
-      if (mode === 'delete') {
-        await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
-        await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Still used by 2 apps')).toBeInTheDocument()
-      } else {
-        await user.click(screen.getByRole('button', { name: 'Internal Network' }))
-      }
-      expect(screen.getByRole('link', { name: 'New Agent' })).toHaveAttribute(
-        'href',
-        '/agents/agent-1/configure',
-      )
-      expect(screen.getByRole('link', { name: 'New Agent' })).toHaveAttribute('target', '_blank')
-      expect(screen.getByRole('link', { name: 'Workflow' })).toHaveAttribute(
-        'href',
-        '/app/app-2/overview',
-      )
-    },
-  )
+  function renderPolicyWithBoundApps(role: 'editor' | 'owner') {
+    const user = userEvent.setup()
+    const queryClient = createConsoleQueryClient()
+    seedNetworkAccessGroups(queryClient, {
+      groups: [
+        createNetworkAccessGroupFixture({
+          used_by_count: 2,
+          enforcing_count: 1,
+          apps: [
+            {
+              id: 'backing-app',
+              bound_agent_id: 'agent-1',
+              name: 'New Agent',
+              mode: 'workflow',
+              icon: null,
+              icon_type: null,
+              icon_background: null,
+            },
+            {
+              id: 'app-2',
+              name: 'Workflow',
+              mode: 'workflow',
+              icon: null,
+              icon_type: null,
+              icon_background: null,
+            },
+          ],
+        }),
+      ],
+    })
+    renderWithConsoleQuery(
+      <NuqsTestingAdapter>
+        <IpPoliciesPage />
+      </NuqsTestingAdapter>,
+      {
+        queryClient,
+        currentWorkspace: { role },
+        systemFeatures: { deployment_edition: 'CLOUD' },
+      },
+    )
+    return user
+  }
+
+  function expectBoundAppLinks() {
+    expect(screen.getByRole('link', { name: 'New Agent' })).toHaveAttribute(
+      'href',
+      '/agents/agent-1/configure',
+    )
+    expect(screen.getByRole('link', { name: 'New Agent' })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'Workflow' })).toHaveAttribute(
+      'href',
+      '/app/app-2/overview',
+    )
+  }
+
+  it.each([
+    { mode: 'view', role: 'editor' as const },
+    { mode: 'edit', role: 'owner' as const },
+  ])('links agent and regular app references correctly in $mode', async ({ role }) => {
+    const user = renderPolicyWithBoundApps(role)
+    await user.click(screen.getByRole('button', { name: 'Internal Network' }))
+    expectBoundAppLinks()
+  })
+
+  it('links agent and regular app references correctly in delete confirmation', async () => {
+    const user = renderPolicyWithBoundApps('owner')
+    await user.click(screen.getByRole('button', { name: 'More actions for Internal Network' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(screen.getByText('Still used by 2 apps')).toBeInTheDocument()
+    expectBoundAppLinks()
+  })
 })

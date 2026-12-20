@@ -221,6 +221,7 @@ describe('CrawlSelectionForm', () => {
     settingsState.configurationState = 'active'
   })
 
+  // spec: knowledge-sources/models-are-not-configured-when-adding-a-source
   it('prompts for model setup before submitting the import', async () => {
     const user = userEvent
     // The guard reads the native query string, so establish this route's query at the browser boundary.
@@ -252,6 +253,7 @@ describe('CrawlSelectionForm', () => {
       .toHaveTextContent('knowledgeSources.syncPolicyManual')
   })
 
+  // spec: knowledge-sources/website-pages-that-cannot-be-selected
   it('selects only valid same-domain pages', async () => {
     const user = userEvent
     await renderSelectionForm()
@@ -277,6 +279,7 @@ describe('CrawlSelectionForm', () => {
     await expect.element(page.getByRole('checkbox', { name: 'Edit this page' })).not.toBeChecked()
   })
 
+  // spec: knowledge-sources/preview-changes-after-selection
   it('locks stale selections while keeping recrawl and cancel available', async () => {
     await renderSelectionForm({ workflowUncertain: true })
     await expect
@@ -294,6 +297,7 @@ describe('CrawlSelectionForm', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/select-all-above-the-limit
   it('never submits more page IDs than the async import contract accepts', async () => {
     const longPageList = Array.from({ length: 201 }, (_, index) => ({
       pageId: `page-${index + 1}`,
@@ -407,6 +411,7 @@ describe('CrawlSelectionForm', () => {
       .not.toHaveAttribute('aria-disabled', 'true')
   })
 
+  // spec: knowledge-sources/response-to-the-add-is-lost
   it('reuses the idempotency key when an async import response is lost', async () => {
     fake.console.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.asyncImport.post
       .mockRejectedValueOnce(

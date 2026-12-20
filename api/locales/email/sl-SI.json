@@ -150,6 +150,14 @@
     "mention": "{commenter_name} vas omenja v aplikaciji »{app_name}«.",
     "reply": "Če želite odgovoriti na komentar, [link]odprite {application_title}[/link]."
   },
+  "log_export_ready": {
+    "subject": "Izvoz dnevnikov je pripravljen",
+    "logo_alt": "Logotip Dify",
+    "ready": "Datoteka CSV z dnevniki je pripravljena za prenos.",
+    "app_ready": "Datoteka CSV z dnevniki aplikacije »{app_name}« je pripravljena za prenos.",
+    "button": "Prenesi CSV",
+    "expiration": "Na voljo do {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify: obvestilo o samodejnem onemogočenju dokumentov v zbirki znanja",
     "logo_alt": "Logotip Dify",

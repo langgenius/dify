@@ -3,17 +3,24 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
 } from './external-agent-actions'
 import type { AppIconProps } from '@/app/components/base/app-icon'
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuLinkItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -31,6 +38,7 @@ import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
   getExternalAgentOverviewPath,
+  getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
@@ -59,6 +67,7 @@ type ExternalAgentListProps = {
   agents: readonly ExternalAgentListItem[]
   filtered: boolean
   onClearFilters: () => void
+  emptyActions?: ReactNode
   editDialog?: DialogHandle<ExternalAgentEditRequest>
   confirmation?: AlertDialogHandle<ExternalAgentConfirmationRequest>
   canReadDetails?: boolean
@@ -102,7 +111,7 @@ function ExternalAgentCard({
       ref={itemRef}
       aria-labelledby={nameId}
       className={cn(
-        'group relative flex h-43 min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow focus-within:bg-components-card-bg-alt hover:bg-components-card-bg-alt hover:shadow-md has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md motion-reduce:transition-none',
+        "group relative isolate h-43 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt hover:bg-components-card-bg-alt hover:shadow-md has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid motion-reduce:transition-none",
         !agent.enabled && 'opacity-60',
       )}
     >
@@ -114,7 +123,7 @@ function ExternalAgentCard({
         }
         aria-labelledby={nameId}
         aria-describedby={`${descriptionId}${agent.enabled ? '' : ` ${statusId}`}`}
-        className="flex min-h-0 flex-1 flex-col rounded-t-xl text-start outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex h-full min-w-0 flex-col rounded-xl pb-9 text-start outline-hidden"
       >
         <div className="flex w-full items-center gap-3 ps-3.5 pe-4 pt-3.5 pb-2">
           <AppIcon
@@ -139,15 +148,6 @@ function ExternalAgentCard({
           </p>
         </div>
       </Link>
-      <div className="px-3">
-        <AgentRosterTags
-          id={agent.key}
-          name={agent.name}
-          tags={agent.tags}
-          canEdit={canEditTags}
-          onOpenTagManagement={onOpenTagManagement}
-        />
-      </div>
       {!agent.enabled && (
         <span id={statusId} className="pointer-events-none absolute inset-e-0 top-[-0.5px]">
           <CornerLabel
@@ -156,6 +156,28 @@ function ExternalAgentCard({
           />
         </span>
       )}
+      <div className={cn('absolute inset-x-3 bottom-9', !canEditTags && 'pointer-events-none')}>
+        <AgentRosterTags
+          id={agent.key}
+          name={agent.name}
+          tags={agent.tags}
+          canEdit={canEditTags}
+          onOpenTagManagement={onOpenTagManagement}
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-9 min-w-0 items-center gap-1.5 ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
+        {canReadDetails && (
+          <>
+            <ExternalAgentReferences agent={agent} />
+            <span aria-hidden className="text-text-quaternary">
+              ·
+            </span>
+          </>
+        )}
+        <span className="min-w-0 truncate">
+          {t(($) => $['external.updated'], { time: formatTimeFromNow(agent.updatedAt) })}
+        </span>
+      </div>
       {editDialog && confirmation && (
         <div className="pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] [@media(hover:none)]:opacity-100">
           <div className="pointer-events-none rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto">
@@ -197,12 +219,13 @@ function ExternalAgentCard({
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem
+                  variant="destructive"
                   className="gap-2"
                   onClick={() =>
                     confirmation.openWithPayload({ ...actionTarget(), kind: 'delete' })
                   }
                 >
-                  <span aria-hidden className="i-ri-delete-bin-line size-4 text-text-tertiary" />
+                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
                   {t(($) => $['external.delete'])}
                 </MenuItem>
               </MenuContent>
@@ -210,45 +233,44 @@ function ExternalAgentCard({
           </div>
         </div>
       )}
-      <div className="flex h-9 min-w-0 shrink-0 items-center gap-1.5 ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
-        {canReadDetails && (
-          <>
-            <ExternalAgentReferences agent={agent} />
-            <span aria-hidden className="text-text-quaternary">
-              ·
-            </span>
-          </>
-        )}
-        <span className="min-w-0 truncate">
-          {t(($) => $['external.updated'], { time: formatTimeFromNow(agent.updatedAt) })}
-        </span>
-      </div>
     </li>
   )
 }
 
 function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
   const { t } = useTranslation(['agentRoster'])
+  const count = (
+    <>
+      <span aria-hidden className="i-custom-vender-agent-v2-plan size-3" />
+      <span>
+        {agent.referenceCount == null
+          ? t(($) => $['external.api.apps'])
+          : t(($) => $['external.appsCount'], { count: agent.referenceCount })}
+      </span>
+    </>
+  )
+  if (agent.referenceCount === 0) {
+    return <span className="flex shrink-0 items-center gap-1">{count}</span>
+  }
+
+  const label = t(($) => $['external.references'], { name: agent.name })
   return (
-    <Popover>
-      <PopoverTrigger
-        aria-label={t(($) => $['external.references'], { name: agent.name })}
-        className="-m-1 flex h-6 shrink-0 items-center gap-1 rounded-md p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
+    <Menu modal={false}>
+      <MenuTrigger
+        aria-label={label}
+        className="pointer-events-auto -m-1 flex h-6 shrink-0 items-center gap-1 rounded-md p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
       >
-        <span aria-hidden className="i-custom-vender-agent-v2-plan size-3" />
-        <span>
-          {agent.referenceCount === null || agent.referenceCount === undefined
-            ? t(($) => $['external.api.apps'])
-            : t(($) => $['external.appsCount'], { count: agent.referenceCount })}
-        </span>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-66 max-w-[calc(100vw-2rem)] p-1">
-        <PopoverTitle className="px-3 pt-2 pb-1.5 system-xs-medium text-text-tertiary">
-          {t(($) => $['external.references'], { name: agent.name })}
-        </PopoverTitle>
-        <ExternalAgentReferencesContent agentId={agent.key} />
-      </PopoverContent>
-    </Popover>
+        {count}
+      </MenuTrigger>
+      <MenuContent align="start" className="w-66 max-w-[calc(100vw-2rem)]">
+        <MenuGroup>
+          <MenuGroupLabel className="pt-2 pb-1.5 system-xs-medium wrap-anywhere normal-case">
+            {label}
+          </MenuGroupLabel>
+          <ExternalAgentReferencesContent agentId={agent.key} />
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 
@@ -266,43 +288,35 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
   ) : (
     <>
       {references.isError && (
-        <div className="flex flex-col items-start gap-2 px-3 py-2">
-          <p role="alert" className="system-xs-regular text-text-tertiary">
+        <>
+          <p role="alert" className="px-3 py-2 system-xs-regular text-text-tertiary">
             {t(($) => $['errorBoundary.title'], { ns: 'common' })}
           </p>
-          <Button
-            variant="secondary"
-            size="small"
-            loading={references.isFetching}
+          <MenuItem
+            closeOnClick={false}
+            disabled={references.isFetching}
             onClick={() => void references.refetch()}
           >
             {t(($) => $['operation.retry'], { ns: 'common' })}
-          </Button>
-        </div>
+          </MenuItem>
+        </>
       )}
       {references.data &&
         (references.data.apps.length ? (
-          <ul>
-            {references.data.apps.map((app) => (
-              <li key={app.app_id}>
-                <Link
-                  href={`/app/${encodeURIComponent(app.app_id)}/workflow`}
-                  className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-4 shrink-0 text-text-tertiary',
-                      app.mode === 'advanced-chat' || app.mode === 'chatflow'
-                        ? 'i-ri-chat-3-line'
-                        : 'i-ri-flow-chart',
-                    )}
-                  />
-                  <span className="min-w-0 wrap-break-word">{app.name}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          references.data.apps.map((app) => (
+            <MenuLinkItem
+              key={app.app_id}
+              render={<Link href={getReferencedAppPath(app.app_id)} />}
+              className="h-auto min-h-8 gap-2 py-2 system-sm-regular"
+            >
+              <AppIcon
+                size="xs"
+                icon={app}
+                fallback={{ content: app.mode === 'workflow' ? '🔄' : '💬' }}
+              />
+              <span className="min-w-0 wrap-break-word">{app.name}</span>
+            </MenuLinkItem>
+          ))
         ) : (
           <p className="px-3 py-2 system-xs-regular text-text-tertiary">
             {t(($) => $['external.overview.emptyApps'])}
@@ -316,6 +330,7 @@ export function ExternalAgentList({
   agents,
   filtered,
   onClearFilters,
+  emptyActions,
   editDialog,
   confirmation,
   canReadDetails = true,
@@ -325,7 +340,12 @@ export function ExternalAgentList({
   const { t } = useTranslation(['agentRoster'])
 
   if (agents.length === 0) {
-    return <ExternalAgentEmptyState onClearFilters={filtered ? onClearFilters : undefined} />
+    return (
+      <ExternalAgentEmptyState
+        onClearFilters={filtered ? onClearFilters : undefined}
+        actions={emptyActions}
+      />
+    )
   }
 
   return (

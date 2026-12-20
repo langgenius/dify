@@ -1,15 +1,15 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = Readonly<{
+type Props = {
   value: VarKindType
   onChange: (value: VarKindType) => void
   readonly?: boolean
-}>
+}
 
 type TypeOptionProps = {
   children: ReactNode
@@ -38,7 +38,7 @@ function TypeOption({ children, label, selected, value }: TypeOptionProps) {
   )
 }
 
-const FormInputTypeSwitch: FC<Props> = ({ value, onChange, readonly = false }) => {
+const FormInputTypeSwitch = ({ value, onChange, readonly = false }: Props) => {
   const { t } = useTranslation(['workflow'])
   const variableLabel = t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })
   const inputLabel = t(($) => $['nodes.common.typeSwitch.input'], { ns: 'workflow' })

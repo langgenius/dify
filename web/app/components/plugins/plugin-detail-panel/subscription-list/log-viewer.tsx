@@ -1,25 +1,17 @@
 'use client'
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  RiArrowDownSLine,
-  RiArrowRightSLine,
-  RiCheckboxCircleFill,
-  RiErrorWarningFill,
-  RiFileCopyLine,
-} from '@remixicon/react'
 import dayjs from 'dayjs'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { toast } from '@/app/notifications'
 
-type Props = Readonly<{
+type Props = {
   logs: TriggerLogEntity[]
   className?: string
-}>
+}
 
 const LogTypeEnum = {
   REQUEST: 'request',
@@ -84,6 +76,7 @@ const LogViewer = ({ logs, className }: Props) => {
         <div className="flex items-center justify-between px-2 py-1">
           <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               navigator.clipboard.writeText(String(parsedData))
@@ -91,7 +84,7 @@ const LogViewer = ({ logs, className }: Props) => {
             }}
             className="rounded-md p-0.5 hover:bg-components-panel-border"
           >
-            <RiFileCopyLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-file-copy-line size-4 text-text-tertiary" />
           </button>
         </div>
         <div className="px-2 pt-1 pb-2">
@@ -161,6 +154,7 @@ const LogViewer = ({ logs, className }: Props) => {
             )}
 
             <button
+              type="button"
               onClick={() => toggleLogExpansion(logId)}
               className={cn(
                 'flex w-full items-center justify-between px-2 py-1.5 text-start',
@@ -169,9 +163,15 @@ const LogViewer = ({ logs, className }: Props) => {
             >
               <div className="flex items-center gap-0">
                 {isExpanded ? (
-                  <RiArrowDownSLine className="size-4 text-text-tertiary" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-arrow-down-s-line size-4 text-text-tertiary"
+                  />
                 ) : (
-                  <RiArrowRightSLine className="size-4 text-text-tertiary" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-arrow-right-s-line size-4 text-text-tertiary"
+                  />
                 )}
                 <div className="system-xs-semibold-uppercase text-text-secondary">
                   {t(($) => $[`modal.manual.logs.${LogTypeEnum.REQUEST}`], { ns: 'pluginTrigger' })}{' '}
@@ -185,9 +185,15 @@ const LogViewer = ({ logs, className }: Props) => {
                 </div>
                 <div className="size-3.5">
                   {isSuccess ? (
-                    <RiCheckboxCircleFill className="size-full text-text-success" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-checkbox-circle-fill size-full text-text-success"
+                    />
                   ) : (
-                    <RiErrorWarningFill className="size-full text-text-destructive" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-error-warning-fill size-full text-text-destructive"
+                    />
                   )}
                 </div>
               </div>

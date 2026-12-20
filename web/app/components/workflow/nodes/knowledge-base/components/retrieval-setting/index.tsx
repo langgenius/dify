@@ -11,6 +11,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { Field as WorkflowField } from '@/app/components/workflow/nodes/_base/components/layout/field'
 import { useDocLink } from '@/context/i18n'
 import { useRetrievalSetting } from './hooks'
@@ -68,14 +69,12 @@ const RetrievalSetting = ({
         title: t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' }),
         subTitle: (
           <div className="flex items-center body-xs-regular text-text-tertiary">
-            <a
+            <TextLink
               target="_blank"
-              rel="noopener noreferrer"
               href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-              className="text-text-accent"
             >
               {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-            </a>
+            </TextLink>
             &nbsp;
             {t(($) => $['nodes.knowledgeBase.aboutRetrieval'], { ns: 'workflow' })}
           </div>

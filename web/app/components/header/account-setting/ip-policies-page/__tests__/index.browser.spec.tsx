@@ -89,11 +89,10 @@ async function expectReadableText(content: Element, viewport: HTMLElement) {
       : text.right > bounds.right
         ? text.right - bounds.right + 1
         : 0
-  if (delta !== 0) {
-    const previous = viewport.scrollLeft
-    await page.elementLocator(viewport).wheel({ delta: { x: delta, y: 0 } })
-    await expect.poll(() => viewport.scrollLeft).not.toBe(previous)
-  }
+  const previous = viewport.scrollLeft
+  const needsScroll = delta !== 0
+  if (needsScroll) await page.elementLocator(viewport).wheel({ delta: { x: delta, y: 0 } })
+  await expect.poll(() => viewport.scrollLeft !== previous).toBe(needsScroll)
   await expect
     .poll(
       () => {

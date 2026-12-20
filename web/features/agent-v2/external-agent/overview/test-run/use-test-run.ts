@@ -16,6 +16,10 @@ import {
 
 export type TestAgentRunOutcome = 'succeeded' | 'failed'
 export type TestAgentResultTab = 'result' | 'tracing'
+type TestAgentTerminalState = TestAgentRunOutcome | 'ended' | 'stopped'
+export type TestAgentRunEvent =
+  | { action: 'run_started' | 'run_cancelled' }
+  | { action: 'run_finished'; outcome: TestAgentTerminalState | 'error' }
 type TestRequestInput = {
   body: ExternalTestPayload
   identity: string
@@ -29,7 +33,7 @@ type TestRequest = TestRequestInput &
 type TabSelection = { idempotencyKey: string; completed: boolean; value: TestAgentResultTab }
 export type TestAgentRun = {
   result: ExternalTestStatusResponse | undefined
-  status: 'running' | 'stopping' | 'stopped' | 'ended' | 'unknown' | 'error' | TestAgentRunOutcome
+  status: 'running' | 'stopping' | 'unknown' | 'error' | TestAgentTerminalState
   errorMessage?: string | null
   elapsedSeconds: number | null
   currentInvocationId: string | undefined
@@ -41,10 +45,11 @@ export type TestAgentRun = {
     generation: number
   }
 }
-const isTerminal = (state: string) => ['succeeded', 'failed', 'ended', 'stopped'].includes(state)
+const isTerminal = (state: string): state is TestAgentTerminalState =>
+  ['succeeded', 'failed', 'ended', 'stopped'].includes(state)
 const canRetryStatusRead = (error: unknown) =>
   getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
-export function useTestAgentPageSession(overview: ExternalAgentOverview) {
+export function useTestAgentPageSession() {
   const [pageSessionId, setPageSessionId] = useState(() => uuid4())
   const mountedRef = useRef(false)
   useEffect(() => {
@@ -73,18 +78,20 @@ export function useTestAgentPageSession(overview: ExternalAgentOverview) {
         if (!mountedRef.current) leavePage()
       })
     }
-  }, [overview.asset.id, overview.asset.tenant_id, pageSessionId])
+  }, [pageSessionId])
   return pageSessionId
 }
 
 export function useTestAgentRun({
   overview,
   pageSessionId,
+  onRunEvent,
   onAccepted,
   onCompleted,
 }: {
   overview: ExternalAgentOverview
   pageSessionId: string
+  onRunEvent: (event: TestAgentRunEvent) => void
   onAccepted: (leaseIds: string[]) => void
   onCompleted: (outcome: TestAgentRunOutcome) => void
 }) {
@@ -95,10 +102,12 @@ export function useTestAgentRun({
   const [selection, setSelection] = useState<TabSelection | null>(null)
   const requestRef = useRef<TestRequest | null>(null)
   const completedRef = useRef<string | null>(null)
+  const reportedRunRef = useRef<string | null>(null)
   const generation = overview.asset.test_display_generation
   const identity = `${overview.asset.tenant_id}:${overview.asset.id}:${pageSessionId}:${generation}`
   const committedIdentityRef = useRef<string | null>(null)
   const reportCompletion = useEffectEvent(onCompleted)
+  const reportRunEvent = useEffectEvent(onRunEvent)
   useLayoutEffect(() => {
     committedIdentityRef.current = identity
     return () => {
@@ -146,8 +155,21 @@ export function useTestAgentRun({
     resultQuery.data.metadata.agent_id === overview.asset.id
       ? resultQuery.data
       : undefined
-  const state = result?.state
-  const completed = Boolean(state && isTerminal(state))
+  const state =
+    result?.state === 'ended' && result.metadata.cancellation_state === 'confirmed'
+      ? 'stopped'
+      : result?.state
+  const terminalState = state && isTerminal(state) ? state : null
+  const completed = terminalState !== null
+  const outcome = terminalState ?? (invalid || activeRequest?.phase === 'rejected' ? 'error' : null)
+  const finishedKey =
+    activeRequest && outcome ? `${identity}:${activeRequest.body.idempotency_key}` : null
+  useEffect(() => {
+    if (!finishedKey || !outcome || reportedRunRef.current === finishedKey) return
+    reportedRunRef.current = finishedKey
+    reportRunEvent({ action: 'run_finished', outcome })
+  }, [finishedKey, outcome])
+
   const completionKey = completed && anchorId ? `${identity}:${anchorId}` : null
   useEffect(() => {
     if (!completionKey || completedRef.current === completionKey) return
@@ -157,6 +179,7 @@ export function useTestAgentRun({
 
   async function submit(input: TestRequestInput) {
     if (start.isPending || requestRef.current?.phase === 'starting') return
+    const isNewRun = requestRef.current?.body.idempotency_key !== input.body.idempotency_key
     const snapshot: TestRequest = {
       body: input.body,
       identity: input.identity,
@@ -166,6 +189,7 @@ export function useTestAgentRun({
     requestRef.current = snapshot
     setRequest(snapshot)
     setRequestError(null)
+    if (isNewRun) onRunEvent({ action: 'run_started' })
     try {
       const response = await start.mutateAsync({
         params: { agent_id: overview.asset.id },
@@ -220,6 +244,7 @@ export function useTestAgentRun({
   }
   function stopRun() {
     if (!activeRequest || !result || completed || cancel.isPending) return
+    onRunEvent({ action: 'run_cancelled' })
     const isCurrent = () =>
       identity === committedIdentityRef.current && requestRef.current === activeRequest
     cancel.mutate(
@@ -249,13 +274,12 @@ export function useTestAgentRun({
     ? 'running'
     : requestUnknown || activeRequest?.phase === 'rejected'
       ? 'error'
-      : state === 'succeeded' || state === 'failed' || state === 'ended' || state === 'stopped'
-        ? state
-        : cancel.isPending || result?.metadata.cancellation_state === 'requested'
+      : (terminalState ??
+        (cancel.isPending || result?.metadata.cancellation_state === 'requested'
           ? 'stopping'
           : state === 'waiting' || state === 'retry_pending'
             ? 'running'
-            : 'unknown'
+            : 'unknown'))
   const run: TestAgentRun | null =
     activeRequest && !readFailure
       ? {

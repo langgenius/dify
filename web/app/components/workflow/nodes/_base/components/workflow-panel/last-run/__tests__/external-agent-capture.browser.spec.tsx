@@ -154,7 +154,11 @@ it.each(['object', 'serialized'] as const)(
 
     await screen.rerender(view(appIds.native))
     await expect
-      .element(screen.getByRole('link', { name: 'app.tracing.run.viewSpan' }))
+      .element(
+        screen.getByRole('link', {
+          name: 'app.tracing.run.viewSpan common.operation.opensInNewTab',
+        }),
+      )
       .toHaveAttribute('href', 'https://trace.example/native-only')
     await expect.element(screen.getByText('app.tracing.captureRun.title')).not.toBeInTheDocument()
     expect(capturePaths).toHaveLength(2)

@@ -11,15 +11,12 @@ import { modelCredentialDialog } from '../handle'
 const requests = vi.hoisted(() => ({ provider: vi.fn(), model: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': requests.provider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': requests.model,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: {},
         available_credentials: [],
@@ -140,30 +137,41 @@ it('validates the model name as well as credentials before adding a custom model
     }),
   )
 })
-it.each(['openai', 'langgenius/openai/openai', 'langgenius/azure_openai/azure_openai'])(
-  'limits Responses API guidance to official OpenAI providers: %s',
+async function renderProtocolModal(provider: string) {
+  renderModal({
+    provider: createCredentialProvider({
+      provider,
+      provider_credential_schema: {
+        credential_form_schemas: [
+          {
+            name: 'api_protocol',
+            variable: 'api_protocol',
+            label: { en_US: 'Protocol', zh_Hans: 'Protocol' },
+            type: FormTypeEnum.select,
+            required: false,
+            show_on: [],
+            options: [],
+          },
+        ],
+      },
+    }),
+  })
+  await screen.findByRole('button', { name: 'common.operation.save' })
+}
+
+it.each(['openai', 'langgenius/openai/openai'])(
+  'shows Responses API guidance for official OpenAI provider %s',
   async (provider) => {
-    renderModal({
-      provider: createCredentialProvider({
-        provider,
-        provider_credential_schema: {
-          credential_form_schemas: [
-            {
-              name: 'api_protocol',
-              variable: 'api_protocol',
-              label: { en_US: 'Protocol', zh_Hans: 'Protocol' },
-              type: FormTypeEnum.select,
-              required: false,
-              show_on: [],
-              options: [],
-            },
-          ],
-        },
-      }),
-    })
-    await screen.findByRole('button', { name: 'common.operation.save' })
-    const tip = screen.queryByText('modelProvider.modelProvider.auth.openAIResponsesAPITip')
-    if (provider.includes('azure_openai')) expect(tip).not.toBeInTheDocument()
-    else expect(tip).toBeInTheDocument()
+    await renderProtocolModal(provider)
+    expect(
+      screen.getByText('modelProvider.modelProvider.auth.openAIResponsesAPITip'),
+    ).toBeInTheDocument()
   },
 )
+
+it('hides Responses API guidance for Azure OpenAI providers', async () => {
+  await renderProtocolModal('langgenius/azure_openai/azure_openai')
+  expect(
+    screen.queryByText('modelProvider.modelProvider.auth.openAIResponsesAPITip'),
+  ).not.toBeInTheDocument()
+})

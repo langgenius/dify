@@ -1,12 +1,13 @@
 'use client'
-import type { FileDropRejection } from '@/app/components/base/file-drop'
+import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { CustomFile as File } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { LanguagesSupported } from '@/i18n/language'
@@ -30,6 +31,7 @@ const UploadDropzone = ({
   onFilesSelect,
 }: UploadDropzoneProps) => {
   const { t } = useTranslation(['datasetCreation'])
+  const tipId = useId()
   const locale = useLocale()
   const isCloudEdition = useAtomValue(deploymentEditionAtom) === 'CLOUD'
   const fileUploadConfig = useFileUploadConfig(supportBatchUpload)
@@ -103,19 +105,22 @@ const UploadDropzone = ({
       )}
     >
       <div className="flex min-h-5 items-center justify-center text-sm/4 text-text-secondary">
-        <span className="me-2 i-ri-upload-cloud-2-line size-5" />
+        <span aria-hidden="true" className="me-2 i-ri-upload-cloud-2-line size-5" />
         <span>
           {supportBatchUpload
             ? t(($) => $['stepOne.uploader.button'], { ns: 'datasetCreation' })
             : t(($) => $['stepOne.uploader.buttonSingleFile'], { ns: 'datasetCreation' })}
           {acceptTypes.length > 0 && (
-            <FileDropTrigger className="ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+            <FileDropTrigger
+              aria-describedby={tipId}
+              className="ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent"
+            >
               {t(($) => $['stepOne.uploader.browse'], { ns: 'datasetCreation' })}
             </FileDropTrigger>
           )}
         </span>
       </div>
-      <div>
+      <div id={tipId}>
         {isCloudEdition
           ? t(($) => $['stepOne.uploader.tipWithTotalLimit'], {
               ns: 'datasetCreation',

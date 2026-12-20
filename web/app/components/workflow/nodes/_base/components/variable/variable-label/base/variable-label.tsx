@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { capitalize } from 'es-toolkit/string'
 import { memo } from 'react'
-import { isConversationVar, isENV, isGlobalVar, isRagVariableVar } from '../../utils'
+import { isConversationVar, isENV, isGlobalVar, isRagVariableVar } from '../../var-prefix'
 import { useVarColor } from '../hooks'
 import VariableIcon from './variable-icon'
 import VariableName from './variable-name'
@@ -35,7 +35,7 @@ const VariableLabel = ({
   const badgeClassName = cn(
     'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
     onClick &&
-      'cursor-pointer focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+      'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
     className,
   )
   const badgeChildren = (

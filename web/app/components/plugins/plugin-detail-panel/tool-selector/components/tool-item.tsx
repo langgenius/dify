@@ -1,11 +1,11 @@
 'use client'
+import type { ReactNode, Ref } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
@@ -14,8 +14,8 @@ import McpToolNotSupportTooltip from '@/app/components/workflow/nodes/_base/comp
 import { SwitchPluginVersion } from '@/app/components/workflow/nodes/_base/components/switch-plugin-version'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 
-type Props = Readonly<{
-  triggerRef?: React.Ref<HTMLButtonElement>
+type Props = {
+  triggerRef?: Ref<HTMLButtonElement>
   triggerLabel?: string
   icon?: string | { content?: string; background?: string }
   darkIcon?: string | { content?: string; background?: string }
@@ -29,14 +29,14 @@ type Props = Readonly<{
   onDelete?: () => void
   noAuth?: boolean
   isError?: boolean
-  errorTip?: React.ReactNode
+  errorTip?: ReactNode
   uninstalled?: boolean
   installInfo?: string
   onInstall?: () => void
   versionMismatch?: boolean
   open: boolean
   authRemoved?: boolean
-}>
+}
 
 export function ToolItem({
   triggerRef,
@@ -86,7 +86,7 @@ export function ToolItem({
             ref={triggerRef}
             type="button"
             aria-label={accessibleTriggerLabel}
-            className="absolute inset-0 z-0 rounded-lg border-0 bg-transparent focus-visible:ring-inset"
+            className="absolute inset-0 z-0 rounded-lg border-0 bg-transparent focus-visible:-outline-offset-2"
           />
         }
       />
@@ -152,7 +152,7 @@ export function ToolItem({
       {!isError && !uninstalled && !versionMismatch && noAuth && (
         <PopoverTrigger
           render={
-            <Button className="relative z-10" variant="secondary" size="small">
+            <Button className="relative z-10" variant="secondary" size="sm">
               {t(($) => $.notAuthorized, { ns: 'tools' })}
               <StatusDot status="warning" />
             </Button>
@@ -162,7 +162,7 @@ export function ToolItem({
       {!isError && !uninstalled && !versionMismatch && authRemoved && (
         <PopoverTrigger
           render={
-            <Button className="relative z-10" variant="secondary" size="small">
+            <Button className="relative z-10" variant="secondary" size="sm">
               {t(($) => $['auth.authRemoved'], { ns: 'plugin' })}
               <StatusDot status="error" />
             </Button>
@@ -193,7 +193,7 @@ export function ToolItem({
       {!isError && uninstalled && installInfo && (
         <div className="relative z-10">
           <InstallPluginButton
-            size="small"
+            size="sm"
             uniqueIdentifier={installInfo}
             onSuccess={() => {
               onInstall?.()

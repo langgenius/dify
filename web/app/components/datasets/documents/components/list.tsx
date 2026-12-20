@@ -2,23 +2,32 @@
 
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DocumentToRename } from './rename-document-form'
-import type { SortType } from '@/service/datasets'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import EditMetadataBatchModal from '@/app/components/datasets/metadata/edit-metadata-batch/modal'
 import useBatchEditDocumentMetadata from '@/app/components/datasets/metadata/hooks/use-batch-edit-document-metadata'
 import { useDatasetDetailContextWithSelector as useDatasetDetailContext } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { ChunkingMode, DocumentActionType } from '@/models/datasets'
-import { documentRenameFilter } from '@/service/datasets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import BatchAction from '../detail/completed/common/batch-action'
 import DocumentTableRow from './document-list/components/document-table-row'
@@ -281,25 +290,23 @@ const DocumentList = ({
           page={pagination.current + 1}
           totalPages={totalPages}
           onPageChange={(page) => pagination.onChange(page - 1)}
-          labels={{
-            previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-            next: t(($) => $['pagination.next'], { ns: 'common' }),
-            editPageNumber: (page, totalPages) =>
-              t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-            pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-          }}
-          pageSize={
-            pagination.onLimitChange
-              ? {
-                  value: pageSize,
-                  options: [10, 25, 50],
-                  onValueChange: pagination.onLimitChange,
-                  label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-                  ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-                }
-              : undefined
-          }
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+            {pagination.onLimitChange ? (
+              <PaginationPageSize
+                value={pageSize}
+                options={[10, 25, 50]}
+                onValueChange={pagination.onLimitChange}
+              />
+            ) : null}
+          </PaginationContent>
+        </Pagination>
       )}
 
       <Dialog

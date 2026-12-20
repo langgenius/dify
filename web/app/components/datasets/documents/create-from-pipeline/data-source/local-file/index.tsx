@@ -18,6 +18,7 @@ const LocalFile = ({ allowedExtensions, supportBatchUpload = true }: LocalFilePr
   const { batch_count_limit } = useFileUploadConfig(supportBatchUpload)
   const setLocalFileList = (files: FileItem[]) => dataSourceStore.getState().setLocalFileList(files)
   const { addFiles, removeFile } = useFileItemsUpload({
+    source: 'knowledge_pipeline',
     fileList: localFileList,
     batchCountLimit: batch_count_limit,
     prepareFileList: setLocalFileList,

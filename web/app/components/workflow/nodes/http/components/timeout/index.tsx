@@ -1,24 +1,32 @@
 'use client'
-import type { FC } from 'react'
 import type { Timeout as TimeoutPayloadType } from '../../types'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   payload: TimeoutPayloadType
   onChange: (payload: TimeoutPayloadType) => void
-}>
+}
 
 const i18nPrefix = 'nodes.http'
 
-const InputField: FC<{
+const InputField = ({
+  title,
+  description,
+  placeholder,
+  value,
+  onChange,
+  readOnly,
+  min,
+  max,
+}: {
   title: string
   description: string
   placeholder: string
@@ -27,7 +35,7 @@ const InputField: FC<{
   readOnly?: boolean
   min: number
   max: number
-}> = ({ title, description, placeholder, value, onChange, readOnly, min, max }) => {
+}) => {
   return (
     <Field>
       <div className="flex h-4.5 items-center space-x-2">
@@ -52,7 +60,7 @@ const InputField: FC<{
   )
 }
 
-const Timeout: FC<Props> = ({ readonly, payload, onChange }) => {
+const Timeout = ({ readonly, payload, onChange }: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
   const { connect, read, write, max_connect_timeout, max_read_timeout, max_write_timeout } =
     payload ?? {}
@@ -115,4 +123,4 @@ const Timeout: FC<Props> = ({ readonly, payload, onChange }) => {
     </FieldCollapse>
   )
 }
-export default React.memo(Timeout)
+export default memo(Timeout)

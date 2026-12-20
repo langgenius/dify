@@ -241,24 +241,33 @@ it('does not block an installed app that needs no connections', async () => {
   expect(mocks.preflight).not.toHaveBeenCalled()
 })
 
-it.each([true, false])(
-  'shows plugin verification from installed-app requirements when verified=%s',
-  async (verified) => {
-    mocks.parameters.mockResolvedValue({
-      ...parameters,
-      connection_requirements: [{ ...requirement, verified }],
-    })
-    const screen = await render(<App />)
-    const row = screen.getByRole('listitem', { name: 'GitHub', exact: true })
-    await expect.element(row).toBeVisible()
-    const badge = row.getByText('plugin.marketplace.verifiedTip', { exact: true })
-    if (verified) await expect.element(badge).toBeInTheDocument()
-    else await expect.element(badge).not.toBeInTheDocument()
-    await expect
-      .element(row.getByRole('button', { name: /share.connections.setup.selectConnection/ }))
-      .toBeEnabled()
-  },
-)
+async function renderRequirementRow(verified: boolean) {
+  mocks.parameters.mockResolvedValue({
+    ...parameters,
+    connection_requirements: [{ ...requirement, verified }],
+  })
+  const screen = await render(<App />)
+  const row = screen.getByRole('listitem', { name: 'GitHub', exact: true })
+  await expect.element(row).toBeVisible()
+  await expect
+    .element(row.getByRole('button', { name: /share.connections.setup.selectConnection/ }))
+    .toBeEnabled()
+  return row
+}
+
+it('shows plugin verification badge when installed-app requirement is verified', async () => {
+  const row = await renderRequirementRow(true)
+  await expect
+    .element(row.getByText('plugin.marketplace.verifiedTip', { exact: true }))
+    .toBeInTheDocument()
+})
+
+it('hides plugin verification badge when installed-app requirement is not verified', async () => {
+  const row = await renderRequirementRow(false)
+  await expect
+    .element(row.getByText('plugin.marketplace.verifiedTip', { exact: true }))
+    .not.toBeInTheDocument()
+})
 
 it('saves a workspace selection for the current conversation and waits for fresh preflight before running', async () => {
   const check = createDeferred<{

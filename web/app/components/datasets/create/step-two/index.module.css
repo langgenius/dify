@@ -260,7 +260,7 @@
 
 .input {
   @apply inline-flex h-9 w-full rounded-lg px-2 py-1 pr-14 text-xs leading-normal;
-  @apply bg-components-input-bg-normal text-components-input-text-filled caret-text-accent placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active focus:inset-ring-1 focus:inset-ring-components-input-border-active focus-visible:outline-hidden;
+  @apply bg-components-input-bg-normal text-components-input-text-filled caret-text-accent placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid;
 }
 
 .source {

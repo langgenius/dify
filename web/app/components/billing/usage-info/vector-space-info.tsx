@@ -1,35 +1,31 @@
 'use client'
 import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
-import type { FC } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { getVectorSpaceQuota } from '../quota'
-import UsageInfo from '../usage-info'
+import { UsageInfo } from '../usage-info'
+import { UsageCard, UsageCardHeader, UsageCardIcon, UsageCardLabel } from './usage-card'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   isSandboxPlan: boolean
   vectorSpace: VectorSpaceLimitationModel | undefined
-}>
+}
 
-const VectorSpaceInfo: FC<Props> = ({ className, isSandboxPlan, vectorSpace }) => {
+export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props) {
   const { t } = useTranslation(['billing'])
   const name = t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })
 
   if (!vectorSpace) {
     return (
-      <div
-        role="group"
-        aria-label={name}
-        className={cn('flex flex-col gap-2 rounded-xl bg-components-panel-bg p-4', className)}
-      >
-        <span aria-hidden className="i-ri-hard-drive-3-line size-4 text-text-tertiary" />
-        <div className="system-xs-medium text-text-tertiary">{name}</div>
+      <UsageCard className={className}>
+        <UsageCardIcon className="i-ri-hard-drive-3-line" />
+        <UsageCardHeader>
+          <UsageCardLabel>{name}</UsageCardLabel>
+        </UsageCardHeader>
         <div className="system-xs-regular text-text-secondary">
           {t(($) => $['errors.unavailable'], { ns: 'billing' })}
         </div>
-      </div>
+      </UsageCard>
     )
   }
 
@@ -41,7 +37,6 @@ const VectorSpaceInfo: FC<Props> = ({ className, isSandboxPlan, vectorSpace }) =
       tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' }) as string}
       quota={getVectorSpaceQuota(vectorSpace)}
       unit="MB"
-      unitPosition="inline"
       storageMode
       storageThreshold={50}
       storageTooltip={t(($) => $['usagePage.storageThresholdTooltip'], { ns: 'billing' }) as string}
@@ -50,4 +45,3 @@ const VectorSpaceInfo: FC<Props> = ({ className, isSandboxPlan, vectorSpace }) =
     />
   )
 }
-export default React.memo(VectorSpaceInfo)

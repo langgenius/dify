@@ -4,6 +4,7 @@ import type { Ref } from 'react'
 import type { KnowledgeFsUploadPhase } from './knowledge-fs-upload'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
+import { FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import {
   useCallback,
   useEffect,
@@ -14,7 +15,6 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDropTrigger } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { ModelCostNotice } from '../components/model-cost-notice'
 import { DocumentUploadFileList } from './file-list'
@@ -146,7 +146,7 @@ export function DocumentUploadForm({
         void onSubmit(validFiles)
       }}
     >
-      <FileDropTrigger className="flex h-41 w-full flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-divider-deep bg-background-section px-6 text-center outline-hidden transition-colors hover:border-state-accent-solid hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50">
+      <FileDropTrigger className="flex h-41 w-full flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-divider-deep bg-background-section px-6 text-center transition-colors hover:border-state-accent-solid hover:bg-state-accent-hover disabled:opacity-50">
         <span className="flex size-11 items-center justify-center rounded-[10px] bg-components-icon-bg-midnight-soft">
           <span aria-hidden className="i-ri-file-text-fill size-5.5 text-text-accent" />
         </span>

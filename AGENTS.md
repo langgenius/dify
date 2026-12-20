@@ -9,6 +9,7 @@ See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for
 ## OpenSpec
 
 - Use the [Dify OpenSpec skill](.agents/skills/dify-openspec/SKILL.md) when working on OpenSpec-covered capabilities or authoring OpenSpec changes. Use it before implementing a change to observable behavior in a covered capability.
+- Product behaviour for OpenSpec-covered capabilities lives in `openspec/specs/<capability>/`. Scoped implementation contracts live with their owning package (`api/AGENTS.md`, `web/AGENTS.md`, `packages/dify-ui/AGENTS.md`, and their linked docs/skills); do not duplicate them in `openspec/`.
 
 ## Repository Gotchas
 

@@ -319,4 +319,46 @@ describe('ValueContent', () => {
 
     expect(screen.getByRole('textbox', { name: 'JSON value' })).toHaveValue('{invalid')
   })
+
+  it('does not resurrect a previously replaced draft when the source resets to its original value', async () => {
+    const user = userEvent.setup()
+    const handleValueChange = vi.fn()
+    const baseVar = createVar({
+      id: 'var-reset',
+      name: 'count',
+      value_type: VarType.number,
+      value: 1,
+    })
+
+    const { rerender } = renderWorkflowComponent(
+      <ValueContent
+        currentVar={baseVar}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    const input = screen.getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, '2')
+    expect(input).toHaveValue('2')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...baseVar, value: 2 }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+    expect(screen.getByRole('textbox')).toHaveValue('2')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...baseVar, value: 1 }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+    expect(screen.getByRole('textbox')).toHaveValue('1')
+  })
 })

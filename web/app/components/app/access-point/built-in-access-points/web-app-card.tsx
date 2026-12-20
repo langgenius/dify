@@ -21,11 +21,18 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { isPlainObject } from 'es-toolkit/predicate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AccessControl from '@/app/components/app/app-access-control'
+import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
 import { CustomizeDialog } from '@/app/components/app/overview/customize'
 import { EmbeddedDialogContent } from '@/app/components/app/overview/embedded'
 import { SettingsDialog } from '@/app/components/app/overview/settings'
@@ -36,10 +43,6 @@ import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
-import {
-  useAppWhiteListSubjects,
-  useGetUserCanAccessApp,
-} from '@/service/access-control/use-app-access-control'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
@@ -144,20 +147,24 @@ export function WebAppAccessPointCard({
   const actionsAvailable = running && Boolean(webAppUrl) && !toggleSiteMutation.isPending
   const supportsEmbedded = appInfo.mode !== 'completion' && appInfo.mode !== 'workflow'
   const hiddenLaunchVariables = getHiddenStartInputs(workflow)
-  const { data: accessSubjects } = useAppWhiteListSubjects(
-    appInfo.id,
-    showAccessControl &&
-      canManageAccessPoint &&
-      appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const { data: hasAccessSubjects } = useQuery(
+    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+      input:
+        showAccessControl &&
+        canManageAccessPoint &&
+        appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { query: { appId: appInfo.id } }
+          : skipToken,
+      select: hasWhitelistSubjects,
+    }),
   )
   const accessConfigured =
-    !accessSubjects ||
-    appInfo.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS ||
-    Boolean(accessSubjects?.groups?.length || accessSubjects?.members?.length)
-  const { data: userCanAccessApp, refetch: refetchUserCanAccessApp } = useGetUserCanAccessApp({
-    appId: appInfo.id,
-    enabled: showAccessControl,
-  })
+    appInfo.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS || hasAccessSubjects !== false
+  const { data: userCanAccessApp } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input: showAccessControl ? { query: { appId: appInfo.id } } : skipToken,
+    }),
+  )
   const noAccessPermission =
     showAccessControl &&
     (appInfo.access_mode === null ||
@@ -291,10 +298,7 @@ export function WebAppAccessPointCard({
         <AccessControl
           app={appInfo}
           onClose={() => setShowAccess(false)}
-          onConfirm={async () => {
-            await refetchUserCanAccessApp()
-            setShowAccess(false)
-          }}
+          onConfirm={() => setShowAccess(false)}
         />
       )}
       <WorkflowLaunchDialog

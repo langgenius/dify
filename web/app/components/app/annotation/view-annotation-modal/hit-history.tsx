@@ -1,10 +1,18 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
@@ -118,14 +126,16 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
           page={page}
           totalPages={Math.ceil(data.total / APP_PAGE_LIMIT)}
           onPageChange={setPage}
-          labels={{
-            previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-            next: t(($) => $['pagination.next'], { ns: 'common' }),
-            editPageNumber: (page, totalPages) =>
-              t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-            pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-          }}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
     </div>
   )

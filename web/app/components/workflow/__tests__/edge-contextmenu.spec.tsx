@@ -1,8 +1,10 @@
+import type { Ref } from 'react'
 import type { Edge, Node } from '../types'
 import { ContextMenu } from '@langgenius/dify-ui/context-menu'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useEdges, useNodes, useStoreApi } from 'reactflow'
+import { createRef, useImperativeHandle } from 'react'
+import { useEdges, useStoreApi } from 'reactflow'
 import { createEdge, createNode } from '../__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '../__tests__/workflow-test-env'
 import { EdgeContextmenu } from '../edge-contextmenu'
@@ -46,17 +48,6 @@ function createFlowEdges() {
   ]
 }
 
-let latestNodes: Node[] = []
-let latestEdges: Edge[] = []
-let flowStore: ReturnType<typeof useStoreApi>
-
-const RuntimeProbe = () => {
-  latestNodes = useNodes() as Node[]
-  latestEdges = useEdges() as Edge[]
-
-  return null
-}
-
 const hooksStoreProps = {
   doSyncWorkflowDraft: vi.fn().mockResolvedValue(undefined),
   accessControl: {
@@ -67,14 +58,14 @@ const hooksStoreProps = {
   },
 }
 
-const EdgeMenuHarness = () => {
+const EdgeMenuHarness = ({ flowRef }: { flowRef: Ref<ReturnType<typeof useStoreApi>> }) => {
   const { handleEdgeContextMenu } = useEdgesInteractions()
   const edges = useEdges() as Edge[]
-  flowStore = useStoreApi()
+  const flow = useStoreApi()
+  useImperativeHandle(flowRef, () => flow, [flow])
 
   return (
     <div>
-      <RuntimeProbe />
       <button
         type="button"
         aria-label="Right-click edge e1"
@@ -107,7 +98,8 @@ function renderEdgeMenu(options?: {
 }) {
   const { nodes = createFlowNodes(), edges = createFlowEdges(), initialStoreState } = options ?? {}
 
-  return renderWorkflowFlowComponent(<EdgeMenuHarness />, {
+  const flowRef = createRef<ReturnType<typeof useStoreApi>>()
+  const rendered = renderWorkflowFlowComponent(<EdgeMenuHarness flowRef={flowRef} />, {
     nodes,
     edges,
     initialStoreState,
@@ -115,13 +107,16 @@ function renderEdgeMenu(options?: {
     hooksStoreProps,
     reactFlowProps: { fitView: false },
   })
+  const flow = flowRef.current!
+  return {
+    ...rendered,
+    flow,
+    getNodes: (): Node[] => flow.getState().getNodes(),
+    getEdges: (): Edge[] => flow.getState().edges,
+  }
 }
 
 describe('EdgeContextmenu', () => {
-  beforeEach(() => {
-    latestNodes = []
-    latestEdges = []
-  })
   afterEach(() => vi.useRealTimers())
 
   it('should not render when edge context menu target is absent', () => {
@@ -142,7 +137,7 @@ describe('EdgeContextmenu', () => {
 
   it('should delete the menu edge and close the menu when another edge is selected', async () => {
     const user = userEvent.setup()
-    const { store } = renderEdgeMenu({
+    const { store, getEdges } = renderEdgeMenu({
       edges: [
         createEdge({
           id: 'e1',
@@ -171,9 +166,9 @@ describe('EdgeContextmenu', () => {
     await user.click(deleteAction)
 
     await waitFor(() => {
-      expect(latestEdges).toHaveLength(1)
-      expect(latestEdges[0]!.id).toBe('e1')
-      expect(latestEdges[0]!.selected).toBe(true)
+      const edges = getEdges()
+      expect(edges).toHaveLength(1)
+      expect(edges[0]).toMatchObject({ id: 'e1', selected: true })
       expect(store.getState().contextMenuTarget).toBeUndefined()
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     })
@@ -199,7 +194,7 @@ describe('EdgeContextmenu', () => {
   })
 
   it('should delete the right-clicked edge and retain undoable history', async () => {
-    const { store } = renderEdgeMenu()
+    const { store, getEdges } = renderEdgeMenu()
 
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Right-click edge e2' }), {
       clientX: 320,
@@ -215,7 +210,7 @@ describe('EdgeContextmenu', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      expect(latestEdges.map((edge) => edge.id)).toEqual(['e1'])
+      expect(getEdges().map((edge) => edge.id)).toEqual(['e1'])
     })
     expect(store.getState().workflowHistory).toMatchObject({
       workflowHistoryEvent: 'EdgeDelete',
@@ -235,7 +230,7 @@ describe('EdgeContextmenu', () => {
     'should delete the right-clicked edge with %s after switching from a selected node',
     async (_, key) => {
       const user = userEvent.setup()
-      renderEdgeMenu({
+      const { getNodes, getEdges } = renderEdgeMenu({
         nodes: [
           createNode({
             id: 'n1',
@@ -262,10 +257,10 @@ describe('EdgeContextmenu', () => {
 
       await waitFor(() => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-        expect(latestEdges.map((edge) => edge.id)).toEqual(['e1'])
-        expect(latestNodes.map((node) => node.id)).toEqual(['n1', 'n2'])
+        expect(getEdges().map((edge) => edge.id)).toEqual(['e1'])
+        expect(getNodes().map((node) => node.id)).toEqual(['n1', 'n2'])
         expect(
-          latestNodes.every((node) => !node.selected && !getNodeRuntimeState(node).selected),
+          getNodes().every((node) => !node.selected && !getNodeRuntimeState(node).selected),
         ).toBe(true)
       })
     },
@@ -273,7 +268,7 @@ describe('EdgeContextmenu', () => {
 
   it('should keep bundled multi-selection nodes intact when delete runs after right-clicking an edge', async () => {
     const user = userEvent.setup()
-    renderEdgeMenu({
+    const { getNodes, getEdges } = renderEdgeMenu({
       nodes: [
         createNode({
           id: 'n1',
@@ -302,10 +297,10 @@ describe('EdgeContextmenu', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      expect(latestEdges.map((edge) => edge.id)).toEqual(['e2'])
-      expect(latestNodes).toHaveLength(2)
+      expect(getEdges().map((edge) => edge.id)).toEqual(['e2'])
+      expect(getNodes()).toHaveLength(2)
       expect(
-        latestNodes.every(
+        getNodes().every(
           (node) =>
             !node.selected &&
             !getNodeRuntimeState(node).selected &&
@@ -316,7 +311,7 @@ describe('EdgeContextmenu', () => {
   })
 
   it('should retarget the menu and selected edge when right-clicking a different edge', async () => {
-    renderEdgeMenu()
+    const { getEdges } = renderEdgeMenu()
     const edgeOneButton = screen.getByLabelText('Right-click edge e1')
     const edgeTwoButton = screen.getByLabelText('Right-click edge e2')
 
@@ -333,14 +328,14 @@ describe('EdgeContextmenu', () => {
 
     await waitFor(() => {
       expect(screen.getAllByRole('menu')).toHaveLength(1)
-      expect(latestEdges.find((edge) => edge.id === 'e1')?.selected).toBe(false)
-      expect(latestEdges.find((edge) => edge.id === 'e2')?.selected).toBe(true)
-      expect(latestEdges.every((edge) => !getEdgeRuntimeState(edge)._isBundled)).toBe(true)
+      expect(getEdges().find((edge) => edge.id === 'e1')?.selected).toBe(false)
+      expect(getEdges().find((edge) => edge.id === 'e2')?.selected).toBe(true)
+      expect(getEdges().every((edge) => !getEdgeRuntimeState(edge)._isBundled)).toBe(true)
     })
   })
 
   it('should hide the menu when the target edge disappears after opening it', async () => {
-    renderEdgeMenu()
+    const { flow } = renderEdgeMenu()
 
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Right-click edge e1' }), {
       clientX: 160,
@@ -349,7 +344,7 @@ describe('EdgeContextmenu', () => {
     expect(await screen.findByRole('menu')).toBeInTheDocument()
 
     act(() => {
-      const { edges, setEdges } = flowStore.getState()
+      const { edges, setEdges } = flow.getState()
       setEdges(edges.filter((edge) => edge.id !== 'e1'))
     })
 
@@ -359,7 +354,7 @@ describe('EdgeContextmenu', () => {
   })
   it('does not delete an edge when the canvas becomes readonly after opening the menu', async () => {
     const user = userEvent.setup()
-    const { store } = renderEdgeMenu()
+    const { store, getEdges } = renderEdgeMenu()
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Right-click edge e2' }))
     const item = await screen.findByRole('menuitem', { name: /common.operation.delete/ })
     act(() => {
@@ -367,9 +362,9 @@ describe('EdgeContextmenu', () => {
       item.focus()
     })
     await user.keyboard('{Delete}')
-    expect(latestEdges.map((edge) => edge.id)).toEqual(['e1', 'e2'])
+    expect(getEdges().map((edge) => edge.id)).toEqual(['e1', 'e2'])
     await user.click(item)
-    expect(latestEdges.map((edge) => edge.id)).toEqual(['e1', 'e2'])
+    expect(getEdges().map((edge) => edge.id)).toEqual(['e1', 'e2'])
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await act(async () => vi.advanceTimersByTimeAsync(500))
     vi.useRealTimers()

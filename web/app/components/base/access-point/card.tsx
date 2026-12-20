@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import type { AccessPointStatus } from './status'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -161,11 +162,7 @@ export function AccessPointEndpoint({
     <div aria-busy={loading || undefined} className="flex flex-col gap-1 px-4 py-3">
       <div className="flex h-6 items-center system-xs-medium text-text-secondary">{label}</div>
       <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-0.5 rounded-lg border-[0.5px] border-divider-subtle bg-components-input-bg-normal py-1 ps-2 pe-1">
-        {unavailable && !loading && (
-          <span className="shrink-0 rounded-[5px] border border-divider-deep px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-            {unavailableLabel}
-          </span>
-        )}
+        {unavailable && !loading && <Badge size="xs">{unavailableLabel}</Badge>}
         <div className="flex min-w-20 flex-1 items-center px-1">
           {loading ? (
             <span className="h-2 w-[42%] animate-pulse rounded-full bg-text-quaternary opacity-20 motion-reduce:animate-none" />

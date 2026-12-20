@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
 import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentTool } from '@/types/app'
@@ -7,16 +6,14 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEqualizer2Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
@@ -29,21 +26,21 @@ import {
 } from '@/app/components/tools/utils/to-form-schema'
 import ToolPicker from '@/app/components/workflow/block-selector/tool-picker'
 import { MAX_TOOLS_NUM } from '@/config'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { consoleQuery } from '@/service/console'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { useFormattingChangedDispatcher } from '../../../debug/hooks'
-import SettingBuiltInTool from './setting-built-in-tool'
+import { SettingBuiltInToolContent } from './setting-built-in-tool'
 
 type AgentToolWithMoreInfo = (AgentTool & { icon: any; collection?: Collection }) | null
-const AgentTools: FC = () => {
-  const toolNameLabelId = React.useId()
-  const toolsLabelId = React.useId()
+const AgentTools = () => {
+  const toolNameLabelId = useId()
+  const toolsLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common', 'tools'])
   const [isShowChooseTool, setIsShowChooseTool] = useState(false)
-  const { readonly, modelConfig, setModelConfig } = useContext(ConfigContext)
+  const { readonly, modelConfig, setModelConfig } = useDebugConfigurationContext()
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
@@ -266,7 +263,7 @@ const AgentTools: FC = () => {
                         </div>
                         <button
                           type="button"
-                          className="rounded-sm border-none bg-transparent p-0 text-start text-text-accent outline-hidden hover:underline focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                          className="rounded-sm border-none bg-transparent p-0 text-start text-text-accent outline-hidden hover:underline focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                           onClick={() => void writeTextToClipboard(item.tool_name)}
                         >
                           {t(($) => $.copyToolName, { ns: 'tools' })}
@@ -299,7 +296,7 @@ const AgentTools: FC = () => {
                     <button
                       type="button"
                       aria-label={getDeleteToolLabel(item)}
-                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                       onClick={() => {
                         const newModelConfig = produce(modelConfig, (draft) => {
                           draft.agentConfig.tools.splice(index, 1)
@@ -312,7 +309,7 @@ const AgentTools: FC = () => {
                       onMouseLeave={() => setIsDeleting(-1)}
                       onBlur={() => setIsDeleting(-1)}
                     >
-                      <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                     </button>
                   </div>
                 )}
@@ -324,7 +321,7 @@ const AgentTools: FC = () => {
                           render={
                             <button
                               type="button"
-                              className="rounded-md p-1 outline-hidden hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                              className="rounded-md p-1 outline-hidden hover:bg-black/5 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                               aria-label={t(($) => $['setBuiltInTools.infoAndSetting'], {
                                 ns: 'tools',
                               })}
@@ -333,7 +330,10 @@ const AgentTools: FC = () => {
                                 setIsShowSettingTool(true)
                               }}
                             >
-                              <RiEqualizer2Line className="size-4 text-text-tertiary" />
+                              <span
+                                aria-hidden="true"
+                                className="i-ri-equalizer-2-line size-4 text-text-tertiary"
+                              />
                             </button>
                           }
                         />
@@ -345,7 +345,7 @@ const AgentTools: FC = () => {
                     <button
                       type="button"
                       aria-label={getDeleteToolLabel(item)}
-                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                       onClick={() => {
                         const newModelConfig = produce(modelConfig, (draft) => {
                           draft.agentConfig.tools.splice(index, 1)
@@ -358,7 +358,7 @@ const AgentTools: FC = () => {
                       onMouseLeave={() => setIsDeleting(-1)}
                       onBlur={() => setIsDeleting(-1)}
                     >
-                      <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                     </button>
                   </div>
                 )}
@@ -381,7 +381,7 @@ const AgentTools: FC = () => {
                     <Button
                       variant="secondary"
                       disabled={readonly}
-                      size="small"
+                      size="sm"
                       onClick={() => {
                         setCurrentTool(item)
                         setIsShowSettingTool(true)
@@ -397,17 +397,27 @@ const AgentTools: FC = () => {
           ))}
         </div>
       </Panel>
-      <SettingBuiltInTool
+      <Sheet
         open={isShowSettingTool}
-        toolName={currentTool?.tool_name}
-        setting={currentTool?.tool_parameters}
-        collection={currentTool?.collection}
-        onSave={handleToolSettingChange}
-        onHide={() => setIsShowSettingTool(false)}
-        credentialId={currentTool?.credential_id}
-        onAuthorizationItemClick={handleAuthorizationItemClick}
-      />
+        onOpenChange={setIsShowSettingTool}
+        onOpenChangeComplete={(open) => {
+          if (!open) setCurrentTool(null)
+        }}
+      >
+        <SheetContent className="w-105">
+          {currentTool?.collection && currentTool.tool_name && (
+            <SettingBuiltInToolContent
+              toolName={currentTool.tool_name}
+              setting={currentTool.tool_parameters}
+              collection={currentTool.collection}
+              onSave={handleToolSettingChange}
+              credentialId={currentTool.credential_id}
+              onAuthorizationItemClick={handleAuthorizationItemClick}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </>
   )
 }
-export default React.memo(AgentTools)
+export default memo(AgentTools)

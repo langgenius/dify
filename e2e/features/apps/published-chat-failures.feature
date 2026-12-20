@@ -1,5 +1,6 @@
 @apps @web-app-runtime @core @unauthenticated
 Feature: Published chat answer failures
+  # spec: webapp-runtime-and-conversations/connection-lost-before-the-answer-starts-shows-the-generic-failure-reason
   Scenario Outline: A connection lost before the answer starts shows the generic reason in a <app type>
     Given a shared "<app type>" app has been created via API
     When I open the shared app URL
@@ -11,6 +12,7 @@ Feature: Published chat answer failures
       | chatbot  |
       | chatflow |
 
+  # spec: webapp-runtime-and-conversations/server-reported-chat-failure-displays-the-server-s-reason
   Scenario: A failure reported by the server shows the server's reason
     Given a shared "chatflow" app has been created via API
     When I open the shared app URL

@@ -150,6 +150,14 @@
     "mention": "{commenter_name} menyebut Anda di {app_name}.",
     "reply": "[link]Buka {application_title}[/link] untuk membalas komentar."
   },
+  "log_export_ready": {
+    "subject": "Ekspor log Anda sudah siap",
+    "logo_alt": "Logo Dify",
+    "ready": "File CSV log Anda siap diunduh.",
+    "app_ready": "File CSV log untuk “{app_name}” siap diunduh.",
+    "button": "Unduh CSV",
+    "expiration": "Tersedia hingga {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Pemberitahuan penonaktifan otomatis dokumen di basis pengetahuan Dify",
     "logo_alt": "Logo Dify",

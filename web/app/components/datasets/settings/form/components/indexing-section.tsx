@@ -9,6 +9,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
   MultimodalRetrievalGuidance,
@@ -103,14 +104,12 @@ const IndexingSection = ({
                 {t(($) => $['form.chunkStructure.title'], { ns: 'datasetSettings' })}
               </div>
               <div className="body-xs-regular text-text-tertiary">
-                <a
+                <TextLink
                   target="_blank"
-                  rel="noopener noreferrer"
                   href={docLink('/use-dify/knowledge/create-knowledge/chunking-and-cleaning-text')}
-                  className="text-text-accent"
                 >
                   {t(($) => $['form.chunkStructure.learnMore'], { ns: 'datasetSettings' })}
-                </a>
+                </TextLink>
                 {t(($) => $['form.chunkStructure.description'], { ns: 'datasetSettings' })}
               </div>
             </div>
@@ -204,14 +203,12 @@ const IndexingSection = ({
                   {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
                 </div>
                 <div className="body-xs-regular text-text-tertiary">
-                  <a
+                  <TextLink
                     target="_blank"
-                    rel="noopener noreferrer"
                     href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-                    className="text-text-accent"
                   >
                     {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-                  </a>
+                  </TextLink>
                   {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
                 </div>
               </div>

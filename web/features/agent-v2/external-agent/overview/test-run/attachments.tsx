@@ -50,7 +50,7 @@ export function TestAgentAttachments({
   const unavailable = disabled || !rules?.modes.length || rules.maxFiles === 0
   return (
     <Fieldset>
-      <FieldsetLegend className="system-xs-medium">
+      <FieldsetLegend className="mb-1 py-1 system-xs-medium">
         {t(($) => $['external.overview.attachments'])}
       </FieldsetLegend>
       <div className="flex gap-1">
@@ -72,7 +72,7 @@ export function TestAgentAttachments({
         <Button
           type="button"
           variant="tertiary"
-          size="large"
+          size="lg"
           disabled={unavailable}
           aria-describedby={hint ? supportedTypesId : undefined}
           onClick={() => fileInputRef.current?.click()}
@@ -92,7 +92,7 @@ export function TestAgentAttachments({
               <Button
                 type="button"
                 variant="tertiary"
-                size="large"
+                size="lg"
                 disabled={unavailable}
                 aria-describedby={hint ? supportedTypesId : undefined}
                 className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
@@ -183,7 +183,7 @@ export function TestAgentAttachments({
                 {attachment.state === 'error' && (
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     disabled={disabled}
                     aria-label={t(($) => $['external.overview.testRun.retryFile'], {

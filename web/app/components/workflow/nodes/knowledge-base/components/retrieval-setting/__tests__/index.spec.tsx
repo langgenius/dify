@@ -31,7 +31,9 @@ describe('RetrievalSetting', () => {
     render(<RetrievalSetting {...baseProps} indexMethod={IndexMethodEnum.QUALIFIED} />)
 
     expect(
-      screen.getByRole('link', { name: 'datasetSettings.form.retrievalSetting.learnMore' }),
+      screen.getByRole('link', {
+        name: 'datasetSettings.form.retrievalSetting.learnMore common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute(
       'href',
       resolveDocLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods'),

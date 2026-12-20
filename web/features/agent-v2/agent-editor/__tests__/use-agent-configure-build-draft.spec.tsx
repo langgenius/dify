@@ -45,7 +45,7 @@ function setup() {
     { wrapper },
   )
 
-  return { ...hook, setSoulSourceOverride }
+  return { ...hook, queryClient, setSoulSourceOverride }
 }
 
 describe('build draft refresh errors', () => {
@@ -85,7 +85,31 @@ describe('build draft refresh errors', () => {
       expect(refreshed.error).toBe(serverError)
     })
 
-    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('HTTP 500')
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('common.api.actionFailed'),
+    )
     expect(setSoulSourceOverride).not.toHaveBeenCalled()
+  })
+
+  it('stays silent when resetting the build draft cancels its running refresh', async () => {
+    mocks.request.mockResolvedValueOnce({ draft: { id: 'build-draft-1' } })
+    const { result, queryClient } = setup()
+    await waitFor(() => expect(result.current.isActive).toBe(true))
+
+    let rejectRefresh!: (error: Error) => void
+    mocks.request.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectRefresh = reject
+      }),
+    )
+    await act(async () => {
+      const refresh = result.current.refetch()
+      queryClient.removeQueries()
+      rejectRefresh(new DOMException('signal is aborted without reason', 'AbortError'))
+      await refresh
+    })
+
+    expect(mocks.request).toHaveBeenCalledTimes(2)
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 })

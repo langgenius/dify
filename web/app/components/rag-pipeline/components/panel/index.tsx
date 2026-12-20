@@ -7,19 +7,10 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
   ssr: false,
 })
-const TestRunPanel = dynamic(
-  () => import('@/app/components/rag-pipeline/components/panel/test-run'),
-  {
-    ssr: false,
-  },
-)
+const TestRunPanel = dynamic(() => import('./test-run'), {
+  ssr: false,
+})
 const InputFieldPanel = dynamic(() => import('./input-field'), {
-  ssr: false,
-})
-const InputFieldEditorPanel = dynamic(() => import('./input-field/editor'), {
-  ssr: false,
-})
-const PreviewPanel = dynamic(() => import('./input-field/preview'), {
   ssr: false,
 })
 const GlobalVariablePanel = dynamic(
@@ -44,15 +35,7 @@ const RagPipelinePanelOnRight = () => {
 
 const RagPipelinePanelOnLeft = () => {
   const showInputFieldPanel = useStore((s) => s.showInputFieldPanel)
-  const showInputFieldPreviewPanel = useStore((s) => s.showInputFieldPreviewPanel)
-  const inputFieldEditPanelProps = useStore((s) => s.inputFieldEditPanelProps)
-  return (
-    <>
-      {showInputFieldPreviewPanel && <PreviewPanel />}
-      {inputFieldEditPanelProps && <InputFieldEditorPanel {...inputFieldEditPanelProps} />}
-      {showInputFieldPanel && <InputFieldPanel />}
-    </>
-  )
+  return showInputFieldPanel ? <InputFieldPanel /> : null
 }
 
 const RagPipelinePanel = () => {

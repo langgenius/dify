@@ -150,6 +150,14 @@
     "mention": "「{app_name}」のコメントで、{commenter_name} さんからメンションがありました。",
     "reply": "コメントを確認して返信するには、[link]{application_title} を開いてください[/link]。"
   },
+  "log_export_ready": {
+    "subject": "ログのエクスポートが完了しました",
+    "logo_alt": "Dify のロゴ",
+    "ready": "ログを CSV ファイルとしてダウンロードできます。",
+    "app_ready": "「{app_name}」のログを CSV ファイルとしてダウンロードできます。",
+    "button": "CSV をダウンロード",
+    "expiration": "ダウンロード期限は {expires_at} です。"
+  },
   "document_clean_notify": {
     "subject": "Dify ナレッジベースのドキュメント自動無効化のお知らせ",
     "logo_alt": "Dify のロゴ",

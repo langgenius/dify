@@ -2,6 +2,7 @@ import type { LoopStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
+import { startNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
@@ -26,10 +27,7 @@ export const useWorkflowNodeLoopStarted = () => {
       const nodes = getNodes()
       setWorkflowRunningData(
         produce(workflowRunningData!, (draft) => {
-          draft.tracing!.push({
-            ...data,
-            status: NodeRunningStatus.Running,
-          })
+          startNodeTrace(draft.tracing!, data)
         }),
       )
 
@@ -39,7 +37,8 @@ export const useWorkflowNodeLoopStarted = () => {
       const position = currentNode!.position
       const zoom = transform[2]
 
-      if (!currentNode!.parentId) {
+      const state = workflowStore.getState()
+      if (!currentNode!.parentId && state.autoFollowExecution) {
         setViewport({
           x:
             (containerParams.clientWidth - 400 - currentNode!.width! * zoom) / 2 -

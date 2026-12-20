@@ -1,27 +1,25 @@
 'use client'
-import type { FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { OutputVar } from '../../../code/types'
+import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
-import { useDebounceFn } from 'ahooks'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
-import { toast } from '@/app/notifications'
-import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
+import { checkKey, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import RemoveButton from '../remove-button'
 import VarTypePicker from './var-type-picker'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   outputs: OutputVar
   outputKeyOrders: string[]
   onChange: (payload: OutputVar, changedIndex?: number, newKey?: string) => void
   onRemove: (index: number) => void
-}>
+}
 
-const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange, onRemove }) => {
+const OutputVarList = ({ readonly, outputs, outputKeyOrders, onChange, onRemove }: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
 
   const list = outputKeyOrders.map((key) => {
@@ -31,38 +29,41 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
     }
   })
 
-  const { run: validateVarInput } = useDebounceFn(
-    (existingVariables: typeof list, newKey: string) => {
-      const result = checkKeys([newKey], true)
-      if (!result.isValid) {
-        toast.error(
-          t(($) => $[`varKeyError.${result.errorMessageKey}`], {
-            ns: 'appDebug',
-            key: result.errorKey,
-          }),
-        )
-        return
-      }
-      if (existingVariables.some((key) => key.variable?.trim() === newKey.trim())) {
-        toast.error(t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: newKey }))
-      }
-    },
-    { wait: 500 },
-  )
+  const [invalidName, setInvalidName] = useState<{
+    index: number
+    originalKey: string
+    value: string
+    errorKey: Exclude<ReturnType<typeof checkKey>, true>
+  } | null>(null)
 
   const handleVarNameChange = useCallback(
     (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
+      return (e: ChangeEvent<HTMLInputElement>) => {
         const oldKey = list[index]!.variable
 
         replaceSpaceWithUnderscoreInVarNameInput(e.target)
         const newKey = e.target.value
 
-        validateVarInput(
-          list.filter((_, itemIndex) => itemIndex !== index),
-          newKey,
-        )
+        if (newKey === oldKey) {
+          setInvalidName(null)
+          return
+        }
 
+        const validation = checkKey(newKey)
+        const isDuplicate =
+          Object.hasOwn(outputs, newKey) ||
+          list.some((item, i) => i !== index && item.variable.trim() === newKey.trim())
+        if (validation !== true || isDuplicate) {
+          setInvalidName({
+            index,
+            originalKey: oldKey,
+            value: newKey,
+            errorKey: validation === true ? 'keyAlreadyExists' : validation,
+          })
+          return
+        }
+
+        setInvalidName(null)
         const newOutputs = produce(outputs, (draft) => {
           draft[newKey] = draft[oldKey]!
           // Only delete old key if no other entry shares this name
@@ -71,7 +72,7 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
         onChange(newOutputs, index, newKey)
       }
     },
-    [list, onChange, outputs, validateVarInput],
+    [list, onChange, outputs],
   )
 
   const handleVarTypeChange = useCallback(
@@ -98,25 +99,42 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
 
   return (
     <div className="space-y-2">
-      {list.map((item, index) => (
-        <div className="flex items-center space-x-1" key={index}>
-          <Input
-            readOnly={readonly}
-            value={item.variable}
-            onChange={handleVarNameChange(index)}
-            aria-label={t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })}
-            placeholder={t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })}
-            className="grow"
-          />
-          <VarTypePicker
-            readonly={readonly}
-            value={item.variable_type}
-            onChange={handleVarTypeChange(index)}
-          />
-          {!readonly && <RemoveButton onClick={handleVarRemove(index)} />}
-        </div>
-      ))}
+      {list.map((item, index) => {
+        const draft =
+          !readonly && invalidName?.index === index && invalidName.originalKey === item.variable
+            ? invalidName
+            : null
+
+        return (
+          <div className="flex items-start gap-1" key={index}>
+            <Field invalid={!!draft} className="min-w-0 grow">
+              <Input
+                readOnly={readonly}
+                value={draft?.value ?? item.variable}
+                onChange={handleVarNameChange(index)}
+                onBlur={() => setInvalidName(null)}
+                aria-label={t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })}
+                placeholder={t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })}
+              />
+              {draft && (
+                <FieldError match>
+                  {t(($) => $[`varKeyError.${draft.errorKey}`], {
+                    ns: 'appDebug',
+                    key: draft.value,
+                  })}
+                </FieldError>
+              )}
+            </Field>
+            <VarTypePicker
+              readonly={readonly}
+              value={item.variable_type}
+              onChange={handleVarTypeChange(index)}
+            />
+            {!readonly && <RemoveButton onClick={handleVarRemove(index)} />}
+          </div>
+        )
+      })}
     </div>
   )
 }
-export default React.memo(OutputVarList)
+export default memo(OutputVarList)

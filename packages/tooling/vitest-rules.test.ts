@@ -6,30 +6,43 @@ import { dirname, join } from 'node:path'
 import { expect, it } from 'vite-plus/test'
 import { lintConfig } from './lint.config.ts'
 
-type Diagnostic = { code?: string; filename: string; labels: { span: { line: number } }[] }
+type Diagnostic = {
+  code?: string
+  filename: string
+  labels: { span: { line: number } }[]
+  message?: string
+}
 
-const selectedRules = (rules: Record<string, unknown>) =>
-  Object.fromEntries(
-    Object.entries(rules).filter(
-      ([name]) => name.startsWith('vitest/') || name === 'no-restricted-properties',
-    ),
-  )
+const isVitestOrRestrictedPropertyRule = (name: string) =>
+  name.startsWith('vitest/') || name === 'no-restricted-properties'
 
-function fixture() {
+const selectedRules = (
+  rules: Record<string, unknown>,
+  predicate: (name: string) => boolean = isVitestOrRestrictedPropertyRule,
+) => Object.fromEntries(Object.entries(rules).filter(([name]) => predicate(name)))
+
+function fixture(options?: { includeRestrictedDisable?: boolean }) {
   const require = createRequire(import.meta.url)
   const viteRequire = createRequire(require.resolve('vite-plus/package.json'))
   const oxlintBin = join(dirname(dirname(viteRequire.resolve('oxlint'))), 'bin', 'oxlint')
   const directory = mkdtempSync(join(tmpdir(), 'dify-vitest-rules-'))
+  const predicate = (name: string) =>
+    isVitestOrRestrictedPropertyRule(name) ||
+    (Boolean(options?.includeRestrictedDisable) && name === 'dify/no-restricted-disable')
+  const jsPlugins = options?.includeRestrictedDisable
+    ? lintConfig.jsPlugins.filter((plugin) => typeof plugin === 'object' && plugin.name === 'dify')
+    : undefined
   writeFileSync(
     join(directory, '.oxlintrc.json'),
     JSON.stringify({
-      categories: { correctness: 'off' },
+      categories: lintConfig.categories,
       plugins: ['vitest'],
-      rules: selectedRules(lintConfig.rules),
+      ...(jsPlugins ? { jsPlugins } : {}),
+      rules: { ...selectedRules(lintConfig.rules, predicate), 'no-unused-vars': 'off' },
       overrides: lintConfig.overrides
         .map((override) => ({
           ...override,
-          rules: selectedRules(override.rules),
+          rules: selectedRules(override.rules, predicate),
         }))
         .filter((override) => Object.keys(override.rules).length > 0),
     }),
@@ -56,7 +69,7 @@ function fixture() {
   }
 }
 
-it('forbids toHaveClass in packages/dify-ui test files while preserving default restricted properties', () => {
+it('forbids toHaveClass in Dify UI and docs test files while preserving default restricted properties', () => {
   const test = fixture()
   try {
     const classSource = [
@@ -72,6 +85,9 @@ it('forbids toHaveClass in packages/dify-ui test files while preserving default 
       'packages/dify-ui/src/button/__tests__/index.spec.tsx',
       'packages/dify-ui/src/button/button.spec.tsx',
       'packages/dify-ui/src/button/__tests__/helper.ts',
+      'packages/dify-ui/test-utils/helper.tsx',
+      'packages/dify-ui-docs/src/ui/__tests__/index.spec.tsx',
+      'packages/dify-ui-docs/src/ui/button.test.tsx',
     ]) {
       expect(
         test.lint(classSource, file).diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
@@ -177,11 +193,12 @@ it('enforces native Vitest correctness rules while allowing helper assertions, t
     )
     expect(valid.diagnostics).toEqual([])
 
-    // Keep sdks/nodejs-client exempted from vitest rules.
+    // Enforce vitest rules in sdks/nodejs-client as well.
     expect(
-      test.lint("it('no assertions', () => {})", 'sdks/nodejs-client/src/client.test.ts')
-        .diagnostics,
-    ).toEqual([])
+      test
+        .lint("it('no assertions', () => {})", 'sdks/nodejs-client/src/client.test.ts')
+        .diagnostics.map((d) => d.code),
+    ).toEqual(['vitest(expect-expect)'])
   } finally {
     test.close()
   }
@@ -205,6 +222,48 @@ it('allows node:test imports in openapi-content-mapper mjs suites while enforcin
     ]) {
       expect(test.lint(source, file).diagnostics).toEqual([])
     }
+  } finally {
+    test.close()
+  }
+})
+
+it('disallows inline disabling of vitest/valid-expect and vitest/no-conditional-expect with remediation hints while allowing remaining test-only exceptions', () => {
+  const test = fixture({ includeRestrictedDisable: true })
+  try {
+    const result = test.lint(
+      [
+        "it('checks disallowed vitest disables', async () => {",
+        '  // oxlint-disable-next-line vitest/valid-expect -- Deferred reject.',
+        '  const rejected = expect(Promise.reject(new Error())).rejects.toThrow()',
+        '  await rejected',
+        '  // oxlint-disable-next-line vitest/no-conditional-expect -- Branch check.',
+        '  if (flag) expect(1).toBe(1)',
+        '  // oxlint-disable-next-line typescript/prefer-promise-reject-errors, unicorn/error-message -- Test exceptions.',
+        "  await expect(Promise.reject('non-error')).rejects.toBe('non-error')",
+        '})',
+      ].join('\n'),
+      'web/app/disallowed-vitest-disable.spec.ts',
+    )
+    expect(
+      result.diagnostics.map((d) => ({
+        code: d.code,
+        line: d.labels[0]!.span.line,
+        message: d.message,
+      })),
+    ).toEqual([
+      {
+        code: 'dify(no-restricted-disable)',
+        line: 2,
+        message:
+          "Inline disabling 'vitest/valid-expect' is not allowed. Attach a synchronous rejection handler (for example, void promise.catch(() => {})) before advancing timers or triggering cleanup, then directly await expect(promise).rejects.",
+      },
+      {
+        code: 'dify(no-restricted-disable)',
+        line: 5,
+        message:
+          "Inline disabling 'vitest/no-conditional-expect' is not allowed. Split conditional assertions into dedicated test cases, assert preconditions unconditionally before narrowing, or use expect(...).rejects / toThrow instead of try/catch expect blocks.",
+      },
+    ])
   } finally {
     test.close()
   }

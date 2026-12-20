@@ -112,14 +112,7 @@ describe('useResultRun', () => {
     },
   )
 
-  it.each([
-    ['new run', 'resolve'],
-    ['new run', 'reject'],
-    ['navigation', 'resolve'],
-    ['navigation', 'reject'],
-    ['unmount', 'resolve'],
-    ['unmount', 'reject'],
-  ] as const)('should ignore a stop after %s when it ends with %s', async (transition, outcome) => {
+  function setupPendingStopForRace() {
     window.history.replaceState({}, '', '/completion/stop-race')
     let resolveStop!: () => void
     let rejectStop!: (error: unknown) => void
@@ -147,40 +140,104 @@ describe('useResultRun', () => {
       result.current.setCurrentTaskId('task-old')
       result.current.setRespondingTrue()
     })
-    let stopping: Promise<void>
+    let stopping!: Promise<void>
     act(() => {
       stopping = result.current.handleStop()
     })
     expect(result.current.isStopping).toBe(true)
+    return {
+      result,
+      unmount,
+      notify,
+      onRunControlChange,
+      newController,
+      abort,
+      abortNewRun,
+      stopping,
+      resolveStop,
+      rejectStop,
+    }
+  }
 
-    act(() => {
-      if (transition === 'navigation')
-        window.history.replaceState({}, '', '/completion/another-app')
-      if (transition === 'unmount') unmount()
-      if (transition === 'new run') {
-        result.current.prepareForNewRun()
-        result.current.abortControllerRef.current = newController
-        result.current.setCurrentTaskId('task-new')
-        result.current.setIsStopping(true)
-      }
-    })
-    const controlsBeforeCompletion = onRunControlChange.mock.calls.length
-    const abortsBeforeCompletion = abort.mock.calls.length
-
+  async function settlePendingStop(
+    outcome: 'resolve' | 'reject',
+    stopping: Promise<void>,
+    resolveStop: () => void,
+    rejectStop: (error: unknown) => void,
+  ) {
     await act(async () => {
       if (outcome === 'resolve') resolveStop()
       else rejectStop(new Error('Late stop failure'))
       await stopping
     })
+  }
+
+  it.each(['resolve', 'reject'] as const)(
+    'should ignore a stop after new run when it ends with %s',
+    async (outcome) => {
+      const {
+        result,
+        notify,
+        onRunControlChange,
+        newController,
+        abort,
+        abortNewRun,
+        stopping,
+        resolveStop,
+        rejectStop,
+      } = setupPendingStopForRace()
+
+      act(() => {
+        result.current.prepareForNewRun()
+        result.current.abortControllerRef.current = newController
+        result.current.setCurrentTaskId('task-new')
+        result.current.setIsStopping(true)
+      })
+      const controlsBeforeCompletion = onRunControlChange.mock.calls.length
+      const abortsBeforeCompletion = abort.mock.calls.length
+
+      await settlePendingStop(outcome, stopping, resolveStop, rejectStop)
+
+      expect(notify).not.toHaveBeenCalled()
+      expect(abortNewRun).not.toHaveBeenCalled()
+      expect(abort).toHaveBeenCalledTimes(abortsBeforeCompletion)
+      expect(onRunControlChange).toHaveBeenCalledTimes(controlsBeforeCompletion)
+      expect(result.current.currentTaskId).toBe('task-new')
+      expect(result.current.isStopping).toBe(true)
+    },
+  )
+
+  it.each([
+    ['navigation', 'resolve'],
+    ['navigation', 'reject'],
+    ['unmount', 'resolve'],
+    ['unmount', 'reject'],
+  ] as const)('should ignore a stop after %s when it ends with %s', async (transition, outcome) => {
+    const {
+      unmount,
+      notify,
+      onRunControlChange,
+      abort,
+      abortNewRun,
+      stopping,
+      resolveStop,
+      rejectStop,
+    } = setupPendingStopForRace()
+
+    act(() => {
+      if (transition === 'navigation')
+        window.history.replaceState({}, '', '/completion/another-app')
+      else unmount()
+    })
+    const controlsBeforeCompletion = onRunControlChange.mock.calls.length
+    const abortsBeforeCompletion = abort.mock.calls.length
+
+    await settlePendingStop(outcome, stopping, resolveStop, rejectStop)
 
     expect(notify).not.toHaveBeenCalled()
     expect(abortNewRun).not.toHaveBeenCalled()
     expect(abort).toHaveBeenCalledTimes(abortsBeforeCompletion)
     expect(onRunControlChange).toHaveBeenCalledTimes(controlsBeforeCompletion)
-    if (transition === 'new run') {
-      expect(result.current.currentTaskId).toBe('task-new')
-      expect(result.current.isStopping).toBe(true)
-    }
   })
 
   it('should not send a stop request after another public request denies access', async () => {

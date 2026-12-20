@@ -9,9 +9,9 @@ import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import CustomCreateCard from '@/app/components/tools/provider/custom-create-card'
-import WorkflowToolEmpty from '@/app/components/tools/provider/empty'
-import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
+import CustomCreateCard from './provider/custom-create-card'
+import WorkflowToolEmpty from './provider/empty'
+import ToolCardSkeletonGrid from './provider/tool-card-skeleton'
 import { getToolType } from './utils'
 
 const getCollectionPluginIdentity = (collection: Collection) => {

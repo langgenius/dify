@@ -25,7 +25,6 @@ const createMember = (overrides: Partial<AccessControlAccount> = {}): AccessCont
   name: 'Member One',
   email: 'member@example.com',
   avatar: '',
-  avatarUrl: '',
   ...overrides,
 })
 

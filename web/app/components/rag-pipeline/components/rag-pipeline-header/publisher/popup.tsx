@@ -13,16 +13,15 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightUpLine, RiPlayCircleLine, RiTerminalBoxLine } from '@remixicon/react'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import PremiumBadge from '@/app/components/base/premium-badge'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -106,12 +105,13 @@ export function Popup({
   }).canUse
   const isAddDocumentsDisabled =
     !publishedAt || isLoadingWorkspacePermissionKeys || !canAddDocumentsToDataset
-  const [localConfirmVisible, { setFalse: hideLocalConfirm, setTrue: showLocalConfirm }] =
-    useBoolean(false)
+  const [localConfirmVisible, setLocalConfirmVisible] = useState(false)
+  const showLocalConfirm = useCallback(() => setLocalConfirmVisible(true), [])
+  const hideLocalConfirm = useCallback(() => setLocalConfirmVisible(false), [])
   const confirmVisible = controlledConfirmVisible ?? localConfirmVisible
   const showConfirm = onShowConfirm ?? showLocalConfirm
   const hideConfirm = onHideConfirm ?? hideLocalConfirm
-  const [publishing, { setFalse: hidePublishing, setTrue: showPublishing }] = useBoolean(false)
+  const [publishing, setPublishing] = useState(false)
   const handleHideConfirm = useCallback(() => {
     hideConfirm()
     onRequestClose?.()
@@ -128,7 +128,7 @@ export function Popup({
             return
           }
           startedPublishing = true
-          showPublishing()
+          setPublishing(true)
           const res = await publishWorkflow({
             params: { pipeline_id: pipelineId },
           })
@@ -149,10 +149,10 @@ export function Popup({
                       ns="datasetPipeline"
                       components={{
                         CustomLink: (
-                          <Link
-                            className="system-xs-medium text-text-accent"
-                            href={`/datasets/${datasetId}/documents`}
-                          ></Link>
+                          <TextLink
+                            className="system-xs-medium"
+                            render={<Link href={`/datasets/${datasetId}/documents`} />}
+                          />
                         ),
                       }}
                     />
@@ -170,7 +170,7 @@ export function Popup({
             t(($) => $['publishPipeline.error.message'], { ns: 'datasetPipeline' }),
         )
       } finally {
-        if (startedPublishing) hidePublishing()
+        if (startedPublishing) setPublishing(false)
         if (confirmVisible) handleHideConfirm()
       }
     },
@@ -179,7 +179,6 @@ export function Popup({
       handleCheckBeforePublish,
       publishedAt,
       confirmVisible,
-      showPublishing,
       publishWorkflow,
       pipelineId,
       datasetId,
@@ -187,7 +186,6 @@ export function Popup({
       t,
       workflowStore,
       mutateDatasetRes,
-      hidePublishing,
       handleHideConfirm,
     ],
   )
@@ -270,10 +268,10 @@ export function Popup({
             disabled
           >
             <div className="flex grow items-center">
-              <RiPlayCircleLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-play-circle-line size-4" />
               {t(($) => $['common.goToAddDocuments'], { ns: 'pipeline' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Button>
         ) : (
           <Link
@@ -284,10 +282,10 @@ export function Popup({
             )}
           >
             <div className="flex grow items-center">
-              <RiPlayCircleLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-play-circle-line size-4" />
               {t(($) => $['common.goToAddDocuments'], { ns: 'pipeline' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Link>
         )}
         {publishedAt ? (
@@ -301,10 +299,10 @@ export function Popup({
             )}
           >
             <div className="flex grow items-center">
-              <RiTerminalBoxLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-terminal-box-line size-4" />
               {t(($) => $['common.accessAPIReference'], { ns: 'workflow' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Link>
         ) : (
           <Button
@@ -313,10 +311,10 @@ export function Popup({
             disabled
           >
             <div className="flex grow items-center">
-              <RiTerminalBoxLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-terminal-box-line size-4" />
               {t(($) => $['common.accessAPIReference'], { ns: 'workflow' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Button>
         )}
         <Separator className="my-2 h-[0.5px]" />

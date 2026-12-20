@@ -1,6 +1,7 @@
 'use client'
 
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import {
   useInfiniteQuery,
@@ -11,11 +12,10 @@ import {
 } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { toast } from '@/app/notifications'
@@ -61,7 +61,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const [isOnlyShowNamedVersions, setIsOnlyShowNamedVersions] = useState(false)
   const [operatedItem, setOperatedItem] = useState<WorkflowVersionListItem>()
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
-  const [isRestorePlanUpgradeModalOpen, setIsRestorePlanUpgradeModalOpen] = useState(false)
+  const [restoreUpgradeDialog] = useState(() => createDialogHandle())
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -169,7 +169,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         case VersionHistoryContextMenuOptions.restore:
           if (isPlanUnavailable) return
           if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-            setIsRestorePlanUpgradeModalOpen(true)
+            restoreUpgradeDialog.open(null)
             break
           }
           setRestoreConfirmOpen(true)
@@ -189,7 +189,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         case VersionHistoryContextMenuOptions.exportDSL:
           if (isPlanUnavailable) return
           if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-            setIsRestorePlanUpgradeModalOpen(true)
+            restoreUpgradeDialog.open(null)
             break
           }
           if (!canImportExportDSL) return
@@ -197,7 +197,15 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           break
       }
     },
-    [isPlanUnavailable, deploymentEdition, plan, canImportExportDSL, t, handleExportDSL],
+    [
+      isPlanUnavailable,
+      deploymentEdition,
+      plan,
+      restoreUpgradeDialog,
+      canImportExportDSL,
+      t,
+      handleExportDSL,
+    ],
   )
 
   const handleCancel = useCallback((operation: VersionHistoryContextMenuOptions) => {
@@ -378,7 +386,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClose}
         >
           <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
@@ -420,7 +428,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             <button
               type="button"
               aria-busy={isFetching || undefined}
-              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
+              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-wait"
               disabled={isFetching}
               onClick={handleNextPage}
             >
@@ -452,14 +460,12 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           onRestore={handleRestore}
         />
       )}
-      {isRestorePlanUpgradeModalOpen && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
+      <Dialog handle={restoreUpgradeDialog}>
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
-      )}
+      </Dialog>
       {deleteConfirmOpen && (
         <DeleteConfirmModal
           isOpen={deleteConfirmOpen}
@@ -480,4 +486,4 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   )
 }
 
-export default React.memo(VersionHistoryPanel)
+export default memo(VersionHistoryPanel)

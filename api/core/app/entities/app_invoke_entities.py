@@ -380,9 +380,10 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
 
 
 class RagPipelineGenerateEntity(WorkflowAppGenerateEntity):
-    """
-    RAG Pipeline Application Generate Entity.
-    """
+    """RAG Pipeline Application Generate Entity."""
+
+    # Older queue payloads have no evidence of interactive authorization.
+    use_account_credentials: bool = False
 
     # pipeline config
     pipeline_config: WorkflowUIBasedAppConfig

@@ -173,7 +173,7 @@ function observeNodeResizes() {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub)
   return (content: HTMLElement) => {
     // Deliver a browser-boundary notification to the observed node containing this public slot.
-    for (const observer of [...observers]) {
+    for (const observer of Array.from(observers)) {
       for (const target of observer.targets) {
         if (!target.contains(content)) continue
         observer.callback(

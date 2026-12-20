@@ -16,7 +16,6 @@ function commitAgentOutputNode(
     keepEditing,
     nextOutputs,
     onChange,
-    onEdit,
     openTypeSelectOnEdit,
     selectAfterCommit,
   }: CommitAgentOutputNodePayload,
@@ -37,7 +36,6 @@ function commitAgentOutputNode(
       keepEditing,
       nextOutputs,
       onChange,
-      onEdit,
       false,
       openTypeSelectOnEdit,
     )
@@ -69,7 +67,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
   __openTypeSelectOnEdit: boolean
   __outputs: DeclaredOutputConfig[]
   __onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  __onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
 
   static override getType(): string {
     return 'agent-output-block'
@@ -84,7 +81,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
       node.__openTypeSelectOnEdit,
       node.__outputs,
       node.__onChange,
-      node.__onEdit,
       node.__key,
     )
   }
@@ -101,7 +97,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     openTypeSelectOnEdit = false,
     outputs: DeclaredOutputConfig[] = [],
     onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void,
-    onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void,
     key?: NodeKey,
   ) {
     super(key)
@@ -113,7 +108,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     this.__openTypeSelectOnEdit = openTypeSelectOnEdit
     this.__outputs = outputs
     this.__onChange = onChange
-    this.__onEdit = onEdit
   }
 
   override createDOM(): HTMLElement {
@@ -137,7 +131,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
         openTypeSelectOnEdit={this.shouldOpenTypeSelectOnEdit()}
         outputs={this.getOutputs()}
         onChange={this.getOnChange()}
-        onEdit={this.getOnEdit()}
         commitNode={commitAgentOutputNode}
         clearTypeSelectOpen={clearAgentOutputTypeSelectOpen}
       />
@@ -185,17 +178,12 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     return this.getLatest().__onChange
   }
 
-  getOnEdit(): ((name: string, outputType: AgentOutputTypeOptionValue) => void) | undefined {
-    return this.getLatest().__onEdit
-  }
-
   setOutput(
     name: string,
     outputType: AgentOutputTypeOptionValue,
     isEditing: boolean,
     outputs: DeclaredOutputConfig[],
     onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void,
-    onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void,
     selectNameOnEdit = false,
     openTypeSelectOnEdit = false,
   ): this {
@@ -207,7 +195,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     writable.__openTypeSelectOnEdit = openTypeSelectOnEdit
     writable.__outputs = outputs
     writable.__onChange = onChange
-    writable.__onEdit = onEdit
     return writable
   }
 
@@ -228,7 +215,6 @@ export function $createAgentOutputBlockNode(
   isEditing = false,
   outputs: DeclaredOutputConfig[] = [],
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void,
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void,
   selectNameOnEdit = isEditing,
   openTypeSelectOnEdit = false,
 ): AgentOutputBlockNode {
@@ -240,7 +226,6 @@ export function $createAgentOutputBlockNode(
     openTypeSelectOnEdit,
     outputs,
     onChange,
-    onEdit,
   )
 }
 

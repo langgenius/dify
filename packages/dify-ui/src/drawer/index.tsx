@@ -3,9 +3,10 @@
 import { Drawer as BaseDrawer } from '@base-ui/react/drawer'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
+import { backdropPositionClassName } from '../internal/overlay'
+import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
-const Drawer = BaseDrawer.Root
 const DrawerProvider = BaseDrawer.Provider
 const DrawerIndent = BaseDrawer.Indent
 const DrawerIndentBackground = BaseDrawer.IndentBackground
@@ -13,6 +14,11 @@ const DrawerSwipeArea = BaseDrawer.SwipeArea
 const DrawerPortal = BaseDrawer.Portal
 const DrawerTitle = BaseDrawer.Title
 const DrawerDescription = BaseDrawer.Description
+/**
+ * Closes the drawer when activated; unstyled so it can be composed via `render` with `Button` or
+ * `IconButton`.
+ * Renders a `<button>` element.
+ */
 const DrawerClose = BaseDrawer.Close
 const DrawerVirtualKeyboardProvider = BaseDrawer.VirtualKeyboardProvider
 const createDrawerHandle = BaseDrawer.createHandle
@@ -25,6 +31,20 @@ type DrawerSnapPointChangeEventReason = BaseDrawer.Root.SnapPointChangeEventReas
 type DrawerSnapPointChangeEventDetails = BaseDrawer.Root.SnapPointChangeEventDetails
 
 type DrawerProps<Payload = unknown> = BaseDrawer.Root.Props<Payload>
+
+/**
+ * Groups all parts of a swipeable drawer or bottom sheet.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Drawer](https://base-ui.com/react/components/drawer)
+ */
+function Drawer<Payload = unknown>(props: DrawerProps<Payload>) {
+  return (
+    <OverlayModalityProvider modal={props.modal}>
+      <BaseDrawer.Root {...props} />
+    </OverlayModalityProvider>
+  )
+}
 type DrawerHandle<Payload = unknown> = BaseDrawer.Handle<Payload>
 type DrawerProviderProps = BaseDrawer.Provider.Props
 type DrawerIndentProps = BaseDrawer.Indent.Props
@@ -48,13 +68,17 @@ type DrawerVirtualKeyboardProviderProps = BaseDrawer.VirtualKeyboardProvider.Pro
 
 type DrawerBackdropProps = BaseDrawer.Backdrop.Props
 
-function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {
+function DrawerBackdrop({ className, forceRender, ...props }: DrawerBackdropProps) {
+  const { modal, nestedInNonModal } = useOverlayModality()
+
   return (
     <BaseDrawer.Backdrop
+      forceRender={forceRender ?? (modal && nestedInNonModal)}
       className={(state) =>
         cn(
-          'absolute inset-0 bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
-          'transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none',
+          backdropPositionClassName,
+          'bg-background-overlay opacity-[calc(1-var(--drawer-swipe-progress,0))]',
+          'transition-opacity duration-200 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*200ms)] data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none',
           resolveClassName(className, state),
         )
       }
@@ -87,7 +111,7 @@ function DrawerPopup({ className, ...props }: DrawerPopupProps) {
       className={(state) =>
         cn(
           'fixed flex min-h-0 touch-none flex-col overflow-hidden bg-components-panel-bg text-text-primary shadow-xl ring-[0.5px] ring-components-panel-border outline-hidden',
-          'transition-[transform,opacity,box-shadow] duration-200 data-swiping:duration-0 data-swiping:select-none motion-reduce:transition-none',
+          'transition-[transform,opacity,box-shadow] duration-200 data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*200ms)] data-swiping:duration-0 data-swiping:select-none motion-reduce:transition-none',
           'data-[swipe-direction=right]:inset-y-0 data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:h-dvh data-[swipe-direction=right]:w-120 data-[swipe-direction=right]:max-w-[calc(100vw-2rem)] data-[swipe-direction=right]:transform-[translateX(var(--drawer-swipe-movement-x,0px))] data-[swipe-direction=right]:rounded-l-2xl',
           'data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+2px))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+2px))]',
           'data-[swipe-direction=left]:inset-y-0 data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:h-dvh data-[swipe-direction=left]:w-120 data-[swipe-direction=left]:max-w-[calc(100vw-2rem)] data-[swipe-direction=left]:transform-[translateX(var(--drawer-swipe-movement-x,0px))] data-[swipe-direction=left]:rounded-r-2xl',

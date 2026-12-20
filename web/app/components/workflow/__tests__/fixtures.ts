@@ -150,3 +150,46 @@ export function createNodeTracing(overrides?: Partial<NodeTracing>): NodeTracing
     ...overrides,
   }
 }
+
+export function createMultiRoundTrace(mode: 'iteration' | 'parallel iteration' | 'loop') {
+  const isLoop = mode === 'loop'
+  const isParallel = mode === 'parallel iteration'
+  const inputs = [1, 2, 3]
+  const roundKey = (index: number) => (isParallel ? `round-${index}` : String(index))
+  const container = createNodeTracing({
+    id: 'n1',
+    node_id: 'n1',
+    node_type: isLoop ? BlockEnum.Loop : BlockEnum.Iteration,
+    status: NodeRunningStatus.Succeeded,
+    execution_metadata: isLoop
+      ? undefined
+      : { iteration_duration_map: Object.fromEntries(inputs.map((_, i) => [roundKey(i), 0.1])) },
+  })
+  const rounds = inputs.map((arg1, index) => {
+    const parent = isLoop ? { loop_id: container.node_id } : { iteration_id: container.node_id }
+    const node = createNodeTracing({
+      id: `execution-${index}`,
+      node_id: 'n2',
+      index: index + 1,
+      ...parent,
+    })
+    const finished = createNodeTracing({
+      ...node,
+      inputs: { arg1 },
+      status: NodeRunningStatus.Succeeded,
+      execution_metadata: {
+        ...parent,
+        ...(isLoop ? { loop_index: index } : { iteration_index: index }),
+        ...(isParallel ? { parallel_mode_run_id: roundKey(index) } : {}),
+      },
+    })
+    return [
+      { type: 'started', data: node },
+      { type: 'finished', data: finished },
+    ] as const
+  })
+  const events = isParallel
+    ? [...rounds.map(([start]) => start), ...rounds.map(([, finish]) => finish).reverse()]
+    : rounds.flat()
+  return { container, events }
+}

@@ -6,6 +6,7 @@ import type {
   SerializedTextNode,
 } from 'lexical'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
@@ -23,7 +24,7 @@ import {
   KEY_DELETE_COMMAND,
   TextNode,
 } from 'lexical'
-import { useEffect } from 'react'
+import { createRef, useEffect, useState } from 'react'
 import { TestLexicalComposer } from '@/test/lexical'
 import {
   useBasicTypeaheadTriggerMatch,
@@ -97,17 +98,19 @@ function TriggerHarness({ onBubble }: { onBubble: () => void }) {
   )
 }
 
+const $getInitialBlockKey = () => $getRoot().getFirstDescendant()!.getKey()
+
 function renderEditor(
   makeNode: () => LexicalNode,
   command?: LexicalCommand<void>,
   notifyOnRangeDelete?: boolean,
 ) {
-  let editor: LexicalEditor
-  let nodeKey: NodeKey
+  const editorRef = createRef<LexicalEditor>()
   const deleted = vi.fn(() => false)
   function Harness({ showHook }: { showHook: boolean }) {
     const [instance] = useLexicalComposerContext()
-    editor = instance
+    // The composer's initial update may still be pending on the first render.
+    const [nodeKey] = useState(() => instance.read('pending', $getInitialBlockKey))
     useEffect(
       () =>
         command ? instance.registerCommand(command, deleted, COMMAND_PRIORITY_LOW) : undefined,
@@ -128,24 +131,25 @@ function renderEditor(
       throw error
     },
     editorState: () => {
-      const node = makeNode()
-      nodeKey = node.getKey()
-      $getRoot().append($createParagraphNode().append(node))
+      $getRoot().append($createParagraphNode().append(makeNode()))
     },
   }
   const view = render(
     <TestLexicalComposer initialConfig={initialConfig}>
+      <EditorRefPlugin editorRef={editorRef} />
       <Harness showHook />
     </TestLexicalComposer>,
   )
+  const editor = editorRef.current!
   return {
     ...view,
-    editor: editor!,
-    nodeKey: nodeKey!,
+    editor,
+    nodeKey: editor.read($getInitialBlockKey),
     deleted,
     detachHook: () =>
       view.rerender(
         <TestLexicalComposer initialConfig={initialConfig}>
+          <EditorRefPlugin editorRef={editorRef} />
           <Harness showHook={false} />
         </TestLexicalComposer>,
       ),
@@ -304,11 +308,7 @@ describe('prompt-editor/hooks', () => {
   })
 
   it('transforms matching text into an entity, restores plain text and removes transforms on unmount', () => {
-    let editor: LexicalEditor
-    function Capture() {
-      ;[editor] = useLexicalComposerContext()
-      return null
-    }
+    const editorRef = createRef<LexicalEditor>()
     const config = {
       namespace: 'entities',
       nodes: [CustomTextNode, MentionNode],
@@ -318,10 +318,11 @@ describe('prompt-editor/hooks', () => {
     }
     const { rerender } = render(
       <TestLexicalComposer initialConfig={config}>
-        <Capture />
+        <EditorRefPlugin editorRef={editorRef} />
         <EntityPlugin />
       </TestLexicalComposer>,
     )
+    const editor = editorRef.current!
     act(() =>
       editor.update(
         () => {
@@ -332,7 +333,7 @@ describe('prompt-editor/hooks', () => {
         { discrete: true },
       ),
     )
-    const entityKey = editor!.getEditorState().read(() => {
+    const entityKey = editor.getEditorState().read(() => {
       const node = $getRoot().getFirstDescendant()!
       expect(node).toBeInstanceOf(MentionNode)
       expect(node.getTextContent()).toBe('@alice')
@@ -348,14 +349,14 @@ describe('prompt-editor/hooks', () => {
         { discrete: true },
       ),
     )
-    editor!.getEditorState().read(() => {
+    editor.getEditorState().read(() => {
       expect($getRoot().getFirstDescendant()).toBeInstanceOf(TextNode)
       expect($getRoot().getFirstDescendant()).not.toBeInstanceOf(MentionNode)
       expect($getRoot().getTextContent()).toBe('plain')
     })
     rerender(
       <TestLexicalComposer initialConfig={config}>
-        <Capture />
+        <EditorRefPlugin editorRef={editorRef} />
       </TestLexicalComposer>,
     )
     act(() =>
@@ -368,7 +369,7 @@ describe('prompt-editor/hooks', () => {
         { discrete: true },
       ),
     )
-    editor!
+    editor
       .getEditorState()
       .read(() => expect($getRoot().getFirstDescendant()).toBeInstanceOf(CustomTextNode))
   })

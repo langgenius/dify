@@ -97,33 +97,32 @@ it('resizes from the left edge with the keyboard and persists bounded width', as
   expect(handle).toHaveAttribute('aria-valuenow', '400')
 })
 
-it.each(['restart', 'close'])(
-  'clears actual node and edge execution markers on %s',
-  async (action) => {
-    const user = userEvent.setup()
-    const { store } = setup()
-    await waitFor(() => expect(readGraph().nodes).toHaveLength(2))
-    await user.click(
-      screen.getByRole('button', {
-        name: action === 'restart' ? 'common.operation.refresh' : 'common.operation.close',
-      }),
-    )
-    const graph = readGraph()
-    expect(graph.nodes[0].data).toMatchObject({ _waitingRun: false })
-    expect(graph.nodes[0].data._runningStatus).toBeUndefined()
-    expect(graph.edges[0].data).toMatchObject({ _waitingRun: false })
-    expect(graph.edges[0].data._sourceRunningStatus).toBeUndefined()
-    expect(graph.edges[0].data._targetRunningStatus).toBeUndefined()
-    if (action === 'restart') {
-      expect(restartChat).toHaveBeenCalledOnce()
-      expect(store.getState().showDebugAndPreviewPanel).toBe(true)
-    } else {
-      expect(store.getState().showDebugAndPreviewPanel).toBe(false)
-      expect(store.getState().workflowRunningData).toBeUndefined()
-      expect(restartChat).not.toHaveBeenCalled()
-    }
-  },
-)
+async function clickPanelActionAndExpectClearedMarkers(buttonName: string) {
+  const user = userEvent.setup()
+  const { store } = setup()
+  await waitFor(() => expect(readGraph().nodes).toHaveLength(2))
+  await user.click(screen.getByRole('button', { name: buttonName }))
+  const graph = readGraph()
+  expect(graph.nodes[0].data).toMatchObject({ _waitingRun: false })
+  expect(graph.nodes[0].data._runningStatus).toBeUndefined()
+  expect(graph.edges[0].data).toMatchObject({ _waitingRun: false })
+  expect(graph.edges[0].data._sourceRunningStatus).toBeUndefined()
+  expect(graph.edges[0].data._targetRunningStatus).toBeUndefined()
+  return { store }
+}
+
+it('clears actual node and edge execution markers on restart', async () => {
+  const { store } = await clickPanelActionAndExpectClearedMarkers('common.operation.refresh')
+  expect(restartChat).toHaveBeenCalledOnce()
+  expect(store.getState().showDebugAndPreviewPanel).toBe(true)
+})
+
+it('clears actual node and edge execution markers on close', async () => {
+  const { store } = await clickPanelActionAndExpectClearedMarkers('common.operation.close')
+  expect(store.getState().showDebugAndPreviewPanel).toBe(false)
+  expect(store.getState().workflowRunningData).toBeUndefined()
+  expect(restartChat).not.toHaveBeenCalled()
+})
 
 it('keeps the input toggle synchronized with closing inputs from the chat', async () => {
   const user = userEvent.setup()

@@ -61,7 +61,7 @@ export function ApiKeyListContent({
       {isError && (
         <div className="flex items-center gap-2 px-6 py-4">
           <p role="status">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
-          <Button variant="secondary" size="small" onClick={onRetry}>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

@@ -60,7 +60,9 @@ it.each(['ltr', 'rtl'] as const)(
     await userEvent.keyboard(direction === 'rtl' ? '{ArrowRight}' : '{ArrowLeft}')
     const classic = page.getByRole('radio', { name: 'knowledgeSpace.view.classic' })
     await expect.element(classic).toHaveFocus()
-    expect(getComputedStyle(classic.element()).boxShadow).toContain('inset')
+    expect(getComputedStyle(classic.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(classic.element()).outlineWidth).toBe('2px')
+    expect(getComputedStyle(classic.element()).outlineOffset).toBe('-2px')
   },
 )
 
@@ -68,6 +70,8 @@ function focusBeforeSwitcher(button: HTMLButtonElement | null) {
   button?.focus()
 }
 
+// spec: knowledge-spaces/guide-is-reopened-from-the-help-icon
+// spec: knowledge-spaces/guide-stays-dismissed
 it('keeps existing focus for the automatic guide and focuses Got it when explicitly reopened', async () => {
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
   await render(

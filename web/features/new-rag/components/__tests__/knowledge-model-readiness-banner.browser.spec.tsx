@@ -76,6 +76,7 @@ describe('KnowledgeModelReadinessBanner', () => {
     await expect.element(screen.getByRole('button', { name: 'After readiness' })).toBeVisible()
   })
 
+  // spec: knowledge-space-settings/models-were-never-configured
   it('shows configuration guidance when no model profile can serve the capability', async () => {
     fake.console.knowledgeFs.spaces.byControlSpaceId.settings.get.mockReturnValue(
       readiness({
@@ -122,6 +123,7 @@ describe('KnowledgeModelReadinessBanner', () => {
     await expect.element(configure).toHaveFocus()
   })
 
+  // spec: knowledge-space-settings/readiness-cannot-be-loaded
   it('removes a transient error after the user retries successfully', async () => {
     fake.console.knowledgeFs.spaces.byControlSpaceId.settings.get.mockRejectedValueOnce(
       apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'unavailable' }),

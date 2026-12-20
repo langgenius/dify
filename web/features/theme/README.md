@@ -11,4 +11,4 @@ Styling follows the [Dify UI theme guide]. `useResolvedTheme` returns `light` on
 
 Theme copy lives in the `common` namespace.
 
-[Dify UI theme guide]: ../../../packages/dify-ui/docs/styling.md#theme
+[Dify UI theme guide]: ../../../packages/dify-ui-docs/content/guides/styling/index.mdx#theme

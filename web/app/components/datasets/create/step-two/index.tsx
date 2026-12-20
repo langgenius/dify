@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { StepTwoProps } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -33,7 +33,10 @@ import { usePreviewState } from './hooks/use-preview-state'
 import { MAXIMUM_CHUNK_TOKEN_LENGTH, useSegmentationState } from './hooks/use-segmentation-state'
 import { isProcessMode, toSegmentationRules } from './process-rule'
 
-const StepTwo: FC<StepTwoProps> = ({
+const EMPTY_NOTION_PAGES: StepTwoProps['notionPages'] = []
+const EMPTY_WEBSITE_PAGES: StepTwoProps['websitePages'] = []
+
+const StepTwo = ({
   isSetting,
   documentDetail,
   isAPIKeySet,
@@ -41,9 +44,9 @@ const StepTwo: FC<StepTwoProps> = ({
   indexingType: propsIndexingType,
   dataSourceType: inCreatePageDataSourceType,
   files,
-  notionPages = [],
+  notionPages = EMPTY_NOTION_PAGES,
   notionCredentialId,
-  websitePages = [],
+  websitePages = EMPTY_WEBSITE_PAGES,
   crawlOptions,
   websiteCrawlProvider = DataSourceProvider.jinaReader,
   websiteCrawlJobId = '',
@@ -54,7 +57,7 @@ const StepTwo: FC<StepTwoProps> = ({
   onSave,
   onCancel,
   updateRetrievalMethodCache,
-}) => {
+}: StepTwoProps) => {
   const generalChunkingModes: readonly ChunkingMode[] = [ChunkingMode.text, ChunkingMode.qa]
 
   const { t } = useTranslation(['datasetCreation'])

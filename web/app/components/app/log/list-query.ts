@@ -1,20 +1,9 @@
-import type { GetAppsByAppIdChatConversationsData } from '@dify/contracts/api/console/apps/types.gen'
-import type { CloudSandboxPlanState } from './cloud-sandbox-retention'
-import dayjs from 'dayjs'
-import { omit } from 'es-toolkit/object'
+import type { QueryParam } from './log-filters'
+import type { LogIdentity } from '@/features/logs/filters/log-identity'
+import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { APP_PAGE_LIMIT } from '@/config'
 import { consoleQuery } from '@/service/console'
-import { resolveLogTimePeriod, resolveLogTimePeriodOption } from './cloud-sandbox-retention'
-import { TIME_PERIOD_MAPPING } from './time-period'
-
-type ConversationsQuery = NonNullable<GetAppsByAppIdChatConversationsData['query']>
-
-export type QueryParam = {
-  period: string
-  annotation_status?: ConversationsQuery['annotation_status']
-  keyword?: string
-  sort_by?: ConversationsQuery['sort_by']
-}
+import { toLogFilters } from './log-filters'
 
 export const defaultLogQueryParams: QueryParam = {
   period: '2',
@@ -22,47 +11,29 @@ export const defaultLogQueryParams: QueryParam = {
   sort_by: '-created_at',
 }
 
-export const logsStateCache = new Map<string, { queryParams: QueryParam; limit: number }>()
+export const logsStateCache = new Map<
+  string,
+  { queryParams: QueryParam; limit: number; identityOptionsBeforeFilter: LogIdentity[] }
+>()
 
 export function buildAppLogQuery({
-  isChatMode,
   requestQueryParams,
   page,
   limit,
   planState,
+  timezone,
+  isChatMode = true,
 }: {
-  isChatMode: boolean
   requestQueryParams: QueryParam
   page: number
   limit: number
   planState: CloudSandboxPlanState
+  timezone: string
+  isChatMode?: boolean
 }) {
-  const resolvedPeriod = resolveLogTimePeriod(requestQueryParams.period, planState)
-  const effectiveParams = {
-    ...requestQueryParams,
-    period: resolvedPeriod,
-  }
-  const requestTimePeriod = resolveLogTimePeriodOption(
-    effectiveParams.period,
-    TIME_PERIOD_MAPPING[effectiveParams.period]!,
-    planState,
-  )
-
-  return {
-    page,
-    limit,
-    ...(effectiveParams.period !== '9'
-      ? {
-          start: dayjs()
-            .subtract(requestTimePeriod.value, 'day')
-            .startOf('day')
-            .format('YYYY-MM-DD HH:mm'),
-          end: dayjs().endOf('day').format('YYYY-MM-DD HH:mm'),
-        }
-      : {}),
-    ...(isChatMode ? { sort_by: effectiveParams.sort_by } : {}),
-    ...omit(effectiveParams, ['period']),
-  }
+  const { sort_by: _ignored, ...rest } = requestQueryParams
+  const filters = toLogFilters(isChatMode ? requestQueryParams : rest, planState, timezone)
+  return { ...filters, page, limit }
 }
 
 /**
@@ -71,17 +42,19 @@ export function buildAppLogQuery({
 export function getInitialChatLogListQueryOptions({
   appId,
   planState,
+  timezone,
 }: {
   appId: string
   planState: CloudSandboxPlanState
+  timezone: string
 }) {
   const cachedState = logsStateCache.get(appId)
   const query = buildAppLogQuery({
-    isChatMode: true,
     requestQueryParams: cachedState?.queryParams ?? defaultLogQueryParams,
     page: 1,
     limit: cachedState?.limit ?? APP_PAGE_LIMIT,
     planState,
+    timezone,
   })
 
   return consoleQuery.apps.byAppId.chatConversations.get.queryOptions({
@@ -95,17 +68,20 @@ export function getInitialChatLogListQueryOptions({
 export function getInitialCompletionLogListQueryOptions({
   appId,
   planState,
+  timezone,
 }: {
   appId: string
   planState: CloudSandboxPlanState
+  timezone: string
 }) {
   const cachedState = logsStateCache.get(appId)
   const query = buildAppLogQuery({
-    isChatMode: false,
     requestQueryParams: cachedState?.queryParams ?? defaultLogQueryParams,
     page: 1,
     limit: cachedState?.limit ?? APP_PAGE_LIMIT,
     planState,
+    timezone,
+    isChatMode: false,
   })
 
   return consoleQuery.apps.byAppId.completionConversations.get.queryOptions({

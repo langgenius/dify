@@ -2,6 +2,7 @@ import type { DocumentDetailResponse } from '@dify/contracts/api/console/dataset
 import type { StepTwoProps } from '@/app/components/datasets/create/step-two/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -49,14 +50,15 @@ function setup() {
   })
   queryClient.setQueryData(listKey, { data: [], total: 0, page: 1, limit: 10, has_more: false })
   render(
-    <DatasetDetailContext.Provider
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{
         indexingTechnique: IndexingType.QUALIFIED,
         dataset: createDatasetFixture({ id: 'dataset-1', name: 'Dataset 1' }),
       }}
     >
       <DocumentSettings datasetId="dataset-1" documentId="document-1" />
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient },
   )
   return { queryClient, listKey }

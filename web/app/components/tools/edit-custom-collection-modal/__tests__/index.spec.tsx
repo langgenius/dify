@@ -7,16 +7,26 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
-import { parseParamsSchema } from '@/service/tools'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import EditCustomCollectionModal from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
-vi.mock('@/service/tools', () => ({
-  parseParamsSchema: vi.fn(),
-}))
-const parseParamsSchemaMock = vi.mocked(parseParamsSchema)
+const parseParamsSchemaMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.schema.post
+  >(),
+)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.toolProvider.api.schema.post': parseParamsSchemaMock,
+    }),
+  }
+})
 
 vi.mock('@/context/i18n', async () => {
   const actual = await vi.importActual<typeof import('@/context/i18n')>('@/context/i18n')
@@ -42,8 +52,10 @@ describe('EditCustomCollectionModal', () => {
     vi.clearAllMocks()
     toastNotifySpy.mockClear()
     parseParamsSchemaMock.mockResolvedValue({
+      credentials_schema: [],
       parameters_schema: [],
       schema_type: 'openapi',
+      warning: {},
     })
   })
 
@@ -70,8 +82,6 @@ describe('EditCustomCollectionModal', () => {
         parameters: Array<{ name: string; label: { en_US: string; zh_Hans: string } }>
       }>
     }
-    positionLeft?: boolean
-    dialogClassName?: string
   }) =>
     render(
       <EditCustomCollectionModal
@@ -80,8 +90,6 @@ describe('EditCustomCollectionModal', () => {
         onAdd={mockOnAdd}
         onEdit={mockOnEdit}
         onRemove={mockOnRemove}
-        positionLeft={props?.positionLeft}
-        dialogClassName={props?.dialogClassName}
       />,
     )
 
@@ -96,7 +104,7 @@ describe('EditCustomCollectionModal', () => {
       await user.click(schemaInput)
       await user.paste('{}')
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       await user.click(screen.getByText('common.operation.save'))
@@ -143,7 +151,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Wait for parseParamsSchema to be called and state to be updated
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       // Flush pending state updates from parseParamsSchema promise resolution
@@ -169,6 +177,40 @@ describe('EditCustomCollectionModal', () => {
           }),
         )
         expect(toastNotifySpy).not.toHaveBeenCalled()
+      })
+    })
+
+    it('names the tags picker by its visible label and submits the picked tag', async () => {
+      const user = userEvent.setup()
+      renderModal()
+      const providerInput = screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder')
+      await user.click(providerInput)
+      await user.paste('provider')
+      const schemaInput = screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder')
+      await user.click(schemaInput)
+      await user.paste('{}')
+      await waitFor(() => {
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
+      })
+
+      const tagsTrigger = screen.getByRole('combobox', { name: 'tools.createTool.toolInput.label' })
+      expect(tagsTrigger).toHaveTextContent('tools.createTool.toolInput.labelPlaceholder')
+      await user.click(tagsTrigger)
+      await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      })
+      expect(mockOnHide).not.toHaveBeenCalled()
+      expect(tagsTrigger).toHaveFocus()
+      expect(tagsTrigger).toHaveTextContent('pluginTags.tags.search')
+
+      await act(async () => {
+        await user.click(screen.getByText('common.operation.save'))
+      })
+
+      await waitFor(() => {
+        expect(mockOnAdd).toHaveBeenCalledWith(expect.objectContaining({ labels: ['search'] }))
       })
     })
 
@@ -307,7 +349,9 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('{"openapi": "3.1.0"}')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledExactlyOnceWith('{"openapi": "3.1.0"}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledExactlyOnceWith({
+          body: { schema: '{"openapi": "3.1.0"}' },
+        })
       })
     })
   })
@@ -317,8 +361,11 @@ describe('EditCustomCollectionModal', () => {
     it('should parse schema and update params when schema changes', async () => {
       const user = userEvent.setup()
       parseParamsSchemaMock.mockResolvedValueOnce({
+        credentials_schema: [],
         parameters_schema: [
           {
+            author: '',
+            openapi: {},
             operation_id: 'newOp',
             summary: 'New operation',
             method: 'POST',
@@ -327,6 +374,7 @@ describe('EditCustomCollectionModal', () => {
           },
         ],
         schema_type: 'swagger',
+        warning: {},
       })
 
       renderModal()
@@ -337,7 +385,9 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('{"swagger": "2.0"}')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{"swagger": "2.0"}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({
+          body: { schema: '{"swagger": "2.0"}' },
+        })
       })
 
       await waitFor(() => {
@@ -374,7 +424,7 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('invalid schema')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('invalid schema')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: 'invalid schema' } })
       })
 
       await waitFor(() => expect(screen.queryByText('previousOp')).not.toBeInTheDocument())
@@ -398,7 +448,9 @@ describe('EditCustomCollectionModal', () => {
       fireEvent.change(screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder'), {
         target: { value: '{}' },
       })
-      await waitFor(() => expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}'))
+      await waitFor(() =>
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } }),
+      )
       await user.click(screen.getByRole('button', { name: 'tools.createTool.changeIcon' }))
       await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
       await user.click(screen.getByRole('button', { name: 'app.iconPicker.ok' }))
@@ -486,7 +538,7 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('My disclaimer')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       await act(async () => {

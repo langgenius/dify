@@ -134,19 +134,17 @@ it('refreshes Agent tags, lists and the edited detail after both writes settle o
   bindTag.mockRejectedValueOnce(new Error('Binding failed'))
   unbindTag.mockReturnValueOnce(removal.promise)
   await act(async () => {
-    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before mutateAsync rejects while awaiting intermediate unbind assertions; awaited below.
-    const rejected = expect(
-      result.current.mutateAsync({
-        currentTagIds: ['old'],
-        nextTagIds: ['new'],
-        targetId: 'agent-1',
-        type: 'agent',
-      }),
-    ).rejects.toThrow('Binding failed')
+    const mutationPromise = result.current.mutateAsync({
+      currentTagIds: ['old'],
+      nextTagIds: ['new'],
+      targetId: 'agent-1',
+      type: 'agent',
+    })
+    void mutationPromise.catch(() => {})
     await waitFor(() => expect(unbindTag).toHaveBeenCalledOnce())
     expect(queryClient.getQueryState(tagKey('agent'))?.isInvalidated).toBe(false)
     removal.resolve()
-    await rejected
+    await expect(mutationPromise).rejects.toThrow('Binding failed')
   })
   for (const key of affected) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
   for (const key of unaffected) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)

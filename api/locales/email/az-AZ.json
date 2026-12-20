@@ -150,6 +150,14 @@
     "mention": "{commenter_name}, {app_name} tətbiqində adınızı çəkib.",
     "reply": "Şərhə cavab vermək üçün [link]{application_title} tətbiqini açın[/link]."
   },
+  "log_export_ready": {
+    "subject": "Jurnal ixracı hazırdır",
+    "logo_alt": "Dify loqosu",
+    "ready": "Jurnalın CSV faylını endirə bilərsiniz.",
+    "app_ready": "«{app_name}» tətbiqinin jurnalını CSV formatında endirə bilərsiniz.",
+    "button": "CSV-ni endir",
+    "expiration": "Faylın son istifadə vaxtı {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify bilik bazasında avtomatik deaktivetmə bildirişi",
     "logo_alt": "Dify loqosu",

@@ -9,8 +9,8 @@ import baseConfig from './vite.config.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 
-// Cloudflare Workers build target (vinext POC). Kept out of vite.config.ts so unit tests,
-// Storybook, and the Node vinext build never load the Cloudflare plugin.
+// Cloudflare Workers build target (vinext POC). Kept out of vite.config.ts so unit tests
+// and the Node vinext build never load the Cloudflare plugin.
 // The plugin must be a top-level entry (not inside lazyPlugins()): vinext detects it from the
 // raw config before lazy plugins resolve.
 export default defineConfig((env: ConfigEnv) => {

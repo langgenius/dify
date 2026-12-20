@@ -166,86 +166,106 @@ it('compares the last successful verification with the latest saved service deta
   expect(requests().save).toHaveBeenCalledTimes(1)
 })
 
-it.each(['Use latest configuration', 'Keep my edits'] as const)(
-  'recovers a Verify conflict through %s and displays the revision saver audit',
-  async (choice) => {
-    requests().verify.mockRejectedValueOnce(
-      choice === 'Use latest configuration'
-        ? apiError({
-            status: 409,
-            code: 'conflict',
-            message: 'The connection changed; load its current configuration.',
-          })
-        : apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+async function triggerVerifyConflictBanner({
+  verifyMessage,
+  saverName,
+  expectedSaverLabel,
+}: {
+  verifyMessage: string
+  saverName: string | null
+  expectedSaverLabel: string
+}) {
+  requests().verify.mockRejectedValueOnce(
+    apiError({
+      status: 409,
+      code: 'conflict',
+      message: verifyMessage,
+    }),
+  )
+  await setup()
+  await endpoint().fill('https://my-change.example.test/agent')
+  await token().fill('discarded-token')
+  advanceConnection(revision2, saverName)
+  await verify().click()
+  await expect
+    .element(dialog().getByText('This connection was updated by someone else.', { exact: true }))
+    .toBeVisible()
+  await expect.element(dialog().getByText('Your changes', { exact: true })).toBeVisible()
+  await expect
+    .element(dialog().getByText('https://latest.example.test/agent', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(dialog().getByText(`Saved by ${expectedSaverLabel} 2 minutes ago`, { exact: true }))
+    .toBeVisible()
+  expect(requests().save).not.toHaveBeenCalled()
+}
+
+it('recovers a Verify conflict through Use latest configuration and displays the revision saver audit', async () => {
+  await triggerVerifyConflictBanner({
+    verifyMessage: 'The connection changed; load its current configuration.',
+    saverName: 'Jamie Lee',
+    expectedSaverLabel: 'Jamie Lee',
+  })
+  await dialog().getByRole('button', { name: 'Use latest configuration', exact: true }).click()
+  await expect.element(endpoint()).toHaveValue('https://latest.example.test/agent')
+  await expect.element(endpoint()).toHaveAccessibleDescription('Saved by Jamie Lee 2 minutes ago')
+  await expect.element(token()).not.toBeInTheDocument()
+  await expect.element(verify()).toBeDisabled()
+  await endpoint().fill('https://my-fresh-edit.example.test/agent')
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).not.toHaveBeenCalled()
+  await verify().click()
+  await expect
+    .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
+    .toBeEnabled()
+  expect(requests().verify).toHaveBeenLastCalledWith({
+    body: {
+      endpoint: 'https://my-fresh-edit.example.test/agent',
+      auth_type: 'none',
+      credential_action: 'remove',
+      agent_id: server.detail.asset.id,
+      expected_connection_revision_id: revision2,
+    },
+  })
+  await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(requests().save).toHaveBeenCalledTimes(1)
+  expect(requests().save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
+})
+
+it('recovers a Verify conflict through Keep my edits and displays the revision saver audit', async () => {
+  await triggerVerifyConflictBanner({
+    verifyMessage: 'Conflict',
+    saverName: null,
+    expectedSaverLabel: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  })
+  await dialog().getByRole('button', { name: 'Keep my edits', exact: true }).click()
+  await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
+  await expect
+    .element(endpoint())
+    .toHaveAccessibleDescription(
+      'Latest configuration: https://latest.example.test/agent, by aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     )
-    await setup()
-    await endpoint().fill('https://my-change.example.test/agent')
-    await token().fill('discarded-token')
-    advanceConnection(revision2, choice === 'Use latest configuration' ? 'Jamie Lee' : null)
-    await verify().click()
-    await expect
-      .element(dialog().getByText('This connection was updated by someone else.', { exact: true }))
-      .toBeVisible()
-    await expect.element(dialog().getByText('Your changes', { exact: true })).toBeVisible()
-    await expect
-      .element(dialog().getByText('https://latest.example.test/agent', { exact: true }))
-      .toBeVisible()
-    await expect
-      .element(
-        dialog().getByText(
-          `Saved by ${choice === 'Use latest configuration' ? 'Jamie Lee' : 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'} 2 minutes ago`,
-          { exact: true },
-        ),
-      )
-      .toBeVisible()
-    expect(requests().save).not.toHaveBeenCalled()
-    await dialog().getByRole('button', { name: choice, exact: true }).click()
-    if (choice === 'Use latest configuration') {
-      await expect.element(endpoint()).toHaveValue('https://latest.example.test/agent')
-      await expect
-        .element(endpoint())
-        .toHaveAccessibleDescription('Saved by Jamie Lee 2 minutes ago')
-      await expect.element(token()).not.toBeInTheDocument()
-      await expect.element(verify()).toBeDisabled()
-      await endpoint().fill('https://my-fresh-edit.example.test/agent')
-    } else {
-      await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
-      await expect
-        .element(endpoint())
-        .toHaveAccessibleDescription(
-          'Latest configuration: https://latest.example.test/agent, by aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-        )
-      await expect.element(token()).toHaveValue('')
-      await token().fill('fresh-replacement-token')
-    }
-    expect(requests().verify).toHaveBeenCalledTimes(1)
-    expect(requests().save).not.toHaveBeenCalled()
-    await verify().click()
-    await expect
-      .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
-      .toBeEnabled()
-    expect(requests().verify).toHaveBeenLastCalledWith({
-      body:
-        choice === 'Use latest configuration'
-          ? {
-              endpoint: 'https://my-fresh-edit.example.test/agent',
-              auth_type: 'none',
-              credential_action: 'remove',
-              agent_id: server.detail.asset.id,
-              expected_connection_revision_id: revision2,
-            }
-          : {
-              endpoint: 'https://my-change.example.test/agent',
-              auth_type: 'bearer',
-              credential_action: 'replace',
-              credential: 'fresh-replacement-token',
-              agent_id: server.detail.asset.id,
-              expected_connection_revision_id: revision2,
-            },
-    })
-    await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect.element(dialog()).not.toBeInTheDocument()
-    expect(requests().save).toHaveBeenCalledTimes(1)
-    expect(requests().save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
-  },
-)
+  await expect.element(token()).toHaveValue('')
+  await token().fill('fresh-replacement-token')
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).not.toHaveBeenCalled()
+  await verify().click()
+  await expect
+    .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
+    .toBeEnabled()
+  expect(requests().verify).toHaveBeenLastCalledWith({
+    body: {
+      endpoint: 'https://my-change.example.test/agent',
+      auth_type: 'bearer',
+      credential_action: 'replace',
+      credential: 'fresh-replacement-token',
+      agent_id: server.detail.asset.id,
+      expected_connection_revision_id: revision2,
+    },
+  })
+  await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(requests().save).toHaveBeenCalledTimes(1)
+  expect(requests().save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
+})

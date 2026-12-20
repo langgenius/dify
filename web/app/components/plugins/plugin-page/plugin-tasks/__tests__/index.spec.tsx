@@ -253,11 +253,12 @@ describe('plugin installation tasks', () => {
     const trigger = await screen.findByRole('button', {
       name: new RegExp(`^plugin\\.task\\.${tip}(?::|$)`),
     })
-    if (badge) expect(screen.getByTestId(`task-status-${badge}-badge`)).toBeInTheDocument()
-    else {
-      expect(screen.queryByTestId('task-status-success-badge')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('task-status-error-badge')).not.toBeInTheDocument()
-    }
+    const allBadges = ['success', 'error'] as const
+    const expectedBadges = badge ? [badge] : []
+    for (const kind of expectedBadges)
+      expect(screen.getByTestId(`task-status-${kind}-badge`)).toBeInTheDocument()
+    for (const kind of allBadges.filter((candidate) => !expectedBadges.includes(candidate)))
+      expect(screen.queryByTestId(`task-status-${kind}-badge`)).not.toBeInTheDocument()
     await user.click(trigger)
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
     for (const [index] of statuses.entries())

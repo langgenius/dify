@@ -8,7 +8,7 @@ from celery import shared_task
 from pydantic import TypeAdapter
 
 from configs import dify_config
-from extensions.ext_application_services import application_services
+from external_agent_worker_app import external_agent_task_services
 from services.external_agents.runtime_contracts import RuntimeScope
 
 _SCOPE = TypeAdapter(RuntimeScope)
@@ -16,19 +16,23 @@ _SCOPE = TypeAdapter(RuntimeScope)
 
 @shared_task(ignore_result=True, soft_time_limit=100, time_limit=110)
 def execute_external_command(scope: dict, command_id: str) -> None:
-    services = application_services().external_agents
+    services = external_agent_task_services()
     # Scope originates in the DB scheduler. The repository revalidates its
     # complete owner chain and fencing lease before any outbound operation.
     services.runtime.run_command(_SCOPE.validate_python(scope), command_id)
 
 
-@shared_task(ignore_result=True)
+@shared_task(ignore_result=True, soft_time_limit=100, time_limit=110)
 def drain_external_commands() -> None:
-    services = application_services().external_agents
+    """Publish due, durably claimed commands with expiry matching their publication lease."""
+    services = external_agent_task_services()
     now = datetime.now(UTC)
-    services.repository.close_unavailable_executions(now=now, limit=dify_config.EXTERNAL_AGENTS_WORKER_BATCH)
-    for scope in services.repository.recovery_scopes(now=now, limit=dify_config.EXTERNAL_AGENTS_WORKER_BATCH):
-        services.runtime.reconcile(scope, now=now)
+    batch = dify_config.EXTERNAL_AGENTS_WORKER_BATCH
+    services.repository.close_unavailable_executions(now=now, limit=batch)
+    remaining = batch
+    for scope in services.repository.recovery_scopes(now=now, limit=batch):
+        if remaining > 0:
+            remaining -= services.runtime.reconcile(scope, now=now, limit=remaining)
     for scope, command_id in services.repository.claim_publishable_commands(
         now=now, limit=dify_config.EXTERNAL_AGENTS_WORKER_BATCH
     ):
@@ -36,13 +40,13 @@ def drain_external_commands() -> None:
             "tasks.external_agent_task.execute_external_command",
             args=(asdict(scope), command_id),
             queue=dify_config.EXTERNAL_AGENTS_QUEUE,
-            expires=60,
+            expires=services.runtime.command_lease_seconds,
         )
 
 
-@shared_task(ignore_result=True)
+@shared_task(ignore_result=True, soft_time_limit=100, time_limit=110)
 def maintain_external_agents() -> None:
-    services = application_services().external_agents
+    services = external_agent_task_services()
     now = datetime.now(UTC)
     services.retention.sweep(now=now, limit=dify_config.EXTERNAL_AGENTS_WORKER_BATCH)
     services.trace_delivery.reconcile_sources(now=now, limit=dify_config.EXTERNAL_AGENTS_WORKER_BATCH)
@@ -59,5 +63,5 @@ def maintain_external_agents() -> None:
 
 @shared_task(ignore_result=True, soft_time_limit=40, time_limit=45)
 def execute_external_trace_delivery(tenant_id: str, delivery_id: str) -> None:
-    services = application_services().external_agents
+    services = external_agent_task_services()
     services.trace_delivery.deliver(tenant_id=tenant_id, delivery_id=delivery_id, now=datetime.now(UTC))

@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 CSRF_WHITE_LIST = [
     re.compile(r"/console/api/apps/[a-f0-9-]+/workflows/draft"),
     re.compile(r"/console/api/workflow-run-archives/downloads/[a-f0-9]+/file"),
+    re.compile(r"/console/api/apps/[a-f0-9-]+/(?:conversation|workflow)-log-exports/[a-f0-9-]+/file"),
+    re.compile(r"/console/api/agent/[a-f0-9-]+/log-exports/[a-f0-9-]+/file"),
 ]
 _ACCOUNT_AVATAR_FILE_PATH = re.compile(r"/console/api/accounts/[a-f0-9-]+/avatars/[a-f0-9-]+")
 
@@ -62,6 +64,15 @@ def _try_extract_from_header(request: Request) -> str | None:
     if auth_scheme.lower() != "bearer":
         return None
     return auth_token
+
+
+def extract_bearer_token(request: Request) -> str | None:
+    """The stripped bearer token of the ``Authorization`` header; None if absent, another scheme, or empty."""
+    header = request.headers.get("Authorization", "")
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "bearer" or not value:
+        return None
+    return value.strip()
 
 
 def extract_refresh_token(request: Request) -> str | None:

@@ -12,8 +12,9 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -34,11 +35,7 @@ type Props = {
 
 const i18nPrefix = 'notice'
 
-const ExpireNoticeModalContent: React.FC<Omit<Props, 'open'>> = ({
-  expireAt,
-  expired,
-  onClose,
-}) => {
+const ExpireNoticeModalContent = ({ expireAt, expired, onClose }: Omit<Props, 'open'>) => {
   const { t } = useTranslation(['common', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -100,15 +97,9 @@ const ExpireNoticeModalContent: React.FC<Omit<Props, 'open'>> = ({
         </div>
       </DialogBody>
       <DialogFooter>
-        <Link
-          className="me-auto flex items-center space-x-1 system-xs-regular text-text-accent"
-          href={eduDocLink}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>{t(($) => $.learn, { ns: 'education' })}</span>
-          <span className="i-ri-external-link-line size-3" aria-hidden="true" />
-        </Link>
+        <TextLink className="me-auto system-xs-regular" href={eduDocLink} target="_blank">
+          {t(($) => $.learn, { ns: 'education' })}
+        </TextLink>
         {expired && deploymentEdition === 'CLOUD' ? (
           <Button
             onClick={() => {
@@ -142,7 +133,7 @@ const ExpireNoticeModalContent: React.FC<Omit<Props, 'open'>> = ({
   )
 }
 
-const ExpireNoticeModal: React.FC<Props> = ({ open = true, expireAt, expired, onClose }) => {
+const ExpireNoticeModal = ({ open = true, expireAt, expired, onClose }: Props) => {
   return (
     <Dialog
       open={open}
@@ -157,4 +148,4 @@ const ExpireNoticeModal: React.FC<Props> = ({ open = true, expireAt, expired, on
   )
 }
 
-export default React.memo(ExpireNoticeModal)
+export default memo(ExpireNoticeModal)

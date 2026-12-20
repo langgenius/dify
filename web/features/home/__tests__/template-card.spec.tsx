@@ -3,9 +3,9 @@ import type {
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ComponentProps } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { TemplateCard } from '../template-card'
@@ -48,8 +48,8 @@ describe('TemplateCard', () => {
   const mockTrackEvent = vi.mocked(trackEvent)
   let deploymentEdition: DeploymentEdition = 'CLOUD'
 
-  const renderComponent = (props?: Partial<React.ComponentProps<typeof TemplateCard>>) => {
-    const mergedProps: React.ComponentProps<typeof TemplateCard> = {
+  const renderComponent = (props?: Partial<ComponentProps<typeof TemplateCard>>) => {
+    const mergedProps: ComponentProps<typeof TemplateCard> = {
       app: createApp(),
       canCreate: false,
       onCreate,
@@ -96,38 +96,42 @@ describe('TemplateCard', () => {
   })
 
   describe('User Interactions', () => {
-    it.each([
-      ['CLOUD', true, 'explore.appCard.try'],
-      ['CLOUD', false, 'explore.appCard.try'],
-      ['COMMUNITY', true, 'explore.tryApp.createFromSampleApp'],
-    ] as const)(
-      'describes the Agent card action on %s with canCreate=%s',
-      async (edition, canCreate, action) => {
-        const user = userEvent.setup()
-        deploymentEdition = edition
-        const templateName = 'An Agent template with a full descriptive name'
-        const app = createApp({
-          app: { mode: 'agent' as const, name: templateName },
-          description:
-            'A full template description that remains available when visually truncated.',
-        })
+    async function clickAgentCard(
+      edition: 'CLOUD' | 'COMMUNITY',
+      canCreate: boolean,
+      action: string,
+    ) {
+      const user = userEvent.setup()
+      deploymentEdition = edition
+      const templateName = 'An Agent template with a full descriptive name'
+      const app = createApp({
+        app: { mode: 'agent' as const, name: templateName },
+        description: 'A full template description that remains available when visually truncated.',
+      })
 
-        renderComponent({ app, canCreate })
+      renderComponent({ app, canCreate })
 
-        const cardButton = screen.getByRole('button', { name: templateName })
-        expect(cardButton).toHaveAccessibleDescription(`${action} ${app.description}`)
+      const cardButton = screen.getByRole('button', { name: templateName })
+      expect(cardButton).toHaveAccessibleDescription(`${action} ${app.description}`)
 
-        await user.click(cardButton)
+      await user.click(cardButton)
+      return app
+    }
 
-        if (edition === 'CLOUD') {
-          expect(onTry).toHaveBeenCalledWith(app)
-          expect(onCreate).not.toHaveBeenCalled()
-        } else {
-          expect(onCreate).toHaveBeenCalledTimes(1)
-          expect(onTry).not.toHaveBeenCalled()
-        }
+    it.each([true, false])(
+      'describes the Agent card action on CLOUD with canCreate=%s',
+      async (canCreate) => {
+        const app = await clickAgentCard('CLOUD', canCreate, 'explore.appCard.try')
+        expect(onTry).toHaveBeenCalledWith(app)
+        expect(onCreate).not.toHaveBeenCalled()
       },
     )
+
+    it('describes the Agent card action on COMMUNITY with canCreate=true', async () => {
+      await clickAgentCard('COMMUNITY', true, 'explore.tryApp.createFromSampleApp')
+      expect(onCreate).toHaveBeenCalledTimes(1)
+      expect(onTry).not.toHaveBeenCalled()
+    })
 
     it('should not make the app card clickable outside cloud edition when create is not allowed', () => {
       deploymentEdition = 'COMMUNITY'

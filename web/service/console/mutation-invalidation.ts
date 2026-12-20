@@ -196,13 +196,10 @@ export function createMutationInvalidation() {
 const isObservedFirstLoad = (query: Query) =>
   query.isActive() && query.state.fetchStatus === 'fetching' && query.state.data === undefined
 
-async function refresh(
-  client: QueryClient,
-  queryKey: QueryKey,
-  predicate: (query: Query) => boolean,
-) {
+function refresh(client: QueryClient, queryKey: QueryKey, predicate: (query: Query) => boolean) {
   const isRestartedFirstLoad = (query: Query) => predicate(query) && isObservedFirstLoad(query)
-  if (client.isFetching({ queryKey, predicate: isRestartedFirstLoad }))
-    await client.cancelQueries({ queryKey, predicate: isRestartedFirstLoad })
+  // Silent, and refetched in the same tick: a caller awaiting the first load, such as a publish
+  // click, then gets the new read's result instead of a `CancelledError`.
+  void client.cancelQueries({ queryKey, predicate: isRestartedFirstLoad }, { silent: true })
   return client.invalidateQueries({ queryKey, refetchType: 'active', predicate })
 }

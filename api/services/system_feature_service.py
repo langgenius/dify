@@ -64,25 +64,28 @@ class SystemFeatureService:
 
         return system_features
 
+    @staticmethod
+    def _resolve_enterprise_policy(enterprise_key: str, configured: bool) -> bool:
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+            return configured
+
+        enterprise_info = EnterpriseService.get_info()
+        return bool(enterprise_info.get(enterprise_key, configured))
+
     @classmethod
     def is_registration_allowed(cls) -> bool:
         """Return the effective registration policy, including the Enterprise override."""
-        is_allowed = dify_config.ALLOW_REGISTER
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return is_allowed
-
-        enterprise_info = EnterpriseService.get_info()
-        return bool(enterprise_info.get("IsAllowRegister", is_allowed))
+        return cls._resolve_enterprise_policy("IsAllowRegister", dify_config.ALLOW_REGISTER)
 
     @classmethod
     def is_email_password_login_enabled(cls) -> bool:
         """Return the effective password-login policy, including the Enterprise override."""
-        is_enabled = dify_config.ENABLE_EMAIL_PASSWORD_LOGIN
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return is_enabled
+        return cls._resolve_enterprise_policy("EnableEmailPasswordLogin", dify_config.ENABLE_EMAIL_PASSWORD_LOGIN)
 
-        enterprise_info = EnterpriseService.get_info()
-        return bool(enterprise_info.get("EnableEmailPasswordLogin", is_enabled))
+    @classmethod
+    def is_email_code_login_enabled(cls) -> bool:
+        """Return the effective email-code-login policy, including the Enterprise override."""
+        return cls._resolve_enterprise_policy("EnableEmailCodeLogin", dify_config.ENABLE_EMAIL_CODE_LOGIN)
 
     @staticmethod
     def is_change_email_enabled() -> bool:
@@ -182,6 +185,11 @@ class SystemFeatureService:
     @staticmethod
     def is_trial_app_enabled() -> bool:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ENABLE_TRIAL_APP
+
+    @staticmethod
+    def use_archive_storage_for_log_export() -> bool:
+        """Use the archive export bucket for Console CSVs on Cloud."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
 
     @classmethod
     def _fulfill_system_params_from_env(cls, system_features: feature_entities.SystemFeatureModel) -> None:

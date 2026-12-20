@@ -15,6 +15,7 @@ from dify_agent.layers.dify_plugin import (
     DifyPluginToolParameterType,
     DifyPluginToolsLayerConfig,
 )
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -24,7 +25,7 @@ from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
 from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import ToolProviderType
+from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType, emoji_icon_adapter
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
@@ -80,16 +81,18 @@ class MCPProviderIDResolver(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentToolLayers:
-    """Prepared transports and detached, credential-free display labels.
+    """Prepared transports and detached, credential-free display labels and icons.
 
-    Labels are keyed by the exact exposed native tool name, including generated
-    aliases. Empty labels support native-only and older internal constructors.
+    Labels and icons are keyed by the exact exposed native tool name, including
+    generated aliases. Empty mappings support native-only and older internal
+    constructors; a tool without a derivable icon has no icon entry.
     """
 
     plugin_tools: DifyPluginToolsLayerConfig | None = None
     core_tools: DifyCoreToolsLayerConfig | None = None
     # API-owned display snapshots; never sent in credential-bearing runtime configs.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
 
     def exposed_tool_names(self) -> list[str]:
         names: list[str] = []
@@ -122,9 +125,9 @@ def _list_provider_tool_names(
 ) -> list[str]:
     """Tool names a provider currently declares for provider-level Agent entries.
 
-    Preconditions: ``session_maker`` is bound to the application database. Only the
-    workflow branch uses it, to read the ``WorkflowToolProvider`` row in a short-lived
-    read-only session that is closed before the provider controller is built.
+    Preconditions: ``session_maker`` is bound to the application database. The API
+    branch uses it to read the ``ApiToolProvider`` row, and the workflow branch to read
+    the ``WorkflowToolProvider`` row, each in a short-lived read-only session.
 
     Postconditions: returns the declared tool names and writes nothing. Raises
     ``ToolProviderNotFoundError`` when the provider type is unsupported or the
@@ -138,7 +141,8 @@ def _list_provider_tool_names(
             builtin_provider = ToolManager.get_builtin_provider(provider_id, tenant_id)
             return [tool.entity.identity.name for tool in builtin_provider.get_tools() or []]
         case ToolProviderType.API:
-            api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id)
+            with session_maker() as session:
+                api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id, session=session)
             return [tool.entity.identity.name for tool in api_provider.get_tools(tenant_id) or []]
         case ToolProviderType.WORKFLOW:
             with session_maker() as session:
@@ -234,8 +238,10 @@ class WorkflowAgentDifyToolsBuilder:
         operation's call limit on either transport, including generated
         Knowledge Base variants, so exposing another name cannot add quota.
         Declaration or credential failures abort request preparation.
-        Display labels are detached from the resolved runtime and stay outside
-        the backend layer configs, so consumers can freeze them in process logs.
+        Display labels and icons are detached from the resolved runtime and stay
+        outside the backend layer configs, so consumers can freeze them in
+        process logs. Icons come from the already resolved runtime, never from
+        an extra provider lookup.
         """
         enabled_tools = [tool for tool in tools.dify_tools if tool.enabled]
         if not enabled_tools:
@@ -244,6 +250,7 @@ class WorkflowAgentDifyToolsBuilder:
         prepared_plugin: list[DifyPluginToolConfig] = []
         prepared_core: list[DifyCoreToolConfig] = []
         tool_labels: dict[str, I18nObjectDict] = {}
+        tool_icons: dict[str, str | EmojiIconDict] = {}
         seen_names: set[str] = set()
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
@@ -274,6 +281,11 @@ class WorkflowAgentDifyToolsBuilder:
                     tool_config=normalized_tool_config,
                 )
                 tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
+                icon = self._tool_icon(
+                    tenant_id=tenant_id, tool_config=normalized_tool_config, tool_runtime=tool_runtime
+                )
+                if icon is not None:
+                    tool_icons[exposed_name] = icon
 
                 if destination == "plugin":
                     prepared_plugin.append(
@@ -298,6 +310,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_tools=DifyPluginToolsLayerConfig(tools=prepared_plugin) if prepared_plugin else None,
             core_tools=DifyCoreToolsLayerConfig(tools=prepared_core) if prepared_core else None,
             tool_labels=tool_labels,
+            tool_icons=tool_icons,
         )
 
     def _expand_provider_entries(
@@ -443,6 +456,27 @@ class WorkflowAgentDifyToolsBuilder:
             tool_parameters=tool_parameters,
             credential_id=tool_config.credential_ref.id if tool_config.credential_ref else None,
         )
+
+    @classmethod
+    def _tool_icon(
+        cls, *, tenant_id: str, tool_config: AgentSoulDifyToolConfig, tool_runtime: Tool
+    ) -> str | EmojiIconDict | None:
+        """Return the provider icon in the Tool node's URL-or-emoji shape, or ``None`` when unknown.
+
+        Plugin and built-in icons become console URLs. API, workflow and MCP
+        runtimes carry the provider's stored icon, kept only when it is an
+        emoji; uploaded-file icons would need short-lived signed URLs.
+        """
+        if isinstance(tool_runtime, PluginTool):
+            return (
+                ToolManager.generate_plugin_tool_icon_url(tenant_id, tool_runtime.icon) if tool_runtime.icon else None
+            )
+        if tool_config.provider_type is ToolProviderType.BUILT_IN:
+            return ToolManager.generate_builtin_tool_icon_url(cls._provider_id(tool_config))
+        try:
+            return emoji_icon_adapter.validate_json(tool_runtime.entity.identity.icon or "")
+        except ValidationError:
+            return None
 
     @staticmethod
     def _provider_id(tool_config: AgentSoulDifyToolConfig) -> str:

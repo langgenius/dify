@@ -11,24 +11,29 @@ import {
 } from '@langgenius/dify-ui/breadcrumb'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
-import { Suspense, useState } from 'react'
+import { useAtomValue } from 'jotai'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DatasetApiKeyDialogContent } from '@/app/components/api-key/dataset-api-key-dialog-content'
+import { useDatasetApiKeyMutations } from '@/app/components/api-key/use-dataset-api-key-mutations'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DetailSidebarToggleButton } from '@/app/components/detail-sidebar/toggle-button'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
 import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { hasPermission } from '@/utils/permission'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import {
   newKnowledgeDetailPath,
@@ -40,7 +45,7 @@ import {
   newKnowledgeSettingsPath,
   newKnowledgeTidyPath,
 } from '../routes'
-import { KnowledgeFsApiAccessDialog } from './api-access-dialog'
+import { KnowledgeFsApiAccessDialogContent } from './api-access-dialog'
 import { KnowledgeSpaceProvider } from './provider'
 
 const knowledgeSpacePageTitle = (
@@ -86,8 +91,12 @@ export function KnowledgeSpaceShell({
   const { t: tApp } = useTranslation(['app'])
   const describeRequestError = useRequestErrorDescriber()
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
-  // Keep the dialog mounted after first use so closing transitions and its API-key handoff survive.
-  const [apiAccessDialogOpen, setApiAccessDialogOpen] = useState<boolean>()
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canManageApiKey = hasPermission(workspacePermissionKeys, 'dataset.api_key.manage')
+  const [apiAccessDialog] = useState(() => createDialogHandle())
+  const [apiKeyDialog] = useState(() => createDialogHandle())
+  const apiAccessTriggerRef = useRef<HTMLButtonElement>(null)
+  const apiKeyMutations = useDatasetApiKeyMutations()
   const pathname = usePathname()
   const knowledgeSpaceQuery = useQuery({
     ...consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
@@ -197,7 +206,7 @@ export function KnowledgeSpaceShell({
     'flex h-8 shrink-0 items-center gap-2 rounded-lg pr-1 pl-3 system-sm-medium'
   const navItemClassName = cn(
     navItemLayoutClassName,
-    'outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+    'text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-[current=page]:bg-components-menu-item-bg-active aria-[current=page]:font-semibold aria-[current=page]:text-text-accent',
   )
   const navIcon = (className: string) => (
     <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
@@ -330,9 +339,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                overviewActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(overviewActive ? 'i-ri-layout-grid-fill' : 'i-ri-layout-grid-line')}
@@ -345,9 +351,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                sourcesActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(sourcesActive ? 'i-ri-book-open-fill' : 'i-ri-book-open-line')}
@@ -360,9 +363,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                documentsActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(documentsActive ? 'i-ri-file-text-fill' : 'i-ri-file-text-line')}
@@ -375,9 +375,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                retrievalTestActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(retrievalTestActive ? 'i-ri-search-eye-fill' : 'i-ri-search-eye-line')}
@@ -390,9 +387,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                qualityActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(qualityActive ? 'i-ri-shield-check-fill' : 'i-ri-shield-check-line')}
@@ -405,9 +399,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                tidyActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(tidyActive ? 'i-ri-sparkling-fill' : 'i-ri-sparkling-line')}
@@ -420,9 +411,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                settingsActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(settingsActive ? 'i-ri-equalizer-2-fill' : 'i-ri-equalizer-2-line')}
@@ -430,40 +418,45 @@ export function KnowledgeSpaceShell({
             </Link>
           </nav>
           <div className={cn('shrink-0 py-2', sidebarExpanded ? 'px-3' : 'px-2')}>
-            <Button
-              aria-label={t(($) => $.apiAgentAccess)}
-              variant="ghost"
-              className={cn(
-                navItemLayoutClassName,
-                'w-full border-[0.5px] border-components-panel-border text-text-secondary',
-                sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-              )}
-              onClick={() => setApiAccessDialogOpen(true)}
-            >
-              {navIcon('i-custom-vender-knowledge-api-aggregate')}
-              {sidebarExpanded && (
-                <span className="min-w-0 flex-1 truncate text-start">
-                  {t(($) => $.apiAgentAccess)}
-                </span>
-              )}
-              <span className="sr-only">
-                {apiAccessStatus === 'active'
-                  ? t(($) => $.apiAccessActive)
-                  : apiAccessStatus === 'inactive'
-                    ? t(($) => $.apiAccessInactive)
-                    : tDataset(($) => $.unavailable)}
-              </span>
-              <span
-                aria-hidden
-                className={cn(
-                  'size-2 shrink-0 rounded-full',
-                  apiAccessStatus === 'active'
-                    ? 'bg-util-colors-green-green-500'
-                    : 'bg-text-quaternary',
-                  apiAccessStatus === 'loading' && 'animate-pulse motion-reduce:animate-none',
-                )}
-              />
-            </Button>
+            <DialogTrigger
+              handle={apiAccessDialog}
+              render={
+                <Button
+                  ref={apiAccessTriggerRef}
+                  aria-label={t(($) => $.apiAgentAccess)}
+                  variant="ghost"
+                  className={cn(
+                    navItemLayoutClassName,
+                    'w-full border-[0.5px] border-components-panel-border text-text-secondary',
+                    sidebarExpanded ? 'justify-start' : 'justify-center px-0',
+                  )}
+                >
+                  {navIcon('i-custom-vender-knowledge-api-aggregate')}
+                  {sidebarExpanded && (
+                    <span className="min-w-0 flex-1 truncate text-start">
+                      {t(($) => $.apiAgentAccess)}
+                    </span>
+                  )}
+                  <span className="sr-only">
+                    {apiAccessStatus === 'active'
+                      ? t(($) => $.apiAccessActive)
+                      : apiAccessStatus === 'inactive'
+                        ? t(($) => $.apiAccessInactive)
+                        : tDataset(($) => $.unavailable)}
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'size-2 shrink-0 rounded-full',
+                      apiAccessStatus === 'active'
+                        ? 'bg-util-colors-green-green-500'
+                        : 'bg-text-quaternary',
+                      apiAccessStatus === 'loading' && 'animate-pulse motion-reduce:animate-none',
+                    )}
+                  />
+                </Button>
+              }
+            />
           </div>
         </aside>
         <section className="@container/knowledge-content mx-1 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-components-panel-bg shadow-xs">
@@ -475,16 +468,29 @@ export function KnowledgeSpaceShell({
           </KnowledgeSpaceProvider>
         </section>
       </div>
-      {apiAccessDialogOpen !== undefined && (
-        <Suspense fallback={null}>
-          <KnowledgeFsApiAccessDialog
-            status={apiAccessStatus}
-            knowledgeSpaceId={knowledgeSpaceId}
-            open={apiAccessDialogOpen}
-            onOpenChange={setApiAccessDialogOpen}
-          />
-        </Suspense>
-      )}
+      <Dialog handle={apiAccessDialog}>
+        <KnowledgeFsApiAccessDialogContent
+          status={apiAccessStatus}
+          knowledgeSpaceId={knowledgeSpaceId}
+          onOpenApiKeys={() => {
+            apiAccessDialog.close()
+            apiKeyDialog.open(null)
+          }}
+        />
+      </Dialog>
+      <Dialog
+        handle={apiKeyDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && apiKeyMutations.pending)
+            details.cancel()
+        }}
+      >
+        <DatasetApiKeyDialogContent
+          canManage={canManageApiKey}
+          finalFocus={apiAccessTriggerRef}
+          mutations={apiKeyMutations}
+        />
+      </Dialog>
     </div>
   )
 }

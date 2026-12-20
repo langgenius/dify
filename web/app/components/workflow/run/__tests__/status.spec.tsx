@@ -164,7 +164,7 @@ describe('Status', () => {
     ).toHaveLength(2)
   })
 
-  it('opens the tracing tab when clicking the TRACING link', async () => {
+  it('opens the tracing tab when clicking the TRACING action', async () => {
     const user = userEvent.setup()
     const onOpenTracingTab = vi.fn()
 
@@ -172,7 +172,7 @@ describe('Status', () => {
       <Status status="partial-succeeded" exceptionCounts={3} onOpenTracingTab={onOpenTracingTab} />,
     )
 
-    await user.click(screen.getByRole('link', { name: 'TRACING' }))
+    await user.click(screen.getByRole('button', { name: 'TRACING' }))
 
     expect(onOpenTracingTab).toHaveBeenCalledTimes(1)
   })
@@ -180,7 +180,9 @@ describe('Status', () => {
   it('renders the exception learn-more link', () => {
     render(<Status status="exception" error="Bad request" />)
 
-    const learnMoreLink = screen.getByRole('link', { name: 'workflow.common.learnMore' })
+    const learnMoreLink = screen.getByRole('link', {
+      name: 'workflow.common.learnMore common.operation.opensInNewTab',
+    })
 
     expect(screen.getByText('workflow.tracing.status.exception')).toBeInTheDocument()
     expect(learnMoreLink).toHaveAttribute('href', resolveDocLink('/use-dify/debug/error-type'))
@@ -226,7 +228,9 @@ describe('Status', () => {
     )
 
     render(<Status status="paused" workflowRunId="run-4" />)
-    await screen.findByRole('link', { name: 'https://example.com/form/legacy-token' })
+    await screen.findByRole('link', {
+      name: 'https://example.com/form/legacy-token common.operation.opensInNewTab',
+    })
 
     expect(
       screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -235,12 +239,15 @@ describe('Status', () => {
       screen.getByText('workflowHumanInput.nodes.humanInput.log.backstageInputURL'),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: 'https://example.com/form/legacy-token' }),
+      screen.getByRole('link', {
+        name: 'https://example.com/form/legacy-token common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/form/legacy-token')
-    expect(screen.getByRole('link', { name: '/dify/human-input/console-token' })).toHaveAttribute(
-      'href',
-      '/dify/human-input/console-token',
-    )
+    expect(
+      screen.getByRole('link', {
+        name: '/dify/human-input/console-token common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', '/dify/human-input/console-token')
   })
 
   it.each<{ formVersion?: '1' | '2'; backstageURL: string; destination: string }>([
@@ -295,10 +302,9 @@ describe('Status', () => {
 
       render(<Status status="paused" workflowRunId="paused-run" />)
 
-      expect(await screen.findByRole('link', { name: destination })).toHaveAttribute(
-        'href',
-        destination,
-      )
+      expect(
+        await screen.findByRole('link', { name: `${destination} common.operation.opensInNewTab` }),
+      ).toHaveAttribute('href', destination)
     },
   )
   it('keeps legacy links but disables V2 approval links when the release gate is off', async () => {
@@ -331,7 +337,9 @@ describe('Status', () => {
     )
     render(<Status status="paused" workflowRunId="run" />)
     expect(
-      await screen.findByRole('link', { name: 'https://example.com/form/legacy' }),
+      await screen.findByRole('link', {
+        name: 'https://example.com/form/legacy common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/form/legacy')
     expect(screen.getByText('share.humanInputV2.unavailable')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /v2-token/ })).not.toBeInTheDocument()

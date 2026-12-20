@@ -10,10 +10,10 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { formatFileSize } from '@/utils/format'
 
 export function ImportSkillDialogForm({
@@ -85,7 +85,7 @@ export function ImportSkillDialogForm({
                   browse: (
                     <FileDropTrigger
                       aria-describedby={invalidFile ? `${descriptionId} ${errorId}` : descriptionId}
-                      className="rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed"
+                      className="rounded-sm text-text-accent"
                     />
                   ),
                 }}

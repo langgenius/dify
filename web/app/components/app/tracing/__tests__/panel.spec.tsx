@@ -432,24 +432,32 @@ describe('Tracing overview panel', () => {
     expect(requested('/trace-capabilities')).toEqual([])
   })
 
-  it.each([true, false])(
-    'shows deployment availability before a provider is selected (Agent tracing enabled: %s)',
-    async (enabled) => {
-      agentTracingEnabled = enabled
-      mockServer(false)
-      renderPanel({ searchParams: 'tracing=configure', mode: 'workflow' })
-      expect(
-        await screen.findByRole('group', { name: 'app.tracing.langfuse.title' }),
-      ).toBeInTheDocument()
-      if (enabled) expect(screen.queryByRole('note')).not.toBeInTheDocument()
-      else
-        expect(screen.getByRole('note')).toHaveTextContent('app.tracing.appAgentTracingUnavailable')
-      expect(
-        screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
-      ).not.toBeInTheDocument()
-      expect(requested('/trace-capabilities')).toEqual([])
-    },
-  )
+  async function renderUnselectedWorkflowTracing(enabled: boolean) {
+    agentTracingEnabled = enabled
+    mockServer(false)
+    renderPanel({ searchParams: 'tracing=configure', mode: 'workflow' })
+    expect(
+      await screen.findByRole('group', { name: 'app.tracing.langfuse.title' }),
+    ).toBeInTheDocument()
+  }
+
+  it('shows deployment availability before a provider is selected when Agent tracing is enabled', async () => {
+    await renderUnselectedWorkflowTracing(true)
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
+    ).not.toBeInTheDocument()
+    expect(requested('/trace-capabilities')).toEqual([])
+  })
+
+  it('shows unavailable note before a provider is selected when Agent tracing is disabled', async () => {
+    await renderUnselectedWorkflowTracing(false)
+    expect(screen.getByRole('note')).toHaveTextContent('app.tracing.appAgentTracingUnavailable')
+    expect(
+      screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
+    ).not.toBeInTheDocument()
+    expect(requested('/trace-capabilities')).toEqual([])
+  })
 
   it('shows a loading placeholder instead of an unconfigured trigger before status is known', () => {
     request.mockImplementation(() => new Promise<Response>(() => {}))

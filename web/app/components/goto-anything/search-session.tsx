@@ -2,10 +2,10 @@
 
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
-import type { Plugin } from '../plugins/types'
 import type { ActionItem, SearchResult } from './actions/types'
 import type { GotoAnythingOption, ScopeSelection, SearchScope } from './command-options'
 import type { EmptyStateProps } from './components/empty-state'
+import type { Plugin } from '@/app/components/plugins/types'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -13,6 +13,7 @@ import {
   AutocompleteInputGroup,
 } from '@langgenius/dify-ui/autocomplete'
 import { cn } from '@langgenius/dify-ui/cn'
+// oxlint-disable-next-line no-restricted-imports -- Mobile GotoAnything renders search results inside a swipe-down DrawerContent.
 import { DrawerContent } from '@langgenius/dify-ui/drawer'
 import {
   ScrollArea,
@@ -300,10 +301,22 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     !isDebouncedCommandsMode &&
     Boolean(normalizedSearchQuery.trim()) &&
     Boolean(normalizedDebouncedQuery.trim())
-  let localSearchQuery = normalizedSearchQuery
-  if (isSameLocalAction || isSameGeneralSearch) localSearchQuery = normalizedDebouncedQuery
-  else if (isLocalSearchDebouncing)
-    localSearchQuery = getActionBaseQuery(normalizedSearchQuery, currentAction)
+  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedSearchQuery,
+    isCommandsMode,
+    currentAction,
+  )
+  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
+    normalizedDebouncedQuery,
+    isDebouncedCommandsMode,
+    debouncedAction,
+  )
+  const localSearchQuery =
+    isSameLocalAction || isSameGeneralSearch
+      ? normalizedDebouncedQuery
+      : isLocalSearchDebouncing
+        ? getActionBaseQuery(normalizedSearchQuery, currentAction)
+        : normalizedSearchQuery
   const localSearchEnabled = Boolean(trimmedSearchQuery) && !isCommandsMode
   const localSearchResults = useMemo(() => {
     if (!localSearchEnabled) return []
@@ -331,16 +344,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     skillSearchEnabled ? skillSearchQuery : undefined,
     agentSearchEnabled ? agentSearchQuery : undefined,
   ].filter((query) => query !== undefined)
-  const currentRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedSearchQuery,
-    isCommandsMode,
-    currentAction,
-  )
-  const debouncedRemoteSearchIdentity = getRemoteSearchIdentity(
-    normalizedDebouncedQuery,
-    isDebouncedCommandsMode,
-    debouncedAction,
-  )
   const isSameRemoteSearch =
     currentRemoteSearchIdentity !== null &&
     currentRemoteSearchIdentity === debouncedRemoteSearchIdentity
@@ -570,10 +573,10 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-divider-deep" />
             )}
             <AutocompleteInputGroup
-              size="medium"
+              size="md"
               className={cn(
                 // oxlint-disable-next-line shadcn/no-restyle -- The palette's search field is its header and keeps the ring off while the active descendant shows navigation.
-                'has-[input:focus]:ring-0',
+                'has-[input:focus]:outline-none',
                 surface === 'dialog'
                   ? 'h-auto gap-3 rounded-none border-0 bg-transparent px-4 py-3 hover:bg-transparent has-[input:focus]:bg-transparent'
                   : 'h-10 gap-2 rounded-[10px] px-3',
@@ -588,7 +591,6 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               )}
               <AutocompleteInput
                 ref={inputRef}
-                size="medium"
                 aria-label={pageOption?.title ?? scopeOption?.title ?? searchTitle}
                 aria-describedby={searchHintId}
                 placeholder={placeholder}

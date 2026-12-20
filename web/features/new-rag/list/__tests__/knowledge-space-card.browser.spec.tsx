@@ -75,7 +75,7 @@ const renderCard = async () => {
   )
 }
 
-const cardRingShadow = (card: Element) => getComputedStyle(card, '::after').boxShadow
+const cardOutlineStyle = (card: Element) => getComputedStyle(card, '::after').outlineStyle
 
 const centerOf = (element: Element) => {
   const rect = element.getBoundingClientRect()
@@ -94,17 +94,20 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   screen.getByRole('button', { name: 'Before card' }).element().focus()
   await userEvent.keyboard('{Tab}')
   await expect.element(link).toHaveFocus()
-  await expect.poll(() => cardRingShadow(card)).toContain('inset')
+  await expect.poll(() => cardOutlineStyle(card)).toBe('solid')
+  expect(getComputedStyle(card, '::after').outlineWidth).toBe('2px')
+  expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
   await expect.element(tags).toHaveFocus()
-  await expect.poll(() => cardRingShadow(card)).toBe('none')
-  expect(getComputedStyle(tags.element()).boxShadow).not.toBe('none')
+  await expect.poll(() => cardOutlineStyle(card)).toBe('none')
+  expect(getComputedStyle(tags.element()).outlineStyle).toBe('solid')
+  expect(getComputedStyle(tags.element()).outlineWidth).toBe('2px')
 
   await userEvent.keyboard('{Tab}')
   await expect.element(more).toHaveFocus()
   expect(more.element().checkVisibility({ opacityProperty: true })).toBe(true)
-  expect(cardRingShadow(card)).toBe('none')
+  expect(cardOutlineStyle(card)).toBe('none')
 
   for (const control of [tags.element(), more.element()]) {
     const target = document.elementFromPoint(...centerOf(control))

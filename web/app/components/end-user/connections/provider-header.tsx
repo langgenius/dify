@@ -16,7 +16,7 @@ export default function ProviderHeader({ provider }: { provider: ConnectionProvi
     <header className="flex flex-col items-start gap-4 px-5 pt-3.5 pb-4 sm:px-8">
       <Link
         href="/connections"
-        className="inline-flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="inline-flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="i-ri-arrow-left-line size-3.5" aria-hidden="true" />
         {t(($) => $['endUser.connections'], { ns: 'app' })}

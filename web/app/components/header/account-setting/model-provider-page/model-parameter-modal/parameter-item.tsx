@@ -8,6 +8,7 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -326,6 +327,7 @@ function ParameterItem({
         return (
           <div className="ms-4 w-50 rounded-lg bg-components-input-bg-normal px-2 py-1">
             <PromptEditor
+              aria-labelledby={labelId}
               compact
               className="min-h-5.5 text-[13px]"
               placeholderClassName="truncate"
@@ -362,8 +364,11 @@ function ParameterItem({
         return (
           <div className="ms-4 w-full rounded-lg bg-components-input-bg-normal px-2 py-1">
             <PromptEditor
+              aria-labelledby={labelId}
+              aria-multiline
               compact
               className="min-h-14 text-[13px]"
+              placeholderClassName="line-clamp-2 h-auto"
               value={renderValue as string}
               onChange={(text) => {
                 handleInputChange(text)
@@ -396,8 +401,9 @@ function ParameterItem({
           onValueChange={(v) => handleInputChange(v ?? undefined)}
         >
           <SelectLabel className="sr-only">{sliderLabel}</SelectLabel>
-          <SelectTrigger className="w-full">
+          <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {parameterRule.options.map((option) => (

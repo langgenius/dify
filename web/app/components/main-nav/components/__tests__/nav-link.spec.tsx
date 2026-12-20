@@ -49,12 +49,17 @@ it('keeps non-Studio navigation independent of Console workspace data', () => {
     { currentWorkspace: null },
   )
 
-  for (const { href, label } of destinations) {
+  for (const { href, label } of [
+    { href: '/my-apps', label: 'My Apps' },
+    { href: '/account', label: 'Account' },
+  ]) {
     const link = screen.getByRole('link', { name: label })
     expect(link).toHaveAttribute('href', href)
-    if (href === '/connections') expect(link).toHaveAttribute('aria-current', 'page')
-    else expect(link).not.toHaveAttribute('aria-current')
+    expect(link).not.toHaveAttribute('aria-current')
   }
+  const activeLink = screen.getByRole('link', { name: 'Connections' })
+  expect(activeLink).toHaveAttribute('href', '/connections')
+  expect(activeLink).toHaveAttribute('aria-current', 'page')
   expect(fetchCurrentWorkspace).not.toHaveBeenCalled()
 })
 

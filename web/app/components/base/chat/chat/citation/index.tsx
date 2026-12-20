@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { CitationItem } from '../type'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,11 +15,11 @@ type CitationProps = {
   showHitInfo?: boolean
   containerClassName?: string
 }
-const Citation: FC<CitationProps> = ({
+const Citation = ({
   data,
   showHitInfo,
   containerClassName = 'chat-answer-container',
-}) => {
+}: CitationProps) => {
   const { t } = useTranslation(['common', 'share'])
   const elesRef = useRef<HTMLDivElement[]>([])
   const [measuredLimit, setMeasuredLimit] = useState<{
@@ -142,7 +141,7 @@ const Citation: FC<CitationProps> = ({
             type="button"
             aria-expanded={showMore}
             aria-label={citationToggleLabel}
-            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowMore((v) => !v)}
           >
             {!showMore ? (

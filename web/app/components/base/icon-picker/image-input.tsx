@@ -4,6 +4,7 @@ import type { Ref } from 'react'
 import type { Area, CropperProps } from 'react-easy-crop'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import {
   Slider,
   SliderControl,
@@ -12,10 +13,9 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Cropper from 'react-easy-crop'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
 import { checkIsAnimatedImage } from './image-crop'
 
@@ -47,6 +47,10 @@ export function ImageIconInput({
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const selectionRef = useRef(0)
+  const hintId = useId()
+  const errorId = useId()
+  const emptyDescribedBy = error ? `${hintId} ${errorId}` : hintId
+  const changeDescribedBy = error ? errorId : undefined
   useEffect(
     () => () => {
       selectionRef.current += 1
@@ -126,7 +130,11 @@ export function ImageIconInput({
               alt={t(($) => $['iconPicker.image'], { ns: 'app' })}
               className="size-16 rounded-2xl object-contain"
             />
-            <FileDropTrigger ref={initialFocusRef} render={<Button />}>
+            <FileDropTrigger
+              ref={initialFocusRef}
+              aria-describedby={changeDescribedBy}
+              render={<Button />}
+            >
               {t(($) => $['operation.change'], { ns: 'common' })}
             </FileDropTrigger>
           </>
@@ -176,12 +184,13 @@ export function ImageIconInput({
               {t(($) => $['imageInput.dropImageHere'], { ns: 'common' })}{' '}
               <FileDropTrigger
                 ref={initialFocusRef}
-                className="rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                aria-describedby={emptyDescribedBy}
+                className="rounded-sm text-text-accent"
               >
                 {t(($) => $['imageInput.browse'], { ns: 'common' })}
               </FileDropTrigger>
             </div>
-            <div className="system-xs-regular text-text-tertiary">
+            <div id={hintId} className="system-xs-regular text-text-tertiary">
               {t(($) => $['imageInput.supportedFormats'], { ns: 'common' })}
             </div>
           </>
@@ -189,7 +198,7 @@ export function ImageIconInput({
       </div>
       {pending && <p role="status">{t(($) => $.loading, { ns: 'common' })}</p>}
       {error && (
-        <p role="alert" className="mt-2 text-text-destructive">
+        <p id={errorId} role="alert" className="mt-2 text-text-destructive">
           {error}
         </p>
       )}
@@ -216,7 +225,7 @@ export function ImageIconInput({
               </SliderControl>
             </Slider>
           )}
-          <FileDropTrigger render={<Button />}>
+          <FileDropTrigger aria-describedby={changeDescribedBy} render={<Button />}>
             {t(($) => $['operation.change'], { ns: 'common' })}
           </FileDropTrigger>
         </div>

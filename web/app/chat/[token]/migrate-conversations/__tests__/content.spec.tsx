@@ -493,36 +493,46 @@ it('requests Console account switching only after WebApp logout succeeds, preser
   expect(localStorage.getItem(PASSPORT_LOCAL_STORAGE_NAME('current-app'))).toBe('anonymous-current')
 })
 
-it.each(['parameters', 'logout', 'login-disabled'] as const)(
-  'retains the migration screen and stops account switching when %s fails',
-  async (failure) => {
-    const user = userEvent.setup()
-    vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
-    const error = new Error('Unable to switch account')
-    if (failure === 'parameters')
-      vi.mocked(webAppClient.parameters.get).mockRejectedValueOnce(error)
-    else if (failure === 'login-disabled')
-      vi.mocked(webAppClient.parameters.get).mockResolvedValueOnce({
-        ...parameters,
-        account_login_enabled: false,
-      })
-    else vi.mocked(webAppLogout).mockRejectedValueOnce(error)
-    render(
-      <QueryClientProvider client={createTestQueryClient()}>
-        <MigrateConversationsContent />
-      </QueryClientProvider>,
-    )
+async function expectAccountSwitchFailure(
+  failure: 'parameters' | 'logout' | 'login-disabled',
+  expectedAlert: string,
+) {
+  const user = userEvent.setup()
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
+  const error = new Error('Unable to switch account')
+  if (failure === 'parameters') vi.mocked(webAppClient.parameters.get).mockRejectedValueOnce(error)
+  else if (failure === 'login-disabled')
+    vi.mocked(webAppClient.parameters.get).mockResolvedValueOnce({
+      ...parameters,
+      account_login_enabled: false,
+    })
+  else vi.mocked(webAppLogout).mockRejectedValueOnce(error)
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <MigrateConversationsContent />
+    </QueryClientProvider>,
+  )
 
-    await user.click(
-      await screen.findByRole('button', { name: 'login.history.useDifferentAccount' }),
-    )
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      failure === 'login-disabled' ? 'common.api.actionFailed' : 'Unable to switch account',
-    )
-    expect(screen.getByRole('button', { name: 'login.history.useDifferentAccount' })).toBeEnabled()
-    expect(screen.getByRole('link', { name: 'login.history.notNow' })).toBeInTheDocument()
-    expect(beginWebAppAccountLogin).not.toHaveBeenCalled()
-    expect(webAppClient.migration.claim.post).not.toHaveBeenCalled()
-    if (failure !== 'logout') expect(webAppLogout).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('button', { name: 'login.history.useDifferentAccount' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(expectedAlert)
+  expect(screen.getByRole('button', { name: 'login.history.useDifferentAccount' })).toBeEnabled()
+  expect(screen.getByRole('link', { name: 'login.history.notNow' })).toBeInTheDocument()
+  expect(beginWebAppAccountLogin).not.toHaveBeenCalled()
+  expect(webAppClient.migration.claim.post).not.toHaveBeenCalled()
+}
+
+it.each([
+  ['parameters', 'Unable to switch account'],
+  ['login-disabled', 'common.api.actionFailed'],
+] as const)(
+  'retains the migration screen and stops account switching before logout when %s fails',
+  async (failure, expectedAlert) => {
+    await expectAccountSwitchFailure(failure, expectedAlert)
+    expect(webAppLogout).not.toHaveBeenCalled()
   },
 )
+
+it('retains the migration screen and stops account switching when logout fails', async () => {
+  await expectAccountSwitchFailure('logout', 'Unable to switch account')
+  expect(webAppLogout).toHaveBeenCalledOnce()
+})

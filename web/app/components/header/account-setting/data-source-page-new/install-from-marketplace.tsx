@@ -6,12 +6,12 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import Link from '@/next/link'
 import { useMarketplaceAllPlugins } from './hooks/use-marketplace-all-plugins'
 
 type InstallFromMarketplaceProps = {
@@ -84,18 +84,13 @@ const InstallFromMarketplace = ({
               />
             </button>
           ) : (
-            <Link
+            <TextLink
               target="_blank"
-              rel="noopener noreferrer"
               href={marketplace.category(PluginCategoryEnum.datasource, { theme })}
-              className="inline-flex items-center system-sm-medium text-text-accent"
+              className="system-sm-medium"
             >
               {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              <span
-                className="i-ri-arrow-right-up-line size-4 rtl:-scale-x-100"
-                aria-hidden="true"
-              />
-            </Link>
+            </TextLink>
           )}
         </div>
       </div>

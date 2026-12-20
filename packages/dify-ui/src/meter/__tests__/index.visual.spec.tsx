@@ -1,5 +1,5 @@
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const METER_CASES = [
   { label: 'Storage (neutral)', tone: 'neutral', value: 35 },
