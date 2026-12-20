@@ -125,6 +125,16 @@ The first saved model provider credential SHALL become active and switch the pro
 - **WHEN** an execution runs
 - **THEN** the credential marked default is selected, or the oldest stored credential if none is marked default
 
+### Requirement: Removing a custom model deletes its saved credentials
+
+Removing a custom model from the model list SHALL delete its model-scoped credentials together with their custom-model load-balancing entries; provider-level load-balancing entries remain.
+
+#### Scenario: Removing a custom model deletes its saved credentials
+
+- **GIVEN** a custom model in the model list with two saved credentials, a custom-model load-balancing entry, and a provider-level load-balancing entry
+- **WHEN** a member removes the model from the list
+- **THEN** the model, both credentials, and the custom-model load-balancing entry are removed while the provider-level entry remains
+
 ### Requirement: Refresh and resolve credentials when used
 
 When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility.

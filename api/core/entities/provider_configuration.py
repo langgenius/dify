@@ -1496,18 +1496,66 @@ class ProviderConfiguration(BaseModel):
 
     def delete_custom_model(self, model_type: ModelType, model: str):
         """
-        Delete custom model.
+        Delete a custom model together with its model-scoped credentials and
+        custom-model load-balancing configs.
+
+        Preconditions: ``model_type`` and ``model`` are trusted internal references
+        naming a custom model in this tenant's provider names; rows outside that scope
+        (other models, provider-source credentials and load-balancing configs) are
+        untouched. When no list record exists the call is a no-op.
+        Postconditions: the ``ProviderModel`` record, every ``ProviderModelCredential``
+        saved for the model, and every ``CUSTOM_MODEL`` ``LoadBalancingModelConfig``
+        referencing the model are deleted in one transaction; the affected credentials
+        caches are dropped and the provider configuration cache is invalidated for
+        provider models and credentials, and for load-balancing configs when any were
+        deleted. On failure the transaction rolls back and no cache is invalidated.
+
         :param model_type: model type
         :param model: model name
         :return:
         """
         provider_models_changed = False
+        load_balancing_configs_changed = False
         with Session(db.engine) as session:
             # get provider model
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
 
-            # delete provider model
             if provider_model_record:
+                credential_records = (
+                    session.execute(
+                        select(ProviderModelCredential).where(
+                            ProviderModelCredential.tenant_id == self.tenant_id,
+                            ProviderModelCredential.provider_name.in_(self._get_provider_names()),
+                            ProviderModelCredential.model_name == model,
+                            ProviderModelCredential.model_type.in_(_model_type_db_literals(model_type)),
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+
+                lb_stmt = select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == self.tenant_id,
+                    LoadBalancingModelConfig.provider_name.in_(self._get_provider_names()),
+                    LoadBalancingModelConfig.model_name == model,
+                    LoadBalancingModelConfig.model_type.in_(_model_type_db_literals(model_type)),
+                    LoadBalancingModelConfig.credential_source_type == CredentialSourceType.CUSTOM_MODEL,
+                )
+                lb_configs = session.execute(lb_stmt).scalars().all()
+                load_balancing_configs_changed = bool(lb_configs)
+
+                for lb_config in lb_configs:
+                    lb_credentials_cache = ProviderCredentialsCache(
+                        tenant_id=self.tenant_id,
+                        identity_id=lb_config.id,
+                        cache_type=ProviderCredentialsCacheType.LOAD_BALANCING_MODEL,
+                    )
+                    lb_credentials_cache.delete()
+                    session.delete(lb_config)
+
+                for credential_record in credential_records:
+                    session.delete(credential_record)
+
                 session.delete(provider_model_record)
                 session.commit()
                 provider_models_changed = True
@@ -1520,7 +1568,11 @@ class ProviderConfiguration(BaseModel):
 
                 provider_model_credentials_cache.delete()
         if provider_models_changed:
-            self._invalidate_provider_configuration_cache(provider_models=True)
+            self._invalidate_provider_configuration_cache(
+                provider_models=True,
+                provider_model_credentials=True,
+                provider_load_balancing_configs=load_balancing_configs_changed,
+            )
 
     def _get_provider_model_setting(
         self, model_type: ModelType, model: str, session: Session

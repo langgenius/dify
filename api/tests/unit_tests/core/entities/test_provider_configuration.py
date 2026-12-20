@@ -1339,7 +1339,8 @@ class TestEntitiesProviderConfigurationCases:
         )
 
     @staticmethod
-    def test_delete_custom_model_keeps_its_saved_credentials(sqlite_provider_session: Session) -> None:
+    # spec: credential-management/removing-a-custom-model-deletes-its-saved-credentials
+    def test_delete_custom_model_removes_its_saved_credentials(sqlite_provider_session: Session) -> None:
         configuration = _build_provider_configuration()
         with (
             patch.object(ProviderConfiguration, "validate_custom_model_credentials", return_value={"api_key": "enc"}),
@@ -1353,12 +1354,71 @@ class TestEntitiesProviderConfigurationCases:
         credential_id = credential.id
         model_id = model.id
 
-        with _mock_cache_boundaries():
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
             configuration.delete_custom_model(ModelType.LLM, "gpt-4o")
 
         sqlite_provider_session.expire_all()
         assert sqlite_provider_session.get(ProviderModel, model_id) is None
-        assert sqlite_provider_session.get(ProviderModelCredential, credential_id) is not None
+        assert sqlite_provider_session.get(ProviderModelCredential, credential_id) is None
+        assert credentials_cache.call_count == 1
+        assert credentials_cache.call_args.kwargs["identity_id"] == model_id
+        configuration_cache.assert_called_once_with(
+            provider_models=True,
+            provider_model_credentials=True,
+            provider_load_balancing_configs=False,
+        )
+
+    @staticmethod
+    # spec: credential-management/removing-a-custom-model-deletes-its-saved-credentials
+    def test_delete_custom_model_removes_credentials_and_load_balancing_configs(
+        sqlite_provider_session: Session,
+    ) -> None:
+        configuration = _build_provider_configuration()
+        with (
+            patch.object(ProviderConfiguration, "validate_custom_model_credentials", return_value={"api_key": "enc"}),
+            _mock_cache_boundaries(),
+        ):
+            created_credential_id = configuration.create_custom_model_credential(
+                ModelType.LLM, "gpt-4o", {"api_key": "raw"}, "Main"
+            )
+        second_credential = _model_credential(sqlite_provider_session, name="Second")
+        model_lb = _load_balancing_config(
+            sqlite_provider_session,
+            credential_id=created_credential_id,
+            source=CredentialSourceType.CUSTOM_MODEL,
+        )
+        provider_credential = _provider_credential(sqlite_provider_session, name="Provider Key")
+        provider_lb = _load_balancing_config(
+            sqlite_provider_session,
+            credential_id=provider_credential.id,
+            source=CredentialSourceType.PROVIDER,
+            name="Provider LB",
+        )
+        model = sqlite_provider_session.scalar(select(ProviderModel))
+        assert model is not None
+        model_id = model.id
+        model_lb_id = model_lb.id
+        provider_lb_id = provider_lb.id
+        second_credential_id = second_credential.id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            configuration.delete_custom_model(ModelType.LLM, "gpt-4o")
+
+        sqlite_provider_session.expire_all()
+        assert sqlite_provider_session.get(ProviderModel, model_id) is None
+        assert sqlite_provider_session.get(ProviderModelCredential, created_credential_id) is None
+        assert sqlite_provider_session.get(ProviderModelCredential, second_credential_id) is None
+        assert sqlite_provider_session.get(LoadBalancingModelConfig, model_lb_id) is None
+        assert sqlite_provider_session.get(LoadBalancingModelConfig, provider_lb_id) is not None
+        assert {cache_call.kwargs["identity_id"] for cache_call in credentials_cache.call_args_list} == {
+            model_id,
+            model_lb_id,
+        }
+        configuration_cache.assert_called_once_with(
+            provider_models=True,
+            provider_model_credentials=True,
+            provider_load_balancing_configs=True,
+        )
 
     @staticmethod
     def test_add_and_switch_custom_model_credential(sqlite_provider_session: Session) -> None:
