@@ -23,7 +23,7 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
-from extensions.ext_application_services import ApplicationServices, application_services
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -39,6 +39,7 @@ from services.app_tracing_config_service import (
     AppTracingConfigProcessingError,
     AppTracingConfigProviderUnavailableError,
     AppTracingConfigRecord,
+    AppTracingConfigService,
     AppTracingConfigVerificationFailedError,
 )
 
@@ -102,6 +103,15 @@ register_schema_models(console_ns, TraceProviderQuery, TraceConfigPayload)
 register_response_schema_models(console_ns, TraceAppConfigResponse)
 
 
+def _default_app_tracing_config_service() -> AppTracingConfigService:
+    """Return the configured tracing service from the application composition root.
+
+    Preconditions: the application services are configured.
+    Postconditions: return the configured app tracing service without invoking its operations.
+    """
+    return application_services().app_tracing_configs
+
+
 @console_ns.route("/apps/<uuid:app_id>/trace-config")
 class TraceAppConfigApi(Resource):
     """
@@ -110,15 +120,16 @@ class TraceAppConfigApi(Resource):
 
     def __init__(
         self,
-        application_services_factory: Callable[[], ApplicationServices] = application_services,
+        app_tracing_config_service_factory: Callable[[], AppTracingConfigService] = _default_app_tracing_config_service,
     ) -> None:
-        """Initialize the API with its request-time application-services factory.
+        """Initialize the API with its request-time tracing-service factory.
 
-        The factory must return configured application services. It defaults to the
-        application composition root and is evaluated separately for each request.
+        Preconditions: the factory returns a configured app tracing config service.
+        Postconditions: store the factory and evaluate it once per request; no service
+        operation runs during initialization.
         """
         super().__init__()
-        self._application_services_factory = application_services_factory
+        self._app_tracing_config_service_factory = app_tracing_config_service_factory
 
     @error_responses(
         AppNotFoundError, TracingConfigProcessingError, TracingProviderUnavailableError, UnsupportedTracingProviderError
@@ -146,7 +157,7 @@ class TraceAppConfigApi(Resource):
         app_id: UUID,
     ):
         try:
-            trace_config = self._application_services_factory().app_tracing_configs.get(
+            trace_config = self._app_tracing_config_service_factory().get(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -206,7 +217,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Create a new trace app configuration"""
         try:
-            self._application_services_factory().app_tracing_configs.create(
+            self._app_tracing_config_service_factory().create(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -268,7 +279,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Update an existing trace app configuration"""
         try:
-            self._application_services_factory().app_tracing_configs.update(
+            self._app_tracing_config_service_factory().update(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -321,7 +332,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Delete an existing trace app configuration"""
         try:
-            self._application_services_factory().app_tracing_configs.delete(
+            self._app_tracing_config_service_factory().delete(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,

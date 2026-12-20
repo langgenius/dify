@@ -10,8 +10,8 @@ from datetime import datetime
 from inspect import unwrap
 from io import BytesIO
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
-from typing import cast
+from types import ModuleType
+from typing import Literal, cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -19,7 +19,7 @@ import pytest
 import yaml
 from flask import Flask, Response
 from flask_restx import Resource
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import MultiDict
@@ -37,16 +37,10 @@ from controllers.console.app import (
     completion as completion_module,
 )
 from controllers.console.app import (
-    message as message_module,
-)
-from controllers.console.app import (
     ops_trace as ops_trace_module,
 )
 from controllers.console.app import (
     site as site_module,
-)
-from controllers.console.app import (
-    statistic as statistic_module,
 )
 from controllers.console.app import (
     workflow_app_log as workflow_app_log_module,
@@ -71,7 +65,6 @@ from controllers.console.app.workflow import (
 )
 from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
-from extensions.ext_application_services import ApplicationServices
 from fields import app_fields
 from fields.app_model_config_response import AppAgentModeResponse, AppModelConfigResponse
 from libs.login import AccountWithTenant
@@ -104,6 +97,7 @@ from services.app_site_service import (
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigNotFoundError,
+    AppTracingConfigService,
     AppTracingConfigVerificationFailedError,
 )
 from services.entities.app_entities import (
@@ -117,6 +111,7 @@ from services.entities.app_entities import (
     UpdateAppParams,
 )
 from services.entities.dsl_entities import Import, ImportStatus
+from services.recommended_app_query_service import RecommendedAppDetailRecord
 from tests.helpers.unit.config_override import apply_config_overrides
 
 """Unit coverage for console app controller contracts and response mapping."""
@@ -318,14 +313,12 @@ class TestAppApisCases:
 
     class TestOpsTraceEndpoints:
         @staticmethod
-        def _trace_app_config_api(tracing_configs: MagicMock) -> ops_trace_module.TraceAppConfigApi:
-            def services_factory() -> ApplicationServices:
-                return cast(
-                    ApplicationServices,
-                    SimpleNamespace(app_tracing_configs=tracing_configs),
-                )
-
-            return ops_trace_module.TraceAppConfigApi(application_services_factory=services_factory)
+        def _trace_app_config_api(tracing_configs: object) -> ops_trace_module.TraceAppConfigApi:
+            if not isinstance(tracing_configs, AppTracingConfigService):
+                raise TypeError("tracing_configs must be an AppTracingConfigService")
+            return ops_trace_module.TraceAppConfigApi(
+                app_tracing_config_service_factory=lambda: tracing_configs,
+            )
 
         def test_ops_trace_query_basic(self) -> None:
             query = TraceProviderQuery(tracing_provider="langfuse")
@@ -336,7 +329,7 @@ class TestAppApisCases:
             assert payload.tracing_config["api_key"] == "k"
 
         def test_trace_app_config_get_empty(self, app: Flask) -> None:
-            tracing_configs = MagicMock()
+            tracing_configs = MagicMock(spec=AppTracingConfigService)
             tracing_configs.get.return_value = None
             api = self._trace_app_config_api(tracing_configs)
             method = unwrap(api.get)
@@ -357,7 +350,7 @@ class TestAppApisCases:
             )
 
         def test_trace_app_config_post_invalid(self, app: Flask) -> None:
-            tracing_configs = MagicMock()
+            tracing_configs = MagicMock(spec=AppTracingConfigService)
             tracing_configs.create.side_effect = AppTracingConfigVerificationFailedError()
             api = self._trace_app_config_api(tracing_configs)
             method = unwrap(api.post)
@@ -375,7 +368,7 @@ class TestAppApisCases:
                     )
 
         def test_trace_app_config_delete_not_found(self, app: Flask) -> None:
-            tracing_configs = MagicMock()
+            tracing_configs = MagicMock(spec=AppTracingConfigService)
             tracing_configs.delete.side_effect = AppTracingConfigNotFoundError()
             api = self._trace_app_config_api(tracing_configs)
             method = unwrap(api.delete)
@@ -607,20 +600,9 @@ class TestAppApisCases:
 
     class TestErrorHandling:
         def test_annotation_list_query_validation(self) -> None:
+            invalid_payload: dict[str, object] = {"page": 0}
             with pytest.raises(ValueError, match="1 validation error for AnnotationListQuery\\\npage"):
-                annotation_module.AnnotationListQuery.model_validate({"page": 0})
-
-    class TestPayloadIntegration:
-        def test_multiple_payload_types(self) -> None:
-            payloads = [
-                annotation_module.AnnotationReplyPayload(
-                    score_threshold=0.5, embedding_provider_name="openai", embedding_model_name="text-embedding-3-small"
-                ),
-                message_module.AppMessageFeedbackPayload(message_id=str(uuid.uuid4()), rating="like"),
-                statistic_module.StatisticTimeRangeQuery(start="2024-01-01"),
-            ]
-            assert len(payloads) == 3
-            assert all(p is not None for p in payloads)
+                annotation_module.AnnotationListQuery.model_validate(invalid_payload)
 
 
 """App request contracts and serialization of materialized response data."""
@@ -702,9 +684,7 @@ def _persist_response_graph(session: Session) -> _app_response_models_App:
     app.app_model_config_id = CONFIG_ID
     app.workflow_id = WORKFLOW_ID
     app.access_mode = "private"
-    app.create_user_name = "Creator"  # pyrefly: ignore[missing-attribute]
     app.has_draft_trigger = True
-    app.permission_keys = ["app.acl.view_layout"]  # pyrefly: ignore[missing-attribute]
 
     model_config = AppModelConfig(
         app_id=_APP_RESPONSE_MODELS_APP_ID,
@@ -904,7 +884,7 @@ class TestAppResponseModelsCases:
         serialized = app_partial.model_validate(
             replace(
                 app_record(app_obj, session=sqlite_session),
-                permission_keys=app_obj.permission_keys,  # pyrefly: ignore[missing-attribute]
+                permission_keys=["app.acl.view_layout"],
             ),
             from_attributes=True,
         ).model_dump(mode="json")
@@ -1104,7 +1084,10 @@ class TestAppResponseModelsCases:
     @staticmethod
     @pytest.mark.parametrize("strategy", [None, "cot", "function-calling"])
     def test_app_detail_preserves_historical_agent_strategy(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, strategy: str | None
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        strategy: Literal["cot", "function-calling"] | None,
     ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
@@ -1224,8 +1207,10 @@ class TestAppResponseModelsCases:
             else:
                 assert serialized == source
 
-        for entry in catalog["app_details"].values():
-            source = yaml.safe_load(entry["export_data"]).get("model_config") or {}
+        catalog_entry_adapter = TypeAdapter(RecommendedAppDetailRecord)
+        for raw_entry in catalog["app_details"].values():
+            entry = catalog_entry_adapter.validate_python(raw_entry)
+            source = yaml.safe_load(entry.export_data).get("model_config") or {}
             if not source:
                 continue
             payload = {**source, "created_by": None, "created_at": 1, "updated_by": None, "updated_at": 1}

@@ -6,7 +6,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
-from typing import cast
 from unittest.mock import MagicMock
 from uuid import UUID
 
@@ -32,7 +31,6 @@ from controllers.console.app.error import (
     TracingProviderUnavailableError,
     UnsupportedTracingProviderError,
 )
-from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
@@ -115,24 +113,17 @@ def _admission_injector(method: Callable[..., object]) -> Callable[..., object]:
 
 @pytest.fixture
 def tracing_configs() -> MagicMock:
-    return MagicMock()
-
-
-@dataclass(frozen=True)
-class _ApplicationServices:
-    app_tracing_configs: AppTracingConfigService
+    return MagicMock(spec=AppTracingConfigService)
 
 
 def _trace_app_config_api(
-    tracing_configs: AppTracingConfigService | MagicMock,
+    tracing_configs: object,
 ) -> ops_trace_module.TraceAppConfigApi:
-    def services_factory() -> ApplicationServices:
-        return cast(
-            ApplicationServices,
-            _ApplicationServices(app_tracing_configs=cast(AppTracingConfigService, tracing_configs)),
-        )
-
-    return ops_trace_module.TraceAppConfigApi(application_services_factory=services_factory)
+    if not isinstance(tracing_configs, AppTracingConfigService):
+        raise TypeError("tracing_configs must be an AppTracingConfigService")
+    return ops_trace_module.TraceAppConfigApi(
+        app_tracing_config_service_factory=lambda: tracing_configs,
+    )
 
 
 @dataclass(frozen=True)
