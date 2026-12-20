@@ -5514,11 +5514,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/external-agent/overview/test-run/index.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/external-agent/overview/test-run/use-test-files.ts": {
     "react/invariant": {
       "count": 1
