@@ -31,6 +31,14 @@ class KnowledgeRateLimitClient(Protocol):
     def __call__(self, *, tenant_id: str) -> billing.GetKnowledgeRateLimitReply: ...
 
 
+class SubscriptionPaymentLinkClient(Protocol):
+    """Callable generated-client operation used to create a subscription payment link."""
+
+    def __call__(
+        self, *, plan: str, interval: str, prefilled_email: str, tenant_id: str
+    ) -> billing.GetSubscriptionPaymentLinkReply: ...
+
+
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
     """The spec types quota metadata as a string map."""
     return {key: value if isinstance(value, str) else str(value) for key, value in (meta or {}).items()}
@@ -197,9 +205,20 @@ class BillingService:
 
     @classmethod
     def get_subscription(
-        cls, plan: str, interval: str, prefilled_email: str = "", tenant_id: str = ""
+        cls,
+        plan: str,
+        interval: str,
+        prefilled_email: str = "",
+        tenant_id: str = "",
+        *,
+        subscription_payment_link: SubscriptionPaymentLinkClient = billing.subscription_get_subscription_payment_link,
     ) -> billing.GetSubscriptionPaymentLinkReply:
-        return billing.subscription_get_subscription_payment_link(
+        """Return the payment-link reply for the supplied subscription request.
+
+        Request fields are forwarded unchanged. The default generated client may perform an HTTP
+        request; its reply is returned and its exceptions propagate unchanged.
+        """
+        return subscription_payment_link(
             plan=plan, interval=interval, prefilled_email=prefilled_email, tenant_id=tenant_id
         )
 

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from services.billing_client import billing, saas, transport
-from services.billing_service import BillingService
+from services.billing_service import BillingService, SubscriptionPaymentLinkClient
 from services.errors.billing import (
     BillingUpstreamInvalidResponseError,
     BillingUpstreamUnavailableError,
@@ -139,13 +139,43 @@ class TestBillingServiceSubscriptionInfo:
     def test_get_subscription_returns_the_portal_link(self) -> None:
         reply = billing.GetSubscriptionPaymentLinkReply(url="https://payment.example.com/checkout")
 
-        with patch.object(billing, "subscription_get_subscription_payment_link", return_value=reply) as get:
-            result = BillingService.get_subscription("professional", "month", "user@example.com", TENANT_ID)
+        class FakeSubscriptionPaymentLinkClient:
+            def __init__(self, reply: billing.GetSubscriptionPaymentLinkReply) -> None:
+                self.reply = reply
+                self.calls: list[dict[str, str]] = []
+
+            def __call__(
+                self, *, plan: str, interval: str, prefilled_email: str, tenant_id: str
+            ) -> billing.GetSubscriptionPaymentLinkReply:
+                self.calls.append(
+                    {
+                        "plan": plan,
+                        "interval": interval,
+                        "prefilled_email": prefilled_email,
+                        "tenant_id": tenant_id,
+                    }
+                )
+                return self.reply
+
+        fake = FakeSubscriptionPaymentLinkClient(reply)
+        client: SubscriptionPaymentLinkClient = fake
+        result = BillingService.get_subscription(
+            "professional",
+            "month",
+            "user@example.com",
+            TENANT_ID,
+            subscription_payment_link=client,
+        )
 
         assert result is reply
-        get.assert_called_once_with(
-            plan="professional", interval="month", prefilled_email="user@example.com", tenant_id=TENANT_ID
-        )
+        assert fake.calls == [
+            {
+                "plan": "professional",
+                "interval": "month",
+                "prefilled_email": "user@example.com",
+                "tenant_id": TENANT_ID,
+            }
+        ]
 
     def test_get_invoices_returns_the_portal_link(self) -> None:
         reply = billing.GetInvoicesReply(url="https://billing.example.com/invoices")
