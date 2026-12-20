@@ -48,6 +48,34 @@ type Props = {
   description?: string
 }
 
+type VoiceFeatureItemsProps = {
+  isChatMode: boolean
+  inWorkflow: boolean
+  disabled: boolean
+  onChange?: OnFeaturesChange
+}
+
+const VoiceFeatureItems = ({
+  isChatMode,
+  inWorkflow,
+  disabled,
+  onChange,
+}: VoiceFeatureItemsProps) => {
+  const { data: speech2textDefaultModel } = useDefaultModel(ModelTypeEnum.speech2text)
+  const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.tts)
+
+  return (
+    <>
+      {text2speechDefaultModel && (isChatMode || !inWorkflow) && (
+        <TextToSpeech disabled={disabled} onChange={onChange} />
+      )}
+      {isChatMode && speech2textDefaultModel && (
+        <SpeechToText disabled={disabled} onChange={onChange} />
+      )}
+    </>
+  )
+}
+
 const NewFeaturePanel = ({
   show,
   isChatMode,
@@ -67,8 +95,6 @@ const NewFeaturePanel = ({
 }: Props) => {
   const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const { t } = useTranslation(['common', 'workflow'])
-  const { data: speech2textDefaultModel } = useDefaultModel(ModelTypeEnum.speech2text)
-  const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.tts)
 
   return (
     <Sheet
@@ -97,12 +123,12 @@ const NewFeaturePanel = ({
             />
           )}
           {isChatMode && <FollowUp disabled={disabled} onChange={onChange} />}
-          {text2speechDefaultModel && (isChatMode || !inWorkflow) && (
-            <TextToSpeech disabled={disabled} onChange={onChange} />
-          )}
-          {isChatMode && speech2textDefaultModel && (
-            <SpeechToText disabled={disabled} onChange={onChange} />
-          )}
+          <VoiceFeatureItems
+            isChatMode={isChatMode}
+            inWorkflow={inWorkflow}
+            disabled={disabled}
+            onChange={onChange}
+          />
           {showFileUpload && isChatMode && <FileUpload disabled={disabled} onChange={onChange} />}
           {showFileUpload && !isChatMode && <ImageUpload disabled={disabled} onChange={onChange} />}
           {isChatMode && <Citation disabled={disabled} onChange={onChange} />}
