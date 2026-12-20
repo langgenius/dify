@@ -21,28 +21,29 @@ import {
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
 
-type Member = { value: string; label: string; email: string }
+type City = { value: string; label: string; country: string }
 
-const members: Member[] = [
-  { value: 'u-1', label: 'Avery Chen', email: 'avery@dify.ai' },
-  { value: 'u-2', label: 'Jordan Lee', email: 'jordan@dify.ai' },
-  { value: 'u-3', label: 'Riley Park', email: 'riley@dify.ai' },
-  { value: 'u-4', label: 'Sam Rivera', email: 'sam@dify.ai' },
-  { value: 'u-5', label: 'Taylor Kim', email: 'taylor@dify.ai' },
-  { value: 'u-6', label: 'Morgan Wu', email: 'morgan@dify.ai' },
+const cities: City[] = [
+  { value: 'lisbon', label: 'Lisbon', country: 'Portugal' },
+  { value: 'madrid', label: 'Madrid', country: 'Spain' },
+  { value: 'montreal', label: 'Montreal', country: 'Canada' },
+  { value: 'nairobi', label: 'Nairobi', country: 'Kenya' },
+  { value: 'osaka', label: 'Osaka', country: 'Japan' },
+  { value: 'oslo', label: 'Oslo', country: 'Norway' },
+  { value: 'seoul', label: 'Seoul', country: 'South Korea' },
+  { value: 'sydney', label: 'Sydney', country: 'Australia' },
 ]
 
-// Stands in for a server search: it answers after a short delay with the members matching the
-// query by name or email.
-function useMemberSearch(query: string) {
+// Stands in for a server search that answers after a short delay.
+function useCitySearch(query: string) {
   const { contains } = useSelectFilter()
-  const [state, setState] = React.useState({ query, results: members })
+  const [state, setState] = React.useState({ query, results: cities })
 
   React.useEffect(() => {
     const timeout = setTimeout(() => {
       setState({
         query,
-        results: members.filter((member) => contains(`${member.label} ${member.email}`, query)),
+        results: cities.filter((city) => contains(`${city.label} ${city.country}`, query)),
       })
     }, 400)
     return () => clearTimeout(timeout)
@@ -53,15 +54,15 @@ function useMemberSearch(query: string) {
 
 export function SelectFilterExternalDemo() {
   const [query, setQuery] = React.useState('')
-  const { results, pending } = useMemberSearch(query)
+  const { results, pending } = useCitySearch(query)
 
   return (
     <Field className="w-full max-w-64">
       <SelectFilterProvider filter={null} value={query} onValueChange={setQuery}>
-        <Select items={members}>
-          <SelectLabel>App owner</SelectLabel>
+        <Select items={cities}>
+          <SelectLabel>City</SelectLabel>
           <SelectTrigger>
-            <SelectValue placeholder="Choose a member" />
+            <SelectValue placeholder="Choose a city" />
             <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
@@ -72,14 +73,14 @@ export function SelectFilterExternalDemo() {
                     aria-hidden
                     className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                   />
-                  <SelectInput aria-label="Search members" placeholder="e.g. avery@dify.ai" />
+                  <SelectInput aria-label="Search cities" placeholder="e.g. Norway" />
                   <SelectClear />
                 </SelectInputGroup>
-                <SelectEmpty>{pending ? 'Searching…' : 'No members match'}</SelectEmpty>
+                <SelectEmpty>{pending ? 'Searching…' : 'No cities match'}</SelectEmpty>
                 <SelectList>
-                  {results.map((member) => (
-                    <SelectItem key={member.value} value={member.value}>
-                      <SelectItemText>{member.label}</SelectItemText>
+                  {results.map((city) => (
+                    <SelectItem key={city.value} value={city.value}>
+                      <SelectItemText>{city.label}</SelectItemText>
                       <SelectItemIndicator />
                     </SelectItem>
                   ))}

@@ -22,46 +22,45 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 
-const providers = [
+const regions = [
   {
-    name: 'OpenAI',
-    models: [
-      { label: 'GPT-5', value: 'gpt-5' },
-      { label: 'GPT-5 mini', value: 'gpt-5-mini' },
-      { label: 'o4-mini', value: 'o4-mini' },
+    name: 'Americas',
+    countries: [
+      { label: 'Argentina', value: 'ar' },
+      { label: 'Brazil', value: 'br' },
+      { label: 'Canada', value: 'ca' },
+      { label: 'Mexico', value: 'mx' },
+      { label: 'United States', value: 'us' },
     ],
   },
   {
-    name: 'Anthropic',
-    models: [
-      { label: 'Claude Opus 4', value: 'claude-opus-4' },
-      { label: 'Claude Sonnet 4', value: 'claude-sonnet-4' },
+    name: 'Europe',
+    countries: [
+      { label: 'France', value: 'fr' },
+      { label: 'Germany', value: 'de' },
+      { label: 'Ireland', value: 'ie' },
+      { label: 'Spain', value: 'es' },
     ],
   },
   {
-    name: 'Google',
-    models: [
-      { label: 'Gemini 2.5 Pro', value: 'gemini-2.5-pro' },
-      { label: 'Gemini 2.5 Flash', value: 'gemini-2.5-flash' },
-    ],
-  },
-  {
-    name: 'DeepSeek',
-    models: [
-      { label: 'DeepSeek V3', value: 'deepseek-v3' },
-      { label: 'DeepSeek R1', value: 'deepseek-r1' },
+    name: 'Asia Pacific',
+    countries: [
+      { label: 'Australia', value: 'au' },
+      { label: 'Japan', value: 'jp' },
+      { label: 'Singapore', value: 'sg' },
+      { label: 'South Korea', value: 'kr' },
     ],
   },
 ]
 
-const items = providers.flatMap((provider) => provider.models)
+const items = regions.flatMap((region) => region.countries)
 
 export function SelectFilterDemo() {
   return (
     <Field className="w-full max-w-64">
       <SelectFilterProvider>
-        <Select items={items} defaultValue="gpt-5">
-          <SelectLabel>Default model</SelectLabel>
+        <Select items={items} defaultValue="de">
+          <SelectLabel>Country</SelectLabel>
           <SelectTrigger>
             <SelectValue />
             <SelectIcon />
@@ -74,18 +73,18 @@ export function SelectFilterDemo() {
                     aria-hidden
                     className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                   />
-                  <SelectInput aria-label="Search models" placeholder="e.g. Claude" />
+                  <SelectInput aria-label="Search countries" placeholder="e.g. Japan" />
                   <SelectClear />
                 </SelectInputGroup>
-                <SelectEmpty>No models match</SelectEmpty>
+                <SelectEmpty>No countries match</SelectEmpty>
                 <SelectList>
-                  {providers.map((provider, index) => (
-                    <SelectGroup key={provider.name}>
+                  {regions.map((region, index) => (
+                    <SelectGroup key={region.name}>
                       {index > 0 && <SelectSeparator />}
-                      <SelectGroupLabel>{provider.name}</SelectGroupLabel>
-                      {provider.models.map((model) => (
-                        <SelectItem key={model.value} value={model.value}>
-                          <SelectItemText>{model.label}</SelectItemText>
+                      <SelectGroupLabel>{region.name}</SelectGroupLabel>
+                      {region.countries.map((country) => (
+                        <SelectItem key={country.value} value={country.value}>
+                          <SelectItemText>{country.label}</SelectItemText>
                           <SelectItemIndicator />
                         </SelectItem>
                       ))}

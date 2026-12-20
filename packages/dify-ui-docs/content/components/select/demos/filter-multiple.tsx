@@ -19,26 +19,27 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 
-const tags = [
-  { label: 'Customer support', value: 'support' },
-  { label: 'Internal tools', value: 'internal' },
-  { label: 'Marketing', value: 'marketing' },
-  { label: 'Sales', value: 'sales' },
-  { label: 'Research', value: 'research' },
-  { label: 'Engineering', value: 'engineering' },
-  { label: 'Finance', value: 'finance' },
-  { label: 'Legal', value: 'legal' },
+const languages = [
+  { label: 'Arabic', value: 'ar' },
+  { label: 'Chinese', value: 'zh' },
+  { label: 'English', value: 'en' },
+  { label: 'French', value: 'fr' },
+  { label: 'German', value: 'de' },
+  { label: 'Hindi', value: 'hi' },
+  { label: 'Japanese', value: 'ja' },
+  { label: 'Portuguese', value: 'pt' },
+  { label: 'Spanish', value: 'es' },
 ] as const
 
-type Tag = (typeof tags)[number]['value']
+type Language = (typeof languages)[number]['value']
 
-const tagLabels = Object.fromEntries(tags.map((tag) => [tag.value, tag.label])) as {
-  [Key in Tag]: string
-}
+const languageLabels = Object.fromEntries(
+  languages.map((language) => [language.value, language.label]),
+) as { [Key in Language]: string }
 
-function renderSelected(value: readonly Tag[] | null) {
-  if (!value || value.length === 0) return 'All tags'
-  const first = tagLabels[value[0]!]
+function renderSelected(value: readonly Language[] | null) {
+  if (!value || value.length === 0) return 'Select languages'
+  const first = languageLabels[value[0]!]
   return value.length === 1 ? first : `${first} (+${value.length - 1} more)`
 }
 
@@ -46,10 +47,10 @@ export function SelectFilterMultipleDemo() {
   return (
     <Field className="w-full max-w-64">
       <SelectFilterProvider>
-        <Select<Tag, true> multiple items={tags}>
-          <SelectLabel>Filter apps by tag</SelectLabel>
+        <Select<Language, true> multiple items={languages}>
+          <SelectLabel>Spoken languages</SelectLabel>
           <SelectTrigger>
-            <SelectValue<Tag, true>>{renderSelected}</SelectValue>
+            <SelectValue<Language, true>>{renderSelected}</SelectValue>
             <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
@@ -60,14 +61,14 @@ export function SelectFilterMultipleDemo() {
                     aria-hidden
                     className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                   />
-                  <SelectInput aria-label="Search tags" placeholder="e.g. Sales" />
+                  <SelectInput aria-label="Search languages" placeholder="e.g. Spanish" />
                   <SelectClear />
                 </SelectInputGroup>
-                <SelectEmpty>No tags match</SelectEmpty>
+                <SelectEmpty>No languages match</SelectEmpty>
                 <SelectList>
-                  {tags.map((tag) => (
-                    <SelectItem<Tag> key={tag.value} value={tag.value}>
-                      <SelectItemText>{tag.label}</SelectItemText>
+                  {languages.map((language) => (
+                    <SelectItem<Language> key={language.value} value={language.value}>
+                      <SelectItemText>{language.label}</SelectItemText>
                       <SelectItemIndicator />
                     </SelectItem>
                   ))}
