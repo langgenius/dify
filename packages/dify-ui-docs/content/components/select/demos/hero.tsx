@@ -26,7 +26,7 @@ export function SelectHeroDemo() {
   return (
     <Field className="w-full max-w-64">
       <Select<LanguageCode> items={languages} defaultValue="en-US">
-        <SelectLabel>Response language</SelectLabel>
+        <SelectLabel>Language</SelectLabel>
         <SelectTrigger>
           <SelectValue<LanguageCode>
             render={(props, state) => <span {...props} lang={state.value ?? undefined} />}

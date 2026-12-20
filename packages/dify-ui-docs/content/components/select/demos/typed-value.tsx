@@ -12,39 +12,37 @@ import {
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
 
-const regions = [
-  { label: 'US East (Virginia)', value: 'us-east' },
-  { label: 'US West (Oregon)', value: 'us-west' },
-  { label: 'Europe (Frankfurt)', value: 'eu-central' },
-  { label: 'Europe (Ireland)', value: 'eu-west' },
-  { label: 'Asia Pacific (Tokyo)', value: 'ap-northeast' },
-  { label: 'Asia Pacific (Singapore)', value: 'ap-southeast' },
+const deliveryOptions = [
+  { label: 'Standard', arrival: 'in 3–5 days', value: 'standard' },
+  { label: 'Express', arrival: 'in 1–2 days', value: 'express' },
+  { label: 'Overnight', arrival: 'tomorrow', value: 'overnight' },
+  { label: 'Store pickup', arrival: 'today after 4 PM', value: 'pickup' },
 ] as const
 
-type Region = (typeof regions)[number]['value']
+type Delivery = (typeof deliveryOptions)[number]['value']
 
 export function SelectTypedValueDemo() {
-  const [region, setRegion] = React.useState<Region>('us-east')
-  const regionLabel = regions.find((item) => item.value === region)?.label
+  const [delivery, setDelivery] = React.useState<Delivery>('standard')
+  const arrival = deliveryOptions.find((item) => item.value === delivery)?.arrival
 
   return (
     <div className="flex w-full max-w-64 flex-col gap-2">
       <Field>
-        <Select<Region>
-          items={regions}
-          value={region}
+        <Select<Delivery>
+          items={deliveryOptions}
+          value={delivery}
           onValueChange={(value) => {
-            if (value) setRegion(value)
+            if (value) setDelivery(value)
           }}
         >
-          <SelectLabel>Deployment region</SelectLabel>
+          <SelectLabel>Delivery</SelectLabel>
           <SelectTrigger>
             <SelectValue />
             <SelectIcon />
           </SelectTrigger>
           <SelectContent>
-            {regions.map((item) => (
-              <SelectItem<Region> key={item.value} value={item.value}>
+            {deliveryOptions.map((item) => (
+              <SelectItem<Delivery> key={item.value} value={item.value}>
                 <SelectItemText>{item.label}</SelectItemText>
                 <SelectItemIndicator />
               </SelectItem>
@@ -53,7 +51,7 @@ export function SelectTypedValueDemo() {
         </Select>
       </Field>
       <p aria-live="polite" className="system-xs-regular text-text-tertiary">
-        Deploying to {regionLabel} (<code className="font-mono text-text-secondary">{region}</code>)
+        Arrives {arrival} (<code className="font-mono text-text-secondary">{delivery}</code>)
       </p>
     </div>
   )

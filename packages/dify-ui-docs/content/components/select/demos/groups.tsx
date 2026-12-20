@@ -15,58 +15,59 @@ import {
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
 
-type ModelOption = {
+type PaperSize = {
   label: string
   value: string
   disabled?: boolean
 }
 
-const providers: { name: string; models: ModelOption[] }[] = [
+const families: { name: string; sizes: PaperSize[] }[] = [
   {
-    name: 'OpenAI',
-    models: [
-      { label: 'GPT-5', value: 'gpt-5' },
-      { label: 'GPT-5 mini', value: 'gpt-5-mini' },
-      { label: 'o4-mini', value: 'o4-mini' },
+    name: 'ISO paper',
+    sizes: [
+      { label: 'A3', value: 'a3' },
+      { label: 'A4', value: 'a4' },
+      { label: 'A5', value: 'a5' },
     ],
   },
   {
-    name: 'Anthropic',
-    models: [
-      { label: 'Claude Opus 4', value: 'claude-opus-4' },
-      { label: 'Claude Sonnet 4', value: 'claude-sonnet-4' },
-      { label: 'Claude Haiku (deprecated)', value: 'claude-haiku', disabled: true },
+    name: 'North American paper',
+    sizes: [
+      { label: 'Letter', value: 'letter' },
+      { label: 'Legal', value: 'legal' },
+      { label: 'Tabloid', value: 'tabloid' },
     ],
   },
   {
-    name: 'Google',
-    models: [
-      { label: 'Gemini 2.5 Pro', value: 'gemini-2.5-pro' },
-      { label: 'Gemini 2.5 Flash', value: 'gemini-2.5-flash' },
+    name: 'Envelopes',
+    sizes: [
+      { label: 'DL', value: 'dl' },
+      { label: 'C5', value: 'c5' },
+      { label: 'No. 10 (tray empty)', value: 'no-10', disabled: true },
     ],
   },
 ]
 
-const items = providers.flatMap((provider) => provider.models)
+const items = families.flatMap((family) => family.sizes)
 
 export function SelectGroupsDemo() {
   return (
     <Field className="w-full max-w-64">
-      <Select items={items} defaultValue="gpt-5">
-        <SelectLabel>Default model</SelectLabel>
+      <Select items={items} defaultValue="a4">
+        <SelectLabel>Paper size</SelectLabel>
         <SelectTrigger>
           <SelectValue />
           <SelectIcon />
         </SelectTrigger>
         <SelectContent>
-          {providers.map((provider, index) => (
-            <React.Fragment key={provider.name}>
+          {families.map((family, index) => (
+            <React.Fragment key={family.name}>
               {index > 0 && <SelectSeparator />}
               <SelectGroup>
-                <SelectGroupLabel>{provider.name}</SelectGroupLabel>
-                {provider.models.map((model) => (
-                  <SelectItem key={model.value} value={model.value} disabled={model.disabled}>
-                    <SelectItemText>{model.label}</SelectItemText>
+                <SelectGroupLabel>{family.name}</SelectGroupLabel>
+                {family.sizes.map((size) => (
+                  <SelectItem key={size.value} value={size.value} disabled={size.disabled}>
+                    <SelectItemText>{size.label}</SelectItemText>
                     <SelectItemIndicator />
                   </SelectItem>
                 ))}
