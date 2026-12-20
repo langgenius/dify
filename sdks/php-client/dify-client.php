@@ -46,14 +46,27 @@ class DifyClient {
 
     public function file_upload($user, $files) {
         $data = ['user' => $user];
-        $options = [
-            'multipart' => $this->prepareMultipart($data, $files)
-        ];
-
-        return $this->client->request('POST', 'files/upload', $options);
+        return $this->send_multipart('files/upload', $data, $files);
     }
 
-    protected function prepareMultipart($data, $files) {
+    protected function send_multipart($endpoint, $data, $files) {
+        $handles = [];
+        try {
+            $options = [
+                'multipart' => $this->prepareMultipart($data, $files, $handles),
+            ];
+            return $this->client->request('POST', $endpoint, $options);
+        } finally {
+            $this->closeMultipartHandles($handles);
+        }
+    }
+
+    protected function prepareMultipart($data, $files, &$handles = null) {
+        $ownsHandles = $handles === null;
+        if ($ownsHandles) {
+            $handles = [];
+        }
+
         $multipart = [];
         foreach ($data as $key => $value) {
             $multipart[] = [
@@ -63,14 +76,30 @@ class DifyClient {
         }
 
         foreach ($files as $file) {
+            $handle = @fopen($file['tmp_name'], 'r');
+            if ($handle === false) {
+                if ($ownsHandles) {
+                    $this->closeMultipartHandles($handles);
+                }
+                throw new RuntimeException('Unable to open upload file: ' . $file['name']);
+            }
+            $handles[] = $handle;
             $multipart[] = [
                 'name' => 'file',
-                'contents' => fopen($file['tmp_name'], 'r'),
+                'contents' => $handle,
                 'filename' => $file['name']
             ];
         }
 
         return $multipart;
+    }
+
+    protected function closeMultipartHandles($handles) {
+        foreach ($handles as $handle) {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+        }
     }
 
 
@@ -179,10 +208,7 @@ class ChatClient extends DifyClient {
         $data = [
             'user' => $user,
         ];
-        $options = [
-            'multipart' => $this->prepareMultipart($data, $audio_file)
-        ];
-        return $this->client->request('POST', 'audio-to-text', $options);
+        return $this->send_multipart('audio-to-text', $data, $audio_file);
     }
 
 }
