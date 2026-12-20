@@ -2343,9 +2343,6 @@
     }
   },
   "web/app/components/datasets/metadata/metadata-dataset/dataset-metadata-drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -5941,11 +5938,6 @@
   "web/features/new-rag/documents/detail/workflow-boundary.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 2
-    }
-  },
-  "web/features/new-rag/documents/metadata/drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "web/features/new-rag/documents/permission-recovery/recovery-boundary.tsx": {
