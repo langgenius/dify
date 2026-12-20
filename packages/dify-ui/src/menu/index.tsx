@@ -10,7 +10,6 @@ import {
   filterClearClassName,
   filterEmptyClassName,
   filterInputGroupClassName,
-  filterListClassName,
 } from '../internal/filter'
 import { focusRingClassName } from '../internal/focus'
 import { inputGroupInputVariants, InputGroupSizeContext } from '../internal/input-group-input'
@@ -80,8 +79,7 @@ type MenuFilterProviderChangeEventDetails = BaseMenu.FilterProvider.ChangeEventD
 
 type MenuInputGroupProps = Omit<InputGroupProps, 'size'>
 
-// A dify-ui composition over `InputGroup` with the menu's input and clear parts; it carries no Base
-// UI state attributes. The popup's vertical padding sits above it, so it keeps a gap only below.
+// The popup's vertical padding sits above it, so it keeps a gap only below.
 /**
  * Wraps `MenuInput` and `MenuClear` on an `InputGroup` surface for filterable menus inside
  * `MenuFilterProvider`.
@@ -133,13 +131,17 @@ function MenuEmpty({ className, ...props }: MenuEmptyProps) {
 type MenuListProps = BaseMenu.List.Props
 
 // The popup keeps its vertical padding and the items keep their inset, so the list adds none.
+// Filtering hides a group whose items all match out, so a separator between groups goes at the
+// start of the later group and shows only while a visible group precedes it. Every separator
+// directly inside a group follows that rule, so separate items with groups, not with a separator
+// among them. A separator placed directly in the list is not managed.
 function MenuList({ className, ...props }: MenuListProps) {
   return (
     <BaseMenu.List
       className={(state) =>
         cn(
-          'max-h-80 overflow-x-hidden overflow-y-auto outline-hidden',
-          filterListClassName,
+          'max-h-80 overflow-x-hidden overflow-y-auto overscroll-contain outline-hidden',
+          '[&>:not([hidden])~[role=group]:not([hidden])>[role=separator]]:block [&>[role=group]>[role=separator]]:hidden',
           resolveClassName(className, state),
         )
       }

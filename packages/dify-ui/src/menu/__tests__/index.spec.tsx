@@ -197,7 +197,7 @@ describe('menu wrapper', () => {
                   <MenuList>
                     {actionGroups.map((group, index) => (
                       <MenuGroup key={group.label}>
-                        {index > 0 && <MenuSeparator />}
+                        {index > 0 && <MenuSeparator data-testid="group-separator" />}
                         <MenuGroupLabel>{group.label}</MenuGroupLabel>
                         {group.actions.map((action) => (
                           <MenuItem
@@ -274,6 +274,8 @@ describe('menu wrapper', () => {
       await expect
         .element(screen.getByRole('menuitem', { name: 'Manage billing' }))
         .toBeInTheDocument()
+      const groupSeparator = screen.getByTestId('group-separator')
+      await expect.element(groupSeparator).toBeVisible()
 
       await userEvent.type(input, 'billing')
       await expect
@@ -297,9 +299,7 @@ describe('menu wrapper', () => {
         .element(screen.getByRole('menuitem', { name: 'Archive workspace' }))
         .toBeInTheDocument()
       await expect.element(screen.getByText('Workspace')).not.toBeVisible()
-      for (const separator of document.body.querySelectorAll<HTMLElement>('[role="separator"]')) {
-        await expect.element(separator).not.toBeVisible()
-      }
+      await expect.element(groupSeparator).not.toBeVisible()
 
       // Unfiltered submenu opens from parent query and closes back into it.
       await userEvent.clear(input)

@@ -670,6 +670,24 @@ describe('Select wrappers', () => {
     })
   })
 
+  describe('SelectList padding', () => {
+    it('should keep its padding around custom content in a select that does not filter', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultOpen>
+          <SelectTrigger aria-label="Credential">
+            <SelectValue placeholder="Choose a credential" />
+          </SelectTrigger>
+          <SelectContent>
+            <div>No credentials yet</div>
+          </SelectContent>
+        </Select>,
+      )
+
+      await expect.element(screen.getByText('No credentials yet')).toBeVisible()
+      expect(getComputedStyle(screen.getByRole('listbox').element()).paddingTop).toBe('4px')
+    })
+  })
+
   describe('filtering', () => {
     const regionGroups = [
       { label: 'Americas', regions: ['US East', 'US West', 'Brazil'] },
@@ -693,7 +711,7 @@ describe('Select wrappers', () => {
                 <SelectPopup>
                   <SelectInputGroup>
                     <SelectInput aria-label="Filter regions" />
-                    <SelectClear />
+                    <SelectClear data-testid="clear" />
                   </SelectInputGroup>
                   <SelectEmpty>No regions match</SelectEmpty>
                   <SelectList>
@@ -772,6 +790,44 @@ describe('Select wrappers', () => {
       await expect.element(screen.getByRole('option', { name: 'Frankfurt' })).toBeVisible()
       await expect.element(screen.getByRole('option', { name: 'US East' })).not.toBeInTheDocument()
       await expect.element(separator).not.toBeVisible()
+    })
+
+    it('should clear the query from the clear control and keep focus in the input', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+
+      await userEvent.fill(input, 'fra')
+      await expect.element(screen.getByRole('option', { name: 'US East' })).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByTestId('clear'))
+
+      await expect.element(input).toHaveValue('')
+      await expect.element(input).toHaveFocus()
+      await expect.element(screen.getByRole('option', { name: 'US East' })).toBeVisible()
+    })
+
+    it('should hand the focus ring from the input to the list and select with Enter', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const trigger = screen.getByRole('combobox', { name: 'Region' })
+      const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+      const hasRing = () =>
+        getComputedStyle(input.element().parentElement!).outlineStyle === 'solid'
+
+      await expect.element(input).toHaveFocus()
+      await expect.poll(hasRing).toBe(true)
+
+      await userEvent.keyboard('ire{ArrowDown}')
+
+      await expect
+        .element(screen.getByRole('option', { name: 'Ireland' }))
+        .toHaveAttribute('data-highlighted')
+      await expect.element(input).toHaveFocus()
+      await expect.poll(hasRing).toBe(false)
+
+      await userEvent.keyboard('{Enter}')
+
+      await expect.element(trigger).toHaveTextContent('Ireland')
+      await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
     })
 
     it('should leave no list gap below the empty state when nothing matches', async () => {

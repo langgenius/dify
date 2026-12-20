@@ -41,8 +41,7 @@ type ComboboxHighlightEventDetails = BaseCombobox.Root.HighlightEventDetails
  * Groups all parts of a filterable combobox for selecting one or multiple predefined options.
  * Doesn't render its own HTML element.
  *
- * Supports inline input triggers, popup search inputs via `ComboboxTrigger`, and external surfaces
- * via `inline`.
+ * Supports an input that opens the popup and an always-visible list via `inline`.
  *
  * Upstream: [Base UI Combobox](https://base-ui.com/react/components/combobox)
  */
@@ -254,7 +253,6 @@ const comboboxControlVariants = cva(
 
 type ComboboxClearProps = BaseCombobox.Clear.Props
 
-// Same look as `MenuClear`; change both together.
 function ComboboxClear({ className, children, ...props }: ComboboxClearProps) {
   const size = React.use(ComboboxInputGroupSizeContext)
   return (

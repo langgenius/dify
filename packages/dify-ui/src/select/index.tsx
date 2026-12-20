@@ -12,7 +12,6 @@ import {
   filterClearClassName,
   filterEmptyClassName,
   filterInputGroupClassName,
-  filterListClassName,
 } from '../internal/filter'
 import { focusRingClassName } from '../internal/focus'
 import { formLabelClassName, textControlRadiusBySize } from '../internal/form-control'
@@ -54,8 +53,6 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 
 const SelectGroup = BaseSelect.Group
 
-// A filterable select hosts its input in `SelectInputGroup` and its items in `SelectList`, so the
-// list owns the `listbox` role and the scrolling while the popup becomes a dialog around them.
 const SelectFilterProvider = BaseSelect.FilterProvider
 /**
  * Matches text against a query according to the user's locale, for filtering select items yourself.
@@ -251,8 +248,6 @@ function SelectPositioner({
 
 type SelectPopupProps = BaseSelect.Popup.Props
 
-// The popup is a column limited to the available height, so a `SelectList` inside shrinks and
-// scrolls while a filter input above it stays put.
 function SelectPopup({ className, ...props }: SelectPopupProps) {
   return (
     <BaseSelect.Popup
@@ -270,14 +265,17 @@ function SelectPopup({ className, ...props }: SelectPopupProps) {
 
 type SelectListProps = BaseSelect.List.Props
 
-// Without a remaining item it drops its padding, so an empty state above it leaves no gap.
+// A separator inside a group is `presentation` in a listbox; it shows only after a visible group,
+// so filtering hides it with its group. A filter popup is a `dialog`, where an empty list drops its
+// padding below the empty state.
 function SelectList({ className, ...props }: SelectListProps) {
   return (
     <BaseSelect.List
       className={(state) =>
         cn(
-          'max-h-80 scroll-py-1 overflow-auto p-1 outline-hidden not-has-[[role=option]]:p-0',
-          filterListClassName,
+          'max-h-80 scroll-py-1 overflow-auto overscroll-contain p-1 outline-hidden',
+          '[&>:not([hidden])~[role=group]:not([hidden])>[role=presentation]]:block [&>[role=group]>[role=presentation]]:hidden',
+          '[[role=dialog]>&]:not-has-[[role=option]]:p-0',
           resolveClassName(className, state),
         )
       }
@@ -322,9 +320,7 @@ function SelectContent({
 
 type SelectInputGroupProps = Omit<InputGroupProps, 'size'>
 
-// A dify-ui composition over `InputGroup` with the select's input and clear parts; it carries no
-// Base UI state attributes. The popup has no padding of its own and the list's padding sits below
-// it, so it keeps a gap only above.
+// The list's padding sits below it, so it keeps a gap only above.
 /**
  * Wraps `SelectInput` and `SelectClear` on an `InputGroup` surface for filterable selects inside
  * `SelectFilterProvider`.
@@ -336,7 +332,6 @@ function SelectInputGroup({ className, ...props }: SelectInputGroupProps) {
 
 type SelectInputProps = BaseSelect.Input.Props
 
-// The group's padding and icon surround the input, so it keeps only a narrow inset.
 function SelectInput({ className, ...props }: SelectInputProps) {
   const size = React.use(InputGroupSizeContext)
   return (
