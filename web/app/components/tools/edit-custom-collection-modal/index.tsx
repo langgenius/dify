@@ -444,10 +444,11 @@ function EditCustomCollectionModalContent({
 
             {/* Labels */}
             <div>
-              <div className="py-2 system-sm-medium text-text-primary">
-                {t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
-              </div>
-              <LabelSelector value={labels} onChange={handleLabelSelect} />
+              <LabelSelector
+                label={t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
+                value={labels}
+                onChange={handleLabelSelect}
+              />
             </div>
 
             {/* Privacy Policy */}
