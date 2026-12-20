@@ -3673,9 +3673,6 @@
     }
   },
   "web/app/components/tools/workflow-tool/index.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "react/no-array-index-key": {
       "count": 1
     }
