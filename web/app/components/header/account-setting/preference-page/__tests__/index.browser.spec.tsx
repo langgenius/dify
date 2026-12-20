@@ -99,7 +99,7 @@ async function setupReadonlyProfileSaveTest() {
 
   async function chooseTimezone(timezoneQuery = 'Niue') {
     await timezone.click()
-    const search = screen.getByRole('combobox', { name: 'Search cities or time zones...' })
+    const search = screen.getByRole('searchbox', { name: 'Search cities or time zones...' })
     await search.fill(timezoneQuery)
     await expect
       .element(screen.getByRole('option', { name: new RegExp(timezoneQuery) }))
@@ -294,7 +294,7 @@ it('keeps full timezone options readable at 320px without changing the saved sel
       selected.element(),
     )
 
-    const search = screen.getByRole('combobox', { name: 'Search cities or time zones...' })
+    const search = screen.getByRole('searchbox', { name: 'Search cities or time zones...' })
     await search.fill('Central European')
     const matches = timezones.filter((item) => item.name.includes('Central European'))
     await expect.element(screen.getByRole('option', { name: matches[0]!.name })).toBeVisible()

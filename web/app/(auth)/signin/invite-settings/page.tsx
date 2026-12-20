@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
-import { TimezoneCombobox } from '@/features/account-profile/timezone-combobox'
+import { TimezoneSelect } from '@/features/account-profile/timezone-select'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
@@ -257,7 +257,7 @@ export default function InviteSettingsPage() {
                 </SelectContent>
               </Select>
             </Field>
-            <TimezoneCombobox
+            <TimezoneSelect
               label={t(($) => $.timezone, { ns: 'login' })}
               value={timezone}
               onValueChange={setTimezone}
