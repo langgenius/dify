@@ -320,7 +320,6 @@
   "pluginPublishGuide": "플러그인 게시 가이드",
   "privilege.admins": "관리자",
   "privilege.everyone": "모두",
-  "privilege.noInstallPermissionTooltip": "플러그인을 설치하고 관리할 권한이 없습니다.",
   "privilege.noone": "아무도 없어",
   "privilege.permissions": "권한",
   "privilege.quickWhoCanDebug": "누가 디버깅할 수 있나요?",

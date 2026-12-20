@@ -320,7 +320,6 @@
   "pluginPublishGuide": "Guida alla pubblicazione delle integrazioni",
   "privilege.admins": "Amministratori",
   "privilege.everyone": "Ciascuno",
-  "privilege.noInstallPermissionTooltip": "Non hai l'autorizzazione per installare e gestire le integrazioni",
   "privilege.noone": "Nessuno",
   "privilege.permissions": "Autorizzazioni",
   "privilege.quickWhoCanDebug": "Chi può eseguire il debug?",

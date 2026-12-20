@@ -320,7 +320,6 @@
   "pluginPublishGuide": "Handleiding voor pluginpublicatie",
   "privilege.admins": "Admins",
   "privilege.everyone": "Everyone",
-  "privilege.noInstallPermissionTooltip": "Je hebt geen toestemming om plugins te installeren en beheren",
   "privilege.noone": "No one",
   "privilege.permissions": "Rechten",
   "privilege.quickWhoCanDebug": "Wie kan debuggen?",

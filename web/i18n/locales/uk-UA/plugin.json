@@ -320,7 +320,6 @@
   "pluginPublishGuide": "Посібник з публікації плагінів",
   "privilege.admins": "Адміни",
   "privilege.everyone": "Кожен",
-  "privilege.noInstallPermissionTooltip": "У вас немає дозволу на встановлення плагінів та керування ними",
   "privilege.noone": "Ніхто",
   "privilege.permissions": "Дозволи",
   "privilege.quickWhoCanDebug": "Хто може налагоджувати?",

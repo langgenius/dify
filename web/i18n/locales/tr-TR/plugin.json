@@ -320,7 +320,6 @@
   "pluginPublishGuide": "Eklenti yayınlama kılavuzu",
   "privilege.admins": "Yöneticiler",
   "privilege.everyone": "Herkes",
-  "privilege.noInstallPermissionTooltip": "Eklentileri yükleme ve yönetme izniniz yok",
   "privilege.noone": "Hiç kimse",
   "privilege.permissions": "İzinler",
   "privilege.quickWhoCanDebug": "Kim hata ayıklayabilir?",

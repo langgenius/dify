@@ -320,7 +320,6 @@
   "pluginPublishGuide": "集成发布指南",
   "privilege.admins": "管理员",
   "privilege.everyone": "所有人",
-  "privilege.noInstallPermissionTooltip": "你没有安装和管理集成的权限",
   "privilege.noone": "无人",
   "privilege.permissions": "权限",
   "privilege.quickWhoCanDebug": "谁可以调试？",

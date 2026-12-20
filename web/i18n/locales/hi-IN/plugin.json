@@ -320,7 +320,6 @@
   "pluginPublishGuide": "इंटीग्रेशन प्रकाशन मार्गदर्शिका",
   "privilege.admins": "व्यवस्थापक",
   "privilege.everyone": "सभी",
-  "privilege.noInstallPermissionTooltip": "आपके पास इंटीग्रेशन स्थापित और प्रबंधित करने की अनुमति नहीं है",
   "privilege.noone": "कोई नहीं",
   "privilege.permissions": "अनुमतियाँ",
   "privilege.quickWhoCanDebug": "कौन डिबग कर सकता है?",
