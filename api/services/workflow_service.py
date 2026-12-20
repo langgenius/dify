@@ -269,9 +269,7 @@ class _WorkflowProviderConfigurations(Protocol):
 
 
 class _WorkflowModelManager(Protocol):
-    def get_model_instance(
-        self, tenant_id: str, provider: str, model_type: "ModelType", model: str
-    ) -> object:
+    def get_model_instance(self, tenant_id: str, provider: str, model_type: "ModelType", model: str) -> object:
         """Resolve the model and credentials; the returned instance is not inspected here.
 
         Precondition: the identifiers select a tenant-scoped model.
