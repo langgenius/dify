@@ -1705,11 +1705,6 @@
       "count": 3
     }
   },
-  "web/app/components/datasets/__tests__/creator-filter.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/common/document-picker/document-list.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1876,11 +1871,6 @@
   },
   "web/app/components/datasets/create/website/watercrawl/options.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/creator-filter.tsx": {
-    "dify/no-button-triggered-combobox": {
       "count": 1
     }
   },
