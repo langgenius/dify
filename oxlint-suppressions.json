@@ -3011,16 +3011,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/endpoint-modal.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/index.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/model-list.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -3041,11 +3031,6 @@
       "count": 1
     },
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/strategy-detail.tsx": {
-    "no-restricted-imports": {
       "count": 1
     }
   },
@@ -3127,9 +3112,6 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/trigger/event-detail-drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "react/no-array-index-key": {
       "count": 1
     },
@@ -3173,11 +3155,6 @@
   "web/app/components/plugins/plugin-page/plugin-tasks/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/plugins/readme-panel/drawer.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "web/app/components/plugins/types.ts": {
