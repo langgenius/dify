@@ -101,14 +101,40 @@ class TestBillingServiceSubscriptionInfo:
             "bypass_cache": [str(bypass_cache).lower()],
         }
 
-    def test_get_knowledge_rate_limit_returns_the_generated_reply(self) -> None:
+    def test_get_knowledge_rate_limit_uses_the_generated_billing_client(
+        self, config_overrides: Callable[..., None]
+    ) -> None:
         reply = billing.GetKnowledgeRateLimitReply(subscription_plan="professional", limit=100)
+        request_targets: list[str] = []
 
-        with patch.object(billing, "subscription_get_knowledge_rate_limit", return_value=reply) as get:
-            result = BillingService.get_knowledge_rate_limit(TENANT_ID)
+        class BillingHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                request_targets.append(self.path)
+                body = reply.model_dump_json(by_alias=True).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
-        assert result is reply
-        get.assert_called_once_with(tenant_id=TENANT_ID)
+        with ThreadingHTTPServer(("127.0.0.1", 0), BillingHandler) as server:
+            server_thread = Thread(target=server.serve_forever, daemon=True)
+            server_thread.start()
+            try:
+                config_overrides(BILLING_API_URL=f"http://127.0.0.1:{server.server_port}/v1")
+                result = BillingService.get_knowledge_rate_limit(
+                    TENANT_ID,
+                    knowledge_rate_limit=billing.subscription_get_knowledge_rate_limit,
+                )
+            finally:
+                server.shutdown()
+                server_thread.join()
+
+        assert result == reply
+        [request_target] = request_targets
+        parsed_request = urlsplit(request_target)
+        assert parsed_request.path == "/v1/subscription/knowledge-rate-limit"
+        assert parse_qs(parsed_request.query) == {"tenant_id": [TENANT_ID]}
 
     def test_get_subscription_returns_the_portal_link(self) -> None:
         reply = billing.GetSubscriptionPaymentLinkReply(url="https://payment.example.com/checkout")

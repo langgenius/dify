@@ -25,6 +25,12 @@ class VectorSpaceClient(Protocol):
     def __call__(self, *, tenant_id: str, bypass_cache: bool) -> billing.VectorSpaceQuota: ...
 
 
+class KnowledgeRateLimitClient(Protocol):
+    """Callable generated-client operation used to fetch tenant knowledge-rate-limit quota."""
+
+    def __call__(self, *, tenant_id: str) -> billing.GetKnowledgeRateLimitReply: ...
+
+
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
     """The spec types quota metadata as a string map."""
     return {key: value if isinstance(value, str) else str(value) for key, value in (meta or {}).items()}
@@ -176,8 +182,18 @@ class BillingService:
         )
 
     @classmethod
-    def get_knowledge_rate_limit(cls, tenant_id: str) -> billing.GetKnowledgeRateLimitReply:
-        return billing.subscription_get_knowledge_rate_limit(tenant_id=tenant_id)
+    def get_knowledge_rate_limit(
+        cls,
+        tenant_id: str,
+        *,
+        knowledge_rate_limit: KnowledgeRateLimitClient = billing.subscription_get_knowledge_rate_limit,
+    ) -> billing.GetKnowledgeRateLimitReply:
+        """Return the generated knowledge-rate-limit reply for a tenant.
+
+        The tenant ID is passed unchanged to the injected operation; its reply and errors pass
+        through unchanged. The default preserves existing callers.
+        """
+        return knowledge_rate_limit(tenant_id=tenant_id)
 
     @classmethod
     def get_subscription(
