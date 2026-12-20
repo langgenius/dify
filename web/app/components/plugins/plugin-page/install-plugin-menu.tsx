@@ -32,6 +32,7 @@ import { PluginUpgradeBadge } from './plugin-upgrade-badge'
 type Props = {
   disabled?: boolean
   onSwitchToMarketplaceTab: () => void
+  popupAlign?: 'start' | 'end'
   popupClassName?: string
   rootClassName?: string
   triggerClassName?: string
@@ -50,6 +51,7 @@ const sourceIcons = {
 const InstallPluginMenu = ({
   disabled = false,
   onSwitchToMarketplaceTab,
+  popupAlign = 'start',
   popupClassName,
   rootClassName,
   triggerClassName,
@@ -130,7 +132,8 @@ const InstallPluginMenu = ({
                 disabled={disabled}
                 title={buttonLabel}
                 className={cn(
-                  'size-full p-2 data-popup-open:bg-state-base-hover',
+                  !triggerClassName && 'size-full p-2',
+                  'data-popup-open:bg-state-base-hover',
                   triggerClassName,
                 )}
               >
@@ -145,7 +148,7 @@ const InstallPluginMenu = ({
             }
           />
           <MenuContent
-            align="start"
+            align={popupAlign}
             className={cn(
               'w-50 pb-2',
               popupClassName,

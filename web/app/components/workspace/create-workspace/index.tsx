@@ -64,11 +64,11 @@ export default function CreateWorkspace() {
             </span>
           </FieldLabel>
           <Input
+            size="lg"
             required
             maxLength={255}
             readOnly={submitting}
             autoComplete="organization"
-            className="h-9 rounded-lg px-3.5 system-md-regular"
             placeholder={t(($) => $['workspace.create.namePlaceholder'], { ns: 'common' })}
           />
           <FieldError>{t(($) => $['workspace.create.nameRequired'], { ns: 'common' })}</FieldError>

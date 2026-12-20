@@ -1,11 +1,11 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { CompletedDrawer } from '../common/drawer'
 import NewChildSegmentModal from '../new-child-segment'
 
 vi.mock('@/next/navigation', () => ({
@@ -84,9 +84,11 @@ afterEach(() => toast.dismiss())
 
 it('names the drawer after adding a child chunk', () => {
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewChildSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   expect(
     screen.getByRole('dialog', { name: 'datasetDocuments.segment.addChildChunk' }),
@@ -96,9 +98,11 @@ it('names the drawer after adding a child chunk', () => {
 it('rejects blank child content before sending the request', async () => {
   const user = userEvent.setup()
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewChildSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   await user.type(screen.getByRole('textbox'), '  ')
   await user.click(save())
@@ -124,9 +128,11 @@ async function saveChildContent(user: ReturnType<typeof userEvent.setup>) {
 it('keeps the modal open and clears input after saving when add-another is checked', async () => {
   const user = userEvent.setup()
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewChildSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   await saveChildContent(user)
   expect(screen.getByRole('textbox')).toHaveValue('')
@@ -136,9 +142,11 @@ it('keeps the modal open and clears input after saving when add-another is check
 it('closes the modal after saving when add-another is unchecked', async () => {
   const user = userEvent.setup()
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewChildSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   await user.click(screen.getByRole('checkbox', { name: 'datasetDocuments.segment.addAnother' }))
   await saveChildContent(user)
@@ -152,9 +160,11 @@ it('refreshes a full document after creation and opens the new child from the to
   render(
     <>
       <AppToaster timeout={0} />
-      <CompletedDrawer open onClose={vi.fn()}>
-        <NewChildSegmentModal {...props} />
-      </CompletedDrawer>
+      <Sheet open>
+        <SheetContent>
+          <NewChildSegmentModal {...props} />
+        </SheetContent>
+      </Sheet>
     </>,
   )
   await user.type(screen.getByRole('textbox'), child.content)
@@ -167,9 +177,11 @@ it('refreshes a full document after creation and opens the new child from the to
 it('cancels an edited draft without creating a child', async () => {
   const user = userEvent.setup()
   render(
-    <CompletedDrawer open onClose={vi.fn()}>
-      <NewChildSegmentModal {...props} />
-    </CompletedDrawer>,
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
   )
   await user.type(screen.getByRole('textbox'), 'Draft')
   await user.click(screen.getByRole('button', { name: /common.operation.cancel/ }))
