@@ -939,17 +939,30 @@ def test_cancellation_observer_failure_finalizes_concurrent_intent_after_runner_
     asyncio.run(scenario())
 
 
-def test_non_owner_cancel_run_stops_owner_task_and_persists_cancelled_terminal() -> None:
+@pytest.mark.parametrize("runner_first", [False, True], ids=["observer-first", "runner-first"])
+def test_non_owner_cancel_run_persists_cancelled_terminal(runner_first: bool) -> None:
     async def scenario() -> None:
-        store = TrackingStore()
+        store = TrackingStore(pause_observer=runner_first)
         started = asyncio.Event()
+        release_runner = asyncio.Event()
         runner_finished = asyncio.Event()
+        limits = {
+            tool_call_digest("search"): ToolCallLimitSnapshot(
+                tool_identity="search", limit=3, used=1, call_ids={tool_call_digest("call-1"): 1}
+            )
+        }
+
+        class RunnerWithLimits(ControlledRunner):
+            @property
+            def terminal_tool_call_limits(self) -> dict[str, ToolCallLimitSnapshot]:
+                return limits if runner_finished.is_set() else {}
+
         async with httpx.AsyncClient() as client:
             owner_scheduler = RunScheduler(
                 store=store,
-                runner_factory=lambda _record, _request: ControlledRunner(
+                runner_factory=lambda _record, _request: RunnerWithLimits(
                     started=started,
-                    release=asyncio.Event(),
+                    release=release_runner,
                     finished=runner_finished,
                     usage=AgentRunUsage(prompt_tokens=13, completion_tokens=8),
                 ),
@@ -970,6 +983,8 @@ def test_non_owner_cancel_run_stops_owner_task_and_persists_cancelled_terminal()
 
             assert response.status == "cancelled"
             assert remote_scheduler.active_tasks == {}
+            if runner_first:
+                release_runner.set()
             await asyncio.wait_for(owner_task, timeout=1)
             assert store.statuses[record.run_id] == "cancelled"
             assert store.errors[record.run_id] == "outer workflow stopped"
@@ -981,6 +996,7 @@ def test_non_owner_cancel_run_stops_owner_task_and_persists_cancelled_terminal()
             assert terminal.data.usage.prompt_tokens == 13
             assert terminal.data.usage.completion_tokens == 8
             assert terminal.data.usage.total_tokens == 21
+            assert terminal.tool_call_limits == limits
             assert runner_finished.is_set()
             assert store.observer_finished.is_set()
             await asyncio.sleep(0)
