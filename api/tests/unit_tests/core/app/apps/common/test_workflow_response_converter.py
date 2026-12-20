@@ -789,7 +789,9 @@ class TestConverterTruncationCases:
         def test_truncate_mapping_propagates_validation_error_without_truncating(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            encoded_mapping: dict[str, object] = {"invalid": object()}
+            # Any models malformed encoder output; the test value uses the production alias.
+            malformed_output: Any = {"invalid": object()}
+            encoded_mapping: WorkflowVariableMapping = malformed_output
             truncator = _ConfiguredVariableTruncator()
             converter = self.create_workflow_response_converter(truncator=truncator)
             encoder = MagicMock()
