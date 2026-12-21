@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from inspect import unwrap as _generator_api_unwrap
-from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask, request
@@ -581,17 +580,9 @@ def test_workflow_generate_accepts_auto_mode(app: Flask, monkeypatch: pytest.Mon
 def test_generate_instruction_suggestions_parses_and_cleans(
     monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
-    """Task 1c (i): a mocked default model returning a JSON array is parsed + cleaned."""
-    from services.workflow.generation import suggestions as llm_gen_module
-
-    instance = MagicMock()
-    instance.invoke_llm.return_value.message.get_text_content.return_value = '["Summarize a URL", "Translate text"]'
-    mock_manager = MagicMock()
-    mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
-    monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(
-        llm_gen_module.WorkflowInstructionSuggestions, "_build_suggestion_context", staticmethod(lambda _tenant: "")
-    )
+    """The default model's suggestions are parsed without changing their order."""
+    _improvement_model(monkeypatch, '["Summarize a URL", "Translate text"]')
+    monkeypatch.setattr(workflow_suggestions, "_build_suggestion_context", lambda _tenant: "")
 
     result = workflow_suggestions.generate_workflow_instruction_suggestions(
         tenant_id="t1", mode=WorkflowGraphMode.WORKFLOW, count=4
@@ -604,18 +595,11 @@ def test_generate_instruction_suggestions_dedupes_and_caps(
     monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Whitespace / surrounding quotes are stripped, case-insensitive dupes dropped, capped to count."""
-    from services.workflow.generation import suggestions as llm_gen_module
-
-    instance = MagicMock()
-    instance.invoke_llm.return_value.message.get_text_content.return_value = (
-        '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]'
+    _improvement_model(
+        monkeypatch,
+        '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]',
     )
-    mock_manager = MagicMock()
-    mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
-    monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(
-        llm_gen_module.WorkflowInstructionSuggestions, "_build_suggestion_context", staticmethod(lambda _tenant: "")
-    )
+    monkeypatch.setattr(workflow_suggestions, "_build_suggestion_context", lambda _tenant: "")
 
     result = workflow_suggestions.generate_workflow_instruction_suggestions(
         tenant_id="t1", mode=WorkflowGraphMode.ADVANCED_CHAT, count=3
