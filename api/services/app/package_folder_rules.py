@@ -1,0 +1,184 @@
+"""What the check of an edited app folder reports beyond the graph's own shape.
+
+Each rule is one function over the completed graph; adding one means a function in ``_RULES`` and a code. A rule
+reports only what is certain, and none of them stops a save. Publish and the release check do not use them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any, Final, Protocol
+
+from graphon.enums import BuiltinNodeTypes
+from machinery.context import RequestContext
+from services.app.package_folder import APP_FILE
+from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.workflow.graph_check import CONTAINER_NODE_TYPES, GraphNode, GraphView, read_graph
+from services.workflow.kept_values import step_identity
+from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from, successors_of
+from services.workflow.step_outputs import lacks_output
+from services.workflow.step_reads import step_reads
+
+_START_ID_KEY: Final = "start_node_id"
+_DATASET_IDS_KEY: Final = "dataset_ids"
+_CREDENTIAL_ID_KEY: Final = "credential_id"
+
+
+@dataclass(frozen=True)
+class StepAccount:
+    """The connected account a saved step uses. ``identity`` is the ``step_identity`` a step needs to keep it."""
+
+    name: str
+    identity: tuple[object, ...]
+
+
+class StepAccounts(Protocol):
+    def step_accounts(self, context: RequestContext, app_id: str) -> Mapping[str, StepAccount]:
+        """The account of each draft step that has one of its own, by step id."""
+        ...
+
+
+class KnowledgeBases(Protocol):
+    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
+        """Those of ``references``, as an app folder writes them, that name a knowledge base the caller may use."""
+        ...
+
+
+@dataclass(frozen=True)
+class _Edit:
+    graph: GraphView
+    owners: Mapping[str, str]
+    shown_ids: Collection[str]
+    accounts: Mapping[str, StepAccount]
+    usable_knowledge: Collection[str]
+
+
+def _issue(code: FolderIssueCode, message: str, node_id: str | None = None, *loc: str | int) -> FolderIssue:
+    place = ("nodes", node_id, *loc) if node_id is not None else ()
+    return FolderIssue(code, message, APP_FILE, node_id, place)
+
+
+def _unreachable_steps(edit: _Edit) -> Iterable[FolderIssue]:
+    nodes = edit.graph.nodes
+    entries = [node.id for node in nodes.values() if node.type in ENTRY_NODE_TYPES]
+    if not entries:
+        yield _issue(FolderIssueCode.STEP_UNREACHABLE, "The app has no Start or trigger step, so nothing in it runs")
+        return
+    into_containers = [
+        {"source": node.id, "target": node.data.get(_START_ID_KEY)}
+        for node in nodes.values()
+        if node.type in CONTAINER_NODE_TYPES
+    ]
+    reached = reached_from(entries, successors_of([*edit.graph.edges, *into_containers]))
+    for node_id in nodes:
+        # Steps inside a container nothing reaches are cut off with it, so only the container is reported.
+        if node_id not in reached and edit.owners.get(node_id, node_id) in {node_id, *reached}:
+            yield _issue(
+                FolderIssueCode.STEP_UNREACHABLE,
+                f"No connection leads to step {node_id!r}, so it never runs",
+                node_id,
+            )
+
+
+def _missing_outputs(edit: _Edit) -> Iterable[FolderIssue]:
+    for node in edit.graph.nodes.values():
+        # The graph check already reports these when the step they name is gone.
+        listed = {selector[0] for selector in node.references.values() if selector}
+        for source_id, name in step_reads(node):
+            source = edit.graph.nodes.get(source_id)
+            fine = source_id in listed if source is None else not lacks_output(source.data, name)
+            if fine:
+                continue
+            reason = "is not in the app" if source is None else "has no such output"
+            yield _issue(
+                FolderIssueCode.OUTPUT_MISSING,
+                f"Step {node.id!r} reads {name!r} from step {source_id!r}, which {reason}",
+                node.id,
+                "data",
+            )
+
+
+def _knowledge_references(node: GraphNode) -> list[tuple[int, str]]:
+    references = node.data.get(_DATASET_IDS_KEY)
+    if node.type != BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL or not isinstance(references, list):
+        return []
+    return [(index, reference) for index, reference in enumerate(references) if isinstance(reference, str)]
+
+
+def _unusable_knowledge(edit: _Edit) -> Iterable[FolderIssue]:
+    for node in edit.graph.nodes.values():
+        for index, reference in _knowledge_references(node):
+            if reference not in edit.usable_knowledge:
+                yield _issue(
+                    FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE,
+                    f"Step {node.id!r} searches knowledge base {reference!r}, which is not in this workspace or is not "
+                    "shared with you; get.knowledge_base lists the ones you can use",
+                    node.id,
+                    "data",
+                    _DATASET_IDS_KEY,
+                    index,
+                )
+
+
+def _lost_accounts(edit: _Edit) -> Iterable[FolderIssue]:
+    nodes = edit.graph.nodes
+    for saved_id, account in edit.accounts.items():
+        same_step = nodes.get(saved_id)
+        if same_step is not None and step_identity(same_step.data) == account.identity:
+            continue
+        renamed = [
+            node
+            for node in nodes.values()
+            if node.id not in edit.shown_ids
+            and step_identity(node.data) == account.identity
+            and not node.data.get(_CREDENTIAL_ID_KEY)
+        ]
+        for node in renamed:
+            yield _issue(
+                FolderIssueCode.ACCOUNT_LOST,
+                f"Step {node.id!r} does the work of the saved step {saved_id!r} but does not get its account "
+                f"{account.name!r}; keep the id {saved_id!r} to keep the account, or connect one in Dify",
+                node.id,
+            )
+        if same_step is not None and not renamed:
+            yield _issue(
+                FolderIssueCode.ACCOUNT_LOST,
+                f"Step {saved_id!r} now uses something else, so it no longer has the account {account.name!r}",
+                saved_id,
+            )
+
+
+_RULES: Final[tuple[Callable[[_Edit], Iterable[FolderIssue]], ...]] = (
+    _unreachable_steps,
+    _missing_outputs,
+    _unusable_knowledge,
+    _lost_accounts,
+)
+
+
+def rule_issues(
+    context: RequestContext,
+    app_id: str,
+    *,
+    sent: Mapping[str, Any],
+    shown: Mapping[str, Any],
+    accounts: StepAccounts,
+    knowledge_bases: KnowledgeBases,
+) -> list[FolderIssue]:
+    """What every rule finds in the completed graph ``sent``, given the graph ``shown`` it was edited from.
+
+    Postcondition: empty for a malformed graph, which the graph check reports.
+    """
+    graph = read_graph(sent)
+    if graph is None:
+        return []
+    references = {reference for node in graph.nodes.values() for _, reference in _knowledge_references(node)}
+    edit = _Edit(
+        graph=graph,
+        owners={str(node["id"]): node["parentId"] for node in sent["nodes"] if node.get("parentId")},
+        shown_ids={str(node["id"]) for node in shown.get("nodes") or []},
+        accounts=accounts.step_accounts(context, app_id),
+        usable_knowledge=knowledge_bases.usable(context, references) if references else (),
+    )
+    return [issue for rule in _RULES for issue in rule(edit)]

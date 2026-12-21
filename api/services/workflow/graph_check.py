@@ -107,7 +107,7 @@ def credential_check(workspace_id: str, environment: Mapping[str, VariableBase],
 
 
 @dataclass(frozen=True)
-class _Node:
+class GraphNode:
     """One node read once: its data with editor defaults filled, what reading it found wrong,
     and the variables it references (empty when its data could not be read)."""
 
@@ -122,8 +122,8 @@ class _Node:
 
 
 @dataclass(frozen=True)
-class _Graph:
-    nodes: Mapping[str, _Node]
+class GraphView:
+    nodes: Mapping[str, GraphNode]
     edges: Sequence[Mapping[str, Any]]
 
 
@@ -138,7 +138,7 @@ def _references(node_class: type[Node], config: Mapping[str, Any]) -> Mapping[st
     )
 
 
-def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type[Node]) -> _Node:
+def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type[Node]) -> GraphNode:
     data = editor_defaults(raw_data)
     model = node_data_type(node_class.node_type, node_class)
     config = adapt_node_config_for_graph({"id": node_id, "data": data})
@@ -149,11 +149,11 @@ def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type
         issues = tuple(
             GraphIssue(IssueCode.NODE_DATA_INVALID, p["msg"], node_id, _data_loc(node_id, *p["loc"])) for p in problems
         )
-        return _Node(node_id, data, issues)
-    return _Node(node_id, complete_sub_models(model, data), references=_references(node_class, config))
+        return GraphNode(node_id, data, issues)
+    return GraphNode(node_id, complete_sub_models(model, data), references=_references(node_class, config))
 
 
-def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
+def _read_node(node_id: str, raw: Mapping[str, Any]) -> GraphNode:
     raw_data: Mapping[str, Any] = raw["data"]
     node_type = str(raw_data.get("type", ""))
     try:
@@ -164,19 +164,19 @@ def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
         issue = GraphIssue(
             IssueCode.UNKNOWN_NODE_TYPE, f"Unknown node type {node_type!r}", node_id, _data_loc(node_id, "type")
         )
-        return _Node(node_id, raw_data, (issue,))
+        return GraphNode(node_id, raw_data, (issue,))
     try:
         return _read_known_node(node_id, raw_data, node_class)
     except Exception as error:
         # A validator or reference reader can raise other errors on bad or newer data; report this node, check the rest.
         logger.warning("node %s data could not be read (%s)", node_id, type(error).__name__)
         message = f"The node data could not be read ({type(error).__name__}: {error})"
-        return _Node(
+        return GraphNode(
             node_id, raw_data, (GraphIssue(IssueCode.NODE_DATA_INVALID, message, node_id, _data_loc(node_id)),)
         )
 
 
-def _mode_issues(graph: _Graph, mode: AppMode) -> Iterable[GraphIssue]:
+def _mode_issues(graph: GraphView, mode: AppMode) -> Iterable[GraphIssue]:
     refused = refused_node_types(mode)
     for node in graph.nodes.values():
         if node.type in refused:
@@ -188,7 +188,7 @@ def _mode_issues(graph: _Graph, mode: AppMode) -> Iterable[GraphIssue]:
             )
 
 
-def _node_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _node_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         yield from node.issues
         start = node.data.get("start_node_id")
@@ -201,7 +201,7 @@ def _node_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _edge_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _edge_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for index, edge in enumerate(graph.edges):
         edge_id = str(edge.get("id", index))
         for end in ("source", "target"):
@@ -227,7 +227,7 @@ def _edge_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _unconnected_branch_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _unconnected_branch_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         handles = branch_handles(node.data)
         if handles is None:
@@ -242,7 +242,7 @@ def _unconnected_branch_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _output_name_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _output_name_issues(graph: GraphView) -> Iterable[GraphIssue]:
     """End nodes share one set of workflow outputs, so the console refuses to publish a name used twice."""
     places: dict[str, list[tuple[str, int]]] = {}
     for node in graph.nodes.values():
@@ -265,7 +265,7 @@ def _output_name_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _reference_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _reference_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         for key, selector in node.references.items():
             if selector and selector[0] not in ROOT_VARIABLE_NODE_IDS and selector[0] not in graph.nodes:
@@ -278,7 +278,7 @@ def _reference_issues(graph: _Graph) -> Iterable[GraphIssue]:
                 )
 
 
-_CHECKS: Final[tuple[Callable[[_Graph], Iterable[GraphIssue]], ...]] = (
+_CHECKS: Final[tuple[Callable[[GraphView], Iterable[GraphIssue]], ...]] = (
     _node_issues,
     _edge_issues,
     _unconnected_branch_issues,
@@ -329,13 +329,18 @@ def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
     return issues
 
 
-def _read_graph(graph: Mapping[str, Any]) -> tuple[_Graph, dict[str, Mapping[str, Any]]]:
+def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[str, Any]]]:
     raw_nodes = {str(n["id"]): n for n in graph["nodes"] if not is_canvas_note(n)}
-    view = _Graph(
+    view = GraphView(
         nodes={node_id: _read_node(node_id, raw) for node_id, raw in raw_nodes.items()},
         edges=graph.get("edges") or [],
     )
     return view, raw_nodes
+
+
+def read_graph(graph: Mapping[str, Any]) -> GraphView | None:
+    """The graph as the checks read it; None when it is malformed, which ``check_graph`` reports."""
+    return None if shape_issues(graph) else _read_graph(graph)[0]
 
 
 def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[GraphIssue]:

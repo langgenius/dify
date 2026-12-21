@@ -17,8 +17,7 @@ Invariants:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from enum import StrEnum
+from dataclasses import dataclass
 from typing import Final, Protocol
 
 from machinery.context import RequestContext
@@ -33,17 +32,20 @@ from services.app.package_folder import (
     complete_folder,
     edit_problems,
     folder_changes,
+    folder_graph,
     folder_of_package,
     load_app_document,
     package_of_folder,
     path_problems,
     zip_folder,
 )
+from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_rules import KnowledgeBases, StepAccounts, rule_issues
 from services.app_package_service import PackageValidation
 from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
-from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
+from services.workflow.graph_check import GraphIssue, IssueSeverity
 
 _FOLDER_EXTENSION = ".zip"
 _PACKAGE_EXTENSION = ".ifpkg"
@@ -69,59 +71,6 @@ class AppPackageValidator(Protocol):
     def validate_package(self, package: bytes) -> PackageValidation:
         """Every check an import makes before writing; never raises for an invalid package."""
         ...
-
-
-class FolderIssueCode(StrEnum):
-    # Annotation-only names are not members; they declare what `__new__` attaches.
-    severity: IssueSeverity
-
-    FOLDER_INVALID = ("folder_invalid", IssueSeverity.ERROR)
-    PACKAGE_INVALID = ("package_invalid", IssueSeverity.ERROR)
-    SKILL_INVALID = ("skill_invalid", IssueSeverity.ERROR)
-    APP_UNREADABLE = ("app_unreadable", IssueSeverity.ERROR)
-    SAVE_FAILED = ("save_failed", IssueSeverity.ERROR)
-    NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING)
-    OLDER_VERSION = ("older_version", IssueSeverity.WARNING)
-    SAVE_UNFINISHED = ("save_unfinished", IssueSeverity.WARNING)
-
-    def __new__(cls, value: str, severity: IssueSeverity) -> FolderIssueCode:
-        member = str.__new__(cls, value)
-        member._value_ = value
-        member.severity = severity
-        return member
-
-
-# The console saves a draft with any other graph problem and refuses it at publish.
-_GRAPH_CODES_STOPPING_A_SAVE: Final = frozenset({IssueCode.GRAPH_INVALID, IssueCode.MODE_INCOMPATIBLE})
-
-
-@dataclass(frozen=True)
-class FolderIssue:
-    """One problem with an edited folder. ``path`` is the folder file it is about, absent for the whole package."""
-
-    code: FolderIssueCode | IssueCode
-    message: str
-    path: str | None
-    node_id: str | None = None
-    loc: tuple[str | int, ...] = field(default_factory=tuple)
-
-    @property
-    def severity(self) -> IssueSeverity:
-        return self.code.severity
-
-    @property
-    def stops_save(self) -> bool:
-        if isinstance(self.code, IssueCode):
-            return self.code in _GRAPH_CODES_STOPPING_A_SAVE
-        return self.severity is IssueSeverity.ERROR
-
-    @classmethod
-    def of_graph(cls, issue: GraphIssue) -> FolderIssue:
-        return cls(code=issue.code, message=issue.message, path=APP_FILE, node_id=issue.node_id, loc=issue.loc)
-
-    @classmethod
-    def of_problem(cls, problem: FolderProblem) -> FolderIssue:
-        return cls(code=FolderIssueCode.FOLDER_INVALID, message=problem.message, path=problem.path)
 
 
 @dataclass(frozen=True)
@@ -205,12 +154,16 @@ class AppPackageFolderService:
         validator: AppPackageValidator,
         saves: AppPackageSaves,
         graph: GraphCheck,
+        accounts: StepAccounts,
+        knowledge_bases: KnowledgeBases,
         limits: FolderLimits,
     ) -> None:
         self._packages = packages
         self._validator = validator
         self._saves = saves
         self._graph = graph
+        self._accounts = accounts
+        self._knowledge_bases = knowledge_bases
         self._limits = limits
 
     def _current_package(self, context: RequestContext, app_id: str) -> tuple[bytes, str]:
@@ -306,6 +259,16 @@ class AppPackageFolderService:
             issues.extend(self._package_issues(packed))
             compared = folder_of_package(packed.package, like=sent_app)
         issues.extend(self._graph_issues(context, app_id, folder[APP_FILE]))
+        issues.extend(
+            rule_issues(
+                context,
+                app_id,
+                sent=folder_graph(folder),
+                shown=folder_graph(current),
+                accounts=self._accounts,
+                knowledge_bases=self._knowledge_bases,
+            )
+        )
         return FolderCheck(changes=folder_changes(current, compared), issues=issues), packed
 
     def _package_issues(self, packed: PackedFolder) -> list[FolderIssue]:

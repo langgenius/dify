@@ -35,6 +35,11 @@ def _identity(key: str, item: object) -> tuple[object, ...]:
     return tuple(item.get(name) for name in _IDENTITY[key]) if isinstance(item, Mapping) else ()
 
 
+def step_identity(data: object) -> tuple[object, ...]:
+    """What makes a step's data the same one after an edit; a save keeps its hidden values only while this holds."""
+    return _identity("data", data)
+
+
 def keep_hidden(saved: Any, shown: Any, sent: Any, key: str = "") -> Any:
     """``sent``, with the saved value wherever export hid it and the editor left what export showed.
 

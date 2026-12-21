@@ -49,7 +49,8 @@ from services.app.console_service import (
 )
 from services.app.import_service import AppDefinitionImports
 from services.app.package_folder import APP_FILE
-from services.app.package_folder_service import FolderIssue, FolderIssueCode, PackageSave
+from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_service import PackageSave
 from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml

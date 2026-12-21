@@ -4617,7 +4617,7 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 | message | string |  | Yes |
 | node_id | string |  | Yes |
 | path | string | The folder file it is about; absent for the whole package | Yes |
-| severity | string | error: the folder cannot be saved; warning: the release check refuses it | Yes |
+| severity | string | error: the app would fail as it is; warning: worth a look. `savable` says whether import saves it | Yes |
 
 #### FormInputConfig
 

@@ -1,5 +1,6 @@
 import io
 import zipfile
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 import pytest
@@ -17,12 +18,12 @@ from services.app.package_folder import (
     dump_yaml,
     package_of_folder,
 )
+from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_rules import StepAccount
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
     FolderImport,
-    FolderIssue,
-    FolderIssueCode,
     FolderLimits,
     FolderNotExportableError,
     PackageSave,
@@ -48,6 +49,7 @@ def _app_yaml(*, title: str = "Helper", soul: dict[str, object] | None = None) -
             "workflow": {
                 "graph": {
                     "nodes": [
+                        {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
                         {
                             "id": "step-1",
                             "data": {
@@ -57,9 +59,9 @@ def _app_yaml(*, title: str = "Helper", soul: dict[str, object] | None = None) -
                                 "title": title,
                                 "agent_binding": {"binding_type": "inline_agent", "package_ref": "helper"},
                             },
-                        }
+                        },
                     ],
-                    "edges": [],
+                    "edges": [{"source": "start", "target": "step-1"}],
                 }
             },
             "agent_packages": {
@@ -127,6 +129,19 @@ class _Saves:
         return self.result
 
 
+class _Accounts:
+    def step_accounts(self, context: RequestContext, app_id: str) -> Mapping[str, StepAccount]:
+        assert (context, app_id) == (_CONTEXT, _APP_ID)
+        return {}
+
+
+class _KnowledgeBases:
+    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
+        assert context == _CONTEXT
+        assert references
+        return ()
+
+
 _LIMITS = FolderLimits(max_entries=100, max_bytes=1024 * 1024)
 
 
@@ -142,6 +157,8 @@ def _service(
         validator=AppPackageService(),
         saves=saves or _Saves(),
         graph=graph or _GraphCheck(),
+        accounts=_Accounts(),
+        knowledge_bases=_KnowledgeBases(),
         limits=limits,
     )
 
@@ -369,7 +386,7 @@ def _linked_app(*, filled: bool, title: str = "Order in") -> dict[str, bytes]:
     app["workflow"]["graph"] = {
         "nodes": [
             {"id": "hook", "data": {"type": "trigger-webhook", "title": title, **hook}, **place},
-            {**app["workflow"]["graph"]["nodes"][0], **place},
+            {**app["workflow"]["graph"]["nodes"][1], **place},
         ],
         "edges": [{"source": "hook", "target": "step-1", **link}],
     }
@@ -478,3 +495,27 @@ def test_a_save_overtaken_every_time_gives_up() -> None:
     with pytest.raises(DraftChangedError):
         _import(_folder(title="Refund helper"), saves)
     assert len(saves.saved) == 3
+
+
+def test_a_problem_in_the_steps_is_reported_and_saved_like_an_unfinished_draft() -> None:
+    app = yaml.safe_load(_app_yaml())
+    search = {"type": "knowledge-retrieval", "title": "Search", "dataset_ids": ["kb-9"], "retrieval_mode": "multiple"}
+    app["workflow"]["graph"] = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+            {"id": "search", "data": {**search, "query_variable_selector": ["start", "question"]}},
+            app["workflow"]["graph"]["nodes"][1],
+        ],
+        "edges": [{"source": "start", "target": "search"}],
+    }
+    saves = _Saves()
+
+    result = _import({**_folder(), APP_FILE: dump_yaml(app)}, saves)
+
+    assert [(issue.code, issue.node_id) for issue in result.check.issues] == [
+        (FolderIssueCode.STEP_UNREACHABLE, "step-1"),
+        (FolderIssueCode.OUTPUT_MISSING, "search"),
+        (FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE, "search"),
+    ]
+    assert not result.check.valid
+    assert result.saved

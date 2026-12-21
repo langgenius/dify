@@ -66,6 +66,7 @@ from services.recommended_app_package_service import RecommendedAppPackageServic
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.helpers.unit.services.dataset_ports import ListedDatasets
 from tests.helpers.unit.services.tracing_ports import deployment_provider_configs, untraced_scopes
 
 
@@ -215,6 +216,7 @@ def harness(
             sources=DatabaseRecommendedAppCatalogRepository(sqlite_session_factory, redis=redis),
             exporter=agent_package_exporter,
         ),
+        datasets=ListedDatasets(),
     )
     flask_app = Flask(__name__)
     flask_app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))

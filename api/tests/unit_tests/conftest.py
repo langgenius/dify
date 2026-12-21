@@ -438,6 +438,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
+    from tests.helpers.unit.services.dataset_ports import ListedDatasets
 
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     return build_app_services(
@@ -463,6 +464,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
             storage_backend=storage,
             store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ),
+        datasets=ListedDatasets(),
     )
 
 

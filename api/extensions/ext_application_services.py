@@ -748,19 +748,6 @@ def build_application_services(
         configs=SQLAlchemyAppTracingConfigRepository(session_factory=database_client),
         provider=tracing.provider_configs,
     )
-    apps = build_app_services(
-        webapp_access=webapp_access,
-        definitions=app_definition_repository,
-        database_client=database_client,
-        oauth=oauth_server,
-        recommended_packages=recommended_app_packages,
-        agent_packages=agent_package_exporter,
-        workspace_skills=workspace_skills,
-        agent_repository=agent_app_repository,
-        repository=console_apps,
-        rbac_members=rbac.members,
-        tracing_configs=tracing_configs,
-    )
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
@@ -790,6 +777,20 @@ def build_application_services(
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
+    )
+    apps = build_app_services(
+        webapp_access=webapp_access,
+        definitions=app_definition_repository,
+        database_client=database_client,
+        oauth=oauth_server,
+        recommended_packages=recommended_app_packages,
+        agent_packages=agent_package_exporter,
+        workspace_skills=workspace_skills,
+        agent_repository=agent_app_repository,
+        repository=console_apps,
+        rbac_members=rbac.members,
+        tracing_configs=tracing_configs,
+        datasets=knowledge.datasets,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)

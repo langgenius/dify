@@ -18,6 +18,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.step_account_repository import StepAccountRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -37,6 +38,7 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
 from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.query_service import AppDiscoveryService
 from services.app_dsl_service import AppDslService
@@ -103,6 +105,7 @@ def build_app_services(
     webapp_access: AudioUserAccess,
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
+    datasets: AccessibleDatasets,
 ) -> AppServices:
     transfers = AppTransferGateway(
         session_factory=database_client,
@@ -135,6 +138,8 @@ def build_app_services(
             validator=AppPackageService(),
             saves=transfers,
             graph=dsl_imports,
+            accounts=StepAccountRepository(session_factory=database_client),
+            knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
             limits=FolderLimits(
                 max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
             ),

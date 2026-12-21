@@ -11,6 +11,7 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.nodes.human_input.constants import TIMEOUT_HANDLE
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from graphon.variables.template_resolution import VARIABLE_PATTERN
+from services.workflow.reachability import reached_from
 
 _RESERVED_SELECTOR_HEADS: frozenset[str] = frozenset({"sys", "env", "conversation", "start"})
 
@@ -140,7 +141,7 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
         for nid in node_ids
         if node_parent[nid] is None and node_type[nid] in (BuiltinNodeTypes.START, *TRIGGER_NODE_TYPES)
     ]
-    reachable = _reachable_from(entries, successors)
+    reachable = reached_from(entries, successors)
     handles_by_branch = {nid: handles for nid in node_ids if (handles := branch_handles(node_data[nid])) is not None}
     exclusive = set(handles_by_branch)
     # A selectable handle can be unwired. It still lets the branch skip a producer.
@@ -211,20 +212,6 @@ def advisory_variable_reference_warning(graph_text: str | None) -> str | None:
     except Exception:
         logger.warning("Skipped advisory variable reference check", exc_info=True)
         return None
-
-
-def _reachable_from(starts: Sequence[str], successors: Mapping[str, list[str]]) -> set[str]:
-    visited: set[str] = set()
-    queue: deque[str] = deque(starts)
-    while queue:
-        current = queue.popleft()
-        if current in visited:
-            continue
-        visited.add(current)
-        for nxt in successors.get(current, ()):
-            if nxt not in visited:
-                queue.append(nxt)
-    return visited
 
 
 def _nodes_runnable_without(

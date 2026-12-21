@@ -672,6 +672,11 @@ def _first_error(error: ValidationError) -> str:
     return f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
 
 
+def folder_graph(folder: Folder) -> dict[str, Any]:
+    """The workflow graph in a folder whose ``app.yaml`` is readable; empty when it has none."""
+    return _graph(load_app_document(folder))
+
+
 def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
     """``sent`` with the values Dify manages in its graph filled in (``services.workflow.graph_completion``).
 
@@ -682,7 +687,7 @@ def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
     graph = workflow.get(_GRAPH_KEY)
     if not isinstance(graph, dict):
         return dict(sent)
-    completed = complete_graph(graph, shown=_graph(load_app_document(current)))
+    completed = complete_graph(graph, shown=folder_graph(current))
     if completed == graph:
         return dict(sent)
     return {**sent, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: completed}})}

@@ -46,7 +46,8 @@ from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_time
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from services.app.package_folder import ChangeKind, FolderChange
-from services.app.package_folder_service import FolderCheck, FolderImport, FolderIssue
+from services.app.package_folder_issues import FolderIssue
+from services.app.package_folder_service import FolderCheck, FolderImport
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
@@ -809,7 +810,9 @@ class FolderChangeRow(BaseModel):
 
 class FolderIssueRow(BaseModel):
     code: str
-    severity: str = Field(description="error: the folder cannot be saved; warning: the release check refuses it")
+    severity: str = Field(
+        description="error: the app would fail as it is; warning: worth a look. `savable` says whether import saves it"
+    )
     path: str | None = Field(description="The folder file it is about; absent for the whole package")
     node_id: str | None
     loc: list[str | int]
