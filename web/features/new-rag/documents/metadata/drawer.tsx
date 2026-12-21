@@ -25,20 +25,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -132,23 +131,13 @@ function CreateMetadataPopover({
     <Popover actionsRef={actionsRef}>
       <PopoverTrigger
         render={
-          <Button
-            variant="primary"
-            className="mt-3"
-            disabled={!canWrite || pending || catalogUnavailable}
-          >
+          <Button variant="primary" disabled={!canWrite || pending || catalogUnavailable}>
             <span aria-hidden className="me-1 i-ri-add-line size-4" />
             {t(($) => $['metadata.datasetMetadata.addMetaData'], { ns: 'dataset' })}
           </Button>
         }
       />
-      <PopoverContent
-        side="left"
-        align="start"
-        sideOffset={20}
-        alignOffset={-38}
-        className="w-[320px]"
-      >
+      <PopoverContent side="left" align="start" sideOffset={20} alignOffset={-38} className="w-80">
         <DocumentMetadataCreateForm
           fields={fields}
           pending={pending}
@@ -333,22 +322,14 @@ function DocumentMetadataDrawerBody() {
 
   return (
     <>
-      <div className="flex shrink-0 justify-between px-4 pt-6 pb-4">
-        <DrawerTitle className="text-lg/6 font-medium text-text-primary">
-          {t(($) => $['metadata.metadata'], { ns: 'dataset' })}
-        </DrawerTitle>
-        <DrawerClose
-          render={
-            <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="lg">
-              <span aria-hidden className="i-ri-close-line size-5" />
-            </IconButton>
-          }
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-        <div className="system-sm-regular text-text-tertiary">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['metadata.metadata'], { ns: 'dataset' })}</SheetTitle>
+        <SheetDescription>
           {t(($) => $['metadata.datasetMetadata.description'], { ns: 'dataset' })}
-        </div>
+        </SheetDescription>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <SheetBody>
         <CreateMetadataPopover catalogUnavailable={catalogUnavailable} fields={fields} />
 
         {metadataFieldsQuery.error && !metadataFieldsQuery.isFetching && (
@@ -383,7 +364,7 @@ function DocumentMetadataDrawerBody() {
             />
           ))}
         </div>
-      </div>
+      </SheetBody>
 
       <Dialog
         handle={renameDialog}
@@ -451,22 +432,10 @@ export function DocumentMetadataDrawer() {
   const open = metadataRequest === '1' && canRead
 
   return (
-    <Drawer
-      open={open}
-      modal
-      swipeDirection="right"
-      onOpenChange={(nextOpen) => void setMetadataRequest(nextOpen ? '1' : null)}
-    >
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup className="data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-105">
-            <DrawerContent>
-              <DocumentMetadataDrawerBody />
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+    <Sheet open={open} onOpenChange={(nextOpen) => void setMetadataRequest(nextOpen ? '1' : null)}>
+      <SheetContent className="w-105">
+        <DocumentMetadataDrawerBody />
+      </SheetContent>
+    </Sheet>
   )
 }

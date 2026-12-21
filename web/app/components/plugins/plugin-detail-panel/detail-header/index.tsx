@@ -361,11 +361,13 @@ const DetailHeader = ({
               onViewReadme={canViewReadme ? handleViewReadme : undefined}
               marketplacePlugin={{ org: author, name }}
               repo={meta?.repo}
+              triggerSize="lg"
               showCheckVersion={showCheckVersion}
               requiresUpgrade={requiresUpgrade}
               showRemove={canDeletePlugin}
             />
             <IconButton
+              size="lg"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
               onClick={onHide}
             >

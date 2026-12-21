@@ -1,7 +1,7 @@
 'use client'
 
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Chip from '@/app/components/base/chip'
@@ -17,7 +17,7 @@ type IFilterProps = {
   queryParams: WorkflowLogQuery
   setQueryParams: (value: WorkflowLogQuery) => void
   filterOptions: WorkflowLogFilterOptions
-  identityOptions: LogIdentity[]
+  identityOptions: LogExportIdentityLabel[]
   timezone: string
 }
 
@@ -63,7 +63,7 @@ export default function Filter({
         params={{ app_id: appId }}
         options={identityOptions}
         value={queryParams.identities ?? []}
-        onChange={(identities) => setQueryParams({ ...queryParams, identities })}
+        onValueChange={(identities) => setQueryParams({ ...queryParams, identities })}
       />
       <SearchInput
         className="max-w-50 min-w-24 flex-1"

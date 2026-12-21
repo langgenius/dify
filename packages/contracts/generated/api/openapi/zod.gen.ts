@@ -1705,7 +1705,7 @@ export const zMemberInvitePayload = z.object({
  */
 export const zMemberInviteResponse = z.object({
   email: z.string(),
-  invite_url: z.string(),
+  invite_url: z.string().nullable(),
   member_id: z.string(),
   result: z.literal('success').optional().default('success'),
   role: z.string(),
@@ -2005,7 +2005,10 @@ export const zNodeTypeListResponse = z.object({
  * OpenApiErrorCode
  */
 export const zOpenApiErrorCode = z.enum([
+  'agent_access_disabled',
   'agent_not_published',
+  'app_deploy_unavailable',
+  'app_in_use',
   'app_mode_mismatch',
   'app_not_published',
   'app_unavailable',
@@ -2035,6 +2038,7 @@ export const zOpenApiErrorCode = z.enum([
   'invalid_param',
   'job_not_found',
   'job_not_supported',
+  'knowledge_base_agent_access_blocked',
   'knowledge_fs_access_denied',
   'knowledge_fs_conflict',
   'knowledge_fs_invalid_request',
@@ -2138,18 +2142,6 @@ export const zPaidPlanRequiredError = zErrorBody.and(
     status: z.literal(403),
   }),
 )
-
-/**
- * PermittedExternalAppsListResponse
- */
-export const zPermittedExternalAppsListResponse = z.object({
-  data: z.array(zAppListRow),
-  has_more: z.boolean(),
-  hints: z.array(zHint).optional(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
 
 /**
  * PluginCategory
@@ -2705,18 +2697,6 @@ export const zAppListQuery = z.object({
   name: z.string().max(200).nullish(),
   page: z.int().gte(1).optional().default(1),
   workspace_id: z.uuid().nullish(),
-})
-
-/**
- * PermittedExternalAppsListQuery
- *
- * Strict (extra='forbid').
- */
-export const zPermittedExternalAppsListQuery = z.object({
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  mode: zSupportedAppType.nullish(),
-  name: z.string().max(200).nullish(),
-  page: z.int().gte(1).optional().default(1),
 })
 
 /**
@@ -4499,31 +4479,6 @@ export const zPostOauthDeviceTokenBody = zDevicePollRequest
  * Device token
  */
 export const zPostOauthDeviceTokenResponse = zDeviceTokenResponse
-
-export const zGetPermittedExternalAppsQuery = z.object({
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
-  name: z.string().max(200).optional(),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * Permitted external apps list
- */
-export const zGetPermittedExternalAppsResponse = zPermittedExternalAppsListResponse
-
-export const zGetPermittedExternalAppsByAppIdPath = z.object({
-  app_id: z.string(),
-})
-
-export const zGetPermittedExternalAppsByAppIdQuery = z.object({
-  fields: z.string().optional(),
-})
-
-/**
- * Permitted external app description
- */
-export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
 
 export const zPostTransfersBody = zUploadPreparePayload
 

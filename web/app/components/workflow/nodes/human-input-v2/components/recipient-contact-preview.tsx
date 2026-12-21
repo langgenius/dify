@@ -1,139 +1,118 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ReactElement, RefObject } from 'react'
+import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { Button } from '@langgenius/dify-ui/button'
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
+import { PreviewCard, PreviewCardContent } from '@langgenius/dify-ui/preview-card'
 import { useTranslation } from 'react-i18next'
 import { ContactChannelIcon } from '@/features/contacts/management/channel-icon'
 import { getContactChannelLabel } from '@/features/contacts/management/channel-utils'
 import { RecipientAvatar } from './recipient-avatar'
 
-type RecipientContactPreviewProps = {
-  contact?: ContactOption
-  children: ReactElement
-  conflictingContact?: ContactOption
-  onReplace?: () => void
-  returnFocus?: RefObject<HTMLElement | null>
+function RecipientChannelIcon({
+  provider,
+  className,
+}: {
+  provider: ContactOption['im_providers'][number] | 'email'
+  className?: string
+}) {
+  const { t } = useTranslation(['contacts'])
+
+  return (
+    <span
+      role="img"
+      aria-label={
+        provider === 'email'
+          ? t(($) => $['directory.channel.email'], { ns: 'contacts' })
+          : getContactChannelLabel(provider)
+      }
+      className={className}
+    >
+      <ContactChannelIcon provider={provider} className="size-3.5" />
+    </span>
+  )
+}
+
+type ContactCardProps = {
+  contact: ContactOption
+  sourceLabel: string
+}
+
+/** What the preview card adds, for assistive technology that cannot reach the card. */
+export function RecipientContactSummary({ contact, sourceLabel }: ContactCardProps) {
+  return (
+    <span className="sr-only">
+      {[sourceLabel, ...new Set(contact.im_providers.map(getContactChannelLabel))].join(', ')}
+    </span>
+  )
+}
+
+function ContactCard({ contact, sourceLabel }: ContactCardProps) {
+  const { t } = useTranslation(['contacts'])
+  const providers = [
+    ...(contact.email ? (['email'] as const) : []),
+    ...new Set(contact.im_providers),
+  ]
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div
+        aria-hidden="true"
+        className="size-10 shrink-0 rounded-full border-2 border-components-panel-bg"
+      >
+        <RecipientAvatar
+          identity={contact.id}
+          avatar={contact.avatar_url ?? null}
+          name={contact.name}
+          size="xl"
+          className="size-full inset-ring-[0.5px] inset-ring-divider-regular"
+        />
+      </div>
+      <div className="flex w-full flex-col gap-px">
+        <div className="flex items-start gap-1">
+          <p className="min-w-0 system-md-medium wrap-anywhere text-text-primary">{contact.name}</p>
+          <Badge size="xs" className="mt-0.5">
+            {sourceLabel}
+          </Badge>
+        </div>
+        {contact.email && (
+          <p className="system-xs-regular wrap-anywhere text-text-tertiary">{contact.email}</p>
+        )}
+      </div>
+      {providers.length > 0 && (
+        <div
+          role="group"
+          aria-label={t(($) => $['details.channels'], { ns: 'contacts' })}
+          className="flex flex-wrap gap-1"
+        >
+          {providers.map((provider) => (
+            <RecipientChannelIcon
+              key={provider}
+              provider={provider}
+              className="flex size-5 items-center justify-center rounded-[5px] border border-divider-regular bg-components-panel-on-panel-item-bg"
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function RecipientContactPreview({
-  contact,
-  children,
-  conflictingContact,
-  onReplace,
-  returnFocus,
-}: RecipientContactPreviewProps) {
-  const { t } = useTranslation(['workflow', 'contacts'])
-  const providers = [...(contact?.email ? ['email'] : []), ...new Set(contact?.im_providers ?? [])]
-  const sourceLabel = (source: ContactOption['type']) =>
-    source === 'platform'
-      ? t(($) => $['type.platform'], { ns: 'contacts' })
-      : t(($) => $[`nodes.humanInputV2.recipients.contactSource.${source}`], { ns: 'workflow' })
-
+  handle,
+  getSourceLabel,
+}: {
+  handle: PreviewCardHandle<ContactOption>
+  getSourceLabel: (source: ContactOption['type']) => string
+}) {
   return (
-    <Popover>
-      <PopoverTrigger render={children} openOnHover />
-      {contact && (
-        <PopoverContent
-          finalFocus={returnFocus}
+    <PreviewCard handle={handle}>
+      {({ payload }) => (
+        <PreviewCardContent
           side="left"
-          align="start"
-          sideOffset={4}
-          className="nokey flex w-60 flex-col gap-2 bg-components-tooltip-bg p-4 backdrop-blur-[5px]"
+          className="w-60 bg-components-tooltip-bg p-4 backdrop-blur-[5px] max-md:hidden"
         >
-          <div
-            aria-hidden="true"
-            className="size-10 shrink-0 rounded-full border-2 border-components-panel-bg"
-          >
-            <RecipientAvatar
-              identity={contact.id}
-              avatar={contact.avatar_url ?? null}
-              name={contact.name}
-              size="xl"
-              className="size-full inset-ring-[0.5px] inset-ring-divider-regular"
-            />
-          </div>
-          <div className="flex w-full flex-col gap-px">
-            <div className="flex items-start gap-1">
-              <PopoverTitle className="min-w-0 system-md-medium wrap-anywhere text-text-primary">
-                {contact.name}
-              </PopoverTitle>
-              <Badge size="xs" className="mt-0.5">
-                {sourceLabel(contact.type)}
-              </Badge>
-            </div>
-            {contact.email && (
-              <div className="flex items-center gap-0.5">
-                <p className="system-xs-regular wrap-anywhere text-text-tertiary">
-                  {contact.email}
-                </p>
-                {conflictingContact && (
-                  <span className="i-ri-lock-line size-3 shrink-0 text-text-tertiary" aria-hidden />
-                )}
-              </div>
-            )}
-          </div>
-          {providers.length > 0 && (
-            <div
-              role="group"
-              aria-label={t(($) => $['details.channels'], { ns: 'contacts' })}
-              className="flex flex-wrap gap-1"
-            >
-              {providers.map((provider) => (
-                <span
-                  key={provider}
-                  role="img"
-                  aria-label={
-                    provider === 'email'
-                      ? t(($) => $['directory.channel.email'], { ns: 'contacts' })
-                      : getContactChannelLabel(provider)
-                  }
-                  className="flex size-5 items-center justify-center rounded-[5px] border border-divider-regular bg-components-panel-on-panel-item-bg"
-                >
-                  <ContactChannelIcon provider={provider} className="size-3.5" />
-                </span>
-              ))}
-            </div>
-          )}
-          {conflictingContact && (
-            <>
-              <div className="my-2 h-px w-full bg-divider-subtle" />
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-col gap-0.5 system-xs-regular">
-                  <p className="system-xs-medium text-text-secondary">
-                    {t(($) => $['nodes.humanInputV2.recipients.duplicateSource'], {
-                      ns: 'workflow',
-                      name: conflictingContact.name,
-                      source: sourceLabel(conflictingContact.type),
-                    })}
-                  </p>
-                  <p className="text-text-tertiary">
-                    {t(($) => $['nodes.humanInputV2.recipients.emailAlreadySelected'], {
-                      ns: 'workflow',
-                    })}
-                  </p>
-                </div>
-                {onReplace && (
-                  <PopoverClose
-                    render={<Button size="sm" className="self-start" />}
-                    onClick={onReplace}
-                  >
-                    {t(($) => $['nodes.humanInputV2.recipients.useThisInstead'], {
-                      ns: 'workflow',
-                    })}
-                  </PopoverClose>
-                )}
-              </div>
-            </>
-          )}
-        </PopoverContent>
+          {payload && <ContactCard contact={payload} sourceLabel={getSourceLabel(payload.type)} />}
+        </PreviewCardContent>
       )}
-    </Popover>
+    </PreviewCard>
   )
 }

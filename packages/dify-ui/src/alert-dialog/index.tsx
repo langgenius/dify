@@ -14,7 +14,11 @@ import {
   modalSurfaceClassName,
   modalTitleClassName,
 } from '../internal/overlay'
-import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
+import {
+  OverlayModalityProvider,
+  SharedBackdropProvider,
+  useOverlayModality,
+} from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const createAlertDialogHandle = BaseAlertDialog.createHandle
@@ -55,44 +59,24 @@ function AlertDialogTrigger<Payload = unknown>({
     />
   )
 }
-type AlertDialogBackdropProps = BaseAlertDialog.Backdrop.Props
-
-function AlertDialogBackdrop({ className, forceRender, ...props }: AlertDialogBackdropProps) {
-  const { nestedInNonModal } = useOverlayModality()
-
-  return (
-    <BaseAlertDialog.Backdrop
-      forceRender={forceRender ?? nestedInNonModal}
-      {...props}
-      className={(state) => cn(modalBackdropClassName, resolveClassName(className, state))}
-    />
-  )
-}
 
 type AlertDialogContentProps = Omit<BaseAlertDialog.Popup.Props, 'children'> & {
   /**
    * The dialog content, rendered inside the popup.
    */
   children: React.ReactNode
-  /**
-   * Props for the backdrop rendered behind the popup.
-   */
-  backdropProps?: AlertDialogBackdropProps
 }
 
 /**
  * A centered modal alert dialog surface bundled with a portal and backdrop.
  * Renders a `<div>` element.
  */
-function AlertDialogContent({
-  children,
-  className,
-  backdropProps,
-  ...props
-}: AlertDialogContentProps) {
+function AlertDialogContent({ children, className, ...props }: AlertDialogContentProps) {
+  const { needsBackdrop } = useOverlayModality()
+
   return (
     <BaseAlertDialog.Portal>
-      <AlertDialogBackdrop {...backdropProps} />
+      <BaseAlertDialog.Backdrop forceRender={needsBackdrop} className={modalBackdropClassName} />
       <BaseAlertDialog.Popup
         className={(state) =>
           cn(
@@ -105,7 +89,7 @@ function AlertDialogContent({
         }
         {...props}
       >
-        {children}
+        <SharedBackdropProvider>{children}</SharedBackdropProvider>
       </BaseAlertDialog.Popup>
     </BaseAlertDialog.Portal>
   )
