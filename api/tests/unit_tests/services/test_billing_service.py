@@ -1,7 +1,6 @@
 """BillingService delegates to the generated billing and saas clients; HTTP behavior is covered in billing_client."""
 
 from collections.abc import Callable, Iterator
-from typing import Literal
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -445,19 +444,18 @@ class TestBillingServiceAccountAndEducation:
         )
 
     @pytest.mark.parametrize(
-        ("data", "freeze_type", "expected"),
+        ("reply", "expected"),
         [
-            (False, "freeze", None),
-            (True, "freeze", "freeze"),
-            (True, "email_domain_suspended", "email_domain_suspended"),
-            (True, "", "freeze"),
+            (saas.CheckAccountInFreezeReply.model_construct(data=False, freeze_type="freeze"), None),
+            (saas.CheckAccountInFreezeReply.model_construct(data=True, freeze_type="freeze"), "freeze"),
+            (
+                saas.CheckAccountInFreezeReply.model_construct(data=True, freeze_type="email_domain_suspended"),
+                "email_domain_suspended",
+            ),
+            (saas.CheckAccountInFreezeReply.model_construct(data=True, freeze_type=""), "freeze"),
         ],
     )
-    def test_get_email_freeze_type(
-        self, data: bool, freeze_type: Literal["", "freeze", "email_domain_suspended"], expected: str | None
-    ) -> None:
-        reply = saas.CheckAccountInFreezeReply.model_construct(data=data, freeze_type=freeze_type)
-
+    def test_get_email_freeze_type(self, reply: saas.CheckAccountInFreezeReply, expected: str | None) -> None:
         with patch.object(saas, "account_check_account_in_freeze", return_value=reply) as check:
             assert BillingService.get_email_freeze_type("user@example.com") == expected
             assert BillingService.is_email_in_freeze("user@example.com") is (expected is not None)
