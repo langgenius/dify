@@ -14,7 +14,7 @@ import {
   Passage,
   StatusAside,
 } from './card-parts'
-import { newestDocument, relativeTime } from './review'
+import { matchPercent, newestDocument, overlapLabelKey, relativeTime } from './review'
 
 export function PairCard({
   busy,
@@ -44,11 +44,6 @@ export function PairCard({
   const editable = canManage && open && !finding.stale
   const titleOf = (evidence: Evidence) => cards[evidence.documentId]?.title ?? evidence.title
   const semantic = finding.reason === 'semantic_overlap'
-  // Only identical content is 100%: a rounded-up figure would read as "safe to drop one".
-  const percent = Math.min(
-    finding.kind === 'duplicate' || semantic ? 100 : 99,
-    Math.round((finding.similarity ?? 0) * 100),
-  )
   const disable = (evidence: Evidence, kept?: Evidence) =>
     onConfirm({
       title: kept
@@ -106,6 +101,7 @@ export function PairCard({
   const kept = sides.find((evidence) => evidence.documentId === keep) ?? finding.left
   const other = sides.find((evidence) => evidence.documentId !== keep) ?? finding.right
   const isDuplicate = finding.kind === 'duplicate'
+  const percent = matchPercent(finding)
   return (
     <FindingShell
       kind={finding.kind}
@@ -119,13 +115,11 @@ export function PairCard({
       }
       meter={
         <MatchMeter
-          value={isDuplicate ? 1 : (finding.similarity ?? 0)}
+          percent={percent}
           label={
             isDuplicate
               ? t(($) => $['tidy.identical'])
-              : semantic
-                ? t(($) => $['tidy.semanticCoverage'], { percent })
-                : t(($) => $['tidy.overlap'], { percent })
+              : t(($) => $[overlapLabelKey(finding)], { percent })
           }
         />
       }

@@ -13,7 +13,6 @@ export const allowedInlineDisableRules = [
   'dify/no-query-data-type-parameters',
   'dify/no-raw-reactflow-graph-write',
   'dify/require-i18n-namespace',
-  'dify/require-title-for-truncated-text',
   'eslint/no-alert',
   'jsx-a11y/click-events-have-key-events',
   'jsx-a11y/no-autofocus',

@@ -41,12 +41,7 @@ const ImageLinkInput = ({ onUpload, disabled }: ImageLinkInputProps) => {
         onChange={(e) => setImageLink(e.target.value)}
         placeholder={safeText}
       />
-      <Button
-        variant="primary"
-        size="small"
-        disabled={!imageLink || disabled}
-        onClick={handleClick}
-      >
+      <Button variant="primary" size="sm" disabled={!imageLink || disabled} onClick={handleClick}>
         {t(($) => $['operation.ok'], { ns: 'common' })}
       </Button>
     </div>

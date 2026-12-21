@@ -261,6 +261,7 @@ export class CollaborationManager {
     if (message === 'connected') {
       this.joinPending = false
       this.joinFailure = null
+      this.provider?.flushRejectedUpdates()
       this.eventEmitter.emit('joinFailure', null)
       this.emitGraphReadyState()
       return

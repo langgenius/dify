@@ -48,6 +48,8 @@ vi.mock('@/app/components/workflow/workflow-preview', () => ({
 }))
 
 const mockCreateDataset = vi.fn()
+const getDraft = vi.fn()
+const saveDraft = vi.fn()
 const mockGetPipelineTemplateInfo = vi.fn()
 const mockExportPipelineDSL = vi.fn()
 const mockHandleCheckPluginDependencies = vi.fn()
@@ -76,11 +78,17 @@ const createPipelineTemplate = (overrides: Partial<PipelineTemplate> = {}): Pipe
   ...overrides,
 })
 
+// boundary: control template and draft requests while keeping authorization reset and navigation ordering real.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': (input) => getDraft(input),
+      'rag.pipelines.byPipelineId.workflows.draft.post': (input) => saveDraft(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipeline.dataset.post': (input) => mockCreateDataset(input),
       'rag.pipeline.templates.byTemplateId.get': (input) => mockGetPipelineTemplateInfo(input),
@@ -113,6 +121,14 @@ async function action(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(await screen.findByRole('menuitem', { name }))
 }
 beforeEach(() => {
+  getDraft.mockReset().mockResolvedValue({
+    graph: {
+      nodes: [{ id: 'tool', data: { type: 'tool', credential_source: 'end_user' } }],
+      edges: [],
+    },
+    hash: 'initial',
+  })
+  saveDraft.mockReset().mockResolvedValue({ hash: 'saved', updated_at: 1 })
   mockCreateDataset
     .mockReset()
     .mockResolvedValue({ dataset_id: 'created-dataset', pipeline_id: 'created-pipeline' })
@@ -129,6 +145,7 @@ beforeEach(() => {
   })
 })
 
+// spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
 it.each(['card', 'details'])(
   'creates a dataset from the %s entry and checks dependencies before navigating',
   async (entry) => {
@@ -157,6 +174,16 @@ it.each(['card', 'details'])(
     expect(mockPush).not.toHaveBeenCalled()
     await act(async () => dependencies.resolve())
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
+    expect(saveDraft).toHaveBeenCalledExactlyOnceWith({
+      params: { pipeline_id: 'created-pipeline' },
+      body: expect.objectContaining({
+        graph: {
+          nodes: [{ id: 'tool', data: { type: 'tool', credential_source: 'workspace' } }],
+          edges: [],
+        },
+        hash: 'initial',
+      }),
+    })
   },
 )
 
@@ -167,6 +194,7 @@ it('navigates without a dependency check when the created dataset has no pipelin
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
   expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
+  expect(getDraft).not.toHaveBeenCalled()
 })
 
 it.each([

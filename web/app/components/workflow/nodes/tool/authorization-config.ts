@@ -1,8 +1,12 @@
+import type { EditorResource } from '../../editor-resource/resource'
+import type { Node } from '../../types'
 import type { ToolNodeType } from './types'
 import type {
   AppUserAuthDraft,
   AuthorizationTab,
 } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
+import { BlockEnum } from '../../types'
+import { isGraphNode } from '../../utils/published-workflow'
 import { ToolCredentialSource } from './types'
 
 export type ToolAuthorizationData = Pick<
@@ -56,3 +60,36 @@ export const getReuseAuthUpdate = (sourceId?: string): ToolAuthorizationData => 
   reuse_node_id: sourceId || undefined,
   test_credential_id: undefined,
 })
+
+export function getTransferredToolData(
+  data: Node['data'] & ToolAuthorizationData,
+  resourceKind: EditorResource['kind'],
+  resolveNodeId?: (id: string) => string | undefined,
+): Node['data'] & ToolAuthorizationData {
+  if (data.type !== BlockEnum.Tool) return data
+  if (resourceKind !== 'app' && data.credential_source === ToolCredentialSource.EndUser)
+    return { ...data, ...getWorkspaceAuthUpdate() }
+
+  if (data.credential_source === ToolCredentialSource.ReuseNode && data.reuse_node_id) {
+    const sourceId = resolveNodeId?.(data.reuse_node_id)
+    if (sourceId) return { ...data, reuse_node_id: sourceId }
+  }
+  return data
+}
+
+// Keep the original reference when the imported draft needs no follow-up save.
+export function getImportedToolGraph<T extends Record<string, unknown>>(
+  graph: T,
+  resourceKind: Exclude<EditorResource['kind'], 'app'>,
+): T {
+  if (!Array.isArray(graph.nodes)) return graph
+  let changed = false
+  const nodes = graph.nodes.map((node: unknown) => {
+    if (!isGraphNode(node)) return node
+    const data = getTransferredToolData(node.data, resourceKind)
+    if (data === node.data) return node
+    changed = true
+    return { ...node, data }
+  })
+  return changed ? { ...graph, nodes } : graph
+}

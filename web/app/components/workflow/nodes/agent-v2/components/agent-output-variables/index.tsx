@@ -144,7 +144,7 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
 
 function ExternalAgentOutputHelp({ titleId }: { titleId: string }) {
   const { t } = useTranslation(['workflowAgent', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
 
   return (
     <Infotip>
@@ -376,7 +376,7 @@ export function AgentOutputVariables({
           ) : (
             <div className="pt-1">
               <Button
-                size="small"
+                size="sm"
                 variant="tertiary"
                 className="h-6 w-full rounded-md bg-components-input-bg-normal text-text-secondary hover:bg-state-base-hover"
                 onClick={handleNewOutput}

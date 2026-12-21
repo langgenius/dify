@@ -387,10 +387,18 @@ describe('AppUserAuth', () => {
     )
   })
 
+  it('explains that app users connect their own account with the default OAuth client', () => {
+    serverClient = createClientSchema({ is_system_oauth_params_exists: true })
+    renderNormalizedDraftHarness({ canOAuth: true, canApiKey: false })
+    const client = within(screen.getByRole('region', { name: 'plugin.auth.oauthClient' }))
+    expect(client.getByRole('button', { name: 'plugin.auth.appUser.defaultClient' })).toBeVisible()
+    expect(client.getByText('plugin.auth.appUser.oauthDescription')).toBeVisible()
+  })
+
   it('saves normalized method flags for OAuth only on the first edit', async () => {
     const { user, onChange } = renderNormalizedDraftHarness({ canOAuth: true, canApiKey: false })
     expect(screen.getByRole('heading', { name: 'plugin.auth.oauthClient' })).toBeVisible()
-    expect(screen.getByText('plugin.auth.appUser.oauthClientDescription')).toBeVisible()
+    expect(screen.getByText('plugin.auth.appUser.oauthDescription')).toBeVisible()
     expect(screen.queryByText('plugin.auth.appUser.setupClient')).not.toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }),

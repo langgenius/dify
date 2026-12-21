@@ -50,7 +50,7 @@ export function KnowledgeListTitleBar({
           {canConnectExternalDataset && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="overflow-hidden text-text-tertiary"
               onClick={() => setShowExternalApiPanel(true)}
             >

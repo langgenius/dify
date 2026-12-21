@@ -1,3 +1,4 @@
+import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { HumanInputV2Recipient } from './types'
 
 const EMAIL_PATTERN = /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/
@@ -47,18 +48,20 @@ export function addRecipient(
   return [...recipients, recipient]
 }
 
-export function findConflictingContact<T extends { id: string; email: string }>(
+type ContactIdentity = Pick<ContactOption, 'id' | 'email'>
+
+export function findConflictingContact<T extends ContactIdentity>(
   recipients: HumanInputV2Recipient[],
-  candidate: { id: string; email: string },
+  candidate: ContactIdentity,
   contacts: readonly T[],
 ): T | undefined {
-  const email = candidate.email.trim().toLowerCase()
+  const email = candidate.email?.trim().toLowerCase()
   if (!email) return undefined
 
   return contacts.find(
     (contact) =>
       contact.id !== candidate.id &&
-      contact.email.trim().toLowerCase() === email &&
+      contact.email?.trim().toLowerCase() === email &&
       recipients.some(
         (recipient) => recipient.type === 'contact' && recipient.contact_id === contact.id,
       ),

@@ -5,25 +5,22 @@ model server. Successful generation belongs to runtime integration coverage.
 """
 
 import json
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
 from flask import Flask
-from redis import Redis
 from sqlalchemy import Connection, Engine, delete, event, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 import controllers.web.message as module
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
-from enums import DeploymentEdition
-from extensions.ext_application_services import build_application_services
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
-from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
 from models.agent import (
@@ -39,6 +36,9 @@ from models.enums import ConversationFromSource, CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Message, Site
 from models.provider import Provider
 from models.workflow import Workflow
+from repositories.message_repository import MessageRepository
+from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
+from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message
 
 
@@ -76,13 +76,10 @@ class _Harness:
 
 @pytest.fixture
 def harness(
-    config_overrides: Callable[..., None],
+    web_services: ApplicationServices,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[_Harness]:
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, SECRET_KEY="more-like-this-http-test-key-at-least-32-bytes"
-    )
     target = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()), mode=AppMode.COMPLETION)
     end_user = make_end_user(end_user_id=str(uuid4()), tenant_id=target.tenant_id, app_id=target.id)
     current_config = AppModelConfig(app_id=target.id, more_like_this='{"enabled":true}', pre_prompt="New prompt")
@@ -157,14 +154,15 @@ def harness(
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(app)
     event.listen(db.session.session_factory, "after_begin", track)
-    redis_client = Redis()
-    redis = RedisClientWrapper()
-    redis.initialize(redis_client)
-    app.extensions["application_services"] = build_application_services(
-        database_client=query_factory,
-        deployment_edition=DeploymentEdition.COMMUNITY,
-        initialization_password="",
-        redis=redis,
+    # Track source queries separately from the passport lookup on the admission factory.
+    app.extensions["application_services"] = replace(
+        web_services,
+        message_more_like_this=MessageMoreLikeThisService(
+            repository=MessageRepository(session_factory=query_factory),
+            generator=MessageMoreLikeThisGenerator(
+                session_factory=query_factory, knowledge_retrieval=web_services.knowledge.retrieval
+            ),
+        ),
     )
     api = ExternalApi(app)
     api.add_resource(module.MessageMoreLikeThisApi, "/messages/<uuid:message_id>/more-like-this")
@@ -183,7 +181,6 @@ def harness(
     event.remove(admission_factory, "after_begin", track)
     event.remove(query_factory, "after_begin", track_query)
     event.remove(db.session.session_factory, "after_begin", track)
-    redis_client.close()
     with app.app_context():
         db.session.remove()
         db.engine.dispose()

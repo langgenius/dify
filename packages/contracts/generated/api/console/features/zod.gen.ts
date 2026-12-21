@@ -140,6 +140,7 @@ export const zConsoleFeatureResponse = z.object({
   }),
   webapp_account_login_enabled: z.boolean(),
   webapp_copyright_enabled: z.boolean().default(false),
+  workflow_agent_text_variable_character_limit: z.int(),
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
   workflow_max_tree_depth: z.int().gt(0).nullable(),

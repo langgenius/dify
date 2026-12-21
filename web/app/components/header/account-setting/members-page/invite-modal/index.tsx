@@ -302,7 +302,6 @@ export function InviteModal({ onSend }: InviteModalProps) {
       >
         <DialogTrigger render={<InviteButton />} />
         <DialogContent
-          backdropProps={{ forceRender: true }}
           initialFocus={() => {
             const emailInput = formRef.current?.elements.namedItem('emails')
             return emailInput instanceof HTMLInputElement ? emailInput : true
