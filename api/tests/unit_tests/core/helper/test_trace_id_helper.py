@@ -49,7 +49,7 @@ class DummyRequest:
         self,
         headers: dict[str, object] | None = None,
         args: dict[str, object] | None = None,
-        json: dict[str, object] | None = None,
+        json: object = None,
         is_json: bool = False,
     ) -> None:
         self.headers = headers or {}
@@ -210,6 +210,20 @@ class TestTraceIdHelper:
     def test_get_external_trace_id_invalid(self, req: DummyRequest) -> None:
         """Should return None for invalid or missing trace_id"""
         assert get_external_trace_id(req) is None
+
+    @pytest.mark.parametrize("json_body", [["a"], "trace-123", 123, True])
+    def test_get_external_trace_id_ignores_non_mapping_json_body(self, json_body: object) -> None:
+        """Should ignore non-mapping JSON bodies instead of raising AttributeError"""
+        req = DummyRequest(is_json=True, json=json_body)
+        assert get_external_trace_id(req) is None
+
+        traceparent = "00-5b8aa5a2d2c872e8321cf37308d69df2-051581bf3bb55c45-01"
+        req_with_traceparent = DummyRequest(
+            headers={"traceparent": traceparent},
+            is_json=True,
+            json=json_body,
+        )
+        assert get_external_trace_id(req_with_traceparent) == "5b8aa5a2d2c872e8321cf37308d69df2"
 
     @pytest.mark.parametrize(
         ("args", "expected"),
