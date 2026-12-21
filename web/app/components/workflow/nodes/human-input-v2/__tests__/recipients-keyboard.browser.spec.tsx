@@ -226,6 +226,32 @@ it('returns focus to the recipient input when Escape closes contact options', as
   client.clear()
 })
 
+it('opens contact options from the add contact button and keeps the query on another press', async () => {
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const options = page.getByRole('grid')
+  const addContact = page.getByRole('button', {
+    name: 'workflow.nodes.humanInputV2.recipients.addContact',
+    includeHidden: true,
+  })
+
+  await userEvent.click(combobox)
+  await userEvent.keyboard('{Escape}')
+  await userEvent.tab()
+  await expect.element(addContact).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(options).toBeVisible()
+
+  await userEvent.keyboard('Evan')
+  await addContact.click()
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(combobox).toHaveValue('Evan')
+  await expect.element(options).toBeVisible()
+  expect(observe).not.toHaveBeenCalled()
+  client.clear()
+})
+
 it('shows instructions and the workspace recipient count before selection', async () => {
   const { client, observe } = await renderRecipients([])
   const addContact = page.getByRole('button', {

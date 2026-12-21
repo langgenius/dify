@@ -15,7 +15,6 @@ import {
   ComboboxGroupLabel,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -25,6 +24,7 @@ import {
   ComboboxPositioner,
   ComboboxSeparator,
   ComboboxStatus,
+  ComboboxTrigger,
   ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import {
@@ -391,7 +391,7 @@ function DatasetScopeContent({
                     )
                   }}
                 </ComboboxValue>
-                <ComboboxInputTrigger aria-label={searchLabel} />
+                <ComboboxTrigger aria-label={searchLabel} />
               </ComboboxInputGroup>
               <ComboboxPortal>
                 <ComboboxPositioner>
