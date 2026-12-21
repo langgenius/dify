@@ -128,3 +128,30 @@ it('does not overwrite saved Agent V2 metadata with a late legacy event', () => 
     agent_log,
   )
 })
+
+it('preserves input truncation metadata when a log arrives after node completion', () => {
+  const agentLog = {
+    input_text_truncations: [
+      {
+        selector: ['start', 'text'],
+        original_characters: 4500,
+        limit: 4000,
+        sent_characters: 4000,
+      },
+    ],
+  }
+  const tracing = createNodeTracing({
+    id: 'execution-1',
+    node_id: 'n1',
+    execution_metadata: { agent_log: agentLog },
+  })
+  const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
+    initialStoreState: { workflowRunningData: baseRunningData({ tracing: [tracing] }) },
+  })
+
+  act(() => result.current.handleWorkflowAgentLog(event('late-message')))
+
+  expect(store.getState().workflowRunningData?.tracing?.[0]?.execution_metadata?.agent_log).toEqual(
+    agentLog,
+  )
+})

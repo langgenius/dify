@@ -10,3 +10,12 @@ class WorkflowAgentBindingType(StrEnum):
     ROSTER_AGENT = "roster_agent"
     # Node owns a workflow-only Agent that is not visible in the roster.
     INLINE_AGENT = "inline_agent"
+
+
+class AgentConfigDraftType(StrEnum):
+    """Editable Agent Soul draft workspace type."""
+
+    # Shared Agent Console draft edited by users before publishing.
+    DRAFT = "draft"
+    # Per-editor build draft mutated during debug/build mode.
+    DEBUG_BUILD = "debug_build"

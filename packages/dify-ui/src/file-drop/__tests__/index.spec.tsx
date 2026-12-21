@@ -636,7 +636,7 @@ describe('accessibility', () => {
           className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
         >
           <p className="system-sm-regular text-text-secondary">Drop an image here to preview</p>
-          <FileDropTrigger render={<Button variant="secondary" size="small" />}>
+          <FileDropTrigger render={<Button variant="secondary" size="sm" />}>
             Upload image
           </FileDropTrigger>
         </FileDrop>
@@ -649,7 +649,7 @@ describe('accessibility', () => {
           <p id="pdf-hint" className="system-sm-regular text-text-secondary">
             Drop a PDF package here
           </p>
-          <FileDropTrigger render={<Button size="small" />} aria-describedby="pdf-hint">
+          <FileDropTrigger render={<Button size="sm" />} aria-describedby="pdf-hint">
             Choose package
           </FileDropTrigger>
         </FileDrop>

@@ -156,11 +156,14 @@ describe('TransferOwnershipContent', () => {
     const transfer = screen.getByRole('button', { name: /members\.transferModal\.transfer$/i })
     expect(transfer).toBeDisabled()
     await user.click(
-      screen.getByRole('button', { name: /members\.transferModal\.transferPlaceholder/i }),
+      screen.getByRole('combobox', { name: /members\.transferModal\.transferLabel/i }),
     )
-    expect(screen.queryByRole('button', { name: /Current Owner/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /New Owner/ }))
-    await user.click(screen.getByRole('button', { name: /members\.transferModal\.transfer$/i }))
+    const newOwner = await screen.findByRole('option', { name: /New Owner/ })
+    expect(screen.queryByRole('option', { name: /Current Owner/ })).not.toBeInTheDocument()
+    await user.click(newOwner)
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(transfer).toBeEnabled()
+    await user.click(transfer)
   }
 
   it('should complete ownership transfer flow through all steps', async () => {

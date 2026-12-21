@@ -115,7 +115,7 @@ function SignedResultFile({
         )}
         <Button
           type="button"
-          size="small"
+          size="sm"
           variant="secondary"
           disabled={!available || download.isPending}
           loading={download.isPending}

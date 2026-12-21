@@ -41,11 +41,7 @@ const InstallFromLocalPackage = ({
         if (!nextOpen) foldAnimInto()
       }}
     >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-      >
+      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
         <InstallFromLocalPackageContent
           file={file}
           installContextCategory={installContextCategory}
