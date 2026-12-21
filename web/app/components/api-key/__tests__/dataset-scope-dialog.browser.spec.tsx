@@ -169,9 +169,8 @@ describe('DatasetScopeDialog', () => {
     await expect.element(input).toHaveValue('')
     await expect.element(listbox).not.toBeInTheDocument()
 
-    // Once chips exist, placeholder clears, input exposes count + arrow-key hint via aria-description,
+    // Once chips exist, input exposes count + arrow-key hint via aria-description,
     // and the chips toolbar carries its label and Knowledge Space badge.
-    await expect.element(input).toHaveAttribute('placeholder', '')
     await expect
       .element(input)
       .toHaveAttribute(

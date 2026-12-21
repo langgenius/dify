@@ -319,3 +319,29 @@ it('operates contact details and replacement with native Space', async () => {
   await expect.element(combobox).toHaveFocus()
   client.clear()
 })
+
+it.each<{ name: string; recipient: HumanInputV2Recipient }>([
+  { name: 'initiator', recipient: { type: 'initiator' } },
+  { name: 'all workspace contacts', recipient: { type: 'all_workspace_contacts' } },
+  { name: 'dynamic email', recipient: { type: 'dynamic_email', selector: ['sys', 'email'] } },
+])('shows the error color instead of the $name color on a duplicate', async ({ recipient }) => {
+  const { client } = await renderRecipients([
+    recipient,
+    recipient,
+    { type: 'onetime_email', email: 'not-an-email' },
+  ])
+  const toolbar = page.getByRole('toolbar', {
+    name: 'workflow.nodes.humanInputV2.recipients.title',
+  })
+  await expect.element(toolbar).toBeVisible()
+  const chips = () => [...toolbar.element().querySelectorAll(':scope > [aria-label]:not(input)')]
+  await expect.poll(() => chips().length).toBe(3)
+  const [first, duplicate, invalidEmail] = chips()
+  const background = (element: Element | undefined) => getComputedStyle(element!).backgroundColor
+
+  expect(first).not.toHaveAttribute('aria-invalid')
+  expect(duplicate).toHaveAttribute('aria-invalid', 'true')
+  expect(background(first)).not.toBe(background(invalidEmail))
+  expect(background(duplicate)).toBe(background(invalidEmail))
+  client.clear()
+})
