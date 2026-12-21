@@ -22,6 +22,7 @@ from graphon.enums import BuiltinNodeTypes
 from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES, Container, read_scopes
 from services.workflow.graph_check import is_canvas_note, shape_issues
 from services.workflow.graph_diff import DATA_UI_KEYS
+from services.workflow.http_keys import with_blank_key
 from services.workflow.kept_values import same_value
 from services.workflow.node_defaults import (
     TOOL_NODE_VERSION,
@@ -215,9 +216,9 @@ def _completed_data(
     sent: Mapping[str, Any], settings: Mapping[str, Any] | None, tool_defaults: ToolDefaultsOf
 ) -> dict[str, Any]:
     if settings is None:
-        data, untouched = complete_new_node_data(sent), {}
+        data, untouched = complete_new_node_data(with_blank_key(sent)), {}
     else:
-        written = {**settings, **current_shape({"type": settings.get("type"), **sent})}
+        written = with_blank_key({**settings, **current_shape({"type": settings.get("type"), **sent})})
         # A setting still as shown stays as it is: filling inside it would hide that the save must keep its secrets.
         untouched = {key: value for key, value in settings.items() if same_value(written[key], value)}
         data = {**fill_node_data(written), **untouched}

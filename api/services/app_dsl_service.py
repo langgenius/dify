@@ -127,6 +127,7 @@ from services.workflow.agent_package_import import (
 )
 from services.workflow.graph_check import refused_node_types
 from services.workflow.graph_diff import draft_token
+from services.workflow.http_keys import without_typed_key
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
 
@@ -1252,8 +1253,9 @@ class AppDslService:
     ) -> AppDslExportData:
         """Load App and Site data, optionally retaining roster references for duplication.
 
-        ``for_editing`` keeps each schedule trigger's settings and names the draft that was read; otherwise they are
-        reset to the default, so a shared DSL does not carry the source app's timing.
+        ``for_editing`` keeps each schedule trigger's settings, hides API keys typed into HTTP steps and names the
+        draft that was read. Otherwise schedules are reset to the default, so a shared DSL does not carry the source
+        app's timing.
         """
         app_mode = AppMode.value_of(app_model.mode)
 
@@ -1408,6 +1410,8 @@ class AppDslService:
             if not include_secret and data_type == BuiltinNodeTypes.AGENT:
                 for tool in _agent_strategy_tools(node_data):
                     tool.pop("credential_id", None)
+            if for_editing:
+                node["data"] = without_typed_key(node_data)
             if data_type == TRIGGER_SCHEDULE_NODE_TYPE and not for_editing:
                 # override the config with the default config
                 node_data["config"] = TriggerScheduleNode.get_default_config()["config"]

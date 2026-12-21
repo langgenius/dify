@@ -51,6 +51,7 @@ from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
 from services.workflow.graph_completion import ToolDefaultsOf, complete_graph, no_tool_defaults
+from services.workflow.http_keys import TypedKey, without_saved_key
 from services.workflow.kept_values import canonical
 
 type Folder = Mapping[str, bytes]
@@ -678,18 +679,27 @@ def folder_graph(folder: Folder) -> dict[str, Any]:
 
 
 def complete_folder(
-    sent: Folder, current: Folder, *, tool_defaults: ToolDefaultsOf = no_tool_defaults
+    sent: Folder,
+    current: Folder,
+    *,
+    tool_defaults: ToolDefaultsOf = no_tool_defaults,
+    saved_keys: Mapping[str, TypedKey] | None = None,
 ) -> dict[str, bytes]:
     """``sent`` with the values Dify manages in its graph filled in (``services.workflow.graph_completion``).
 
-    Precondition: both folders have a readable ``app.yaml``. A folder with nothing to fill in comes back as sent.
+    ``saved_keys`` are the API keys the saved steps hold; a step that writes its saved key gets it blank, as
+    ``current`` has it.
+    Precondition: both folders have a readable ``app.yaml`` and a well-formed graph. A folder with nothing to fill in
+    comes back as sent.
     """
     app = load_app_document(sent)
     workflow = _mapping(app.get(_WORKFLOW_KEY))
     graph = workflow.get(_GRAPH_KEY)
     if not isinstance(graph, dict):
         return dict(sent)
-    completed = complete_graph(graph, shown=folder_graph(current), tool_defaults=tool_defaults)
+    keys = saved_keys or {}
+    nodes = [{**node, "data": without_saved_key(node["data"], keys.get(node["id"]))} for node in graph["nodes"]]
+    completed = complete_graph({**graph, "nodes": nodes}, shown=folder_graph(current), tool_defaults=tool_defaults)
     if completed == graph:
         return dict(sent)
     return {**sent, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: completed}})}

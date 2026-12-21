@@ -1647,6 +1647,16 @@ def _connect_everything(session: Session, app_id: str) -> None:
                     "credential_id": "node-acct",
                 },
             },
+            {
+                "id": "call",
+                "data": {
+                    "type": "http-request",
+                    "title": "Call",
+                    "method": "get",
+                    "url": "https://api.example.com/v1",
+                    "authorization": {"type": "api-key", "config": {"type": "bearer", "api_key": "typed-key"}},
+                },
+            },
         ]
     )
     draft.graph = json.dumps(graph)
@@ -1677,6 +1687,7 @@ def _connections(session: Session, app_id: str) -> dict[str, object]:
         "model key": soul.model.credential_ref.id if soul.model and soul.model.credential_ref else None,
         "agent secret": soul.env.secret_refs[0].id,
         "node account": _node(session, app_id, "post").get("credential_id"),
+        "HTTP sign-in": _node(session, app_id, "call")["authorization"],
         "schedule": _node(session, app_id, "start")["config"],
         "secret variable": _draft(session, app_id).environment_variables[0].value,
     }
@@ -1778,7 +1789,11 @@ class TestInPlaceUpdateCases:
     def test_the_folder_holds_no_private_value(sqlite_session: Session, storage: _MemoryStorage, app_id: str) -> None:
         text = b"".join(_export_folder(sqlite_session, storage, app_id).values())
 
-        assert [secret for secret in (b"acct-1", b"key-1", b"sec-1", b"node-acct", b"s3cr3t") if secret in text] == []
+        assert [
+            secret
+            for secret in (b"acct-1", b"key-1", b"sec-1", b"node-acct", b"s3cr3t", b"typed-key")
+            if secret in text
+        ] == []
 
     @staticmethod
     def test_an_edit_keeps_accounts_secrets_schedules_and_each_agents_identity(
@@ -1841,6 +1856,26 @@ class TestInPlaceUpdateCases:
             {ref.name: ref.file_id for ref in [*soul.config_skills, *soul.config_files]} for soul in (old, new)
         )
         assert [name for name in old_ids if old_ids[name] != new_ids[name]] == ["research"]
+
+    @staticmethod
+    def test_a_typed_key_is_not_sent_to_another_address(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        def call_elsewhere(app: dict[str, object]) -> None:
+            workflow = app["workflow"]
+            assert isinstance(workflow, dict)
+            [call] = [node["data"] for node in workflow["graph"]["nodes"] if node["id"] == "call"]
+            call["url"] = "https://elsewhere.example.com/v1"
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), call_elsewhere)
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        assert _node(sqlite_session, app_id, "call")["authorization"] == {
+            "type": "api-key",
+            "config": {"type": "bearer", "api_key": ""},
+        }
 
     @staticmethod
     def test_a_save_over_another_draft_than_the_exported_one_is_refused_before_any_file_is_stored(

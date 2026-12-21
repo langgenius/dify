@@ -42,7 +42,8 @@ from services.app.package_folder import (
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_rules import (
     KnowledgeBases,
-    StepAccounts,
+    SavedSignIns,
+    StepSignIns,
     kept_setting_issues,
     rule_issues,
     unreadable_parts,
@@ -203,7 +204,7 @@ class AppPackageFolderService:
         saves: AppPackageSaves,
         graph: GraphCheck,
         tools: StepTools,
-        accounts: StepAccounts,
+        sign_ins: StepSignIns,
         knowledge_bases: KnowledgeBases,
         limits: FolderLimits,
     ) -> None:
@@ -212,7 +213,7 @@ class AppPackageFolderService:
         self._saves = saves
         self._graph = graph
         self._tools = tools
-        self._accounts = accounts
+        self._sign_ins = sign_ins
         self._knowledge_bases = knowledge_bases
         self._limits = limits
 
@@ -301,12 +302,15 @@ class AppPackageFolderService:
         issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
         sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
         unreadable = unreadable_parts(sent_graph)
+        sign_ins = self._sign_ins.saved(context, app_id)
         if not unreadable:
+            keys = sign_ins.typed_keys
             try:
-                folder = complete_folder(folder, current, tool_defaults=self._tools.defaults_of(context))
+                defaults = self._tools.defaults_of(context)
+                folder = complete_folder(folder, current, tool_defaults=defaults, saved_keys=keys)
             except StepToolsUnavailableError:
                 issues.append(_TOOL_DEFAULTS_UNKNOWN)
-                folder = complete_folder(folder, current)
+                folder = complete_folder(folder, current, saved_keys=keys)
             issues.extend(
                 kept_setting_issues(kept_settings(sent_graph, completed=folder_graph(folder), shown=shown_graph))
             )
@@ -322,7 +326,7 @@ class AppPackageFolderService:
             compared = folder_of_package(packed.package, like=sent_app)
         issues.extend(
             [FolderIssue.of_graph(issue) for issue in unreadable]
-            or self._graph_issues(context, app_id, sent=folder, current=current)
+            or self._graph_issues(context, app_id, sent=folder, current=current, sign_ins=sign_ins)
         )
         return _Checked(FolderCheck(changes=folder_changes(current, compared), issues=issues), packed, saved.token)
 
@@ -340,7 +344,7 @@ class AppPackageFolderService:
         ]
 
     def _graph_issues(
-        self, context: RequestContext, app_id: str, *, sent: Folder, current: Folder
+        self, context: RequestContext, app_id: str, *, sent: Folder, current: Folder, sign_ins: SavedSignIns
     ) -> list[FolderIssue]:
         """What the graph check, the draft's own rules and the folder rules find in a readable, completed graph."""
         try:
@@ -352,10 +356,9 @@ class AppPackageFolderService:
             if report.view is None
             else rule_issues(
                 context,
-                app_id,
                 graph=report.view,
                 shown=folder_graph(current),
-                accounts=self._accounts,
+                sign_ins=sign_ins,
                 knowledge_bases=self._knowledge_bases,
             )
         )

@@ -17,10 +17,15 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
+from services.workflow.http_keys import key_place
+from services.workflow.tool_credentials import ToolCredentialSource
+
+_STEP_DATA: Final = "data"
+_OWN_ACCOUNT: Final = ToolCredentialSource.WORKSPACE
 # Which fields make an item the same one after an edit, by the key the item sits under.
 _IDENTITY: Final[Mapping[str, tuple[str, ...]]] = {
     "nodes": ("id",),
-    "data": ("type", "provider_type", "provider_id", "plugin_id"),
+    _STEP_DATA: ("type", "provider_type", "provider_id", "plugin_id"),
     "environment_variables": ("id", "value_type"),
     "model": ("plugin_id", "model_provider"),
     "dify_tools": ("provider_type", "provider_id", "plugin_id", "provider", "tool_name"),
@@ -42,12 +47,18 @@ def same_value(first: object, second: object) -> bool:
 
 
 def _identity(key: str, item: object) -> tuple[object, ...]:
-    return tuple(item.get(name) for name in _IDENTITY[key]) if isinstance(item, Mapping) else ()
+    if not isinstance(item, Mapping):
+        return ()
+    named = tuple(item.get(name) for name in _IDENTITY[key])
+    return (*named, item.get("credential_source") or _OWN_ACCOUNT, *key_place(item)) if key == _STEP_DATA else named
 
 
 def step_identity(data: object) -> tuple[object, ...]:
-    """What makes a step's data the same one after an edit; a save keeps its hidden values only while this holds."""
-    return _identity("data", data)
+    """What makes a step's data the same one after an edit; a save keeps its hidden values only while this holds.
+
+    Beside the fields it includes how a tool step signs in and where an HTTP step sends its key.
+    """
+    return _identity(_STEP_DATA, data)
 
 
 def keep_hidden(saved: Any, shown: Any, sent: Any, key: str = "") -> Any:

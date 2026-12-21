@@ -2217,3 +2217,20 @@ def test_import_app_keeps_the_version_warning_beside_package_agent_warnings(
 
     assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
     assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE, "agent_tool_missing"]
+
+
+def test_only_an_export_for_editing_hides_a_typed_http_key(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    def exported(*, for_editing: bool) -> object:
+        authorization = {"type": "api-key", "config": {"type": "bearer", "api_key": "typed-key"}}
+        nodes: list[dict[str, object]] = [
+            {"id": "call", "data": {"type": "http-request", "url": "https://x", "authorization": authorization}}
+        ]
+        (call,) = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, for_editing=for_editing)
+        shown = call["authorization"]
+        assert isinstance(shown, dict)
+        return shown["config"]["api_key"]
+
+    assert exported(for_editing=False) == "typed-key"
+    assert exported(for_editing=True) == ""

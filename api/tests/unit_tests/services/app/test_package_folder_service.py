@@ -21,7 +21,7 @@ from services.app.package_folder import (
     package_of_folder,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.app.package_folder_rules import StepAccount
+from services.app.package_folder_rules import SavedSignIns
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
@@ -39,6 +39,7 @@ from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
 from services.workflow.graph_completion import ToolDefaultsOf
+from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _APP_ID = "app-1"
@@ -167,10 +168,13 @@ class _Tools:
         return lambda _data: {"tool_configurations": {"depth": "basic"}}
 
 
-class _Accounts:
-    def step_accounts(self, context: RequestContext, app_id: str) -> Mapping[str, StepAccount]:
+@dataclass
+class _SignIns:
+    typed_keys: Mapping[str, TypedKey] = field(default_factory=dict)
+
+    def saved(self, context: RequestContext, app_id: str) -> SavedSignIns:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
-        return {}
+        return SavedSignIns(accounts={}, typed_keys=self.typed_keys)
 
 
 class _KnowledgeBases:
@@ -190,6 +194,7 @@ def _service(
     limits: FolderLimits = _LIMITS,
     saves: _Saves | None = None,
     tools: StepTools | None = None,
+    sign_ins: _SignIns | None = None,
 ) -> AppPackageFolderService:
     saves = saves or _Saves()
     saves.app = exports
@@ -199,7 +204,7 @@ def _service(
         saves=saves,
         graph=graph or _GraphCheck(),
         tools=tools or _Tools(),
-        accounts=_Accounts(),
+        sign_ins=sign_ins or _SignIns(),
         knowledge_bases=_KnowledgeBases(),
         limits=limits,
     )
@@ -644,6 +649,38 @@ def test_a_changed_step_names_the_settings_it_left_out_and_kept() -> None:
     [kept] = [issue for issue in check.issues if issue.code == FolderIssueCode.SETTINGS_KEPT]
     assert (kept.node_id, kept.severity, kept.stops_save) == ("ask", IssueSeverity.WARNING, False)
     assert "leaves out model_selector;" in kept.message
+
+
+def test_writing_the_saved_key_back_is_no_change_and_another_key_is_one() -> None:
+    def folder(key: str) -> dict[str, bytes]:
+        app = yaml.safe_load(_app_yaml())
+        app["workflow"]["graph"]["nodes"].append(
+            {"id": "call", "data": without_typed_key(_http(key)) if not key else _http(key)}
+        )
+        return {**_folder(), APP_FILE: dump_yaml(app)}
+
+    saved = typed_key(_http("typed"))
+    assert saved is not None
+    service = _service(_Exports(folder=folder("")), sign_ins=_SignIns(typed_keys={"call": saved}))
+    current = folder_of_package(package_of_folder(folder("")).package)
+
+    def changes(key: str) -> int:
+        app = yaml.safe_load(current[APP_FILE])
+        app["workflow"]["graph"]["nodes"][-1]["data"]["authorization"]["config"]["api_key"] = key
+        return len(service.check_folder(_CONTEXT, _APP_ID, {**current, APP_FILE: dump_yaml(app)}).changes)
+
+    assert changes("typed") == changes("")
+    assert changes("another") > changes("")
+
+
+def _http(key: str) -> dict[str, object]:
+    return {
+        "type": "http-request",
+        "title": "Call",
+        "method": "get",
+        "url": "https://api.example.com/v1",
+        "authorization": {"type": "api-key", "config": {"type": "bearer", "api_key": key}},
+    }
 
 
 def _with_step(step: dict[str, object], *edges: dict[str, object]) -> dict[str, bytes]:

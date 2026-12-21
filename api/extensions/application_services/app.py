@@ -18,7 +18,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
-from repositories.app.step_account_repository import StepAccountRepository
+from repositories.app.step_sign_in_repository import StepSignInRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -140,7 +140,7 @@ def build_app_services(
             saves=transfers,
             graph=dsl_imports,
             tools=StepToolGateway(),
-            accounts=StepAccountRepository(session_factory=database_client),
+            sign_ins=StepSignInRepository(session_factory=database_client),
             knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
             limits=FolderLimits(
                 max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES

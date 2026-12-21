@@ -19,6 +19,7 @@ from services.app.package_folder import APP_FILE
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.workflow.containers import CONTAINERS
 from services.workflow.graph_check import GraphIssue, GraphNode, GraphView, IssueCode, shape_issues
+from services.workflow.http_keys import TypedKey, key_place, needs_key, secret_headers
 from services.workflow.kept_values import step_identity
 from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from, successors_of
 from services.workflow.step_outputs import lacks_output
@@ -37,9 +38,17 @@ class StepAccount:
     identity: tuple[object, ...]
 
 
-class StepAccounts(Protocol):
-    def step_accounts(self, context: RequestContext, app_id: str) -> Mapping[str, StepAccount]:
-        """The account of each draft step that has one of its own, by step id."""
+@dataclass(frozen=True)
+class SavedSignIns:
+    """What the saved steps sign in with and a folder never shows, by step id."""
+
+    accounts: Mapping[str, StepAccount]
+    typed_keys: Mapping[str, TypedKey]
+
+
+class StepSignIns(Protocol):
+    def saved(self, context: RequestContext, app_id: str) -> SavedSignIns:
+        """The account of each draft step that has one of its own, and each API key typed into an HTTP step."""
         ...
 
 
@@ -53,7 +62,7 @@ class KnowledgeBases(Protocol):
 class _Edit:
     graph: GraphView
     shown_ids: Collection[str]
-    accounts: Mapping[str, StepAccount]
+    sign_ins: SavedSignIns
     usable_knowledge: Collection[str]
 
 
@@ -135,7 +144,7 @@ def _unusable_knowledge(edit: _Edit) -> Iterable[FolderIssue]:
 
 def _lost_accounts(edit: _Edit) -> Iterable[FolderIssue]:
     nodes = edit.graph.nodes
-    for saved_id, account in edit.accounts.items():
+    for saved_id, account in edit.sign_ins.accounts.items():
         same_step = nodes.get(saved_id)
         if same_step is not None and step_identity(same_step.data) == account.identity:
             continue
@@ -161,11 +170,41 @@ def _lost_accounts(edit: _Edit) -> Iterable[FolderIssue]:
             )
 
 
+def _missing_keys(edit: _Edit) -> Iterable[FolderIssue]:
+    for node in _readable(edit.graph):
+        saved = edit.sign_ins.typed_keys.get(node.id)
+        if needs_key(node.data) and (saved is None or saved.place != key_place(node.data)):
+            reason = "it has none" if saved is None else "its address, header or sign-in changed since it was saved"
+            yield _issue(
+                FolderIssueCode.KEY_MISSING,
+                f"Step {node.id!r} signs in with an API key, but {reason}; write the key, or better the name of a "
+                "secret environment variable, such as {{#env.API_KEY#}}",
+                node.id,
+                "data",
+                "authorization",
+            )
+
+
+def _visible_secrets(edit: _Edit) -> Iterable[FolderIssue]:
+    for node in _readable(edit.graph):
+        for header in secret_headers(node.data):
+            yield _issue(
+                FolderIssueCode.SECRET_VISIBLE,
+                f"Step {node.id!r} has a typed value in the header {header!r}, which everyone with this folder can "
+                "read; put it in a secret environment variable and name that instead",
+                node.id,
+                "data",
+                "headers",
+            )
+
+
 _RULES: Final[tuple[Callable[[_Edit], Iterable[FolderIssue]], ...]] = (
     _unreachable_steps,
     _missing_outputs,
     _unusable_knowledge,
     _lost_accounts,
+    _missing_keys,
+    _visible_secrets,
 )
 
 
@@ -209,11 +248,10 @@ def kept_setting_issues(kept: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
 
 def rule_issues(
     context: RequestContext,
-    app_id: str,
     *,
     graph: GraphView,
     shown: Mapping[str, Any],
-    accounts: StepAccounts,
+    sign_ins: SavedSignIns,
     knowledge_bases: KnowledgeBases,
 ) -> list[FolderIssue]:
     """What every rule finds in the completed ``graph``, given the graph ``shown`` it was edited from."""
@@ -221,7 +259,7 @@ def rule_issues(
     edit = _Edit(
         graph=graph,
         shown_ids={str(node["id"]) for node in shown.get("nodes") or []},
-        accounts=accounts.step_accounts(context, app_id),
+        sign_ins=sign_ins,
         usable_knowledge=knowledge_bases.usable(context, references) if references else (),
     )
     return [issue for rule in _RULES for issue in rule(edit)]

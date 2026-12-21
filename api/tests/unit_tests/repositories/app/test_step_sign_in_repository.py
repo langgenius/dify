@@ -7,9 +7,10 @@ from machinery.context import RequestContext
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider
 from models.workflow import Workflow, WorkflowType
-from repositories.app.step_account_repository import StepAccountRepository
+from repositories.app.step_sign_in_repository import StepSignInRepository
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.package_folder_rules import StepAccount
+from services.workflow.kept_values import step_identity
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 
@@ -58,9 +59,30 @@ def test_each_step_with_its_own_account_is_named(
         [start, _tool("search", work), _tool("default", None), _tool("gone", "deleted"), _tool("other", foreign)],
     )
 
-    accounts = StepAccountRepository(session_factory=sqlite_session_factory).step_accounts(_CONTEXT, "app-1")
+    sign_ins = StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")
 
-    assert accounts == {"search": StepAccount(name="Work", identity=("tool", "builtin", "google", None))}
+    assert sign_ins.accounts == {
+        "search": StepAccount(name="Work", identity=step_identity(_tool("search", work)["data"]))
+    }
+    assert sign_ins.typed_keys == {}
+
+
+def test_only_a_typed_key_is_a_saved_one_and_its_value_is_never_printed(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    def call(step_id: str, key: str) -> dict[str, object]:
+        authorization = {"type": "api-key", "config": {"type": "bearer", "api_key": key}}
+        return {"id": step_id, "data": {"type": "http-request", "url": "https://x/a", "authorization": authorization}}
+
+    typed = call("typed", "typed-value")
+    _app(sqlite_session, [typed, call("named", "{{#env.KEY#}}")])
+
+    sign_ins = StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")
+
+    assert {node_id: key.place for node_id, key in sign_ins.typed_keys.items()} == {
+        "typed": ("api-key", "bearer", "authorization", "https://x:443")
+    }
+    assert "typed-value" not in repr(sign_ins)
 
 
 def test_an_app_of_another_workspace_is_not_found(
@@ -69,4 +91,4 @@ def test_an_app_of_another_workspace_is_not_found(
     _app(sqlite_session, [], workspace_id="workspace-2")
 
     with pytest.raises(ConsoleAppNotFoundError):
-        StepAccountRepository(session_factory=sqlite_session_factory).step_accounts(_CONTEXT, "app-1")
+        StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")

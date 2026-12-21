@@ -205,7 +205,7 @@ class AppExportOptions:
     """``bundle_workflow_tools`` off leaves every workflow the app calls as a tool a plain reference.
 
     ``for_editing`` makes a package its own app takes back: it keeps schedule trigger settings, which a shareable
-    export resets to the default, and names the draft it was read from.
+    export resets to the default, hides API keys typed into HTTP steps and names the draft it was read from.
     """
 
     format: Literal["yaml", "ifpkg"] | None = None
