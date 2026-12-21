@@ -7,10 +7,12 @@ from constants.trigger import (
 )
 from enums import knowledge
 from enums.creator import CreatorUserRole as _CreatorUserRole
+from enums.credentials import PermissionEnum as _PermissionEnum
 
 ProcessRuleMode = knowledge.ProcessRuleMode
 DocumentCreatedFrom = knowledge.DocumentCreatedFrom
 CreatorUserRole = _CreatorUserRole
+PermissionEnum = _PermissionEnum
 
 
 class WorkflowRunTriggeredFrom(StrEnum):
@@ -351,11 +353,3 @@ class ApiTokenBindingResourceType(StrEnum):
 
     DATASET = "dataset"
     KNOWLEDGE_FS_SPACE = "knowledge_fs_space"
-
-
-class PermissionEnum(StrEnum):
-    """Shared permission levels for resources (datasets, credentials, etc.)"""
-
-    ONLY_ME = "only_me"
-    ALL_TEAM = "all_team_members"
-    PARTIAL_TEAM = "partial_members"

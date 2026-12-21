@@ -1,6 +1,5 @@
 'use client'
-import type { FC } from 'react'
-import type { ToolWithProvider } from '../../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,15 +11,13 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
@@ -31,31 +28,28 @@ import ListLoading from './list-loading'
 import OperationMenu from './operation-menu'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+type Props = {
   detail: ToolWithProvider
   onUpdate: () => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-  onHide: () => void
   isTriggerAuthorize: boolean
   onFirstCreate: () => void
-}>
+}
 
-const MCPDetailContent: FC<Props> = ({
+const MCPDetailContent = ({
   detail,
   onUpdate,
   onEdit,
   onDelete,
-  onHide,
   isTriggerAuthorize,
   onFirstCreate,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const canManageMCP = useCanManageMCP()
   const updateButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const [isShowUpdateConfirm, { setTrue: showUpdateConfirm, setFalse: hideUpdateConfirm }] =
-    useBoolean(false)
+  const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
   const { data, isFetching: isGettingTools } = useQuery(
     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryOptions({
@@ -67,7 +61,7 @@ const MCPDetailContent: FC<Props> = ({
   const { mutate: updateTools, isPending: isUpdating } = useMutation(
     consoleQuery.workspaces.current.toolProvider.mcp.update.byProviderId.get.mutationOptions({
       onSuccess: () => {
-        hideUpdateConfirm()
+        setIsShowUpdateConfirm(false)
         onUpdate()
       },
     }),
@@ -126,14 +120,15 @@ const MCPDetailContent: FC<Props> = ({
 
   return (
     <>
-      <div
-        className={cn('shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3')}
-      >
+      <div className="shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3">
         <div className="flex">
           <Icon src={detail.icon} darkSrc={detail.icon_dark} category="mcp" />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
-              <div className="truncate system-md-semibold text-text-primary">{detail.name}</div>
+              <SheetTitle className="sr-only">{detail.name}</SheetTitle>
+              <div aria-hidden="true" className="truncate system-md-semibold text-text-primary">
+                {detail.name}
+              </div>
             </div>
             <div className="mt-0.5 flex items-center gap-1">
               <Tooltip>
@@ -142,7 +137,7 @@ const MCPDetailContent: FC<Props> = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       className="h-auto shrink-0 rounded bg-transparent p-0 text-start system-xs-regular text-text-secondary hover:bg-transparent"
                       onClick={() => copy(detail.server_identifier || '')}
                     >
@@ -174,13 +169,14 @@ const MCPDetailContent: FC<Props> = ({
                 onRemove={() => onDelete(detail.id)}
               />
             )}
-            <IconButton
+            <SheetClose
               ref={closeButtonRef}
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              onClick={onHide}
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
+              render={
+                <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+                  <span aria-hidden className="i-ri-close-line size-4" />
+                </IconButton>
+              }
+            />
           </div>
         </div>
         <div className="mt-5">
@@ -213,7 +209,7 @@ const MCPDetailContent: FC<Props> = ({
           )}
         </div>
       </div>
-      <div className="flex grow flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         {((detail.is_team_authorization && isGettingTools) || isUpdating) && (
           <>
             <div className="flex shrink-0 justify-between gap-2 px-4 pt-2 pb-1">
@@ -269,8 +265,8 @@ const MCPDetailContent: FC<Props> = ({
               <div>
                 <Button
                   ref={updateButtonRef}
-                  size="small"
-                  onClick={showUpdateConfirm}
+                  size="sm"
+                  onClick={() => setIsShowUpdateConfirm(true)}
                   disabled={!canManageMCP}
                 >
                   <span aria-hidden className="i-ri-loop-left-line size-3.5" />
@@ -278,7 +274,7 @@ const MCPDetailContent: FC<Props> = ({
                 </Button>
               </div>
             </div>
-            <div className="flex h-0 w-full grow flex-col gap-2 overflow-y-auto px-4 pb-4">
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 pb-4">
               {toolList.map((tool) => (
                 <ToolItem key={`${detail.id}${tool.name}`} tool={tool} />
               ))}
@@ -311,7 +307,7 @@ const MCPDetailContent: FC<Props> = ({
             eventDetails.cancel()
             return
           }
-          if (!open) hideUpdateConfirm()
+          if (!open) setIsShowUpdateConfirm(false)
         }}
       >
         <AlertDialogContent finalFocus={() => updateButtonRef.current ?? closeButtonRef.current}>

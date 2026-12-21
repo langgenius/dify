@@ -266,7 +266,7 @@ describe('WorkspaceCard', () => {
 
     expect(screen.getByText('team')).toBeInTheDocument()
     expect(screen.getByText('billing.upgradeBtn.plain')).toBeInTheDocument()
-    expect(screen.queryByText('sandbox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/sandbox/i)).not.toBeInTheDocument()
     expect(screen.queryByText('billing.upgradeBtn.encourageShort')).not.toBeInTheDocument()
   })
 
@@ -285,7 +285,7 @@ describe('WorkspaceCard', () => {
     })
 
     expect(screen.getByText('Enterprise')).toBeInTheDocument()
-    expect(screen.queryByText('sandbox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/sandbox/i)).not.toBeInTheDocument()
   })
 
   it('filters workspace switcher options from the search action', async () => {

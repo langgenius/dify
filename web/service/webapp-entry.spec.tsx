@@ -1,9 +1,10 @@
 import type { WebAppParametersResponse } from '@dify/contracts/api/web/types.gen'
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from './webapp-address'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
-import { useGetWebAppAccountStatus, useGetWebAppParams } from './share-queries'
+import { webAppAccountStatusQueryOptions, webAppParamsQueryOptions } from './share-queries'
+import { getWebAppAuthSessionSnapshot } from './webapp-auth'
 import { selectWebAppParameters } from './webapp-parameters'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
@@ -83,8 +84,8 @@ describe('Web App entry queries', () => {
     const address = { kind: 'default', code: 'app-code' } as const
     const { result } = renderHook(
       () => ({
-        parameters: useGetWebAppParams(address),
-        account: useGetWebAppAccountStatus(address),
+        parameters: useQuery(webAppParamsQueryOptions(address, getWebAppAuthSessionSnapshot())),
+        account: useQuery(webAppAccountStatusQueryOptions(address, getWebAppAuthSessionSnapshot())),
       }),
       { wrapper },
     )
@@ -124,10 +125,12 @@ describe('Web App entry queries', () => {
     )
     const { result } = renderHook(
       () =>
-        useGetWebAppAccountStatus({
-          kind: 'environment',
-          code: 'app-code',
-        }),
+        useQuery(
+          webAppAccountStatusQueryOptions(
+            { kind: 'environment', code: 'app-code' },
+            getWebAppAuthSessionSnapshot(),
+          ),
+        ),
       { wrapper },
     )
 
@@ -172,8 +175,8 @@ describe('Web App entry queries', () => {
     })
     const { result, rerender } = renderHook(
       ({ address }: { address: WebAppAddress }) => ({
-        parameters: useGetWebAppParams(address),
-        account: useGetWebAppAccountStatus(address),
+        parameters: useQuery(webAppParamsQueryOptions(address, getWebAppAuthSessionSnapshot())),
+        account: useQuery(webAppAccountStatusQueryOptions(address, getWebAppAuthSessionSnapshot())),
       }),
       { wrapper, initialProps: { address: scopes[0]!.address } },
     )

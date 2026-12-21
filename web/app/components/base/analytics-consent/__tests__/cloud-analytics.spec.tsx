@@ -8,13 +8,15 @@ const systemFeaturesQueryKey = consoleQueryKey('systemFeatures.get')
 
 type ConfigState = {
   cookieYesSiteKey: string
+  webAppCookieYesSiteKey: string
   isProd: boolean
   webPrefix: string | undefined
 }
 
 const { configState, mockHeadersGet, mockBoundary } = vi.hoisted(() => ({
   configState: {
-    cookieYesSiteKey: 'site-key',
+    cookieYesSiteKey: 'console-site-key',
+    webAppCookieYesSiteKey: 'webapp-site-key',
     isProd: true,
     webPrefix: 'https://cloud.dify.ai',
   } as ConfigState,
@@ -36,6 +38,9 @@ vi.mock('@/config', () => ({
   get WEB_PREFIX() {
     return configState.webPrefix
   },
+  get WEBAPP_COOKIEYES_SITE_KEY() {
+    return configState.webAppCookieYesSiteKey
+  },
 }))
 
 vi.mock('@/next/headers', () => ({
@@ -43,7 +48,12 @@ vi.mock('@/next/headers', () => ({
 }))
 
 vi.mock('../cloud-analytics-layout-boundary', () => ({
-  CloudAnalyticsLayoutBoundary: (props: { cookieYesSiteKey: string; nonce?: string }) => {
+  CloudAnalyticsLayoutBoundary: (props: {
+    cookieYesSiteKey: string
+    nonce?: string
+    webAppOnly?: boolean
+    isEmbedded?: boolean
+  }) => {
     mockBoundary(props)
     return null
   },
@@ -64,13 +74,17 @@ describe('CloudAnalytics', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.resetModules()
-    configState.cookieYesSiteKey = 'site-key'
+    configState.cookieYesSiteKey = 'console-site-key'
+    configState.webAppCookieYesSiteKey = 'webapp-site-key'
     configState.isProd = true
     configState.webPrefix = 'https://cloud.dify.ai'
     queryClient = new QueryClient()
     previousRegistration = window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
     window.sessionStorage.removeItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-    queryClient.setQueryData(systemFeaturesQueryKey, { deployment_edition: 'CLOUD' })
+    queryClient.setQueryData(systemFeaturesQueryKey, {
+      deployment_edition: 'CLOUD',
+      webapp_url: 'https://udify.app',
+    })
     mockHeadersGet.mockImplementation((name: string) => {
       const values: Record<string, string> = {
         host: 'cloud.dify.ai',
@@ -87,10 +101,80 @@ describe('CloudAnalytics', () => {
     queryClient.clear()
   })
 
-  it('mounts the layout boundary for an eligible Cloud request', async () => {
+  it.each([
+    { key: 'webapp-site-key', status: 'configured' },
+    { key: '', status: 'unset' },
+  ])(
+    'uses the Console site key on the Console host with the Web App key $status',
+    async ({ key }) => {
+      configState.webAppCookieYesSiteKey = key
+      await renderCloudAnalytics()
+      expect(mockBoundary).toHaveBeenCalledWith({
+        cookieYesSiteKey: 'console-site-key',
+        nonce: 'test-nonce',
+        webAppOnly: false,
+        isEmbedded: false,
+      })
+    },
+  )
+
+  it('uses the Web App site key and consumer analytics on the forwarded Web App host', async () => {
+    mockHeadersGet.mockImplementation((name: string) => {
+      if (name === 'x-forwarded-host') return 'udify.app, internal-proxy:3000'
+      return name === 'host' ? 'internal-proxy:3000' : null
+    })
     await renderCloudAnalytics()
-    expect(mockBoundary).toHaveBeenCalledWith({ cookieYesSiteKey: 'site-key', nonce: 'test-nonce' })
+    expect(mockBoundary).toHaveBeenCalledWith({
+      cookieYesSiteKey: 'webapp-site-key',
+      webAppOnly: true,
+      isEmbedded: false,
+    })
   })
+
+  it('disables Web App analytics when only the Console site key is configured', async () => {
+    configState.webAppCookieYesSiteKey = ''
+    mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? 'udify.app' : null))
+
+    await renderCloudAnalytics()
+
+    expect(mockBoundary).not.toHaveBeenCalled()
+    const { getAnalyticsConsent } = await import('../consent-store')
+    expect(getAnalyticsConsent()).toBe('disabled')
+  })
+
+  it.each(['cloud.dify.ai', 'udify.app'])(
+    'disables analytics on %s without the Console site key',
+    async (host) => {
+      configState.cookieYesSiteKey = ''
+      mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? host : null))
+
+      await renderCloudAnalytics()
+
+      expect(mockBoundary).not.toHaveBeenCalled()
+      const { getAnalyticsConsent } = await import('../consent-store')
+      expect(getAnalyticsConsent()).toBe('disabled')
+    },
+  )
+
+  it.each(['iframe', 'frame'])(
+    'passes the %s document context to the layout boundary',
+    async (destination) => {
+      mockHeadersGet.mockImplementation((name: string) => {
+        const values: Record<string, string> = {
+          host: 'udify.app',
+          'sec-fetch-dest': destination,
+        }
+        return values[name] ?? null
+      })
+
+      await renderCloudAnalytics()
+      expect(mockBoundary).toHaveBeenCalledWith({
+        cookieYesSiteKey: 'webapp-site-key',
+        webAppOnly: true,
+        isEmbedded: true,
+      })
+    },
+  )
 
   it('does not render on a different host', async () => {
     mockHeadersGet.mockImplementation((name: string) => {

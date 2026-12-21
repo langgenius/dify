@@ -16,6 +16,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums import IconType
 from enums.creator import CreatorUserRole
 from models import AccountStatus, TenantStatus
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -28,7 +29,7 @@ from models.dataset import (
     DatasetQuery,
 )
 from models.enums import DatasetQuerySource, DataSourceType, ProcessRuleMode, TagType
-from models.model import App, Tag, TagBinding
+from models.model import App, AppMode, Tag, TagBinding
 from repositories.knowledge.dataset_read_repository import (
     get_dataset_for_tenant,
     get_dataset_process_rules,
@@ -172,21 +173,6 @@ class DatasetRetrievalTestDataFactory:
         return permission
 
     @staticmethod
-    def create_process_rule(
-        db_session_with_containers: Session, dataset_id: str, created_by: str, mode: ProcessRuleMode, rules: dict
-    ) -> DatasetProcessRule:
-        """Create a dataset process rule."""
-        process_rule = DatasetProcessRule(
-            dataset_id=dataset_id,
-            created_by=created_by,
-            mode=mode,
-            rules=json.dumps(rules),
-        )
-        db_session_with_containers.add(process_rule)
-        db_session_with_containers.commit()
-        return process_rule
-
-    @staticmethod
     def create_dataset_query(
         db_session_with_containers: Session, dataset_id: str, created_by: str, content: str
     ) -> DatasetQuery:
@@ -207,12 +193,12 @@ class DatasetRetrievalTestDataFactory:
     def create_app_dataset_join(
         db_session_with_containers: Session, dataset_id: str, tenant_id: str, created_by: str
     ) -> AppDatasetJoin:
-        """Create a tenant-owned app and its dataset join."""
+        """Persist a chat app for the given tenant and return its committed dataset link."""
         app = App(
             tenant_id=tenant_id,
             name=f"app-{uuid4()}",
-            mode="chat",
-            icon_type="emoji",
+            mode=AppMode.CHAT,
+            icon_type=IconType.EMOJI,
             icon="icon",
             icon_background="#FFFFFF",
             enable_site=True,
@@ -246,8 +232,8 @@ class TestListVisibleDatasets:
 
     # ==================== Basic Retrieval Tests ====================
 
-    def test_get_datasets_basic_pagination(self, db_session_with_containers: Session):
-        """Test basic pagination without user or filters."""
+    def test_get_datasets_basic_pagination(self, db_session_with_containers: Session) -> None:
+        """The first unfiltered page includes all five team datasets and their total."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         page = 1
@@ -271,8 +257,8 @@ class TestListVisibleDatasets:
         assert len(datasets) == 5
         assert total == 5
 
-    def test_get_datasets_with_search(self, db_session_with_containers: Session):
-        """Test get_datasets with search keyword."""
+    def test_get_datasets_with_search(self, db_session_with_containers: Session) -> None:
+        """A lowercase keyword matches the dataset name regardless of case."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         page = 1
@@ -306,9 +292,10 @@ class TestListVisibleDatasets:
         # Assert
         assert len(datasets) == 1
         assert total == 1
+        assert datasets[0].name == "Test Dataset"
 
-    def test_get_datasets_with_tag_filtering(self, db_session_with_containers: Session):
-        """Test get_datasets with tag_ids filtering."""
+    def test_get_datasets_with_tag_filtering(self, db_session_with_containers: Session) -> None:
+        """Only the dataset targeted by the tag filter is returned and counted."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         page = 1
@@ -341,7 +328,7 @@ class TestListVisibleDatasets:
         assert total == 1
         assert datasets[0].id == dataset_1.id
 
-    def test_get_datasets_with_empty_tag_ids(self, db_session_with_containers: Session):
+    def test_get_datasets_with_empty_tag_ids(self, db_session_with_containers: Session) -> None:
         """Test get_datasets with empty tag_ids skips tag filtering and returns all matching datasets."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
@@ -437,7 +424,7 @@ class TestListVisibleDatasets:
 
     # ==================== Permission-Based Filtering Tests ====================
 
-    def test_get_datasets_without_user_shows_only_all_team(self, db_session_with_containers: Session):
+    def test_get_datasets_without_user_shows_only_all_team(self, db_session_with_containers: Session) -> None:
         """Test that without user, only ALL_TEAM datasets are shown."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
@@ -466,7 +453,7 @@ class TestListVisibleDatasets:
         assert len(datasets) == 1
         assert total == 1
 
-    def test_get_datasets_owner_with_include_all(self, db_session_with_containers: Session):
+    def test_get_datasets_owner_with_include_all(self, db_session_with_containers: Session) -> None:
         """Test that OWNER with include_all=True sees all datasets."""
         # Arrange
         owner, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
@@ -498,7 +485,7 @@ class TestListVisibleDatasets:
         assert len(datasets) == 3
         assert total == 3
 
-    def test_get_datasets_normal_user_only_me_permission(self, db_session_with_containers: Session):
+    def test_get_datasets_normal_user_only_me_permission(self, db_session_with_containers: Session) -> None:
         """Test that normal user sees ONLY_ME datasets they created."""
         # Arrange
         user, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
@@ -525,7 +512,7 @@ class TestListVisibleDatasets:
         assert len(datasets) == 1
         assert total == 1
 
-    def test_get_datasets_normal_user_all_team_permission(self, db_session_with_containers: Session):
+    def test_get_datasets_normal_user_all_team_permission(self, db_session_with_containers: Session) -> None:
         """Test that normal user sees ALL_TEAM datasets."""
         # Arrange
         user, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
@@ -555,7 +542,7 @@ class TestListVisibleDatasets:
         assert len(datasets) == 1
         assert total == 1
 
-    def test_get_datasets_normal_user_partial_team_with_permission(self, db_session_with_containers: Session):
+    def test_get_datasets_normal_user_partial_team_with_permission(self, db_session_with_containers: Session) -> None:
         """Test that normal user sees PARTIAL_TEAM datasets they have permission for."""
         # Arrange
         user, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
@@ -588,7 +575,7 @@ class TestListVisibleDatasets:
         assert len(datasets) == 1
         assert total == 1
 
-    def test_get_datasets_dataset_operator_with_permissions(self, db_session_with_containers: Session):
+    def test_get_datasets_dataset_operator_with_permissions(self, db_session_with_containers: Session) -> None:
         """Test that DATASET_OPERATOR only sees datasets they have explicit permission for."""
         # Arrange
         operator, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
@@ -621,7 +608,7 @@ class TestListVisibleDatasets:
         assert len(datasets) == 1
         assert total == 1
 
-    def test_get_datasets_dataset_operator_without_permissions(self, db_session_with_containers: Session):
+    def test_get_datasets_dataset_operator_without_permissions(self, db_session_with_containers: Session) -> None:
         """Test that DATASET_OPERATOR without permissions returns empty result."""
         # Arrange
         operator, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
@@ -652,8 +639,8 @@ class TestListVisibleDatasets:
 
 
 class TestGetDatasetForTenant:
-    def test_get_dataset_success(self, db_session_with_containers: Session):
-        """Test successful retrieval of a single dataset."""
+    def test_get_dataset_success(self, db_session_with_containers: Session) -> None:
+        """A stored dataset is visible by ID only to its tenant."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DatasetRetrievalTestDataFactory.create_dataset(
@@ -666,9 +653,10 @@ class TestGetDatasetForTenant:
         # Assert
         assert result is not None
         assert result.id == dataset.id
+        assert get_dataset_for_tenant(db_session_with_containers, tenant_id=str(uuid4()), dataset_id=dataset.id) is None
 
-    def test_get_dataset_not_found(self, db_session_with_containers: Session):
-        """Test retrieval when dataset doesn't exist."""
+    def test_get_dataset_not_found(self, db_session_with_containers: Session) -> None:
+        """An unknown dataset ID returns no result."""
         # Arrange
         tenant_id = str(uuid4())
         dataset_id = str(uuid4())
@@ -681,8 +669,8 @@ class TestGetDatasetForTenant:
 
 
 class TestListDatasetsByIds:
-    def test_get_datasets_by_ids_success(self, db_session_with_containers: Session):
-        """Test successful bulk retrieval of datasets by IDs."""
+    def test_get_datasets_by_ids_success(self, db_session_with_containers: Session) -> None:
+        """A mixed-tenant ID list returns and counts only datasets from the requested tenant."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         datasets = [
@@ -692,22 +680,28 @@ class TestListDatasetsByIds:
             for _ in range(3)
         ]
         dataset_ids = [dataset.id for dataset in datasets]
+        other_account, other_tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(
+            db_session_with_containers
+        )
+        other_dataset = DatasetRetrievalTestDataFactory.create_dataset(
+            db_session_with_containers, tenant_id=other_tenant.id, created_by=other_account.id
+        )
 
         # Act
         result_datasets, total = list_datasets_by_ids(
-            db_session_with_containers, tenant_id=tenant.id, dataset_ids=dataset_ids
+            db_session_with_containers, tenant_id=tenant.id, dataset_ids=[*dataset_ids, other_dataset.id]
         )
 
         # Assert
         assert len(result_datasets) == 3
         assert total == 3
-        assert all(dataset.id in dataset_ids for dataset in result_datasets)
+        assert {dataset.id for dataset in result_datasets} == set(dataset_ids)
 
-    def test_get_datasets_by_ids_empty_list(self, db_session_with_containers: Session):
+    def test_get_datasets_by_ids_empty_list(self, db_session_with_containers: Session) -> None:
         """Test get_datasets_by_ids with empty list returns empty result."""
         # Arrange
         tenant_id = str(uuid4())
-        dataset_ids = []
+        dataset_ids: list[str] = []
 
         # Act
         datasets, total = list_datasets_by_ids(db_session_with_containers, tenant_id=tenant_id, dataset_ids=dataset_ids)
@@ -718,8 +712,8 @@ class TestListDatasetsByIds:
 
 
 class TestGetDatasetProcessRules:
-    def test_get_process_rules_with_existing_rule(self, db_session_with_containers: Session):
-        """Test retrieval of process rules when rule exists."""
+    def test_get_process_rules_with_existing_rule(self, db_session_with_containers: Session) -> None:
+        """A saved custom rule retains its mode and segmentation settings on read."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DatasetRetrievalTestDataFactory.create_dataset(
@@ -730,13 +724,15 @@ class TestGetDatasetProcessRules:
             "pre_processing_rules": [{"id": "remove_extra_spaces", "enabled": True}],
             "segmentation": {"delimiter": "\n", "max_tokens": 500},
         }
-        DatasetRetrievalTestDataFactory.create_process_rule(
-            db_session_with_containers,
-            dataset_id=dataset.id,
-            created_by=account.id,
-            mode=ProcessRuleMode.CUSTOM,
-            rules=rules_data,
+        db_session_with_containers.add(
+            DatasetProcessRule(
+                dataset_id=dataset.id,
+                created_by=account.id,
+                mode=ProcessRuleMode.CUSTOM,
+                rules=json.dumps(rules_data),
+            )
         )
+        db_session_with_containers.commit()
 
         # Act
         mode, rules = get_dataset_process_rules(db_session_with_containers, tenant_id=tenant.id, dataset_id=dataset.id)
@@ -745,7 +741,7 @@ class TestGetDatasetProcessRules:
         assert mode == ProcessRuleMode.CUSTOM
         assert rules == rules_data
 
-    def test_get_process_rules_without_existing_rule(self, db_session_with_containers: Session):
+    def test_get_process_rules_without_existing_rule(self, db_session_with_containers: Session) -> None:
         """Test retrieval of process rules when no rule exists (returns defaults)."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
@@ -763,8 +759,8 @@ class TestGetDatasetProcessRules:
 
 
 class TestListDatasetQueries:
-    def test_get_dataset_queries_success(self, db_session_with_containers: Session):
-        """Test successful retrieval of dataset queries."""
+    def test_get_dataset_queries_success(self, db_session_with_containers: Session) -> None:
+        """Query history returns all three queries for the requested dataset."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DatasetRetrievalTestDataFactory.create_dataset(
@@ -795,8 +791,8 @@ class TestListDatasetQueries:
         assert total == 3
         assert all(query.dataset_id == dataset.id for query in queries)
 
-    def test_get_dataset_queries_empty_result(self, db_session_with_containers: Session):
-        """Test retrieval when no queries exist."""
+    def test_get_dataset_queries_empty_result(self, db_session_with_containers: Session) -> None:
+        """A dataset without queries has an empty history and a zero total."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DatasetRetrievalTestDataFactory.create_dataset(
@@ -820,8 +816,8 @@ class TestListDatasetQueries:
 
 
 class TestListRelatedApps:
-    def test_get_related_apps_success(self, db_session_with_containers: Session):
-        """Test successful retrieval of related apps."""
+    def test_get_related_apps_success(self, db_session_with_containers: Session) -> None:
+        """A dataset linked to two apps returns both links."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DatasetRetrievalTestDataFactory.create_dataset(
@@ -840,8 +836,8 @@ class TestListRelatedApps:
         assert len(result) == 2
         assert all(join.dataset_id == dataset.id for join in result)
 
-    def test_get_related_apps_empty_result(self, db_session_with_containers: Session):
-        """Test retrieval when no related apps exist."""
+    def test_get_related_apps_empty_result(self, db_session_with_containers: Session) -> None:
+        """A dataset without linked apps returns an empty list."""
         # Arrange
         account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DatasetRetrievalTestDataFactory.create_dataset(
@@ -855,7 +851,7 @@ class TestListRelatedApps:
         assert result == []
 
 
-def test_query_history_invalid_image_uuid_is_readable(db_session_with_containers: Session):
+def test_query_history_invalid_image_uuid_is_readable(db_session_with_containers: Session) -> None:
     """PostgreSQL must never receive invalid UUIDs while reading legacy query records."""
     from datetime import datetime
 

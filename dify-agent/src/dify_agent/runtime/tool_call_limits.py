@@ -10,11 +10,12 @@ cross-process execution handoff or recovery of an interrupted process's counters
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-import hashlib
 from typing import Literal
 
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.protocol.tool_call_limits import tool_call_digest as tool_call_digest
 
 
 ToolCallDenialReason = Literal["call_limit_reached", "duplicate_tool_call"]
@@ -47,13 +48,6 @@ class _ToolCallLimitState:
     call_ids: dict[str, int]
 
 
-def tool_call_digest(value: str) -> str:
-    """Hash a validated stable identity or call id without retaining its content."""
-    if not value.strip():
-        raise ValueError("tool identity and call id must not be blank")
-    return hashlib.sha256(value.encode()).hexdigest()
-
-
 def validate_tool_call_limit(run_id: str, tool_identity: str, limit: int) -> None:
     """Reject invalid reservation inputs before the owning run changes state."""
     if not run_id.strip() or not tool_identity.strip():
@@ -72,9 +66,21 @@ class InMemoryToolCallLimitStore:
     then seals after native cleanup and before persisting a terminal event.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, initial_limits: Mapping[str, ToolCallLimitSnapshot] | None = None) -> None:
+        """Start with detached committed reservations, never shared live state.
+
+        The original limit remains frozen, including when no new call is made.
+        Reject invalid snapshots before changing the new store's reservations.
+        """
         self._run_id: str | None = None
         self._states: dict[str, _ToolCallLimitState] = {}
+        for digest, inherited in (initial_limits or {}).items():
+            snapshot = ToolCallLimitSnapshot.model_validate(inherited.model_dump())
+            if digest != tool_call_digest(snapshot.tool_identity):
+                raise ValueError("initial tool call limit key must match the tool identity digest")
+            self._states[snapshot.tool_identity] = _ToolCallLimitState(
+                tool_identity=snapshot.tool_identity, limit=snapshot.limit, call_ids=snapshot.call_ids.copy()
+            )
         self._closed = False
         self._snapshot: dict[str, ToolCallLimitSnapshot] | None = None
 

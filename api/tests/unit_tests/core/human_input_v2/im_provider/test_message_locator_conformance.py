@@ -180,7 +180,8 @@ def test_private_locator_payload_models_are_strict_frozen_scalar_only_and_provid
     assert payload_cls.model_fields["v"].is_required()
     assert payload_cls.model_fields["p"].is_required()
     assert get_type_hints(payload_cls.encode)["return"] is MessageLocator
-    assert get_type_hints(payload_cls.decode)["return"] in {Self, payload_cls}
+    decode_return_type = get_type_hints(payload_cls.decode)["return"]
+    assert decode_return_type is Self or decode_return_type is payload_cls
 
     mutable_field = next(field_name for field_name in case.example if field_name not in {"v", "p"})
     pytest.raises(ValidationError, setattr, payload, mutable_field, "mutated")

@@ -12,6 +12,7 @@ import { HeadingAnchor } from '../ui/heading'
 import { InlineCode } from '../ui/inline-code'
 import { KeyboardKeys } from '../ui/keys'
 import { TextLink } from '../ui/link'
+import { ReleaseItem, ReleaseList } from '../ui/releases'
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '../ui/table'
 
 type RenderedComponents = {
@@ -70,6 +71,8 @@ const docsComponents = {
   Callout,
   Demo: MdxDemo,
   KeyboardKeys,
+  ReleaseItem,
+  ReleaseList,
   ...foundationComponents,
   a: TextLink,
   code: MdxCode,

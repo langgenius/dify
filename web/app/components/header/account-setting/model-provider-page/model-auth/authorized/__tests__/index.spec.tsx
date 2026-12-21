@@ -14,16 +14,13 @@ import Authorized from '../index'
 const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
         requests.activate,
       'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: 'saved-secret' },
         available_credentials: [credential],

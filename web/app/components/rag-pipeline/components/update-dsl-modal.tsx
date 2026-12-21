@@ -11,7 +11,6 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiFileDownloadLine } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Uploader } from '@/features/dsl-import/uploader'
@@ -59,8 +58,8 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
                 {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
               </AlertTitle>
               <AlertActions>
-                <Button size="small" onClick={onBackup}>
-                  <RiFileDownloadLine className="size-3.5" />
+                <Button size="sm" onClick={onBackup}>
+                  <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
                   {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
                 </Button>
               </AlertActions>

@@ -49,5 +49,5 @@ export const HooksStoreContextProvider = ({
     store,
   ])
 
-  return <HooksStoreContext.Provider value={store}>{children}</HooksStoreContext.Provider>
+  return <HooksStoreContext value={store}>{children}</HooksStoreContext>
 }

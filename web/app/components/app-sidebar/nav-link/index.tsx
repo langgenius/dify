@@ -1,12 +1,13 @@
 'use client'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import Link from '@/next/link'
 import { useSelectedLayoutSegment } from '@/next/navigation'
 
 type LinkNavigationEventProps = Pick<
-  React.ComponentProps<typeof Link>,
+  ComponentProps<typeof Link>,
   'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
 >
 
@@ -160,4 +161,4 @@ const NavLink = ({
   )
 }
 
-export default React.memo(NavLink)
+export default memo(NavLink)

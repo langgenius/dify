@@ -146,6 +146,8 @@ describe('Tidy', () => {
     service.findings.mockResolvedValue({ items: [], nextCursor: null })
     service.scans.mockResolvedValue({ items: [], nextCursor: null })
   })
+  // spec: knowledge-tidy/enable-with-conflict-detection
+  // spec: knowledge-tidy/no-quota-or-budget-to-set
   it('requires confirmation of token consumption before enabling and has no token quota input', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -167,6 +169,7 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/enable-duplicate-detection-only
   it('enables free duplicate detection without token consent when conflicts are unchecked', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -188,6 +191,11 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/a-long-document-is-being-scanned
+  // spec: knowledge-tidy/add-conflict-detection-later
+  // spec: knowledge-tidy/model-unavailable
+  // spec: knowledge-tidy/progress-line
+  // spec: knowledge-tidy/three-pause-reasons
   it('shows progress, explains a pause and asks before turning on conflict detection', async () => {
     service.settings.mockResolvedValue({
       enabled: true,
@@ -234,6 +242,8 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/filter-by-type
+  // spec: knowledge-tidy/reworded-copy
   it('filters by kind and explains reworded duplicates found by stored vectors', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     service.findings.mockResolvedValue({
@@ -269,6 +279,7 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/handled-findings
   it('lists handled copies and overlapping documents together, most overlap first, and pages both by cursor', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     const finding = (id: string, kind: string, similarity: number, right: string) => ({
@@ -350,6 +361,7 @@ describe('Tidy', () => {
     expect(screen.queryByRole('button', { name: 'common.pagination.next' })).not.toBeInTheDocument()
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
   })
+  // spec: knowledge-tidy/copies-spread-over-two-api-pages
   it('groups copies whose findings span API pages and merges them in one request', async () => {
     service.findings.mockImplementation(async ({ query }) =>
       query.cursor
@@ -400,6 +412,9 @@ describe('Tidy', () => {
       ],
     ])
   })
+  // spec: knowledge-tidy/more-findings-than-the-cap
+  // spec: knowledge-tidy/page-sizes-and-the-cap
+  // spec: knowledge-tidy/whole-group-actions-withheld
   it('stops loading at the page cap, says the list is incomplete and withholds whole-group actions', async () => {
     const conflict = {
       ...copyOf('amount', 'x', 'y'),
@@ -455,6 +470,7 @@ describe('Tidy', () => {
     expect(screen.getByRole('note')).toBeVisible()
     expect(screen.queryByRole('button', { name: /Merge/ })).not.toBeInTheDocument()
   })
+  // spec: knowledge-tidy/only-the-neighbouring-list-is-capped
   it('still merges copies when only the overlap list beside them is too long to load', async () => {
     service.findings.mockImplementation(async ({ query }) => {
       if (query.kind === 'duplicate') return { items: [copyOf('copy', 'c', 'd')], nextCursor: null }
@@ -470,6 +486,7 @@ describe('Tidy', () => {
       screen.getByRole('button', { name: 'knowledgeSpace.tidy.keepNewestMerge' }),
     ).toBeEnabled()
   })
+  // spec: knowledge-tidy/page-sizes-and-the-cap
   it('pages the loaded review cards in the browser without asking the API again', async () => {
     service.findings.mockResolvedValue({
       items: Array.from({ length: CARDS_PER_PAGE + 1 }, (_, index) => ({
@@ -490,6 +507,7 @@ describe('Tidy', () => {
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(CARDS_PER_PAGE))
     expect(service.findings).toHaveBeenCalledTimes(1)
   })
+  // spec: knowledge-tidy/scan-in-progress-with-a-long-list
   it('polls a list of several API pages with one request while its first page is unchanged', async () => {
     const pages = (first: string) =>
       service.findings.mockImplementation(async ({ query }) =>
@@ -519,6 +537,9 @@ describe('Tidy', () => {
       vi.useRealTimers()
     }
   })
+  // spec: knowledge-tidy/a-scan-ends
+  // spec: knowledge-tidy/idle-page
+  // spec: knowledge-tidy/scan-in-progress
   it('asks for nothing but the summary while no scan runs and polls again once one does', async () => {
     service.settings.mockResolvedValue(tidyOn)
     service.summary.mockResolvedValue(summaryWith({ pending: 0 }))
@@ -564,6 +585,7 @@ describe('Tidy', () => {
       vi.useRealTimers()
     }
   })
+  // spec: knowledge-tidy/tidy-off
   it('polls nothing while Tidy is off', async () => {
     // Documents wait, but with Tidy off no scan will take them.
     service.summary.mockResolvedValue(summaryWith({ pending: 2 }))
@@ -581,6 +603,7 @@ describe('Tidy', () => {
       vi.useRealTimers()
     }
   })
+  // spec: knowledge-tidy/handled-findings-are-not-loaded-ahead
   it('goes back one page of handled findings at a time', async () => {
     const pages: Record<string, { items: unknown[]; nextCursor: string | null }> = {
       first: { items: [handledPair('f1', 'b')], nextCursor: 'second' },
@@ -612,6 +635,7 @@ describe('Tidy', () => {
     expect(await screen.findByRole('article', { name: /Guide b/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
   })
+  // spec: knowledge-tidy/linked-deeper-page
   it('goes back to the first page from a linked page, whose earlier pages it cannot know', async () => {
     service.findings.mockImplementation(async ({ query }) =>
       query.cursor
@@ -667,6 +691,7 @@ describe('Tidy', () => {
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(CARDS_PER_PAGE))
     expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
   })
+  // spec: knowledge-tidy/scan-progress-list
   it('goes back one page of scanned documents at a time', async () => {
     const scan = (title: string) => ({
       documentId: title,
@@ -762,11 +787,15 @@ describe('Tidy', () => {
     await waitFor(() => expect(result.current.paged).toBe(false))
     expect(result.current.scans.data?.items[0]?.title).toBe('One.md')
   })
+  // spec: knowledge-tidy/a-reader-sees-the-pause
+  // spec: knowledge-tidy/reader
   it('allows readers to compare evidence without management controls', async () => {
     renderPage(false)
     expect(await screen.findByRole('switch')).toHaveAttribute('aria-disabled', 'true')
     expect(screen.queryByRole('button', { name: 'common.operation.retry' })).not.toBeInTheDocument()
   })
+  // spec: knowledge-tidy/disable-the-older-of-two-overlapping-documents
+  // spec: knowledge-tidy/what-the-confirmation-says
   it('keeps source comparison visible and explicitly confirms the document to disable', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     service.findings.mockResolvedValue({
@@ -805,6 +834,7 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/saving-fails-in-the-consent-dialog
   it('keeps the cost confirmation open on failure and allows an explicit retry', async () => {
     service.configure.mockRejectedValueOnce(new Error('unavailable'))
     const user = userEvent.setup()
@@ -818,6 +848,7 @@ describe('Tidy', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(service.configure).toHaveBeenCalledTimes(2)
   })
+  // spec: knowledge-tidy/saving-fails-in-the-consent-dialog
   it('leaves a failure of a cancelled confirmation in the dialog, not on the page', async () => {
     service.configure.mockRejectedValueOnce(new Error('unavailable'))
     const user = userEvent.setup()
@@ -857,6 +888,8 @@ describe('Tidy', () => {
     expect(switches).toHaveLength(4)
     expect(new Set(switches.map((node) => node.getAttribute('aria-labelledby'))).size).toBe(4)
   })
+  // spec: knowledge-tidy/new-revision
+  // spec: knowledge-tidy/outdated-decisions-stay-reachable
   it('lists findings whose decision is outdated when that status is asked for', async () => {
     renderWithConsoleQuery(
       <NuqsTestingAdapter searchParams="?tidyStatus=outdated">
@@ -874,6 +907,7 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/undo-after-the-document-changed
   it('sends the saved review revision for undo and explains a stale-document refusal', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 3, text: '原文' }
     service.findings.mockResolvedValue({
@@ -904,6 +938,8 @@ describe('Tidy', () => {
     )
     expect(screen.getByRole('button', { name: 'knowledgeSpace.tidy.undo' })).toBeEnabled()
   })
+  // spec: knowledge-tidy/keep-the-newest
+  // spec: knowledge-tidy/three-identical-files
   it('groups identical copies, keeps the newest and disables each other copy once', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 7, text: 'Welcome' }
     const copy = (id: string, left: string, right: string) => ({
@@ -970,6 +1006,7 @@ describe('Tidy', () => {
       ],
     ])
   })
+  // spec: knowledge-tidy/keep-another-copy
   it('lets an editor choose another copy to keep', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 7, text: 'Welcome' }
     const finding = {
@@ -1009,6 +1046,7 @@ describe('Tidy', () => {
       ),
     )
   })
+  // spec: knowledge-tidy/reader
   it('shows review cards to readers without any actions', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     service.findings.mockResolvedValue({
@@ -1036,6 +1074,10 @@ describe('Tidy', () => {
     expect(within(card).getByRole('listitem', { name: '期限不一致' })).toHaveTextContent('七天退款')
     expect(within(card).queryByRole('button')).not.toBeInTheDocument()
   })
+  // spec: knowledge-tidy/a-whole-document-is-out-of-date
+  // spec: knowledge-tidy/decisions-and-the-status-they-give
+  // spec: knowledge-tidy/not-a-conflict
+  // spec: knowledge-tidy/several-disagreements-in-one-pair
   it('reviews everything two documents disagree on in one card, settling each difference on its own', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     const finding = (id: string, kind: string, extra: object) => ({
@@ -1148,6 +1190,10 @@ describe('Tidy', () => {
       ['duration', 'review'],
     ])
   })
+  // spec: knowledge-tidy/adopt-the-left-statement
+  // spec: knowledge-tidy/edited-chunk-would-be-too-long
+  // spec: knowledge-tidy/edit-the-wording-before-rewriting
+  // spec: knowledge-tidy/what-the-dialog-shows
   it('adopts one side of a conflict by rewriting the passage in the other document, after showing the edit', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     const card = (title: string, mimeType: string) => ({
@@ -1224,6 +1270,7 @@ describe('Tidy', () => {
     )
     expect(service.act).toHaveBeenCalledTimes(2)
   })
+  // spec: knowledge-tidy/blank-or-over-long-replacement
   it('accepts a replacement as long as the API does and refuses a blank one', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     service.findings.mockResolvedValue({
@@ -1261,6 +1308,8 @@ describe('Tidy', () => {
     await user.type(replacement, '{Enter}')
     expect(service.act).not.toHaveBeenCalled()
   })
+  // spec: knowledge-tidy/decisions-and-the-status-they-give
+  // spec: knowledge-tidy/keep-both
   it('offers keeping both overlapping documents on equal footing with disabling one', async () => {
     const evidence = { revision: 1, chunkId: 'chunk', start: 0, end: 5 }
     service.findings.mockResolvedValue({

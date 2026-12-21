@@ -7,6 +7,7 @@ import { ModelCredentialDialog } from '@/app/components/header/account-setting/m
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createProviderResponseFixture } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -37,16 +38,13 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.delete': api.remove,
       'workspaces.current.modelProviders.byProvider.credentials.post': api.create,
       'workspaces.current.modelProviders.byProvider.credentials.put': api.edit,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': api.credentials,
       'workspaces.current.modelProviders.byProvider.credentials.get': async () => ({
         credentials: { api_key: 'same-key' },
@@ -93,12 +91,17 @@ const mockModel = {
   has_invalid_load_balancing_configs: false,
 }
 let credentialData: Awaited<ReturnType<typeof api.credentials>>
+// A credential write refreshes its domain, and the modal then restarts that read to reconcile
+// its draft: both reads stay pending until the scenario settles them.
+const holdCredentialReads = (read: Promise<typeof credentialData>) =>
+  api.credentials.mockReturnValueOnce(read).mockReturnValueOnce(read)
 const renderModal = (
   configurateMethod: ConfigurationMethodEnum = ConfigurationMethodEnum.predefinedModel,
 ) => {
   const onSave = vi.fn()
   const onClose = vi.fn()
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a successful write refreshes its own domain.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(consoleQuery.workspaces.current.modelProviders.get.queryKey(), {
     data: [],
   })
@@ -249,7 +252,7 @@ describe('ModelLoadBalancingModal', () => {
       await deletion.promise
       return remove(input)
     })
-    api.credentials.mockReturnValueOnce(refresh.promise)
+    holdCredentialReads(refresh.promise)
     await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[1]!)
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
@@ -262,7 +265,7 @@ describe('ModelLoadBalancingModal', () => {
     expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()
     await act(async () => deletion.resolve({ result: 'success' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(3))
     expect(saveButton()).toBeDisabled()
     await user.click(saveButton())
     expect(api.save).not.toHaveBeenCalled()
@@ -288,14 +291,14 @@ describe('ModelLoadBalancingModal', () => {
     await user.click(screen.getByRole('button', { name: 'Default' }))
 
     const refresh = createDeferred<typeof credentialData>()
-    api.credentials.mockReturnValueOnce(refresh.promise)
+    holdCredentialReads(refresh.promise)
     await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[0]!)
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'common.operation.confirm',
       }),
     )
-    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(3))
     await act(async () => refresh.reject(new Error('Credential refresh failed')))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(saveButton()).toBeDisabled()
@@ -399,9 +402,9 @@ describe('ModelLoadBalancingModal', () => {
     await user.clear(name)
     await user.type(name, newName)
     if (apiKey) await user.type(screen.getByPlaceholderText('Enter API key'), apiKey)
-    api.credentials.mockReturnValueOnce(refresh.promise)
+    holdCredentialReads(refresh.promise)
     await user.click(saveButton())
-    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(3))
     await waitFor(() =>
       expect(
         screen.queryByRole('textbox', { name: 'plugin.auth.authorizationName' }),

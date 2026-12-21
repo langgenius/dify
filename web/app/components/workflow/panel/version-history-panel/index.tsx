@@ -1,6 +1,7 @@
 'use client'
 
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import {
   useInfiniteQuery,
@@ -11,11 +12,10 @@ import {
 } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { toast } from '@/app/notifications'
@@ -61,7 +61,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const [isOnlyShowNamedVersions, setIsOnlyShowNamedVersions] = useState(false)
   const [operatedItem, setOperatedItem] = useState<WorkflowVersionListItem>()
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
-  const [isRestorePlanUpgradeModalOpen, setIsRestorePlanUpgradeModalOpen] = useState(false)
+  const [restoreUpgradeDialog] = useState(() => createDialogHandle())
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -169,7 +169,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         case VersionHistoryContextMenuOptions.restore:
           if (isPlanUnavailable) return
           if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-            setIsRestorePlanUpgradeModalOpen(true)
+            restoreUpgradeDialog.open(null)
             break
           }
           setRestoreConfirmOpen(true)
@@ -189,7 +189,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         case VersionHistoryContextMenuOptions.exportDSL:
           if (isPlanUnavailable) return
           if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-            setIsRestorePlanUpgradeModalOpen(true)
+            restoreUpgradeDialog.open(null)
             break
           }
           if (!canImportExportDSL) return
@@ -197,7 +197,15 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           break
       }
     },
-    [isPlanUnavailable, deploymentEdition, plan, canImportExportDSL, t, handleExportDSL],
+    [
+      isPlanUnavailable,
+      deploymentEdition,
+      plan,
+      restoreUpgradeDialog,
+      canImportExportDSL,
+      t,
+      handleExportDSL,
+    ],
   )
 
   const handleCancel = useCallback((operation: VersionHistoryContextMenuOptions) => {
@@ -452,14 +460,12 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           onRestore={handleRestore}
         />
       )}
-      {isRestorePlanUpgradeModalOpen && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
+      <Dialog handle={restoreUpgradeDialog}>
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
-      )}
+      </Dialog>
       {deleteConfirmOpen && (
         <DeleteConfirmModal
           isOpen={deleteConfirmOpen}
@@ -480,4 +486,4 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   )
 }
 
-export default React.memo(VersionHistoryPanel)
+export default memo(VersionHistoryPanel)

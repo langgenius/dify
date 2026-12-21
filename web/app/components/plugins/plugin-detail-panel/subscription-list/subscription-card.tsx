@@ -4,21 +4,20 @@ import type { TriggerSubscription } from '@/app/components/workflow/block-select
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteConfirm } from './delete-confirm'
 import { EditModal } from './edit'
 
-type Props = Readonly<{
+type Props = {
   data: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const SubscriptionCard = ({ data, pluginDetail }: Props) => {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const [isShowDeleteModal, { setTrue: showDeleteModal, setFalse: hideDeleteModal }] =
-    useBoolean(false)
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const [isShowDeleteModal, setIsShowDeleteModal] = useState(false)
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
 
   return (
     <>
@@ -39,7 +38,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
           <div className="hidden items-center gap-1 group-hover:flex">
             <IconButton
               aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-              onClick={showEditModal}
+              onClick={() => setIsShowEditModal(true)}
               className="transition-colors"
             >
               <span aria-hidden="true" className="i-ri-edit-line size-4" />
@@ -47,7 +46,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
             <IconButton
               aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
               tone="destructive"
-              onClick={showDeleteModal}
+              onClick={() => setIsShowDeleteModal(true)}
               className="subscription-delete-btn transition-colors"
             >
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
@@ -90,7 +89,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
 
       {isShowDeleteModal && (
         <DeleteConfirm
-          onClose={hideDeleteModal}
+          onClose={() => setIsShowDeleteModal(false)}
           isShow={isShowDeleteModal}
           currentId={data.id}
           currentName={data.name}
@@ -100,7 +99,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
 
       <EditModal
         open={isShowEditModal}
-        onClose={hideEditModal}
+        onClose={() => setIsShowEditModal(false)}
         subscription={data}
         pluginDetail={pluginDetail}
       />

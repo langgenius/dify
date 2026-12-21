@@ -28,7 +28,7 @@ export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
   const upgradeRef = useRef<HTMLButtonElement>(null)
   const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const pricingWasOpenRef = useRef(false)
-  const primaryLink = buttonVariants({ variant: 'primary', size: 'medium' })
+  const primaryLink = buttonVariants({ variant: 'primary', size: 'md' })
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
   const upgradeShownRef = useRef(false)
 

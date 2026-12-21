@@ -160,8 +160,11 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         system,
         workflow_run_archive,
     )
+    from . import knowledge_fs as knowledge_fs_controllers
     from .agent import api_access as agent_api_access
+    from .agent import audio as agent_audio
     from .agent import composer as agent_composer
+    from .agent import difyctl_pat as agent_difyctl_pat
     from .agent import external as external_agents
     from .agent import external_observability, external_tests, external_workflow_bindings
     from .agent import log_export as agent_log_export
@@ -211,6 +214,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         email_register,
         forgot_password,
         login,
+        mcp_authorize,
         oauth,
         oauth_server,
     )
@@ -253,7 +257,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .human_input_v2 import contact as human_input_contact
     from .human_input_v2 import form as human_input_v2_form
     from .knowledge_fs import features as knowledge_fs_features
-    from .knowledge_fs import resources as knowledge_fs_resources
     from .snippets import snippet_workflow, snippet_workflow_draft_variable
     from .socketio import workflow as socketio_workflow
 
@@ -266,6 +269,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         agent_providers,
         endpoint,
         load_balancing_config,
+        log_export_results,
         members,
         model_providers,
         models,
@@ -300,7 +304,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         system,
         workflow_run_archive,
         agent_api_access,
+        agent_audio,
         agent_composer,
+        agent_difyctl_pat,
         external_agents,
         external_observability,
         external_tests,
@@ -345,6 +351,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         email_register,
         forgot_password,
         login,
+        mcp_authorize,
         oauth,
         oauth_server,
         billing,
@@ -372,7 +379,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         saved_message,
         trial,
         knowledge_fs_features,
-        knowledge_fs_resources,
+        knowledge_fs_controllers,
         snippet_workflow,
         snippet_workflow_draft_variable,
         socketio_workflow,
@@ -382,6 +389,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         endpoint,
         human_input_contact,
         load_balancing_config,
+        log_export_results,
         members,
         model_providers,
         models,
@@ -417,7 +425,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     system,
     workflow_run_archive,
     agent_api_access,
+    agent_audio,
     agent_composer,
+    agent_difyctl_pat,
     external_agents,
     external_observability,
     external_tests,
@@ -462,6 +472,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     email_register,
     forgot_password,
     login,
+    mcp_authorize,
     oauth,
     oauth_server,
     billing,
@@ -489,7 +500,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     saved_message,
     trial,
     knowledge_fs_features,
-    knowledge_fs_resources,
+    knowledge_fs_controllers,
     snippet_workflow,
     snippet_workflow_draft_variable,
     socketio_workflow,
@@ -499,6 +510,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     endpoint,
     human_input_contact,
     load_balancing_config,
+    log_export_results,
     members,
     model_providers,
     models,
@@ -523,8 +535,10 @@ __all__ = [
     "agent_app_access",
     "agent_app_feature",
     "agent_app_sandbox",
+    "agent_audio",
     "agent_composer",
     "agent_config_inspector",
+    "agent_difyctl_pat",
     "agent_log_export",
     "agent_providers",
     "agent_roster",
@@ -575,10 +589,12 @@ __all__ = [
     "init_validate",
     "installed_app",
     "installed_app_connections",
+    "knowledge_fs_controllers",
     "knowledge_fs_features",
-    "knowledge_fs_resources",
     "load_balancing_config",
+    "log_export_results",
     "login",
+    "mcp_authorize",
     "mcp_server",
     "members",
     "message",

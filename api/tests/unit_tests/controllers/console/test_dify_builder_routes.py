@@ -985,7 +985,7 @@ class _RequestSqlWorld(NamedTuple):
 def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[_RequestSqlWorld]:
     """The task control routes and their authenticated request SQL boundaries.
 
-    ``db`` of the console wraps, the controller and the wiring is one real ``scoped_session`` over
+    ``db`` of the controller and the wiring is one real ``scoped_session`` over
     SQLite (the unit app does not initialize Flask-SQLAlchemy); request teardown removes it, as the
     extension does. Real incoming application services bind the account identity and RBAC query
     owners; signed Passport/CSRF tokens enter through the actual request loader and wrappers.
@@ -999,7 +999,6 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     registry = scoped_session(factory)
     database = _RouteDatabase(session=registry, engine=engine)
     monkeypatch.setattr(session_factory_module, "_session_maker", factory)
-    monkeypatch.setattr(wraps_mod, "db", database)
     monkeypatch.setattr(wiring, "db", database)
     monkeypatch.setattr(mod, "db", database, raising=False)
     apply_config_overrides(

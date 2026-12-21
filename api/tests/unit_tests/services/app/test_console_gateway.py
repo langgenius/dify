@@ -17,7 +17,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
-from extensions.application_services.app import AppServices
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
+from extensions.application_services.app import AppServices, build_roster_agent_package_importer
+from extensions.ext_storage import storage
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -34,12 +36,11 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
-from services.agent.roster_service import AgentRosterService
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
@@ -509,12 +510,20 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
                 opened[-1].execute(select(App))
             return f"kind: app\napp: {{mode: {mode}}}"
 
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=factory),
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     context = RequestContext("request", None, "actor", workspace)
@@ -582,7 +591,8 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
                 )
             )
         elif mode == AppMode.AGENT:
-            AgentRosterService(session).create_backing_agent_for_app(
+            create_backing_agent_for_app(
+                session,
                 tenant_id=workspace,
                 account_id=actor,
                 app_id=app_id,
@@ -620,12 +630,20 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         return []
 
     monkeypatch.setattr(PluginInstaller, "fetch_plugin_installation_by_ids", fetch_plugins)
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=factory),
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     exports = AppExportService(
@@ -700,10 +718,7 @@ def test_console_package_export_preserves_icons_without_holding_database_connect
         calls.append("plugins")
         return []
 
-    monkeypatch.setattr(
-        "services.app_package_service.AgentPackageResourceExporter",
-        lambda: AgentPackageResourceExporter(storage_backend=Storage()),
-    )
+    monkeypatch.setattr("services.app_package_service.storage", Storage())
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", dependencies)
     exported = app_services.console.export(context, app_id, AppExportOptions())
     assert not isinstance(exported, str)
@@ -912,6 +927,7 @@ def test_chatflow_starter_draft_is_start_llm_answer_as_the_editor_saves_it() -> 
         ("llm-answer", "llm", "source", "answer", "target"),
     ]
     assert graph["nodes"][2]["data"]["answer"] == "{{#llm.text#}}"
+    assert graph["nodes"][1]["data"]["model"]["completion_params"] == {}
     assert json.loads(json.dumps(graph))["nodes"][1]["data"]["model"]["mode"] == "chat"
 
 
@@ -966,12 +982,21 @@ def test_import_creator_access_runs_after_successful_commit(
         events.append("sync")
 
     monkeypatch.setattr("services.enterprise.rbac_service.try_sync_creator_access_policy_member_bindings", sync)
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=sqlite_session_factory,
+            repository=build_agent_app_repository(database_client=sqlite_session_factory),
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     import_entry = gateway.import_copy if entry == "copy" else gateway.import_dsl
@@ -1044,3 +1069,62 @@ def test_inherit_access_preserves_copy_contract(
     else:
         assert gateway.inherit_access("source", "target") is None
     assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
+
+
+@pytest.mark.parametrize(
+    ("rbac_enabled", "auto_include"),
+    [(False, True), (True, True), (True, False)],
+)
+def test_initialize_created_app_respects_auto_include_config(
+    rbac_domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    auto_include: bool,
+) -> None:
+    config_overrides(RBAC_ENABLED=rbac_enabled, RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS=auto_include)
+    rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
+        "data": [
+            {
+                "id": "binding-1",
+                "tenant_id": "tenant-1",
+                "resource_type": "app",
+                "resource_id": "app-1",
+                "account_id": "account-1",
+                "access_policy_id": "policy-creator",
+            }
+        ]
+    }
+    monkeypatch.setattr(console_gateway.initialize_created_app_rbac_access_task, "delay", rbac_domain.tasks.delay)
+
+    gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
+    context = RequestContext(
+        request_id="req-1",
+        trace_id="trace-1",
+        account_id="account-1",
+        active_workspace_id="tenant-1",
+    )
+    gateway.initialize_created_app(context, "app-1")
+
+    if not rbac_enabled:
+        assert rbac_domain.transport.requests == []
+        assert rbac_domain.tasks.queued == []
+        return
+
+    whitelist = rbac_domain.transport.requests[0]
+    assert (whitelist.method, whitelist.endpoint) == ("PUT", "/rbac/apps/whitelist")
+    assert whitelist.params == {"app_id": "app-1"}
+    assert whitelist.json == {"automatic_include_workspace_members": auto_include}
+
+    if auto_include:
+        assert len(rbac_domain.transport.requests) == 1
+        assert [(item.tenant_id, item.account_id, item.resources) for item in rbac_domain.tasks.queued] == [
+            ("tenant-1", "account-1", {"app_id": "app-1"})
+        ]
+    else:
+        assert rbac_domain.tasks.queued == []
+        assert [req.endpoint for req in rbac_domain.transport.requests] == [
+            "/rbac/apps/whitelist",
+            "/rbac/access-policies/creator-member-bindings",
+            "/rbac/apps/whitelist/members/batch",
+        ]

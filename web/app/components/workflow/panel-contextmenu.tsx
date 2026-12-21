@@ -8,10 +8,7 @@ import {
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  editorResourceKindAtom,
-  isChatflowAtom,
-} from '@/app/components/workflow/editor-resource/state'
+import { editorResourceKindAtom, isChatflowAtom } from './editor-resource/state'
 import { useHooksStore } from './hooks-store/store'
 import { useDSL } from './hooks/use-DSL'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'

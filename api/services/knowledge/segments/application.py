@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 from typing import Literal, Protocol
@@ -13,7 +13,7 @@ from uuid import uuid4
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.knowledge.dataset_access import DatasetAccess, DatasetAccessDeniedError
+from services.knowledge.dataset_access import DatasetAccess, DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
 from services.knowledge.entities.segments import (
     ChildChunkRecord,
@@ -32,6 +32,8 @@ from services.knowledge.segments.contracts import (
     SegmentDatasetRecord,
     SegmentDetail,
     SegmentDocumentMutationBusyError,
+    SegmentImportIssue,
+    SegmentImportResult,
     SegmentIndexTarget,
     SegmentListFilter,
     SegmentMutationScope,
@@ -42,6 +44,7 @@ from services.knowledge.segments.contracts import (
     SegmentStatusTransition,
     SegmentUpdateState,
 )
+from services.knowledge.segments.csv_import import prepare_segment_csv
 
 _HIGH_QUALITY = "high_quality"
 _COMPLETED = "completed"
@@ -173,9 +176,11 @@ class SegmentIndexingState(Protocol):
 
     def is_document_indexing(self, document_id: str) -> bool: ...
 
-    def set_batch_waiting(self, job_id: str) -> None: ...
+    def set_batch_waiting(self, job_id: str, dataset: DatasetRef) -> None: ...
 
-    def get_batch_status(self, job_id: str) -> str | None: ...
+    def get_batch_dataset_id(self, workspace_id: str, job_id: str) -> str | None: ...
+
+    def get_batch_status(self, job_id: str) -> SegmentBatchImport | None: ...
 
 
 class SegmentBatchImportDispatcher(Protocol):
@@ -237,6 +242,18 @@ class SegmentDocumentIndexingError(SegmentApplicationError):
 
 class SegmentStatusUpdateError(SegmentApplicationError):
     pass
+
+
+class SegmentImportExecutionError(SegmentApplicationError):
+    """An infrastructure failure with a safe, publishable CSV report."""
+
+    def __init__(self, result: SegmentImportResult):
+        super().__init__(result.errors[-1].message)
+        self.result = result
+
+
+class SegmentBatchIndexingError(SegmentApplicationError):
+    """The segments were committed and subsequently marked as failed during indexing."""
 
 
 class SegmentBatchImportDispatchError(SegmentApplicationError):
@@ -400,22 +417,37 @@ class DatasetSegmentApplicationService:
         ref: DocumentRef,
         *,
         actor_id: str,
-        values: Sequence[Mapping[str, object]],
-    ) -> tuple[SegmentRef, ...]:
-        """Persist an already-admitted CSV job through the shared mutation boundary."""
+        lines: Iterable[str],
+    ) -> SegmentImportResult:
+        """Validate the admitted CSV, write valid rows together, and report indexed and rejected records."""
         scope = self._require_scope_without_actor(
             workspace_id=ref.dataset.tenant_id,
             dataset_id=ref.dataset.dataset_id,
             document_id=ref.document_id,
         )
-        args = tuple(self._validate_create_values(item, scope.document.doc_form) for item in values)
-        return self.mutations.create_segments(
-            scope,
-            actor_id=actor_id,
-            args=args,
-            fail_on_indexing_error=True,
-            lock_wait_seconds=_BACKGROUND_LOCK_WAIT_SECONDS,
-        )
+        batch = prepare_segment_csv(lines, doc_form=scope.document.doc_form, validate=self._validate_create_values)
+        try:
+            refs = self.mutations.create_segments(
+                scope,
+                actor_id=actor_id,
+                args=batch.values,
+                fail_on_indexing_error=True,
+                lock_wait_seconds=_BACKGROUND_LOCK_WAIT_SECONDS,
+            )
+        except Exception as error:
+            if isinstance(error, SegmentBatchIndexingError):
+                message = f"Valid rows were saved but could not be indexed ({len(batch.values)})."
+            elif isinstance(error, SegmentDocumentIndexingError):
+                message = str(error)
+            else:
+                message = "Could not save the valid rows."
+            result = SegmentImportResult(
+                success_count=0,
+                failed_count=batch.failed_count + len(batch.values),
+                errors=(*batch.errors, SegmentImportIssue(message=message)),
+            )
+            raise SegmentImportExecutionError(result) from error
+        return SegmentImportResult(success_count=len(refs), failed_count=batch.failed_count, errors=tuple(batch.errors))
 
     def delete_segments(
         self,
@@ -525,7 +557,7 @@ class DatasetSegmentApplicationService:
 
         job_id = self._job_id_factory()
         try:
-            self._indexing_state.set_batch_waiting(job_id)
+            self._indexing_state.set_batch_waiting(job_id, scope.document.ref.dataset)
             self._batch_dispatcher.dispatch(
                 job_id=job_id,
                 upload_file_id=upload_file_id,
@@ -538,11 +570,25 @@ class DatasetSegmentApplicationService:
             raise SegmentBatchImportDispatchError(str(error)) from error
         return SegmentBatchImport(job_id=job_id, job_status="waiting")
 
-    def get_batch_import_status(self, job_id: str) -> SegmentBatchImport:
+    def get_batch_import_dataset_id(self, workspace_id: str, job_id: str) -> str | None:
+        """Resolve the job's dataset for resource admission. Unscoped and expired jobs have no owner."""
+        return self._indexing_state.get_batch_dataset_id(workspace_id, job_id)
+
+    def get_batch_import_status(self, context: RequestContext, job_id: str) -> SegmentBatchImport:
+        """Read a job only after checking its workspace and the caller's current dataset visibility."""
+        dataset_id = self.get_batch_import_dataset_id(context.active_workspace_id, job_id)
+        if dataset_id is None:
+            raise SegmentBatchImportNotFoundError("The job does not exist.")
+        try:
+            self._dataset_access.require_accessible(context, dataset_id)
+        except DatasetNotFoundError as error:
+            raise SegmentBatchImportNotFoundError("The job does not exist.") from error
+        except DatasetAccessDeniedError as error:
+            raise SegmentPermissionDeniedError(str(error)) from error
         status = self._indexing_state.get_batch_status(job_id)
         if status is None:
             raise SegmentBatchImportNotFoundError("The job does not exist.")
-        return SegmentBatchImport(job_id=job_id, job_status=status)
+        return status
 
     def create_child_chunk(
         self,
@@ -939,7 +985,7 @@ class SegmentMutationService:
                     {"enabled": False, "disabled_at": naive_utc_now(), "status": "error", "error": str(error)},
                 )
                 if fail_on_indexing_error:
-                    raise
+                    raise SegmentBatchIndexingError("Could not index the newly saved segments.") from error
         return tuple(document_ref.segment(segment_id) for segment_id in segment_ids)
 
     def update_segment(

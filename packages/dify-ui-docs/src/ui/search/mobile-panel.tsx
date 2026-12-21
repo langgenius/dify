@@ -12,7 +12,7 @@ import {
 import { useLocation } from '@tanstack/react-router'
 import * as React from 'react'
 import { prefetchSearchIndex, useStaticDocsSearch } from '../../search/client'
-import { githubTree } from '../../site/links'
+import { githubTree, npmPackage, packageVersion } from '../../site/links'
 import { focusRingClassName, insetFocusRingClassName } from '../focus'
 import { textLinkClassName } from '../link'
 import { isComposing } from '../search'
@@ -269,29 +269,53 @@ function MobileNavPanel({
       {!hasQuery && (
         <div
           data-mobile-nav-footer=""
-          className="flex shrink-0 items-center justify-between gap-2 border-t border-divider-subtle bg-components-panel-bg px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] [@media(max-height:27rem)]:py-1.5"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-x-1 gap-y-1 border-t border-divider-subtle bg-components-panel-bg px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] [@media(max-height:27rem)]:py-1.5"
         >
-          <a
-            href={githubTree}
-            className={cn(
-              'docs-small inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-lg px-2.5 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
-              focusRingClassName,
-            )}
-          >
-            <span aria-hidden="true" className="i-ri-github-fill size-4.5 shrink-0" />
-            <span>
-              GitHub<span className="sr-only"> repository</span>
-            </span>
-            <span
-              aria-hidden="true"
-              className="i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-tertiary rtl:-scale-x-100"
-            />
-          </a>
+          <div className="flex min-w-0 items-center gap-0.5">
+            <a
+              href={githubTree}
+              className={cn(
+                'docs-small inline-flex min-h-10 touch-manipulation items-center gap-1.5 rounded-lg px-2 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
+                focusRingClassName,
+              )}
+            >
+              <span aria-hidden="true" className="i-ri-github-fill size-4.5 shrink-0" />
+              <span>
+                GitHub<span className="sr-only"> repository</span>
+              </span>
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-tertiary rtl:-scale-x-100"
+              />
+            </a>
+            <a
+              href={npmPackage}
+              className={cn(
+                'docs-small inline-flex min-h-10 touch-manipulation items-center gap-1.5 rounded-lg px-2 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
+                focusRingClassName,
+              )}
+            >
+              <span aria-hidden="true" className="i-ri-npmjs-line size-4.5 shrink-0" />
+              <span className="inline-flex items-baseline gap-1.5">
+                <span>npm</span>
+                {packageVersion && (
+                  <span className="docs-inline-code text-text-tertiary tabular-nums">
+                    {packageVersion}
+                  </span>
+                )}
+              </span>
+              <span className="sr-only"> package</span>
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-tertiary rtl:-scale-x-100"
+              />
+            </a>
+          </div>
           <button
             type="button"
             onClick={toggleTheme}
             className={cn(
-              'docs-small inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-2 rounded-lg px-2.5 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
+              'docs-small inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-2 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
               focusRingClassName,
             )}
           >

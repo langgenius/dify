@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from typing import Never
 
@@ -154,6 +155,7 @@ def test_remote_client_allows_quality_replay_evidence_detail_query(
     assert captured["params"] == (("evidenceItemId", evidence_item_id),)
 
 
+# spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
 def test_remote_client_streams_sse_through_internal_capability_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -184,6 +186,7 @@ def test_remote_client_streams_sse_through_internal_capability_transport(
             payload={
                 "activeDocumentIds": [],
                 "activeEntityIds": [],
+                "filters": {"tags": ["制度"], "sourceIds": ["policy"]},
                 "knowledgeSpaceId": "space-1",
                 "mode": "fast",
                 "query": "hello",
@@ -202,6 +205,9 @@ def test_remote_client_streams_sse_through_internal_capability_transport(
     assert captured["url"] == "http://knowledge-fs:8787/queries"
     assert captured["follow_redirects"] is False
     assert captured["stream_response"] is True
+    body = captured["content"]
+    assert isinstance(body, bytes)
+    assert json.loads(body)["filters"] == {"tags": ["制度"], "sourceIds": ["policy"]}
     timeout = captured["timeout"]
     assert isinstance(timeout, httpx.Timeout)
     assert timeout.as_dict()["read"] is None
@@ -1217,7 +1223,7 @@ def test_json_remote_logs_bounded_upstream_rejection_details(
     assert "upstream_category=configuration" in caplog.text
     assert "upstream_action=configure_source" in caplog.text
     assert rejected.value.failure is not None
-    assert rejected.value.failure.retry_policy == "after_configuration"
+    assert rejected.value.failure.details["retryPolicy"] == "after_configuration"
     assert "must-not-be-logged" not in caplog.text
 
 
@@ -1265,7 +1271,7 @@ def test_json_remote_preserves_safe_failure_for_upstream_unavailability(
 
     assert raised.value.failure is not None
     assert raised.value.failure.code == "KNOWLEDGE_FS_UNAVAILABLE"
-    assert raised.value.failure.retry_policy == "automatic"
+    assert raised.value.failure.details["retryPolicy"] == "automatic"
     assert response.is_closed
 
 
@@ -1304,9 +1310,9 @@ def test_json_remote_preserves_quota_failures(
     assert raised.value.status_code == status
     assert raised.value.failure is not None
     assert raised.value.failure.code == code
-    assert raised.value.failure.retry_policy == retry_policy
-    assert raised.value.failure.trace_id == "trace-quota"
-    assert "billing-secret" not in raised.value.failure.model_dump_json()
+    assert raised.value.failure.details["retryPolicy"] == retry_policy
+    assert raised.value.failure.details["traceId"] == "trace-quota"
+    assert "billing-secret" not in str(raised.value.failure.details)
     assert response.is_closed
 
 
@@ -1364,7 +1370,7 @@ def test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy(
     assert raised.value.failure.message == (
         "The Agent Knowledge Base operation requires a configuration change before it can continue."
     )
-    assert "credential-secret" not in raised.value.failure.model_dump_json()
+    assert "credential-secret" not in str(raised.value.failure.details)
     assert response.is_closed
 
 
@@ -1479,4 +1485,4 @@ def test_preserves_metadata_compare_and_swap_details(monkeypatch: pytest.MonkeyP
         client.execute_json(_json_request())
     assert raised.value.failure is not None
     assert raised.value.failure.code == "LOGICAL_DOCUMENT_CAS_CONFLICT"
-    assert raised.value.failure.parameters == {"currentRowVersion": 3, "expectedRowVersion": 2}
+    assert raised.value.failure.details["parameters"] == {"currentRowVersion": 3, "expectedRowVersion": 2}

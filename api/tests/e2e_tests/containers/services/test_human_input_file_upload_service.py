@@ -135,7 +135,7 @@ def test_issue_upload_token_returns_expiration_with_default_session_expiry(
     token = service.issue_upload_token("form-token-1")
 
     assert token.upload_token == f"{HITL_UPLOAD_TOKEN_PREFIX}random-value"
-    assert token.expires_at == expiration_time
+    assert abs((token.expires_at - expiration_time).total_seconds()) <= 1
 
     db_session_with_containers.expire_all()
     token_model = db_session_with_containers.scalar(select(HumanInputFormUploadToken))

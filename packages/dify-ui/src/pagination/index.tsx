@@ -77,7 +77,7 @@ type PaginationContextValue = {
 const PaginationContext = React.createContext<PaginationContextValue | null>(null)
 
 function usePaginationContext(component: string) {
-  const context = React.useContext(PaginationContext)
+  const context = React.use(PaginationContext)
 
   if (!context) throw new Error(`${component} must be used inside Pagination.`)
 
@@ -270,7 +270,7 @@ function Pagination({
       '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
       className,
     ),
-    children: <PaginationContext.Provider value={context}>{children}</PaginationContext.Provider>,
+    children: <PaginationContext value={context}>{children}</PaginationContext>,
   }
 
   return useRender({
@@ -362,7 +362,6 @@ function PaginationPrevious({
   return (
     <BaseButton
       {...props}
-      type="button"
       aria-label={ariaLabel ?? pagination.labels.previous}
       className={(state) => cn(paginationArrowButtonClassName, resolveClassName(className, state))}
       disabled={disabled}
@@ -401,7 +400,6 @@ function PaginationNext({
   return (
     <BaseButton
       {...props}
-      type="button"
       aria-label={ariaLabel ?? pagination.labels.next}
       className={(state) => cn(paginationArrowButtonClassName, resolveClassName(className, state))}
       disabled={disabled}
@@ -571,7 +569,6 @@ function PaginationPageJump({
     <BaseButton
       {...props}
       ref={mergedSummaryRef}
-      type="button"
       aria-label={
         ariaLabel ?? pagination.labels.editPageNumber(pagination.page, pagination.totalPages)
       }
@@ -666,7 +663,6 @@ function PaginationPage({
   return (
     <BaseButton
       {...props}
-      type="button"
       aria-current={current ? 'page' : undefined}
       aria-label={
         ariaLabel ??
@@ -762,7 +758,7 @@ function PaginationPageSize<Value extends number = number>({
   'aria-label': ariaLabel,
   className,
 }: PaginationPageSizeProps<Value>) {
-  const pagination = React.useContext(PaginationContext)
+  const pagination = React.use(PaginationContext)
   const resolvedLabel =
     label === undefined ? (pagination?.labels.perPage ?? defaultLabels.perPage) : label
   const hasLabel =

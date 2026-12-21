@@ -10,7 +10,7 @@ import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
-import MainNavLayout from '../layout'
+import MainNavLayout from '../main-nav-layout'
 
 // boundary: Agent navigation is controlled by a deployment flag outside the route layout.
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))

@@ -51,6 +51,7 @@ describe('NewKnowledgeList card actions', () => {
   })
 
   describe('card actions', () => {
+    // spec: knowledge-spaces/a-viewer-sees-no-destructive-actions
     it('keeps card actions outside the link and opens edit settings', async () => {
       const user = userEvent
       fake.console.knowledgeFs.spaces.get.mockResolvedValue(

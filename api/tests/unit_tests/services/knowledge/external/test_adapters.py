@@ -92,7 +92,6 @@ def application(
         tags=application_tags,
         app_queries=ConsoleAppRepository(session_factory=sqlite_session_factory),
         members=rbac_domain.rbac.members,
-        datasets=datasets,
     )
     return ExternalKnowledgeApplicationService(
         dataset_access=access,

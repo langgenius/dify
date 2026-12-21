@@ -23,7 +23,7 @@ import {
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { startTransition, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
@@ -144,13 +144,13 @@ function KnowledgePickerRow({
           <Button
             type="button"
             variant="secondary"
-            size="small"
+            size="sm"
             className="shrink-0"
             aria-labelledby={`${settingsId} ${nameId}`}
             onClick={onOpenSettings}
           >
             <span id={settingsId}>{tc(($) => $['operation.settings'])}</span>
-            {option.hasError && <StatusDot status="error" size="small" />}
+            {option.hasError && <StatusDot status="error" size="sm" />}
           </Button>
         )
       )}
@@ -203,7 +203,7 @@ function CatalogState({
       {query.isError && (
         <div role="alert" className="space-y-2 py-3 system-xs-regular text-text-destructive">
           <p>{errorLabel}</p>
-          <Button size="small" onClick={() => void query.refetch()} loading={query.isFetching}>
+          <Button size="sm" onClick={() => void query.refetch()} loading={query.isFetching}>
             {retryLabel}
           </Button>
         </div>
@@ -211,7 +211,7 @@ function CatalogState({
       {query.hasNextPage && !query.isPlaceholderData && (
         <div className="pt-2">
           <Button
-            size="small"
+            size="sm"
             className="w-full"
             onClick={() => void query.fetchNextPage()}
             loading={query.isFetchingNextPage}
@@ -236,7 +236,7 @@ function AgentKnowledgeRetrievalForm({
   const spacesHeadingId = useId()
   const classicHeadingId = useId()
   const [searchQuery, setSearchQuery] = useState('')
-  const debouncedKeyword = useDebounce(searchQuery.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(searchQuery.trim(), 300)
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [selectedSpaces, setSelectedSpaces] = useState<SelectedSpaceEntry[]>([])
   const [reboundMissing, setReboundMissing] = useState<Record<string, AgentKnowledgeRetrievalItem>>(

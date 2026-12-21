@@ -14,6 +14,7 @@ afterEach(() => {
 })
 
 describe('Sources: provider-details', () => {
+  // spec: knowledge-sources/what-the-page-and-each-row-show
   it('shows provider and source type as separate row details', async () => {
     sourceResponses.data = {
       pages: [{ items: [source({ metadata: { providerName: 'Firecrawl' } })] }],
@@ -25,6 +26,7 @@ describe('Sources: provider-details', () => {
     await expect.element(page.getByText('knowledgeSpace.sourceType.web')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/what-the-page-and-each-row-show
   it('restores legacy website provider metadata and shows policy and last sync details', async () => {
     const syncPolicy: SourceSyncPolicy = {
       createdAt: '2026-07-20T10:00:00Z',
@@ -63,6 +65,7 @@ describe('Sources: provider-details', () => {
     await expect.element(row.getByText('—')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/recognised-providers
   it('restores a legacy Notion provider identifier as the designed provider details', async () => {
     sourceResponses.data = {
       pages: [

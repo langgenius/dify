@@ -17,8 +17,6 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import List from '@/app/components/base/chat/chat-with-history/sidebar/list'
-import RenameModal from '@/app/components/base/chat/chat-with-history/sidebar/rename-modal'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import BuildAppLink from '@/app/components/share/build-app-link'
 import UnofficialAppWarning from '@/app/components/share/connections/unofficial-app-warning'
@@ -29,12 +27,14 @@ import TextGenerationMenu from '@/app/components/share/text-generation/text-gene
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useChatWithHistoryContext } from '../context'
+import List from './list'
+import RenameModal from './rename-modal'
 
-type Props = Readonly<{
+type Props = {
   toggleButtonRef?: Ref<HTMLButtonElement>
   isPanel?: boolean
   panelVisible?: boolean
-}>
+}
 
 const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
   const { t } = useTranslation(['common', 'layout', 'share'])
@@ -104,7 +104,7 @@ const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
           'rounded-xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-bg shadow-lg',
       )}
     >
-      <MyAppsLink className="w-full shrink-0" />
+      <MyAppsLink className={cn('w-full shrink-0', !isPanel && 'mt-1')} />
       <div className={cn('flex shrink-0 items-center gap-3 p-3 pe-2')}>
         <div className="shrink-0">
           <AppIcon size="large" icon={appData?.site} />
@@ -178,7 +178,7 @@ const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
       </div>
       {showBuildAppLink && (
         <div className="shrink-0 px-3 pt-2">
-          <BuildAppLink />
+          <BuildAppLink entryPoint="web_app" />
         </div>
       )}
       {!isInstalledApp && <UnofficialAppWarning className="mt-2 px-3" />}

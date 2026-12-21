@@ -103,6 +103,9 @@ describe('useDocLink', () => {
         expect(result.current('/use-dify/build/new-agent/overview')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/overview`,
         )
+        expect(result.current('/use-dify/build/new-agent/external-agents#connect')).toBe(
+          `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/external-agents#connect`,
+        )
         expect(result.current('/use-dify/build/new-agent/build#prompt')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/build#prompt`,
         )

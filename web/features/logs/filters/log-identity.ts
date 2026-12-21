@@ -1,16 +1,14 @@
+import type {
+  ConversationLogExportFiltersResponse,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
 import { useState } from 'react'
 
 export const MAX_LOG_IDENTITIES_PER_SOURCE = 100
 
-export type LogIdentity = {
-  id: string
-  label: string
-  source: 'account' | 'end-user'
-}
+export const identityKey = ({ id, source }: LogExportIdentityLabel) => `${source}:${id}`
 
-export const identityKey = ({ id, source }: LogIdentity) => `${source}:${id}`
-
-export function logIdentityFilters(identities: LogIdentity[] = []) {
+export function logIdentityFilters(identities: readonly LogExportIdentityLabel[] = []) {
   const end_user_ids = identities.filter(({ source }) => source === 'end-user').map(({ id }) => id)
   const account_ids = identities.filter(({ source }) => source === 'account').map(({ id }) => id)
   return {
@@ -20,10 +18,11 @@ export function logIdentityFilters(identities: LogIdentity[] = []) {
 }
 
 export function logIdentityLabels(
-  filters: { end_user_ids: string[]; account_ids?: string[] },
-  options: LogIdentity[],
+  filters: Pick<ConversationLogExportFiltersResponse, 'end_user_ids'> &
+    Partial<Pick<ConversationLogExportFiltersResponse, 'account_ids'>>,
+  options: readonly LogExportIdentityLabel[],
 ) {
-  const label = (id: string, source: LogIdentity['source']) =>
+  const label = (id: LogExportIdentityLabel['id'], source: LogExportIdentityLabel['source']) =>
     options.find((identity) => identity.id === id && identity.source === source)?.label || id
   return [
     ...filters.end_user_ids.map((id) => label(id, 'end-user')),
@@ -37,12 +36,12 @@ export function useLogIdentityOptions({
   isPlaceholderData = false,
   initialSnapshot = [],
 }: {
-  listedIdentities: LogIdentity[]
+  listedIdentities: LogExportIdentityLabel[]
   hasSelectedIdentities: boolean
   isPlaceholderData?: boolean
-  initialSnapshot?: LogIdentity[]
+  initialSnapshot?: LogExportIdentityLabel[]
 }) {
-  const [snapshot, setSnapshot] = useState<LogIdentity[]>(
+  const [snapshot, setSnapshot] = useState<LogExportIdentityLabel[]>(
     hasSelectedIdentities ? initialSnapshot : [],
   )
   const options = hasSelectedIdentities ? snapshot : listedIdentities

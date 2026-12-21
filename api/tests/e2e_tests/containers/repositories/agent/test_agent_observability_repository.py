@@ -12,10 +12,12 @@ from models.enums import ConversationFromSource
 from models.model import App, AppMode
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from services.agent.observability_contracts import AgentStatisticsQuery
+from tests.helpers.db_containers import skip_on_mysql
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_conversation, make_message
 
 
+@skip_on_mysql("Explicitly overrides DB_TYPE='postgresql' to test PostgreSQL AT TIME ZONE SQL")
 def test_statistics_aggregate_runs_in_postgres_with_account_timezone(db_session_with_containers: Session) -> None:
     session = db_session_with_containers
     account = Account(email=f"{uuid4()}@example.com", name="Agent owner", timezone="Asia/Shanghai")

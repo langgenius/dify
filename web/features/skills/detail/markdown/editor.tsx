@@ -1,6 +1,7 @@
 'use client'
 
 import type { SkillFileResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { SegmentedControlProps } from '@langgenius/dify-ui/segmented-control'
 import type {
   ChangeEvent,
   ComponentPropsWithoutRef,
@@ -279,11 +280,18 @@ function useSkillMarkdownComponents(onOpenReference?: (path: string) => void) {
       a: ({ children, href }: SkillMarkdownLinkProps) => {
         const referencePath = getMarkdownReferencePath(href)
         if (!referencePath) {
+          if (href?.startsWith('#')) {
+            return (
+              <a href={href} className="underline decoration-primary-700! decoration-dashed">
+                {children}
+              </a>
+            )
+          }
           return (
             <a
               href={href}
-              target={href?.startsWith('#') ? undefined : '_blank'}
-              rel={href?.startsWith('#') ? undefined : 'noopener noreferrer'}
+              target="_blank"
+              rel="noopener noreferrer"
               className="underline decoration-primary-700! decoration-dashed"
             >
               {children}
@@ -371,7 +379,7 @@ export function MarkdownModeSwitch({
   onChange,
 }: {
   mode: 'live' | 'source'
-  onChange: (mode: 'live' | 'source') => void
+  onChange: NonNullable<SegmentedControlProps<'live' | 'source'>['onValueChange']>
 }) {
   const { t } = useTranslation(['skill', 'common'])
 

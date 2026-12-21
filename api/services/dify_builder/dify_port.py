@@ -35,7 +35,7 @@ the P2 plan's Global Constraints):
   ``publish_workflow``: ``publish_workflow`` only creates the new published
   ``Workflow`` row: it does not repoint the app at it. Skipping that update
   makes publish a silent no-op. The agent-retirement tail
-  (``WorkflowAgentRetirementService.retire_unowned`` /
+  (``retire_unowned_workflow_agents`` /
   ``enqueue_agent_resource_collection``) is intentionally skipped -- it only
   matters for Agent-node workflows and is not part of this port's contract.
 """
@@ -73,6 +73,7 @@ from core.dify_builder.models import (
     RunVerification,
 )
 from events.app_event import app_draft_workflow_was_synced
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from libs.flask_utils import set_login_user
@@ -86,7 +87,6 @@ from runtime_contracts.builder.execution import (
     BuilderExecutionRefusal,
     canonical_digest,
 )
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app_generate_service import AppGenerateService
 from services.dify_builder import graph_ops
 from services.dify_builder.application.handlers_fix import run_finished_without_output
@@ -773,7 +773,7 @@ class WorkflowServiceDifyPort:
             new_hash = execution_revision(updated)
 
         if binding_service is not None:
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=actor.tenant_id, agent_ids=retirements, account_id=actor.account_id
             )
             app_draft_workflow_was_synced.send(app, synced_draft_workflow=updated)

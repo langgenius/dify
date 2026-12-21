@@ -4,7 +4,7 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { ReactNode } from 'react'
-import type { FileUpload } from '../../base/features/types'
+import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   BlockEnum,
   Node,

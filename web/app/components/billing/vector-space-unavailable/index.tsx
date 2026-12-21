@@ -19,7 +19,7 @@ const VectorSpaceUnavailable = ({ isRetrying, onRetry }: Props) => {
         {t(($) => $['plansCommon.unavailable'], { ns: 'billing' })}
       </AlertTitle>
       <AlertActions>
-        <Button size="small" loading={isRetrying} onClick={onRetry}>
+        <Button size="sm" loading={isRetrying} onClick={onRetry}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       </AlertActions>

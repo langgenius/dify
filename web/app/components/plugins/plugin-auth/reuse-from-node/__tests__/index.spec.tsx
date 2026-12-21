@@ -34,9 +34,7 @@ const reference = (node: ReusableNode): ReuseFromNodeReference => ({
 const renderReuse = (props: ComponentProps<typeof ReuseFromNode> = {}) =>
   render(<ReuseFromNode {...props} />, {
     wrapper: ({ children }: PropsWithChildren) => (
-      <TooltipProvider delay={0} closeDelay={0}>
-        {children}
-      </TooltipProvider>
+      <TooltipProvider delay={0}>{children}</TooltipProvider>
     ),
   })
 

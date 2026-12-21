@@ -1,5 +1,6 @@
 import type * as React from 'react'
 import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
+import type { ReleaseEntry } from '../data/releases'
 import type { GeneratedBlockProps } from '../pipeline/generated-block'
 import { z } from 'zod'
 import { foundationBlocks } from '../pipeline/foundations/blocks'
@@ -8,6 +9,7 @@ const authoredComponents = {
   ApiReference: z.strictObject({
     module: z.string().regex(/^[a-z0-9-]+$/, 'use a @langgenius/dify-ui subpath without ./'),
   }),
+  ReleaseList: z.strictObject({}),
 } as const
 
 type DemoProps = {
@@ -39,6 +41,17 @@ type ApiReferenceProps = {
   children?: React.ReactNode
 }
 
+type ReleaseItemProps = {
+  release: ReleaseEntry
+  latest?: boolean
+  children?: React.ReactNode
+}
+
+type ReleaseListProps = {
+  releases?: ReleaseEntry[]
+  children?: React.ReactNode
+}
+
 type FoundationBlocks = typeof foundationBlocks
 
 type FoundationComponentProps = {
@@ -52,6 +65,8 @@ type RenderedComponentProps = FoundationComponentProps & {
   ApiFunction: ApiFunctionProps
   Callout: CalloutProps
   KeyboardKeys: KeyboardKeysProps
+  ReleaseList: ReleaseListProps
+  ReleaseItem: ReleaseItemProps
 }
 
 export { authoredComponents, foundationBlocks }

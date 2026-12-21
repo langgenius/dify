@@ -146,7 +146,7 @@ export function ProviderConfigForm({
         </DialogBody>
         <DialogFooter>
           <a
-            className="me-auto flex items-center gap-1 rounded-sm text-xs leading-4.5 font-normal text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-button-primary-bg"
+            className="me-auto flex items-center gap-1 rounded-sm text-xs leading-4.5 font-normal text-primary-600 outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
             href={tracingProviders[provider].docUrl}
             rel="noopener noreferrer"
             target="_blank"

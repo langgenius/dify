@@ -1,22 +1,22 @@
 import type { WebAppClientContext } from './index'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 // oxlint-disable-next-line no-restricted-imports -- The generated Web client preserves the existing public auth and access guard transport.
-import { request } from '../base'
-import { validateDefinedErrors } from '../console/defined-errors'
-import { isUnauthorizedError } from '../http-error'
+import { request } from '@/service/base'
+import { validateDefinedErrors } from '@/service/console/defined-errors'
+import { isUnauthorizedError } from '@/service/http-error'
 import {
   getWebAppScopeKey,
   removeWebAppBasePath,
   resolveWebAppAddress,
   WEBAPP_PORTAL_LOGIN_CODE,
-} from '../webapp-address'
-import { getWebAppAccessToken, getWebAppAuthSessionSnapshot } from '../webapp-auth'
+} from '@/service/webapp-address'
+import { getWebAppAccessToken, getWebAppAuthSessionSnapshot } from '@/service/webapp-auth'
 import {
   getWebAppApiBaseURL,
   getWebAppApiRoute,
   scopeWebAppRequestURL,
   withWebAppRequestURL,
-} from '../webapp-request'
+} from '@/service/webapp-request'
 import { webAppContract } from './contract'
 
 const isStandalonePublicPath = (path: string) =>

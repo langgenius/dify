@@ -28,22 +28,15 @@ import {
 
 // Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
 vi.mock('../reindex-confirm-dialog', async () => {
-  const { useEffect } = await import('react')
+  const { useEffect, useRef } = await import('react')
   return {
-    ReindexConfirmDialog: ({
-      onConfirm,
-      onOpenChange,
-      open,
-    }: {
-      onConfirm: () => void
-      onOpenChange: (open: boolean) => void
-      open: boolean
-    }) => {
+    ReindexConfirmDialogContent: ({ onConfirm }: { onConfirm: () => void }) => {
+      const confirmedRef = useRef(false)
       useEffect(() => {
-        if (!open) return
-        onOpenChange(false)
+        if (confirmedRef.current) return
+        confirmedRef.current = true
         onConfirm()
-      }, [onConfirm, onOpenChange, open])
+      }, [onConfirm])
       return null
     },
   }
@@ -137,6 +130,7 @@ const systemFeaturesStateMock = vi.hoisted(() => ({
 }))
 const uploadPlanMock = vi.hoisted(() => ({ plan: 'professional' as string | undefined }))
 const toastMock = vi.hoisted(() => ({
+  dismiss: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
   success: vi.fn(),
@@ -1107,6 +1101,7 @@ describe('DocumentsPage', () => {
     expect(lastInput('documents')).toEqual({ params: { control_space_id: 'space-1' }, query: {} })
   })
 
+  // spec: knowledge-documents/status-filter-options
   it('restores document search and status filters from the URL', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -1183,6 +1178,8 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('Ready handbook.pdf')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/text-is-ready-but-the-knowledge-graph-is-not
+  // spec: knowledge-documents/what-counts-as-needing-attention
   it('keeps published text ready and retries only its failed graph task', async () => {
     const user = userEvent.setup()
     const latestTask = task({
@@ -1216,6 +1213,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByText('knowledgeSpace.documentStatus.ready')).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/failed-document-shows-its-reason
   it('reveals the latest document task failure reason from the failed status', async () => {
     const user = userEvent.setup()
     const latestTask = task({
@@ -1257,6 +1255,8 @@ describe('DocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/failed-document-shows-its-reason
+  // spec: knowledge-documents/failed-task-with-a-known-stage
   it('shows actionable task failures without technical identifiers', async () => {
     const user = userEvent.setup()
     const latestTask = task({
@@ -1335,6 +1335,7 @@ describe('DocumentsPage', () => {
     expect(downloadBlobMock).toHaveBeenCalledWith({ data: file, fileName: 'source-report.md' })
   })
 
+  // spec: knowledge-documents/failed-document
   it('downloads a failed document without an active revision from the document action menu', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -1631,6 +1632,7 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-document-detail/rename-fails
   it('keeps the metadata rename dialog open when the catalog request fails', async () => {
     const user = userEvent.setup()
     metadataFieldsQuery.data = [metadataField()]
@@ -1653,6 +1655,7 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-document-detail/delete-a-field
   it('deletes metadata through the field catalog endpoint', async () => {
     const user = userEvent.setup()
     metadataFieldsQuery.data = [metadataField({ count: 1 })]
@@ -2062,6 +2065,7 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/save-fails
   it('keeps a pending rename open and retains the draft for retry before returning to the row', async () => {
     const user = userEvent.setup()
     const first = createDeferred()
@@ -2103,6 +2107,7 @@ describe('DocumentsPage', () => {
     expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true)
   })
 
+  // spec: knowledge-documents/disable-and-re-enable
   it('disables the document from the row action', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -2124,6 +2129,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/disable-and-re-enable
   it('re-enables a disabled document from the same row action', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document({ enabled: false })] }] }
@@ -2146,6 +2152,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/member-cancels-the-prompt
   it('confirms permanent document removal from the row action', async () => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
@@ -2244,6 +2251,7 @@ describe('DocumentsPage', () => {
     })
   })
 
+  // spec: knowledge-documents/uploaded-document
   it('renders revisions, sources, stable cursor-ordered rows, and every designed status', async () => {
     documentsQuery.data = {
       pages: [
@@ -2314,6 +2322,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByText('knowledgeDocuments.lastReadyRevisionHint')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/disable-and-enable
   it('does not derive document availability from disabled or unresolved sources', async () => {
     documentsQuery.data = {
       pages: [
@@ -2336,6 +2345,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('checkbox', { name: 'Orphaned.pdf' })).toBeEnabled()
   })
 
+  // spec: knowledge-documents/empty-knowledge-base
   it('renders the designed empty state with an available upload action', async () => {
     tasksQuery.data = {
       pages: [
@@ -2446,6 +2456,7 @@ describe('DocumentsPage', () => {
     expect(await screen.findByText('handbook.md')).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/uploads-are-not-enabled-for-the-deployment
   it('keeps direct-upload actions unavailable until the deployment is verified', async () => {
     systemFeaturesStateMock.uploadEnabled = false
 
@@ -2461,6 +2472,7 @@ describe('DocumentsPage', () => {
     expect(addDocument).toHaveAccessibleDescription('dataset.cornerLabel.unavailable')
   })
 
+  // spec: knowledge-documents/uploads-are-not-enabled-for-the-deployment
   it('removes the empty-state drop affordance when uploads are unavailable', async () => {
     permissionStateMock.datasetKeys = ['dataset.acl.readonly']
     permissionStateMock.spaceKeys = []
@@ -2491,6 +2503,7 @@ describe('DocumentsPage', () => {
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/empty-knowledge-base
   it('does not expose processing tasks while the document list is empty', async () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'orphaned-running-task' })] }] }
 
@@ -2503,6 +2516,8 @@ describe('DocumentsPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/member-cannot-write
+  // spec: knowledge-documents/read-only-member-opens-the-documents-page
   it('keeps every write action unavailable for read-only users', async () => {
     const user = userEvent.setup()
     permissionStateMock.datasetKeys = ['dataset.acl.readonly']
@@ -2571,6 +2586,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/member-confirms-the-upload
   it('stages one or multiple files before uploading them through the Dify API contract', async () => {
     const user = userEvent.setup()
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -2654,6 +2670,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/document-limit-reached
   it.each([
     'taskFailure.documentCountQuotaExceeded',
     'taskFailure.vectorSpaceQuotaExceeded',
@@ -2779,6 +2796,7 @@ describe('DocumentsPage', () => {
     await act(async () => resolveSecondUpload({}))
   })
 
+  // spec: knowledge-documents/preview-before-processing
   it('previews a browser-supported staged document from its local file', async () => {
     const user = userEvent.setup()
     const file = new File(['local content'], 'handbook.pdf', { type: 'application/pdf' })
@@ -2804,6 +2822,7 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith('blob:handbook'))
   })
 
+  // spec: knowledge-documents/preview-before-processing
   it('does not offer a local preview for an Office document', async () => {
     const file = new File(['local content'], 'handbook.docx', {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -2819,6 +2838,7 @@ describe('DocumentsPage', () => {
     expect(screen.queryByRole('button', { name: 'knowledgeSpace.preview' })).toBeNull()
   })
 
+  // spec: knowledge-documents/models-are-not-configured
   it('prompts for model setup before uploading staged documents', async () => {
     const user = userEvent.setup()
     settingsState.configurationState = 'setup-required'
@@ -2905,6 +2925,7 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-documents/models-are-not-configured
   it('fails closed when the model setup check cannot be refreshed', async () => {
     const user = userEvent.setup()
     settingsState.refetch.mockResolvedValueOnce({ data: undefined, isError: true })
@@ -2919,6 +2940,7 @@ describe('DocumentsPage', () => {
     expect(toastMock.error).toHaveBeenCalledWith('settings refresh failed')
   })
 
+  // spec: knowledge-documents/member-cancels-the-form
   it('discards a staged upload without claiming it', async () => {
     const user = userEvent.setup()
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3052,6 +3074,8 @@ describe('DocumentsPage', () => {
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/mixed-selection
+  // spec: knowledge-documents/which-files-are-accepted
   it('excludes unsupported files locally while uploading valid files', async () => {
     const user = userEvent.setup()
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3098,6 +3122,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
   })
 
+  // spec: knowledge-documents/nothing-valid-was-selected
   it('rejects oversized files before invoking an upload contract', async () => {
     const user = userEvent.setup()
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3285,6 +3310,7 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(2))
   })
 
+  // spec: knowledge-documents/paid-workspace-selects-several-files
   it.each(['professional', 'team'])('allows multi-file append for the %s plan', async (plan) => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
@@ -3329,6 +3355,8 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/mixed-selection
+  // spec: knowledge-documents/which-files-are-accepted
   it('rejects new RAG files above 15MB even when the legacy workspace limit is 50MB', async () => {
     const user = userEvent.setup()
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3345,6 +3373,7 @@ describe('DocumentsPage', () => {
     ).toBeVisible()
   })
 
+  // spec: knowledge-documents/mixed-selection
   it('rejects empty files locally with a field-level reason', async () => {
     const user = userEvent.setup()
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3398,6 +3427,7 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/upload-fails-part-way
   it('reports a partial quota failure and only retries files that were not added', async () => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
@@ -3487,6 +3517,7 @@ describe('DocumentsPage', () => {
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/documents-cannot-be-loaded
   it('distinguishes a permission failure and exposes retry for other load errors', async () => {
     const user = userEvent.setup()
     documentsQuery.data = undefined
@@ -3508,6 +3539,7 @@ describe('DocumentsPage', () => {
     expect(documentsQuery.refetch).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-documents/documents-cannot-be-loaded
   it('reports a failed background document refresh while preserving cached rows', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -3544,6 +3576,7 @@ describe('DocumentsPage', () => {
     expect(documentsQuery.refetch).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-documents/read-access-is-lost
   it('blocks cached document content when a background refresh loses permission', async () => {
     documentsQuery.data = { pages: [{ items: [document()] }] }
     documentsQuery.error = createHttpError(new Response(null, { status: 403 }))
@@ -3645,6 +3678,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/read-access-is-lost
   it('closes a task drawer permanently and restores focus when document permission is revoked', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -3771,6 +3805,7 @@ describe('DocumentsPage', () => {
     }
   })
 
+  // spec: knowledge-documents/search-while-typing
   it('debounces server searches while keeping the input responsive', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document({ title: 'Report.pdf' })] }] }
@@ -4064,6 +4099,7 @@ describe('DocumentsPage', () => {
     expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-documents/no-match
   it('finds a document beyond twenty unfiltered pages and clears an exhausted search', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4093,6 +4129,7 @@ describe('DocumentsPage', () => {
     expect(await screen.findByText('Other 0-0')).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/filtered-results-are-incomplete
   it('blocks selection until filtered cursor pages are complete', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4367,6 +4404,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/tasks-cannot-be-loaded
   it('reports and retries cached task refresh failures from the document empty state', async () => {
     const user = userEvent.setup()
     tasksQuery.error = new Error('task refresh failed')
@@ -4430,6 +4468,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/loading-the-next-page-fails
   it('keeps selection disabled after a filtered document page fails', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4515,6 +4554,7 @@ describe('DocumentsPage', () => {
     ).not.toHaveAttribute('aria-disabled')
   })
 
+  // spec: knowledge-documents/loading-the-next-page-fails
   it('moves pagination focus from load more to retry and then to final results', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()], nextCursor: 'next' }] }
@@ -4542,6 +4582,7 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(screen.getByRole('table').parentElement).toHaveFocus())
   })
 
+  // spec: knowledge-documents/bulk-bar-actions
   it('re-indexes selected documents and keeps the designed bulk action order', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4587,6 +4628,8 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/document-is-queued-processing-or-failed
+  // spec: knowledge-documents/selection-contains-a-processing-document
   it.each([
     ['queued', 'queued'],
     ['processing', 'running'],
@@ -4630,6 +4673,8 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/bulk-availability-target
+  // spec: knowledge-documents/document-is-queued-processing-or-failed
   it('does not offer a bulk availability action for failed documents', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4700,6 +4745,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/bulk-availability-target
   it('re-enables selected disabled documents through the bulk availability API', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4740,6 +4786,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/more-than-100-documents-selected
   it('does not submit availability updates for more than 100 selected documents', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4766,6 +4813,8 @@ describe('DocumentsPage', () => {
     expect(bulkUpdateLogicalDocumentsMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/another-member-changed-a-selected-document
+  // spec: knowledge-documents/document-changed-since-it-was-loaded
   it('refreshes documents after an availability row-version conflict', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -4818,6 +4867,7 @@ describe('DocumentsPage', () => {
     })
   })
 
+  // spec: knowledge-documents/download-without-write-permission
   it('allows bulk download without document-write permission', async () => {
     const user = userEvent.setup()
     permissionStateMock.datasetKeys = ['dataset.acl.readonly', 'dataset.acl.document_download']
@@ -4903,6 +4953,7 @@ describe('DocumentsPage', () => {
     })
   })
 
+  // spec: knowledge-documents/selection-contains-a-document-that-cannot-be-downloaded
   it('disables bulk download when any selected document is pending', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -4935,6 +4986,7 @@ describe('DocumentsPage', () => {
     expect(downloadDocumentsMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/more-than-100-documents-selected
   it('disables bulk download when more than 100 documents are selected', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -5049,6 +5101,7 @@ describe('DocumentsPage', () => {
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/partial-bulk-removal
   it('keeps rejected documents selected after a partial bulk deletion', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -5088,6 +5141,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/more-than-100-documents-selected
   it('explains the selection limit instead of sending oversized re-index or delete requests', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -5203,6 +5257,7 @@ describe('DocumentsPage', () => {
     ).toBeVisible()
   })
 
+  // spec: knowledge-documents/some-selected-documents-cannot-be-re-indexed
   it('keeps missing documents selected after a partial bulk re-index result', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -5252,6 +5307,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/some-selected-documents-cannot-be-re-indexed
   it.each(['disabled', 'failed'] as const)(
     'keeps %s documents selected after a partial bulk re-index result',
     async (status) => {
@@ -5302,6 +5358,7 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/some-selected-documents-cannot-be-re-indexed
   it('keeps quota-blocked documents selected after a partial bulk re-index', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
@@ -5359,6 +5416,8 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/panel-description-and-task-states
+  // spec: knowledge-documents/what-counts-as-needing-attention
   it('counts only attention tasks and opens the designed task panel', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document({})] }] }
@@ -5414,6 +5473,7 @@ describe('DocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/dismiss-and-undo
   it('dismisses a failed task from attention and restores it through undo', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document({})] }] }
@@ -5449,21 +5509,94 @@ describe('DocumentsPage', () => {
     expect(within(panel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
     expect(within(panel).getByText(/completed\.pdf/)).toBeInTheDocument()
     expect(screen.getByText('knowledgeDocuments.taskAttentionClear')).toBeInTheDocument()
-    expect(toastMock.info).toHaveBeenCalledWith('knowledgeTasks.taskDismissed', {
+    const expectedToastId = 'knowledge-task-dismissed:space-1:failed-task'
+    expect(toastMock.success).toHaveBeenCalledWith('knowledgeTasks.taskDismissed', {
+      id: expectedToastId,
+      description: 'knowledgeSpace.addDocument · failed.pdf',
+      timeout: 10000,
       actionProps: expect.objectContaining({
         children: 'knowledgeTasks.undoTaskDismissal',
+        variant: 'secondary-accent',
+        onClick: expect.any(Function),
       }),
     })
 
-    const toastOptions = toastMock.info.mock.calls.at(-1)?.[1]
-    act(() => toastOptions?.actionProps.onClick())
+    const toastOptions = toastMock.success.mock.calls.at(-1)?.[1]
+    act(() => {
+      toastOptions?.actionProps.onClick()
+    })
 
+    expect(toastMock.dismiss).toHaveBeenCalledWith(expectedToastId)
     expect(within(panel).getByText(/failed\.pdf/)).toBeInTheDocument()
     expect(
       screen.getByText('knowledgeDocuments.taskAttentionErrorCount:{"count":1}'),
     ).toBeInTheDocument()
   })
 
+  it('restores a dismissed task into its original space even after switching spaces', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = { pages: [{ items: [document({})] }] }
+    tasksQuery.data = {
+      pages: [
+        {
+          items: [
+            task({ documentTitle: 'failed.pdf', id: 'failed-task', state: 'failed' }),
+            task({ documentTitle: 'completed.pdf', id: 'completed-task', state: 'succeeded' }),
+          ],
+        },
+      ],
+    }
+
+    const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+
+    const panel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    await user.click(
+      within(panel).getByRole('button', {
+        name: /knowledgeTasks\.dismissTask.*failed-task/,
+      }),
+    )
+    expect(within(panel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+    const spaceOneToastOptions = toastMock.success.mock.calls.at(-1)?.[1]
+
+    await rendered.rerender(<DocumentsPage knowledgeSpaceId="space-2" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+    const spaceTwoPanel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    await user.click(
+      within(spaceTwoPanel).getByRole('button', {
+        name: /knowledgeTasks\.dismissTask.*failed-task/,
+      }),
+    )
+    expect(within(spaceTwoPanel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+
+    act(() => {
+      spaceOneToastOptions?.actionProps.onClick()
+    })
+
+    expect(toastMock.dismiss).toHaveBeenCalledWith('knowledge-task-dismissed:space-1:failed-task')
+    expect(within(spaceTwoPanel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+
+    await rendered.rerender(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+
+    const restoredPanel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    expect(within(restoredPanel).getByText(/failed\.pdf/)).toBeInTheDocument()
+  })
+
+  // spec: knowledge-documents/dismiss-and-undo
+  // spec: knowledge-documents/dismissal-is-remembered
   it('keeps a dismissed failed task hidden after the page remounts', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document({})] }] }
@@ -5499,6 +5632,8 @@ describe('DocumentsPage', () => {
     expect(within(panel).getByText(/completed\.pdf/)).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/active-task
+  // spec: knowledge-documents/dismiss-and-undo
   it('dismisses a completed task while keeping active tasks visible', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document({})] }] }
@@ -5663,6 +5798,7 @@ describe('DocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/no-tasks
   it('shows task loading instead of an empty result while the task query is pending', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -5780,6 +5916,7 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('Permission denied')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/interrupt-an-active-task
   it('prevents duplicate interrupt requests and refreshes both resources', async () => {
     const user = userEvent.setup()
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
@@ -5881,6 +6018,7 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('knowledgeSpace.taskActionFailed')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/retry-is-rejected
   it('shows a retry quota error in the task panel without treating it as a permission denial', async () => {
     const user = userEvent.setup()
     const failedTask = task({ id: 'failed', state: 'failed' })
@@ -7213,6 +7351,7 @@ describe('DocumentsPage', () => {
     }
   })
 
+  // spec: knowledge-documents/states-update-while-work-is-active
   it('applies task events and clears the attention badge after completion', async () => {
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'running' })] }] }
@@ -7320,6 +7459,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/states-update-while-work-is-active
   it('refreshes logical documents when task-list polling reports a terminal state', async () => {
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     documentsQuery.data = {
@@ -7734,6 +7874,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/long-task-history
   it('limits rendered task history while retaining an active retry for an old document', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -7770,6 +7911,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeSpace.retryTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/long-task-history
   it('keeps a failed task actionable when one hundred active tasks fill the drawer', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -7804,6 +7946,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeSpace.retryTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/long-task-history
   it('keeps an active task actionable when one hundred failed tasks fill the drawer', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -9013,6 +9156,7 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/tasks-cannot-be-loaded
   it('retries task history without blocking the document snapshot', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -9337,6 +9481,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/permission-revoked-while-the-page-is-open
   it('locks uploads after a write mutation reveals revoked permission', async () => {
     const user = userEvent.setup()
     uploadMutation.mutateAsync.mockRejectedValueOnce(
@@ -9406,6 +9551,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.documents' })).toHaveFocus()
   })
 
+  // spec: knowledge-documents/permission-revoked-while-the-page-is-open
   it('locks re-indexing after a write mutation reveals revoked permission', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -9435,6 +9581,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.documents' })).toHaveFocus()
   })
 
+  // spec: knowledge-documents/permission-revoked-while-the-page-is-open
   it('locks task actions after a write mutation reveals revoked permission', async () => {
     const user = userEvent.setup()
     documentsQuery.data = { pages: [{ items: [document()] }] }

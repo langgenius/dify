@@ -5,7 +5,6 @@ import type { EventEmitterValue } from '@/context/event-emitter'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { CollectionType } from '@/app/components/tools/types'
@@ -17,7 +16,7 @@ import { collaborationManager } from '@/app/components/workflow/collaboration/co
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -372,17 +371,21 @@ it('clears a join error after a successful reconnect even when status precedes t
   expect(screen.queryByText('workflow.collaboration.joinUnavailable')).not.toBeInTheDocument()
 })
 
-it('shows synchronization status until the collaborative graph is ready', async () => {
+it('blocks editor interaction but keeps the status accessible until the graph is ready', async () => {
   await renderMain()
   expect(screen.queryByText('workflow.common.syncingData')).not.toBeInTheDocument()
   await act(async () => {
     events.ready.forEach((handler) => handler(false))
   })
-  expect(screen.getByText('workflow.common.syncingData')).toBeVisible()
+  const status = screen.getByText('workflow.common.syncingData')
+  expect(status).toBeVisible()
+  expect(status.closest('[inert]')).toBeNull()
+  expect(screen.getByText('Workflow entry').closest('[inert]')).not.toBeNull()
   await act(async () => {
     events.ready.forEach((handler) => handler(true))
   })
   expect(screen.queryByText('workflow.common.syncingData')).not.toBeInTheDocument()
+  expect(screen.getByText('Workflow entry').closest('[inert]')).toBeNull()
 })
 
 // These are incoming collaboration-service events, not callbacks captured from UI components.
