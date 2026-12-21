@@ -38,6 +38,7 @@ from services.app.package_folder import (
     load_app_document,
     package_of_folder,
     path_problems,
+    with_kept_app_settings,
     zip_folder,
 )
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
@@ -310,7 +311,7 @@ class AppPackageFolderService:
             return _Checked(refused, None, saved.token)
         current = folder_of_package(saved.package, like=sent_app)
         sign_ins = self._sign_ins.saved(context, app_id)
-        folder, named_accounts = without_accounts_sent(folder, current)
+        folder, named_accounts = without_accounts_sent(with_kept_app_settings(folder, current), current)
         issues = [
             *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
             *account_issues(named_accounts, sign_ins.accounts),

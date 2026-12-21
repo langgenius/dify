@@ -28,10 +28,10 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final, override
+from typing import Any, Final, Literal, override
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from domain.workflow.agent_node import iter_agent_v2_nodes
@@ -170,10 +170,19 @@ def load_app_document(folder: Folder) -> dict[str, Any]:
     try:
         data = load_package_yaml(content)
     except (yaml.YAMLError, ValueError) as error:
-        raise FolderRefusedError([FolderProblem(APP_FILE, str(error).splitlines()[0])]) from error
+        raise FolderRefusedError([FolderProblem(APP_FILE, _yaml_problem(error))]) from error
     if not isinstance(data, dict):
         raise FolderRefusedError([FolderProblem(APP_FILE, "must be a YAML mapping")])
     return data
+
+
+def _yaml_problem(error: yaml.YAMLError | ValueError) -> str:
+    """What is wrong and on which line, without quoting the file, whose values may be secret."""
+    if not isinstance(error, yaml.MarkedYAMLError):
+        return str(error).splitlines()[0]
+    problem = error.problem or error.context or "is not valid YAML"
+    mark = error.problem_mark or error.context_mark
+    return problem if mark is None else f"{problem} (line {mark.line + 1}, column {mark.column + 1})"
 
 
 def _digest(data: bytes) -> str:
@@ -714,6 +723,42 @@ def complete_folder(
     return dict(sent) if completed == graph else with_graph(sent, completed)
 
 
+class _AppSettings(BaseModel):
+    """What ``app`` in ``app.yaml`` may hold, with the console's limits. The mode has its own rule."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    mode: str
+    name: str = Field(min_length=1, max_length=255)
+    description: str = Field(default="", max_length=400)
+    icon_type: Literal["emoji", "image", "link"] | None = None
+    icon: str | None = Field(default=None, max_length=255)
+    icon_background: str | None = Field(default=None, max_length=255)
+    use_icon_as_answer_icon: bool = False
+
+
+def with_kept_app_settings(sent: Folder, current: Folder) -> dict[str, bytes]:
+    """``sent`` with each app setting it leaves out as ``current`` has it. Both have a readable ``app.yaml``."""
+    document = load_app_document(sent)
+    settings, saved = document.get(_APP_KEY, {}), _mapping(load_app_document(current).get(_APP_KEY))
+    if not isinstance(settings, dict) or not saved.keys() - settings.keys():
+        return dict(sent)
+    return {**sent, APP_FILE: dump_yaml({**document, _APP_KEY: {**saved, **settings}})}
+
+
+def _app_setting_problems(current: Mapping[str, Any], sent: Mapping[str, Any]) -> list[FolderProblem]:
+    """Changed app settings a save would refuse or bend. What the app already has is left alone."""
+    try:
+        _AppSettings.model_validate({**current, **sent})
+    except ValidationError as error:
+        return [
+            FolderProblem(APP_FILE, f"app.{key}: {problem['msg']}")
+            for problem in error.errors(include_url=False, include_input=False, include_context=False)
+            if (key := problem["loc"][0]) in sent and (key not in current or current[key] != sent[key])
+        ]
+    return []
+
+
 def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
     """What a sent folder changes that the folder may not change.
 
@@ -723,9 +768,13 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
     """
     current_app, sent_app = load_app_document(current), load_app_document(sent)
     problems: list[FolderProblem] = []
-    current_mode = _mapping(current_app.get(_APP_KEY)).get(_MODE_KEY)
-    if _mapping(sent_app.get(_APP_KEY)).get(_MODE_KEY) != current_mode:
-        problems.append(FolderProblem(APP_FILE, f"app.mode must stay {current_mode!r}, the mode of this app"))
+    settings, sent_settings = _mapping(current_app.get(_APP_KEY)), _mapping(sent_app.get(_APP_KEY))
+    if sent_settings.get(_MODE_KEY) != settings.get(_MODE_KEY):
+        problems.append(
+            FolderProblem(APP_FILE, f"app.mode must stay {settings.get(_MODE_KEY)!r}, the mode of this app")
+        )
+    else:
+        problems.extend(_app_setting_problems(settings, sent_settings))
     version = sent_app.get(_VERSION_KEY)
     if (
         not isinstance(version, str)

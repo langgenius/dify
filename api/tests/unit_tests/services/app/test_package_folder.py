@@ -19,6 +19,7 @@ from services.app.package_folder import (
     load_app_document,
     package_of_folder,
     path_problems,
+    with_kept_app_settings,
     zip_folder,
 )
 from services.app_package_service import AppPackageService
@@ -556,6 +557,21 @@ def test_app_yaml_is_read_with_the_package_readers_strict_rules() -> None:
     assert _problems(folder) == [FolderProblem(APP_FILE, "duplicate YAML key: app")]
 
 
+@pytest.mark.parametrize(
+    ("content", "line"),
+    [
+        pytest.param(b"app:\n  mode: workflow\n  name: [oops-secret\n", 4, id="a list that never ends"),
+        pytest.param(b"app:\n  mode: workflow\n name: oops-secret\n", 3, id="wrong indentation"),
+        pytest.param(b"app:\n\tname: oops-secret\n", 2, id="a tab"),
+    ],
+)
+def test_a_yaml_mistake_says_its_line_and_quotes_nothing(content: bytes, line: int) -> None:
+    (problem,) = _problems({**_helper_folder(), APP_FILE: content})
+
+    assert f"(line {line}, " in problem.message
+    assert "oops-secret" not in problem.message
+
+
 def test_an_app_yaml_over_the_dsl_limit_is_refused_before_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("services.app.package_folder.DSL_MAX_SIZE", 1024 * 1024)
     folder = {**_helper_folder(), APP_FILE: b"#" * (1024 * 1024 + 1)}
@@ -639,6 +655,47 @@ def test_a_skill_file_whose_name_starts_with_two_dots_is_kept() -> None:
     folder = {**_helper_folder(), "agents/helper/skills/research/..notes": b"kept"}
 
     assert folder_of_package(package_of_folder(folder).package) == folder
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("name", None),
+        ("name", ""),
+        ("name", "x" * 256),
+        ("name", 12),
+        ("description", None),
+        ("description", ["a"]),
+        ("description", "x" * 401),
+        ("icon", 7),
+        ("icon_type", "sun"),
+        ("icon_background", "x" * 256),
+        ("use_icon_as_answer_icon", "yes"),
+        ("a_later_setting", 1),
+    ],
+)
+def test_an_app_setting_a_save_would_bend_is_a_problem_unless_the_app_already_has_it(key: str, value: object) -> None:
+    current = _helper_folder()
+
+    def edit(app: dict[str, object]) -> None:
+        app["app"] = {**_at(app, "app"), key: value}
+
+    sent = _edited(current, edit)
+
+    (problem,) = edit_problems(current, sent)
+    assert problem.message.startswith(f"app.{key}: ")
+    assert edit_problems(sent, sent) == []
+
+
+def test_an_app_setting_left_out_is_kept() -> None:
+    current = _helper_folder()
+
+    def edit(app: dict[str, object]) -> None:
+        app["app"] = {"description": "New"}
+
+    kept = _document(with_kept_app_settings(_edited(current, edit), current)[APP_FILE])["app"]
+
+    assert kept == {**_at(_document(current[APP_FILE]), "app"), "description": "New"}
 
 
 def test_edit_problems_keep_the_mode_the_version_roster_links_and_shared_skills() -> None:

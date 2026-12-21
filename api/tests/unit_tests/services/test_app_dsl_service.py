@@ -717,6 +717,20 @@ def test_create_or_update_app_silently_discards_invalid_image_icon(sqlite_sessio
     assert service._warnings == []
 
 
+def test_an_import_over_an_app_sets_the_answer_icon_and_keeps_an_empty_icon_empty(sqlite_session: Session) -> None:
+    result = AppDslService(session=sqlite_session)._create_or_update_app(
+        app=_app(tenant_id=_TENANT_ID),
+        data={
+            "app": {"mode": AppMode.CHAT.value, "icon": None, "use_icon_as_answer_icon": True},
+            "model_config": {"model": {}},
+        },
+        account=_account(tenant_id=_TENANT_ID),
+    )
+
+    assert result.icon is None
+    assert result.use_icon_as_answer_icon is True
+
+
 @pytest.mark.parametrize("allow_premium_site_settings", [False, True])
 def test_create_or_update_app_applies_site_settings_without_changing_access(
     sqlite_session: Session, allow_premium_site_settings: bool
@@ -1015,6 +1029,7 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
         icon_type=IconType.EMOJI,
         icon="robot",
         icon_background="#FFFFFF",
+        use_icon_as_answer_icon=False,
     )
     workflow_service = SimpleNamespace(
         get_draft_workflow=Mock(return_value=None),
@@ -1055,6 +1070,7 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
         icon_type=IconType.EMOJI,
         icon="robot",
         icon_background="#FFFFFF",
+        use_icon_as_answer_icon=False,
     )
     workflow = SimpleNamespace(id="workflow-1")
     workflow_service = SimpleNamespace(

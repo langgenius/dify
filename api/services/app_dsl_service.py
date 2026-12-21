@@ -882,7 +882,9 @@ class AppDslService:
             resolved_icon_type = IconType(icon_type_value)
         else:
             resolved_icon_type = IconType.EMOJI
-        icon = icon or str(app_data.get("icon", ""))
+        if not icon:
+            packaged_icon = app_data.get("icon", "")
+            icon = None if packaged_icon is None else str(packaged_icon)
         if not is_valid_image_icon(
             session=self._session,
             tenant_id=target_tenant_id,
@@ -921,6 +923,7 @@ class AppDslService:
             app.icon_type = resolved_icon_type
             app.icon = icon
             app.icon_background = icon_background or app_data.get("icon_background", app.icon_background)
+            app.use_icon_as_answer_icon = app_data.get("use_icon_as_answer_icon", app.use_icon_as_answer_icon)
             app.updated_by = account.id
             app.updated_at = naive_utc_now()
         else:
