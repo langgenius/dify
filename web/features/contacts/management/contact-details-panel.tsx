@@ -8,19 +8,6 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Combobox,
-  ComboboxIcon,
-  ComboboxInput,
-  ComboboxInputGroup,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxStatus,
-  ComboboxTrigger,
-} from '@langgenius/dify-ui/combobox'
-import {
   createDialogHandle,
   Dialog,
   DialogClose,
@@ -35,6 +22,24 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
 import {
@@ -89,6 +94,10 @@ const imIdentityAvatarColors = [
 ] as const
 
 type IMIdentityOption = Pick<ImIdentity, 'id' | 'display_name' | 'email' | 'provider_user_id'>
+
+function getIMIdentityLabel(identity: IMIdentityOption) {
+  return identity.display_name || identity.email || identity.provider_user_id
+}
 
 function getBoundIMIdentity(contact: ContactView, binding?: ImBinding) {
   if (!binding) return undefined
@@ -203,7 +212,6 @@ function ImBindingEditor({
     !centrallyManaged || binding?.scope === 'workspace' ? 'workspace' : 'organization',
   )
   const [search, setSearch] = useState('')
-  const [pickerOpen, setPickerOpen] = useState(false)
   const [identity, setIdentity] = useState<IMIdentityOption | null>(() =>
     !centrallyManaged || binding?.scope === 'workspace' ? (boundIdentity ?? null) : null,
   )
@@ -223,11 +231,18 @@ function ImBindingEditor({
       [
         ...(identity && !search.trim() ? [identity] : []),
         ...(identities.data?.pages.flatMap((page) => page.data) ?? []).filter(
-          (identity) => identity.provider === provider,
+          (item) => item.provider === provider,
         ),
-      ].map((identity) => [identity.id, identity]),
+      ].map((item) => [item.id, item]),
     ).values(),
   ]
+  const selectItems = [
+    ...(identity && !options.some((option) => option.id === identity.id) ? [identity] : []),
+    ...options,
+  ].map((option) => ({
+    value: option,
+    label: getIMIdentityLabel(option),
+  }))
   const canSave = !centrallyManaged
     ? identity !== null && (binding?.scope !== 'organization' || identity.id !== boundIdentity?.id)
     : mode === 'workspace'
@@ -311,7 +326,7 @@ function ImBindingEditor({
                   value={mode}
                   onValueChange={(value) => {
                     setMode(value)
-                    setPickerOpen(false)
+                    setSearch('')
                   }}
                   disabled={saving}
                 />
@@ -357,129 +372,125 @@ function ImBindingEditor({
             </Fieldset>
           </Field>
         )}
-        {(!centrallyManaged || mode === 'workspace') && (
+        {!centrallyManaged || mode === 'workspace' ? (
           <div className={cn(centrallyManaged && 'ms-6 mt-1.5')}>
-            <Combobox
-              items={options}
-              filter={null}
-              highlightItemOnHover={false}
-              value={identity}
-              onValueChange={setIdentity}
-              inputValue={search}
-              onInputValueChange={setSearch}
-              open={pickerOpen}
-              onOpenChange={(nextOpen) => {
-                setPickerOpen(nextOpen)
-                if (nextOpen) setSearch('')
-              }}
-              itemToStringLabel={(item) => item.display_name || item.email || item.provider_user_id}
-              isItemEqualToValue={(item, value) => item.id === value.id}
-              disabled={saving}
-            >
-              <ComboboxTrigger
-                aria-label={t(($) => $['imBinding.contactLabel'])}
-                className="flex h-auto min-h-9 w-full min-w-0 items-center gap-2 rounded-lg bg-components-input-bg-normal py-1.5 ps-1.5 pe-2.5 text-start text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-disabled:cursor-not-allowed data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none"
+            <SelectFilterProvider filter={null} value={search} onValueChange={setSearch}>
+              <Select<IMIdentityOption>
+                items={selectItems}
+                value={identity}
+                onValueChange={setIdentity}
+                itemToStringLabel={getIMIdentityLabel}
+                isItemEqualToValue={(item, value) => item.id === value.id}
+                disabled={saving}
               >
-                {identity ? (
-                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <IMIdentityAvatar identity={identity} />
-                    <IMIdentityDetails identity={identity} />
-                  </span>
-                ) : (
-                  <span className="min-w-0 flex-1 px-2 text-components-input-text-placeholder">
-                    {binding?.scope === 'workspace'
-                      ? t(($) => $['imBinding.currentWorkspaceIdentity'])
-                      : t(($) => $['imBinding.select'])}
-                  </span>
-                )}
-                <ComboboxIcon />
-              </ComboboxTrigger>
-              <ComboboxPortal>
-                <ComboboxPositioner>
-                  <ComboboxPopup
-                    aria-label={t(($) => $['imBinding.contactLabel'])}
-                    className="max-w-(--available-width) bg-components-panel-bg-blur backdrop-blur-[5px]"
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        event.stopPropagation()
-                        setPickerOpen(false)
-                      }
-                    }}
-                  >
-                    <div className="p-2 pb-1">
-                      <ComboboxInputGroup className="h-8 border-0 shadow-none hover:bg-components-input-bg-normal has-[input:focus]:bg-components-input-bg-normal has-[input:focus]:shadow-none data-focused:bg-components-input-bg-normal data-focused:shadow-none data-popup-open:bg-components-input-bg-normal">
+                <SelectTrigger
+                  aria-label={t(($) => $['imBinding.contactLabel'])}
+                  className="h-auto min-h-9 gap-2 pe-2.5 not-data-placeholder:py-1.5 not-data-placeholder:ps-1.5"
+                >
+                  <SelectValue<IMIdentityOption> className="not-data-placeholder:flex not-data-placeholder:items-center not-data-placeholder:gap-1.5">
+                    {(selected) =>
+                      selected ? (
+                        <>
+                          <IMIdentityAvatar identity={selected} />
+                          <IMIdentityDetails identity={selected} />
+                        </>
+                      ) : binding?.scope === 'workspace' ? (
+                        t(($) => $['imBinding.currentWorkspaceIdentity'])
+                      ) : (
+                        t(($) => $['imBinding.select'])
+                      )
+                    }
+                  </SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectPortal>
+                  <SelectPositioner>
+                    <SelectPopup
+                      aria-label={t(($) => $['imBinding.contactLabel'])}
+                      className="w-(--anchor-width)"
+                    >
+                      <SelectInputGroup>
                         <span
-                          aria-hidden
-                          className="ms-2 i-ri-search-line size-4 shrink-0 text-text-quaternary"
+                          aria-hidden="true"
+                          className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                         />
-                        <ComboboxInput
+                        <SelectInput
                           aria-label={t(($) => $['imBinding.searchProvider'], {
                             provider: providerLabel,
                           })}
                           placeholder={t(($) => $['imBinding.searchProvider'], {
                             provider: providerLabel,
                           })}
-                          className="h-8 py-0 ps-1.5"
+                          spellCheck={false}
+                          enterKeyHint="search"
                         />
-                      </ComboboxInputGroup>
-                    </div>
-                    <ComboboxStatus>
-                      {identities.isPending ? t(($) => $['imBinding.loading']) : null}
-                    </ComboboxStatus>
-                    {identities.isError && (
-                      <div className="px-3 py-2">
-                        <p role="alert" className="system-xs-regular text-text-destructive">
-                          {imErrorMessage(
-                            identities.error,
-                            t(($) => $['imBinding.loadFailed']),
-                          )}
+                        <SelectClear />
+                      </SelectInputGroup>
+                      {identities.isPending && options.length > 0 ? (
+                        <p role="status" className="px-3 pb-2 system-sm-regular text-text-tertiary">
+                          {t(($) => $['imBinding.loading'])}
                         </p>
-                        <Button
-                          className="mt-2"
-                          onClick={() => {
-                            void identities.refetch()
-                          }}
-                        >
-                          {t(($) => $['action.retry'])}
-                        </Button>
-                      </div>
-                    )}
-                    {!identities.isPending && !identities.isError && options.length === 0 && (
-                      <p className="px-3 py-2 system-xs-regular text-text-tertiary">
-                        {t(($) => $['imBinding.empty'])}
-                      </p>
-                    )}
-                    <ComboboxList<IMIdentityOption>>
-                      {(option) => (
-                        <ComboboxItem
-                          key={option.id}
-                          value={option}
-                          className="flex min-h-12 gap-2 py-2 ps-2 pe-3"
-                        >
-                          <IMIdentityAvatar identity={option} />
-                          <IMIdentityDetails identity={option} />
-                        </ComboboxItem>
+                      ) : null}
+                      {identities.isError ? (
+                        <div className="px-3 py-2">
+                          <p role="alert" className="system-xs-regular text-text-destructive">
+                            {imErrorMessage(
+                              identities.error,
+                              t(($) => $['imBinding.loadFailed']),
+                            )}
+                          </p>
+                          <Button
+                            className="mt-2"
+                            onClick={() => {
+                              void identities.refetch()
+                            }}
+                          >
+                            {t(($) => $['action.retry'])}
+                          </Button>
+                        </div>
+                      ) : (
+                        <SelectEmpty>
+                          {identities.isPending
+                            ? t(($) => $['imBinding.loading'])
+                            : t(($) => $['imBinding.empty'])}
+                        </SelectEmpty>
                       )}
-                    </ComboboxList>
-                    {identities.hasNextPage && (
-                      <div className="p-2 pt-1">
-                        <Button
-                          className="w-full"
-                          loading={identities.isFetchingNextPage}
-                          onClick={() => {
-                            void identities.fetchNextPage()
-                          }}
-                        >
-                          {t(($) => $['action.loadMore'])}
-                        </Button>
-                      </div>
-                    )}
-                  </ComboboxPopup>
-                </ComboboxPositioner>
-              </ComboboxPortal>
-            </Combobox>
+                      <SelectList aria-label={t(($) => $['imBinding.contactLabel'])}>
+                        {options.map((option) => (
+                          <SelectItem<IMIdentityOption>
+                            key={option.id}
+                            value={option}
+                            label={getIMIdentityLabel(option)}
+                            className="h-auto min-h-12 gap-2 py-2"
+                          >
+                            <IMIdentityAvatar identity={option} />
+                            <SelectItemText className="wrap-anywhere text-clip whitespace-normal">
+                              <IMIdentityDetails identity={option} />
+                            </SelectItemText>
+                            <SelectItemIndicator />
+                          </SelectItem>
+                        ))}
+                      </SelectList>
+                      {identities.hasNextPage ? (
+                        <div className="p-2 pt-1">
+                          <Button
+                            className="w-full"
+                            loading={identities.isFetchingNextPage}
+                            onClick={() => {
+                              void identities.fetchNextPage()
+                            }}
+                          >
+                            {t(($) => $['action.loadMore'])}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </SelectPopup>
+                  </SelectPositioner>
+                </SelectPortal>
+              </Select>
+            </SelectFilterProvider>
           </div>
-        )}
+        ) : null}
         {Boolean(error) && (
           <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
             {imErrorMessage(

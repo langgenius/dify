@@ -16,7 +16,7 @@ import { DialogScrollingBodyDemo } from './demos/scrolling-body'
 ## Usage guidelines
 
 - Use `Dialog` for modal content that needs focus containment and scroll locking, such as editing settings or collecting short input. Use `AlertDialog` only for a destructive or must-confirm decision.
-- A panel that slides in from a screen edge without gestures is a positioned `Dialog`: place `DialogPopup` at that edge, and set `modal={false}` when the page behind stays usable. Use `Drawer` only when the panel needs gestures, such as swipe dismissal or snap points.
+- Use [`Sheet`](/components/sheet) for a panel that slides in from a screen edge without gestures, and `Drawer` only when the panel needs gestures, such as swipe dismissal or snap points.
 - Compose `DialogHeader`, `DialogBody` and `DialogFooter` inside `DialogContent`. The parts own the spacing, and `DialogBody` scrolls between the header and the footer when the surface reaches the viewport height.
 - Every dialog has a `DialogTitle`. Add a `DialogDescription` when a sentence of context helps before the user acts.
 - Use `DialogHeaderCloseButton` for the standard corner close icon and give it an `aria-label`. Use `DialogClose` with `render` for footer actions such as Cancel.
@@ -58,7 +58,7 @@ import {
 </Dialog>
 ```
 
-`DialogContent` bundles the portal, backdrop and centered popup. `DialogPopup` is the bare dialog element for a surface that places and dresses itself; compose it with `DialogPortal`, `DialogBackdrop` and `DialogViewport`.
+`DialogContent` is the centered modal surface and bundles the portal, backdrop and popup; it requires a modal `Dialog` root (`modal` omitted or `true`). `DialogPopup` is the bare dialog element for a non-modal dialog or a surface that places, dresses and animates itself; compose it with `DialogPortal`, `DialogBackdrop` and `DialogViewport`.
 
 ## Examples
 

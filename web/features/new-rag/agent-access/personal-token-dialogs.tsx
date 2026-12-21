@@ -27,7 +27,12 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Input } from '@langgenius/dify-ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import {
   NumberField,
   NumberFieldControls,
@@ -203,29 +208,28 @@ function CreateTokenForm({
               *
             </span>
           </FieldLabel>
-          <div className="relative">
-            <Input
+          <InputGroup>
+            <InputGroupInput
               required
               autoComplete="off"
-              className="pe-8"
               maxLength={100}
               placeholder={t(($) => $['agents.tokenNamePlaceholder'])}
               value={name}
               onValueChange={setName}
             />
             {name && (
-              <IconButton
-                type="button"
-                variant="ghost"
-                size="md"
-                className="absolute inset-e-1 top-1/2 -translate-y-1/2"
-                aria-label={tCommon(($) => $['operation.clear'])}
-                onClick={() => setName('')}
-              >
-                <span aria-hidden className="i-ri-close-line size-4" />
-              </IconButton>
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  type="button"
+                  variant="ghost"
+                  aria-label={tCommon(($) => $['operation.clear'])}
+                  onClick={() => setName('')}
+                >
+                  <span aria-hidden className="i-ri-close-line size-4" />
+                </InputGroupButton>
+              </InputGroupAddon>
             )}
-          </div>
+          </InputGroup>
         </Field>
         <KnowledgeBaseAccessField
           disabled={create.isPending}

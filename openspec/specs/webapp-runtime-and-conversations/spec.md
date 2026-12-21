@@ -45,6 +45,21 @@ In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL prese
 - **THEN** the file remains available for download from that step
 - **AND** the answer continues to display
 
+### Requirement: Stream repeated Chatflow Answers progressively inside containers
+
+Published Chatflow executions SHALL display each eligible `Answer` progressively while its upstream model is still producing text and the reply is next in container order.
+Each reply SHALL appear once, including when it references an unexecuted outer branch.
+A following root `Answer` SHALL appear after the container completes and its replies have been delivered, before workflow completion.
+
+#### Scenario: Loop and Iteration replies stream in order
+
+- **GIVEN** a published Chatflow with an `Answer` inside a Loop or Iteration and a final `Answer` after it
+- **WHEN** a visitor sends a message that runs the container for three rounds
+- **THEN** the visitor sees the start of each reply before the model finishes generating it
+- **AND** the three replies appear exactly once in round order
+- **AND** if an `Answer` references a value from a skipped outer branch, the reply omits that value and keeps the text that follows it
+- **AND** the final `Answer` appears after the container finishes and before the workflow completes
+
 ### Requirement: Stream workflow execution events for end-user runs
 
 Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-user-created runs owned by the caller in that app (reporting unowned or missing runs as not found), returning a single terminal finish event for completed runs or live/snapshot-prefixed SSE events for active runs (remaining open across pauses when `continue_on_pause` is true).
