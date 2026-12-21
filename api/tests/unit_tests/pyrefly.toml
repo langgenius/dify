@@ -18,7 +18,6 @@ project-excludes = [
   "controllers/service_api/app/test_completion.py",
   "controllers/service_api/dataset/test_document.py",
   "controllers/service_api/test_wraps.py",
-  "core/agent/test_fc_agent_runner.py",
   "core/app/apps/advanced_chat/test_app_generator.py",
   "core/app/apps/advanced_chat/test_generate_task_pipeline.py",
   "core/app/apps/test_base_app_runner.py",
