@@ -1378,7 +1378,7 @@ class TestWorkflowEntryHelpersCases:
             source = _workflow_tool_source()
             with (
                 config_overrides_context(WORKFLOW_MAX_EXECUTION_STEPS=2, GRAPH_ENGINE_MAX_WORKERS=1),
-                patch("core.workflow.workflow_entry.is_app_available", return_value=True),
+                patch("core.workflow.workflow_entry.app_availability_status", return_value="available"),
             ):
                 entry = workflow_entry.WorkflowEntry(
                     graph_config=tool.init_params.graph_config,

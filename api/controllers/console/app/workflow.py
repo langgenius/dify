@@ -329,6 +329,19 @@ class SyncDraftWorkflowResponse(ResponseModel):
     updated_at: int
 
 
+class DraftWorkflowDependencyItemResponse(ResponseModel):
+    node_id: str
+    dependency_type: Literal["workflow_tool", "roster_agent"]
+    dependency_id: str
+    app_id: str | None = None
+    name: str | None = None
+    status: Literal["available", "disabled", "missing"]
+
+
+class DraftWorkflowDependenciesResponse(ResponseModel):
+    dependencies: list[DraftWorkflowDependencyItemResponse]
+
+
 class WorkflowRestoreResponse(ResponseModel):
     result: str
     hash: str
@@ -420,6 +433,8 @@ register_response_schema_models(
     WorkflowPublishResponse,
     WorkflowKindConvertResponse,
     SyncDraftWorkflowResponse,
+    DraftWorkflowDependencyItemResponse,
+    DraftWorkflowDependenciesResponse,
     WorkflowRestoreResponse,
     DefaultBlockConfigsResponse,
     DefaultBlockConfigResponse,
@@ -585,6 +600,35 @@ class DraftWorkflowApi(Resource):
                 "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
             },
         )
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflows/draft/dependencies")
+class DraftWorkflowDependenciesApi(Resource):
+    @error_responses(DraftWorkflowNotExist)
+    @console_ns.doc("get_draft_workflow_dependencies")
+    @console_ns.doc(description="Get live availability status of dependencies referenced by a draft workflow")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Draft workflow dependencies retrieved successfully",
+        console_ns.models[DraftWorkflowDependenciesResponse.__name__],
+    )
+    @console_ns.response(404, "Draft workflow not found")
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @with_session(write=False)
+    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    def get(self, session: Session, app_model: App):
+        """Return live availability for Workflow-as-Tool and Roster Agent nodes in the draft workflow."""
+        workflow = WorkflowService.get_draft_workflow(app_model=app_model, session=session)
+        if not workflow:
+            raise DraftWorkflowNotExist()
+
+        dependencies = WorkflowService.get_draft_workflow_dependencies(workflow=workflow, session=session)
+        return DraftWorkflowDependenciesResponse.model_validate({"dependencies": dependencies}).model_dump(mode="json")
 
 
 @console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/run")

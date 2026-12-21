@@ -1543,3 +1543,67 @@ def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
     }
     resolve_current_avatars.assert_called_once_with(account_ids=("user-1", "user-2"))
     pipeline_factory.assert_called_once_with(transaction=False)
+
+
+def test_draft_workflow_dependencies_api_returns_dependencies_and_handles_missing_draft(
+    app: Flask,
+    sqlite_session: Session,
+) -> None:
+    from models.enums import AppStatus
+    from models.tools import WorkflowToolProvider
+
+    api = workflow_module.DraftWorkflowDependenciesApi()
+    handler = inspect.unwrap(api.get)
+    workflow_app = _app(app_id="parent-app", tenant_id="t1")
+
+    with app.test_request_context("/apps/parent-app/workflows/draft/dependencies", method="GET"):
+        with pytest.raises(DraftWorkflowNotExist):
+            handler(api, session=sqlite_session, app_model=workflow_app)
+
+    disabled_tool_app = _app(app_id="tool-app", tenant_id="t1")
+    disabled_tool_app.status = AppStatus.DISABLED
+    provider = WorkflowToolProvider(
+        tenant_id="t1",
+        app_id=disabled_tool_app.id,
+        user_id="user-1",
+        name="disabled_tool",
+        label="Disabled Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    provider.id = "provider-1"
+    draft = _make_workflow(
+        id="wf-draft-1",
+        tenant_id="t1",
+        app_id=workflow_app.id,
+        version=Workflow.VERSION_DRAFT,
+        graph_dict={
+            "nodes": [
+                {
+                    "id": "tool-node-1",
+                    "data": {"type": "tool", "provider_type": "workflow", "provider_id": provider.id},
+                }
+            ],
+            "edges": [],
+        },
+    )
+    sqlite_session.add_all([disabled_tool_app, provider, draft])
+    sqlite_session.commit()
+
+    with app.test_request_context("/apps/parent-app/workflows/draft/dependencies", method="GET"):
+        response = handler(api, session=sqlite_session, app_model=workflow_app)
+
+    assert response == {
+        "dependencies": [
+            {
+                "node_id": "tool-node-1",
+                "dependency_type": "workflow_tool",
+                "dependency_id": "provider-1",
+                "app_id": "tool-app",
+                "name": "Disabled Tool",
+                "status": "disabled",
+            }
+        ]
+    }

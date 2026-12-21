@@ -574,7 +574,12 @@ def _read_candidate_soul(
     session: Session, *, tenant_id: str, binding: WorkflowAgentNodeBinding
 ) -> AgentSoulConfig | None:
     """Return the binding's tenant-owned snapshot Soul or None when missing or malformed."""
-    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    agent = find_composer_agent(
+        session,
+        tenant_id=tenant_id,
+        agent_id=binding.agent_id,
+        allow_disabled=binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT,
+    )
     if agent is None:
         return None
     snapshot = find_agent_snapshot(
@@ -942,7 +947,12 @@ def read_workflow_composer_state(
             effective_declared_outputs=_composer_outputs(node_job),
         )
 
-    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    agent = find_composer_agent(
+        session,
+        tenant_id=tenant_id,
+        agent_id=binding.agent_id,
+        allow_disabled=binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT,
+    )
     version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, snapshot_id)
     return project_workflow_composer_state(
         session,

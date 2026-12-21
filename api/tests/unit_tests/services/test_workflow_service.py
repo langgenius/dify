@@ -85,6 +85,7 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
@@ -5181,3 +5182,437 @@ def test_convert_to_workflow_inherits_webapp_access(
         assert workflow.version == Workflow.VERSION_DRAFT
         assert verification.scalar(select(Site).where(Site.app_id == target.id)) is not None
         assert verification.scalar(select(InstalledApp).where(InstalledApp.app_id == target.id)) is not None
+
+
+def test_sync_draft_workflow_preserves_existing_disabled_workflow_tool_and_blocks_new_one(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    app = TestWorkflowAssociatedDataFactory.create_app()
+    account = TestWorkflowAssociatedDataFactory.create_account()
+    existing_disabled_app = make_app(
+        app_id="disabled-wf-existing",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    new_disabled_app = make_app(
+        app_id="disabled-wf-new",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    active_app = make_app(
+        app_id="active-wf-tool",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+    )
+    existing_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=existing_disabled_app.id,
+        user_id=account.id,
+        name="existing_disabled",
+        label="Existing Disabled",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    existing_provider.id = "provider-disabled-existing"
+    new_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=new_disabled_app.id,
+        user_id=account.id,
+        name="new_disabled",
+        label="New Disabled",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    new_provider.id = "provider-disabled-new"
+    active_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=active_app.id,
+        user_id=account.id,
+        name="active_tool",
+        label="Active Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    active_provider.id = "provider-active"
+    initial_graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
+            {
+                "id": "tool-existing",
+                "data": {
+                    "type": "tool",
+                    "title": "Existing Disabled Tool",
+                    "provider_type": "workflow",
+                    "provider_id": existing_provider.id,
+                },
+            },
+        ],
+        "edges": [],
+    }
+    draft = TestWorkflowAssociatedDataFactory.create_workflow(graph=initial_graph)
+    sqlite_session.add_all(
+        [
+            existing_disabled_app,
+            new_disabled_app,
+            active_app,
+            existing_provider,
+            new_provider,
+            active_provider,
+            draft,
+        ]
+    )
+    sqlite_session.commit()
+
+    service = WorkflowService(session_maker=sqlite_session_factory)
+    # Saving edits while preserving the existing disabled Workflow Tool node and adding an active one succeeds.
+    updated_graph = {
+        "nodes": [
+            *initial_graph["nodes"],
+            {
+                "id": "tool-active",
+                "data": {
+                    "type": "tool",
+                    "title": "Active Tool",
+                    "provider_type": "workflow",
+                    "provider_id": active_provider.id,
+                },
+            },
+        ],
+        "edges": [],
+    }
+    with patch("services.workflow_service.app_draft_workflow_was_synced"):
+        saved = service.sync_draft_workflow(
+            app_model=app,
+            graph=updated_graph,
+            features={},
+            unique_hash=draft.unique_hash,
+            account=account,
+            environment_variables=[],
+            conversation_variables=[],
+            session=sqlite_session,
+            sync_agent_bindings=False,
+        )
+    assert len(saved.graph_dict["nodes"]) == 3
+
+    # Adding a NEW disabled Workflow Tool node is rejected without modifying the persisted draft.
+    blocked_graph = {
+        "nodes": [
+            *updated_graph["nodes"],
+            {
+                "id": "tool-new-disabled",
+                "data": {
+                    "type": "tool",
+                    "title": "New Disabled Tool",
+                    "provider_type": "workflow",
+                    "provider_id": new_provider.id,
+                },
+            },
+        ],
+        "edges": [],
+    }
+    with pytest.raises(ValueError, match="Cannot add a disabled workflow tool"):
+        service.sync_draft_workflow(
+            app_model=app,
+            graph=blocked_graph,
+            features={},
+            unique_hash=saved.unique_hash,
+            account=account,
+            environment_variables=[],
+            conversation_variables=[],
+            session=sqlite_session,
+            sync_agent_bindings=False,
+        )
+    sqlite_session.refresh(draft)
+    assert len(draft.graph_dict["nodes"]) == 3
+
+
+def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and_roster_agents(
+    sqlite_session: Session,
+) -> None:
+    app = TestWorkflowAssociatedDataFactory.create_app()
+    account = TestWorkflowAssociatedDataFactory.create_account()
+
+    available_wf_app = make_app(
+        app_id="wf-tool-available-app",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+    )
+    disabled_wf_app = make_app(
+        app_id="wf-tool-disabled-app",
+        tenant_id=app.tenant_id,
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+    )
+    foreign_wf_app = make_app(
+        app_id="wf-tool-foreign-app",
+        tenant_id="other-tenant",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+    )
+    available_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=available_wf_app.id,
+        user_id=account.id,
+        name="wf_available",
+        label="Available WF Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    available_provider.id = "provider-avail"
+    disabled_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=disabled_wf_app.id,
+        user_id=account.id,
+        name="wf_disabled",
+        label="Disabled WF Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    disabled_provider.id = "provider-disabled"
+    foreign_provider = WorkflowToolProvider(
+        tenant_id="other-tenant",
+        app_id=foreign_wf_app.id,
+        user_id=account.id,
+        name="wf_foreign",
+        label="Foreign WF Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    foreign_provider.id = "provider-foreign"
+
+    backing_app = make_app(
+        app_id="roster-backing-normal",
+        tenant_id=app.tenant_id,
+        mode=AppMode.AGENT,
+        status=AppStatus.NORMAL,
+    )
+    available_roster = Agent(
+        id="agent-roster-avail",
+        tenant_id=app.tenant_id,
+        name="Available Roster",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.ACTIVE,
+        active_config_snapshot_id="snap-avail",
+        active_config_is_published=True,
+    )
+    disabled_roster = Agent(
+        id="agent-roster-disabled",
+        tenant_id=app.tenant_id,
+        name="Disabled Roster",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        app_id=backing_app.id,
+        backing_app_id=backing_app.id,
+        status=AgentStatus.DISABLED,
+        active_config_snapshot_id="snap-disabled",
+        active_config_is_published=True,
+    )
+    external_a2a = Agent(
+        id="agent-roster-a2a",
+        tenant_id=app.tenant_id,
+        name="External A2A",
+        agent_kind=AgentKind.EXTERNAL_A2A,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.DISABLED,
+        active_config_snapshot_id="snap-a2a",
+        active_config_is_published=True,
+    )
+    archived_roster = Agent(
+        id="agent-roster-archived",
+        tenant_id=app.tenant_id,
+        name="Archived Roster",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.ARCHIVED,
+        active_config_snapshot_id="snap-archived",
+        active_config_is_published=True,
+    )
+    inline_agent = Agent(
+        id="agent-inline",
+        tenant_id=app.tenant_id,
+        name="Inline Agent",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=AgentSource.WORKFLOW,
+        status=AgentStatus.ACTIVE,
+        app_id=app.id,
+        workflow_id="workflow-deps",
+        workflow_node_id="node-inline",
+        active_config_snapshot_id="snap-inline",
+    )
+
+    graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
+            {
+                "id": "node-tool-1",
+                "data": {"type": "tool", "provider_type": "workflow", "provider_id": available_provider.id},
+            },
+            {
+                "id": "node-tool-2",
+                "data": {"type": "tool", "provider_type": "workflow", "provider_id": disabled_provider.id},
+            },
+            {
+                "id": "node-tool-3",
+                "data": {"type": "tool", "provider_type": "workflow", "provider_id": foreign_provider.id},
+            },
+            {
+                "id": "node-agent-avail",
+                "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
+            },
+            {
+                "id": "node-agent-disabled",
+                "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
+            },
+            {
+                "id": "node-agent-a2a",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "agent_node_kind": "dify_agent",
+                    "agent_binding": {"binding_type": "roster_agent", "agent_id": external_a2a.id},
+                },
+            },
+            {
+                "id": "node-agent-archived",
+                "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
+            },
+            {
+                "id": "node-inline",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "agent_node_kind": "dify_agent",
+                    "agent_binding": {"binding_type": "roster_agent", "agent_id": disabled_roster.id},
+                },
+            },
+        ],
+        "edges": [],
+    }
+    draft = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="workflow-deps", graph=graph)
+
+    def _binding(
+        binding_id: str,
+        node_id: str,
+        agent_id: str,
+        binding_type: WorkflowAgentBindingType = WorkflowAgentBindingType.ROSTER_AGENT,
+    ) -> WorkflowAgentNodeBinding:
+        return WorkflowAgentNodeBinding(
+            id=binding_id,
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            workflow_id=draft.id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id=node_id,
+            binding_type=binding_type,
+            agent_id=agent_id,
+            current_snapshot_id="snap-1",
+            node_job_config={},
+        )
+
+    sqlite_session.add_all(
+        [
+            available_wf_app,
+            disabled_wf_app,
+            foreign_wf_app,
+            available_provider,
+            disabled_provider,
+            foreign_provider,
+            backing_app,
+            available_roster,
+            disabled_roster,
+            external_a2a,
+            archived_roster,
+            inline_agent,
+            draft,
+            _binding("b-avail", "node-agent-avail", available_roster.id),
+            _binding("b-disabled", "node-agent-disabled", disabled_roster.id),
+            _binding("b-archived", "node-agent-archived", archived_roster.id),
+            # Authoritative DB inline binding overrides stale graph JSON.
+            _binding("b-inline", "node-inline", inline_agent.id, WorkflowAgentBindingType.INLINE_AGENT),
+            # Stale DB binding for a removed node must be ignored.
+            _binding("b-removed", "node-removed", disabled_roster.id),
+        ]
+    )
+    sqlite_session.commit()
+
+    dependencies = WorkflowService.get_draft_workflow_dependencies(workflow=draft, session=sqlite_session)
+    assert dependencies == [
+        {
+            "node_id": "node-agent-a2a",
+            "dependency_type": "roster_agent",
+            "dependency_id": external_a2a.id,
+            "app_id": None,
+            "name": "External A2A",
+            "status": "available",
+        },
+        {
+            "node_id": "node-agent-archived",
+            "dependency_type": "roster_agent",
+            "dependency_id": archived_roster.id,
+            "app_id": None,
+            "name": "Archived Roster",
+            "status": "missing",
+        },
+        {
+            "node_id": "node-agent-avail",
+            "dependency_type": "roster_agent",
+            "dependency_id": available_roster.id,
+            "app_id": None,
+            "name": "Available Roster",
+            "status": "available",
+        },
+        {
+            "node_id": "node-agent-disabled",
+            "dependency_type": "roster_agent",
+            "dependency_id": disabled_roster.id,
+            "app_id": backing_app.id,
+            "name": "Disabled Roster",
+            "status": "disabled",
+        },
+        {
+            "node_id": "node-tool-1",
+            "dependency_type": "workflow_tool",
+            "dependency_id": available_provider.id,
+            "app_id": available_wf_app.id,
+            "name": "Available WF Tool",
+            "status": "available",
+        },
+        {
+            "node_id": "node-tool-2",
+            "dependency_type": "workflow_tool",
+            "dependency_id": disabled_provider.id,
+            "app_id": disabled_wf_app.id,
+            "name": "Disabled WF Tool",
+            "status": "disabled",
+        },
+        {
+            "node_id": "node-tool-3",
+            "dependency_type": "workflow_tool",
+            "dependency_id": foreign_provider.id,
+            "app_id": None,
+            "name": None,
+            "status": "missing",
+        },
+    ]

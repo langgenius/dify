@@ -12,6 +12,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.model import UploadFile
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_skill_bindings import read_workspace_skill_sources
+from repositories.app.availability import agent_quota_disabled
 from repositories.file.file_grant_repository import find_file_row
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
@@ -82,20 +83,27 @@ class AgentConfigRepository:
         Refresh cached Draft state under the lock. Return the row for use in
         the same session or raise AgentConfigTargetError.
         """
-        agent_query = select(Agent).where(Agent.id == selection.agent_id, Agent.tenant_id == selection.tenant_id)
+        agent_query = select(Agent, agent_quota_disabled()).where(
+            Agent.id == selection.agent_id, Agent.tenant_id == selection.tenant_id
+        )
         if for_update:
             agent_query = agent_query.with_for_update().execution_options(populate_existing=True)
         try:
-            agent = session.scalar(agent_query.execution_options(autoflush=False))
+            row = session.execute(agent_query.execution_options(autoflush=False)).one_or_none()
         except SQLAlchemyError as exc:
             session.rollback()
             raise AgentConfigTargetError(
                 AgentConfigTargetErrorCode.AGENT_NOT_FOUND, "agent does not belong to this tenant"
             ) from exc
-        if agent is None:
+        if row is None:
             raise AgentConfigTargetError(
                 AgentConfigTargetErrorCode.AGENT_NOT_FOUND, "agent does not belong to this tenant"
             )
+        _agent, disabled = row
+        if disabled:
+            if for_update:
+                session.rollback()
+            raise AgentConfigTargetError(AgentConfigTargetErrorCode.AGENT_DISABLED, "Agent disabled by quota.")
 
         try:
             with session.no_autoflush:

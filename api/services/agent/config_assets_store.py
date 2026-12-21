@@ -12,6 +12,7 @@ from services.entities.file_grant_entities import FileContentRecord, FileKind
 
 class AgentConfigTargetErrorCode(StrEnum):
     AGENT_NOT_FOUND = "agent_not_found"
+    AGENT_DISABLED = "agent_disabled"
     VERSION_NOT_FOUND = "config_version_not_found"
     MISSING_USER_ID = "missing_user_id"
     INVALID_VERSION_KIND = "invalid_config_version_kind"

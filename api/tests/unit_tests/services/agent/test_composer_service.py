@@ -21,6 +21,7 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.enums import AppStatus
 from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
@@ -121,12 +122,65 @@ def test_composer_mode_changes_are_persisted_and_never_restore_an_old_generation
 
 
 @pytest.mark.parametrize("snapshot_id", [None, "snapshot-1"])
-def test_composer_rejects_disabled_owner_without_replacing_binding(
-    sqlite_session: Session, snapshot_id: str | None
+def test_composer_allows_readonly_view_of_disabled_roster_agent_and_blocks_mutations(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], snapshot_id: str | None
 ) -> None:
     _, binding = _create_composer_target(sqlite_session)
     agent = sqlite_session.get_one(Agent, "agent-1")
     agent.status = AgentStatus.DISABLED
+    sqlite_session.commit()
+
+    state = read_workflow_composer_state(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        app_id="app-1",
+        node_id="node-1",
+        snapshot_id=snapshot_id,
+        account_id="account-1",
+    )
+    assert state.agent is not None
+    assert state.agent.id == agent.id
+    assert state.agent.status == AgentStatus.DISABLED.value
+    assert state.locked is True
+    assert state.debug_conversation_id is None
+    assert binding.agent_id == agent.id
+    assert binding.current_snapshot_id == "snapshot-1"
+    assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None
+
+    repository = WorkflowComposerRepository(session_factory=sqlite_session_factory)
+    with pytest.raises(AgentComposerAgentMissingError):
+        _save_job(repository, {"workflow_prompt": "Cannot edit disabled roster binding"})
+    with pytest.raises(AgentComposerAgentMissingError):
+        repository.copy_from_roster(
+            tenant_id="tenant-1",
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, "app-1"),
+            node_id="node-1",
+            account_id="account-1",
+            source_agent_id=agent.id,
+            source_snapshot_id="snapshot-1",
+            idempotency_key=None,
+        )
+    sqlite_session.expire_all()
+    refreshed_binding = sqlite_session.get_one(WorkflowAgentNodeBinding, binding.id)
+    assert refreshed_binding.agent_id == agent.id
+    assert refreshed_binding.current_snapshot_id == "snapshot-1"
+    assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None
+
+
+@pytest.mark.parametrize("snapshot_id", [None, "snapshot-1"])
+def test_composer_rejects_disabled_inline_owner_without_replacing_binding(
+    sqlite_session: Session, snapshot_id: str | None
+) -> None:
+    workflow, binding = _create_composer_target(sqlite_session)
+    app = sqlite_session.get_one(App, "app-1")
+    app.status = AppStatus.DISABLED
+    agent = sqlite_session.get_one(Agent, "agent-1")
+    agent.scope = AgentScope.WORKFLOW_ONLY
+    agent.source = AgentSource.WORKFLOW
+    agent.app_id = workflow.app_id
+    agent.workflow_id = workflow.id
+    agent.workflow_node_id = binding.node_id
+    binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
     sqlite_session.commit()
     with pytest.raises(AgentComposerAgentMissingError):
         read_workflow_composer_state(
