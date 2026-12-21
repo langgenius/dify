@@ -255,7 +255,7 @@ export default function Turnstile({
           <Alert type="error" className="w-full">
             <AlertTitle>{t(($) => $['turnstile.loadError'], { ns: 'login' })}</AlertTitle>
             <AlertActions>
-              <Button type="button" size="small" onClick={handleRetry}>
+              <Button type="button" size="sm" onClick={handleRetry}>
                 {t(($) => $['operation.retry'], { ns: 'common' })}
               </Button>
             </AlertActions>

@@ -201,7 +201,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       )}
       {trace.hasNextPage && (
         <Button
-          size="small"
+          size="sm"
           loading={trace.isFetchingNextPage}
           disabled={trace.isRefetching}
           onClick={() => {

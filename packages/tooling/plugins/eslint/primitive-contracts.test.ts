@@ -155,7 +155,7 @@ it('allows placement, visibility, and pulsing on StatusDot and StatusDotSkeleton
     import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
     const examples = <>
       <StatusDot status="success" />
-      <StatusDot status="warning" size="small" className="absolute -inset-e-px -top-px shrink-0" />
+      <StatusDot status="warning" size="sm" className="absolute -inset-e-px -top-px shrink-0" />
       <StatusDot status="normal" className="ms-1 me-2 hidden sm:block opacity-75 animate-pulse motion-reduce:animate-none" />
       <StatusDotSkeleton className="mt-1.5 shrink-0 animate-pulse motion-reduce:animate-none" />
     </>
@@ -427,8 +427,8 @@ it('enforces contracts through cn(), spreads, and wrappers while ignoring unrela
 
 it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
   const diagnostics = lintFixture(`
-    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
-    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
     import {
       ContextMenuCheckboxItemIndicator,
       ContextMenuGroupLabel,
@@ -450,8 +450,6 @@ it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
     const examples = <>
       <SelectTrigger className="h-12 w-fit bg-transparent px-3 py-1.5 focus-visible:-outline-offset-2" />
       <SelectIcon />
-      <ComboboxIcon />
-      <AutocompleteIcon />
       <DatePickerIcon />
       <WebDatePickerIcon />
       <TimePickerIcon />
@@ -499,8 +497,8 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     "before:content-['']",
   ]
   const diagnostics = lintFixture(`
-    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
-    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
     import {
       ContextMenuCheckboxItemIndicator,
       ContextMenuGroupLabel,
@@ -522,8 +520,6 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     const examples = <>
       <SelectTrigger className="${triggerRejected.join(' ')}" />
       <SelectIcon className="${iconRejected.join(' ')}" />
-      <ComboboxIcon className="text-text-quaternary" />
-      <AutocompleteIcon className="text-text-tertiary" />
       <DatePickerIcon className="size-3" />
       <WebDatePickerIcon className="text-text-tertiary" />
       <TimePickerIcon className="text-text-secondary" />
@@ -544,8 +540,6 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
   const expected: Array<[string, string[]]> = [
     ['SelectTrigger', triggerRejected],
     ['SelectIcon', iconRejected],
-    ['ComboboxIcon', ['text-text-quaternary']],
-    ['AutocompleteIcon', ['text-text-tertiary']],
     ['DatePickerIcon', ['size-3', 'text-text-tertiary']],
     ['TimePickerIcon', ['text-text-secondary']],
     ['DateTimePickerIcon', ['opacity-50']],
@@ -569,6 +563,69 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
           ({ message }) =>
             message.includes(`"${className}"`) &&
             message.includes(`is outside the ${component} styling contract.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
+  }
+})
+
+it('allows color, opacity, overflow, and motion on overlay backdrops', () => {
+  const diagnostics = lintFixture(`
+    import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
+    import { DrawerBackdrop } from '@langgenius/dify-ui/drawer'
+    import { PopoverBackdrop } from '@langgenius/dify-ui/popover'
+    const examples = <>
+      <DialogBackdrop className="bg-background-overlay-alt" />
+      <AlertDialogBackdrop className="opacity-50" />
+      <DrawerBackdrop className="overflow-hidden overscroll-contain opacity-[calc(1-0.4*var(--drawer-swipe-progress,0))] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)] motion-reduce:transition-opacity" />
+      <PopoverBackdrop className="bg-transparent" />
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects positioning on overlay backdrops', () => {
+  const rejected = [
+    'fixed',
+    'absolute',
+    'sm:relative',
+    'inset-0',
+    'inset-x-0',
+    'inset-y-0',
+    'top-14',
+    'inset-s-0',
+    '[position:fixed]',
+    '[inset:0]',
+    '[top:0]',
+  ]
+  const diagnostics = lintFixture(`
+    import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
+    import { DrawerBackdrop } from '@langgenius/dify-ui/drawer'
+    import { PopoverBackdrop } from '@langgenius/dify-ui/popover'
+    const examples = <>
+      <DialogBackdrop className="${rejected.join(' ')}" />
+      <AlertDialogBackdrop className="fixed" />
+      <DrawerBackdrop className="fixed bg-background-overlay-alt" />
+      <PopoverBackdrop className="absolute inset-0" />
+    </>
+  `)
+  const expected: Array<[string, string[]]> = [
+    ['DialogBackdrop', rejected],
+    ['AlertDialogBackdrop', ['fixed']],
+    ['DrawerBackdrop', ['fixed']],
+    ['PopoverBackdrop', ['absolute', 'inset-0']],
+  ]
+  expect(diagnostics).toHaveLength(expected.reduce((sum, [, items]) => sum + items.length, 0))
+  for (const [component, classes] of expected) {
+    for (const className of classes) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`changes the ${component} position.`),
         ),
         `Expected ${component} diagnostic for "${className}"`,
       ).toBe(true)

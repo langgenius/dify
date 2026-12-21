@@ -4,13 +4,14 @@ import json
 import logging
 import re
 from collections.abc import Callable, Sequence
-from typing import Literal, Protocol
+from typing import Protocol
 
 import json_repair
 
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelManager
+from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, SystemPromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -79,7 +80,7 @@ class WorkflowInstructionSuggestions:
         self,
         tenant_id: str,
         *,
-        mode: Literal["workflow", "advanced-chat"],
+        mode: WorkflowGraphMode,
         language: str | None = None,
         count: int = 4,
     ) -> list[str]:
@@ -104,7 +105,9 @@ class WorkflowInstructionSuggestions:
 
         context_block = self._build_suggestion_context(tenant_id)
         app_type_label = (
-            "Workflow — single-shot automation" if mode == "workflow" else "Chatflow — conversational multi-turn"
+            "Workflow — single-shot automation"
+            if mode == WorkflowGraphMode.WORKFLOW
+            else "Chatflow — conversational multi-turn"
         )
 
         user_lines = [

@@ -23,7 +23,7 @@ export function IndicatorButton({
   return (
     <Button
       variant="ghost"
-      size="small"
+      size="sm"
       aria-label={label}
       aria-current={isCurrent ? 'true' : undefined}
       onClick={onClick}

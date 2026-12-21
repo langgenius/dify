@@ -143,7 +143,7 @@ class WorkflowInstructionSuggestionsPayload(BaseModel):
     ``suggestions`` list is a valid 200 (soft-fail).
     """
 
-    mode: Literal["workflow", "advanced-chat"] = Field(..., description="Target app mode for the suggestions")
+    mode: WorkflowGraphMode = Field(..., description="Target app mode for the suggestions")
     language: str | None = Field(default=None, description="Optional language to write the suggestions in")
     count: int = Field(default=4, ge=1, le=6, description="Number of suggestions to return (1-6)")
 
@@ -669,7 +669,7 @@ class WorkflowInstructionSuggestionsApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(WorkflowInstructionSuggestionsPayload)
-    def post(self, req_data: WorkflowInstructionSuggestionsPayload, current_tenant_id: str):
+    def post(self, req_data: WorkflowInstructionSuggestionsPayload, current_tenant_id: str) -> dict[str, Any]:
         suggestions = application_services().workflow_suggestions.generate_workflow_instruction_suggestions(
             tenant_id=current_tenant_id,
             mode=req_data.mode,

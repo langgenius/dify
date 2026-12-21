@@ -12,7 +12,7 @@ const ALL_VARIANTS = [
 ] as const
 
 const DESTRUCTIVE_VARIANTS = ['primary', 'secondary', 'tertiary', 'ghost'] as const
-const SIZES = ['small', 'medium', 'large'] as const
+const SIZES = ['sm', 'md', 'lg'] as const
 
 function ColumnHeader({ children }: { children: React.ReactNode }) {
   return <div className="system-xs-medium text-text-tertiary">{children}</div>

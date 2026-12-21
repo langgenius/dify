@@ -174,7 +174,7 @@ const WorkflowAppWrapper = () => {
         <div role="alert" className="system-sm-regular text-text-tertiary">
           {t(($) => $['collaboration.capabilityUnavailable'], { ns: 'workflow' })}
         </div>
-        <Button size="small" variant="secondary" onClick={() => void collaboration.refetch()}>
+        <Button size="sm" variant="secondary" onClick={() => void collaboration.refetch()}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       </div>

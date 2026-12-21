@@ -16,6 +16,7 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
+import { captureDownloads } from '@/test/download'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { useSnippetDraftStore } from '../../draft-store'
 import { useSnippetDetailStore } from '../../store'
@@ -23,6 +24,10 @@ import { SnippetDetailSection } from '../snippet-detail-section'
 import SnippetMain from '../snippet-main'
 
 const api = vi.hoisted(() => ({
+  exportDSL:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.workspaces.current.customizedSnippets.bySnippetId.export.get
+    >(),
   save: vi.fn<
     typeof import('@/service/console').consoleClient.snippets.bySnippetId.workflows.draft.post
   >(),
@@ -50,6 +55,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'snippets.bySnippetId.workflows.publish.post': api.publish,
+      'workspaces.current.customizedSnippets.bySnippetId.export.get': api.exportDSL,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'snippets.bySnippetId.workflows.draft.post': api.save,
@@ -88,6 +94,7 @@ const payload: SnippetDetailPayload = {
 }
 
 beforeEach(() => {
+  api.exportDSL.mockReset().mockResolvedValue('kind: snippet')
   api.save.mockReset().mockResolvedValue({ result: 'success', hash: 'saved-hash', updated_at: 2 })
   api.publish.mockReset().mockResolvedValue({ result: 'success', created_at: 1744000000 })
   api.refresh.mockReset().mockResolvedValue({
@@ -356,3 +363,51 @@ it.each([
     expect(api.save).not.toHaveBeenCalled()
   },
 )
+
+it('syncs the latest draft before exporting snippet DSL from the canvas menu', async () => {
+  const user = userEvent.setup()
+  const downloads = captureDownloads()
+  const saved = createDeferred<Awaited<ReturnType<typeof api.save>>>()
+  api.save.mockReturnValueOnce(saved.promise)
+  renderSnippet()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  await waitFor(() => expect(api.save).toHaveBeenCalledOnce())
+  expect(api.exportDSL).not.toHaveBeenCalled()
+  await act(async () => saved.resolve({ result: 'success', hash: 'latest', updated_at: 3 }))
+  await waitFor(() =>
+    expect(api.exportDSL).toHaveBeenCalledExactlyOnceWith({
+      params: { snippet_id: 'snippet-1' },
+      query: { include_secret: 'false', workflow_id: undefined },
+    }),
+  )
+  await waitFor(() => expect(downloads).toHaveLength(1))
+  expect(downloads[0]!.filename).toBe('Snippet.yml')
+  expect(await downloads[0]!.blob.text()).toBe('kind: snippet')
+})
+
+it('aborts snippet DSL export when syncing the latest draft fails', async () => {
+  const user = userEvent.setup()
+  api.save.mockRejectedValueOnce(new Error('Save unavailable'))
+  renderSnippet()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  await waitFor(() => expect(api.save).toHaveBeenCalledOnce())
+  expect(api.exportDSL).not.toHaveBeenCalled()
+})
+
+it('hides canvas export when the user lacks snippet edit permission', async () => {
+  const user = userEvent.setup()
+  renderSnippet({ canEdit: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
+})

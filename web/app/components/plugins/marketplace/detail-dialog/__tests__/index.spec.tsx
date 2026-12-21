@@ -84,7 +84,7 @@ describe('MarketplaceDetailDialog', () => {
     expect(frame).toHaveAttribute('allow', 'clipboard-write')
 
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
   it('installs from the embedded detail frame without opening a confirmation dialog', async () => {

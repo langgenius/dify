@@ -3,8 +3,8 @@
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -25,15 +25,11 @@ function readinessTitle(
   return t(($) => $['overview.attention.modelReadiness.title'])
 }
 
-export function KnowledgeModelSetupDialog({
+export function KnowledgeModelSetupDialogContent({
   onConfigure,
-  onOpenChange,
-  open,
   readiness,
 }: {
   onConfigure: () => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
   readiness?: KnowledgeFsSettingsResponse
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
@@ -59,33 +55,29 @@ export function KnowledgeModelSetupDialog({
     : ([{ field: 'reasoning' }, { field: 'embedding' }, { field: 'rerank' }] as const)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{readinessTitle(readiness, t, tCommon)}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
-        </DialogHeader>
-        {issues.length > 0 && (
-          <DialogBody>
-            <ul className="space-y-1 body-sm-regular text-text-secondary">
-              {issues.map((issue) => (
-                <li key={issue.field} className="flex items-start gap-2">
-                  <span aria-hidden className="mt-0.5 i-ri-error-warning-line size-4 shrink-0" />
-                  {fieldLabel(issue.field)}
-                </li>
-              ))}
-            </ul>
-          </DialogBody>
-        )}
-        <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>
-            {tCommon(($) => $['operation.cancel'])}
-          </Button>
-          <Button variant="primary" onClick={onConfigure}>
-            {tCommon(($) => $['modelProvider.selector.configure'], { ns: 'modelProvider' })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{readinessTitle(readiness, t, tCommon)}</DialogTitle>
+        {description && <DialogDescription>{description}</DialogDescription>}
+      </DialogHeader>
+      {issues.length > 0 && (
+        <DialogBody>
+          <ul className="space-y-1 body-sm-regular text-text-secondary">
+            {issues.map((issue) => (
+              <li key={issue.field} className="flex items-start gap-2">
+                <span aria-hidden className="mt-0.5 i-ri-error-warning-line size-4 shrink-0" />
+                {fieldLabel(issue.field)}
+              </li>
+            ))}
+          </ul>
+        </DialogBody>
+      )}
+      <DialogFooter>
+        <DialogClose render={<Button />}>{tCommon(($) => $['operation.cancel'])}</DialogClose>
+        <Button variant="primary" onClick={onConfigure}>
+          {tCommon(($) => $['modelProvider.selector.configure'], { ns: 'modelProvider' })}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   )
 }
