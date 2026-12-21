@@ -168,6 +168,88 @@ def test_a_loop_whose_first_step_is_unclear_is_left_for_the_check() -> None:
     assert complete_graph(sent, shown={})["edges"] == []
 
 
+def _links(graph: dict[str, object]) -> list[tuple[object, object]]:
+    edges = graph["edges"]
+    assert isinstance(edges, list)
+    return [(edge["source"], edge["target"]) for edge in edges]
+
+
+def test_the_entry_step_of_a_loop_never_takes_the_id_of_another_step() -> None:
+    sent = _graph([_step("loop", "loop"), _step("loopstart"), _step("a", parentId="loop")], _link("loop", "loopstart"))
+
+    completed = complete_graph(sent, shown={})
+
+    assert _data(completed, "loop")["start_node_id"] == "loopstart-1"
+    assert _data(completed, "loopstart")["type"] == "template-transform"
+    assert _links(completed) == [("loop", "loopstart"), ("loopstart-1", "a")]
+
+
+def test_the_first_step_put_into_an_empty_saved_loop_is_connected() -> None:
+    shown = complete_graph(_graph([_step("loop", "loop")]), shown={})
+    sent = _graph([_step("loop", "loop"), _step("a", parentId="loop")])
+
+    assert _links(complete_graph(sent, shown=shown)) == [("loopstart", "a")]
+
+
+def test_a_new_first_step_is_connected_and_a_stray_step_leaves_the_saved_entry_alone() -> None:
+    inner = [_step("loop", "loop"), _step("a", parentId="loop")]
+    shown = complete_graph(_graph(inner), shown={})
+    more = [*inner, _step("b", parentId="loop")]
+
+    before = complete_graph(_graph(more, _link("b", "a")), shown=shown)
+    stray = complete_graph(_graph(more), shown=shown)
+
+    assert sorted(_links(before)) == [("b", "a"), ("loopstart", "b")]
+    assert _links(stray) == [("loopstart", "a")]
+
+
+def test_an_entry_the_agent_named_wrongly_stays_for_the_check_to_report() -> None:
+    sent = _graph([_step("loop", "loop", data={"start_node_id": "x"}), _step("x"), _step("a", parentId="loop")])
+
+    completed = complete_graph(sent, shown={})
+
+    assert _data(completed, "loop")["start_node_id"] == "x"
+    assert _links(completed) == []
+
+
+def test_an_old_loop_that_starts_at_an_ordinary_step_keeps_it() -> None:
+    loop = _step("loop", "loop", data={"start_node_id": "a"})
+    sent = _graph([loop, _step("a", parentId="loop"), _step("b", parentId="loop")], _link("a", "b"))
+
+    completed = complete_graph(sent, shown={})
+
+    assert sorted(_by_id(completed)) == ["a", "b", "loop"]
+    assert _links(completed) == [("a", "b")]
+
+
+def test_a_saved_loop_without_an_entry_stays_unfinished_until_it_is_edited() -> None:
+    shown = _graph([_step("loop", "loop", data={"loop_count": 3})])
+
+    assert complete_graph(copy.deepcopy(shown), shown=shown) == shown
+    edited = complete_graph(_graph([_step("loop", "loop", data={"loop_count": 4})]), shown=shown)
+    assert _data(edited, "loop")["start_node_id"] == "loopstart"
+
+
+def test_an_entry_the_loop_does_not_name_is_used() -> None:
+    sent = _graph(
+        [_step("loop", "loop"), _step("first", "loop-start", parentId="loop"), _step("a", parentId="loop")],
+    )
+
+    completed = complete_graph(sent, shown={})
+
+    assert _data(completed, "loop")["start_node_id"] == "first"
+    assert _links(completed) == [("first", "a")]
+
+
+def test_a_connection_with_empty_handles_is_the_same_as_one_without() -> None:
+    saved = _link("a", "b", id="a-b", sourceHandle=None, targetHandle=None, type="custom")
+    shown = _graph([_saved("a", 80.0), _saved("b", 380.0)], saved)
+
+    assert complete_graph(_graph([_step("a"), _step("b")], _link("a", "b")), shown=shown)["edges"] == [saved]
+    [new] = complete_graph(_graph([_step("a"), _step("b")], _link("a", "b", sourceHandle=None)), shown={})["edges"]
+    assert (new["sourceHandle"], new["targetHandle"]) == ("source", "target")
+
+
 def test_a_step_marked_with_its_loop_only_in_its_data_is_placed_in_that_loop() -> None:
     sent = _graph([_step("each", "iteration"), _step("a", data={"iteration_id": "each"})])
 
@@ -320,6 +402,6 @@ def test_a_real_app_comes_back_whole_from_only_what_an_agent_writes(path: Path) 
 
     completed = complete_graph(_as_an_agent_keeps_it(shown), shown=shown)
 
-    assert _by_id(completed) == _by_id(shown)
-    assert {edge["id"]: edge for edge in completed["edges"]} == {edge["id"]: edge for edge in shown["edges"]}
+    assert completed["nodes"] == shown["nodes"]
+    assert completed["edges"] == shown["edges"]
     assert complete_graph(shown, shown=shown) == before

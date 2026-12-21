@@ -80,7 +80,7 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.workflow.containers import CONTAINER_NODE_TYPES
+from services.workflow.containers import CONTAINERS
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import GRAPH_MODES
 from services.workflow.graph_diff import draft_token
@@ -442,7 +442,7 @@ def run_draft_node(
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     node_type = Workflow.get_node_type_from_node_config(node)
-    if node_type in CONTAINER_NODE_TYPES:
+    if node_type in CONTAINERS:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
     actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
     tenant_id = ctx.workspace.id

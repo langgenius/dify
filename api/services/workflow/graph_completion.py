@@ -13,20 +13,22 @@ Invariants:
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Final
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, TRIGGER_WEBHOOK_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
-from services.workflow.containers import CONTAINER_NODE_TYPES, container_owners
+from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES, Container, read_scopes
 from services.workflow.graph_check import is_canvas_note, shape_issues
 from services.workflow.node_defaults import complete_new_node_data, fill_node_data
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
 
 _TARGET_HANDLE: Final = "target"
 _CANVAS_TYPE: Final = "custom"
+_HANDLE_KEYS: Final = frozenset({"sourceHandle", "targetHandle"})
+_EDGE_ID_PARTS: Final = ("source", "sourceHandle", "target", "targetHandle")
 _AUTHORED_GRAPH_KEYS: Final = frozenset({"nodes", "edges"})
 
 # Settings Dify makes and export shows blank or as they are; the save puts the stored value back under a blank one.
@@ -37,25 +39,6 @@ _SERVER_SETTINGS: Final[Mapping[str, tuple[str, ...]]] = {
     BuiltinNodeTypes.LOOP: ("start_node_id", "width", "height"),
 }
 
-
-@dataclass(frozen=True)
-class _Container:
-    """How the canvas stores one kind of container: its entry step and the marks its inner steps carry."""
-
-    start_type: str
-    start_canvas_type: str
-    inside_key: str
-    owner_key: str
-
-
-_CONTAINERS: Final[Mapping[str, _Container]] = {
-    BuiltinNodeTypes.ITERATION: _Container(
-        BuiltinNodeTypes.ITERATION_START, "custom-iteration-start", "isInIteration", "iteration_id"
-    ),
-    BuiltinNodeTypes.LOOP: _Container(BuiltinNodeTypes.LOOP_START, "custom-loop-start", "isInLoop", "loop_id"),
-}
-_INSIDE_MARKS: Final = tuple(key for kind in _CONTAINERS.values() for key in (kind.inside_key, kind.owner_key))
-_START_CANVAS_TYPES: Final = {kind.start_type: kind.start_canvas_type for kind in _CONTAINERS.values()}
 
 # The canvas's own measures (web/app/components/workflow/constants.ts, node-start.ts and node-resizer.tsx).
 _ORIGIN: Final = (80.0, 282.0)
@@ -94,20 +77,53 @@ def complete_graph(
     graph = copy.deepcopy(dict(sent))
     if shape_issues(graph):
         return graph
-    saved = {node["id"]: node for node in shown.get("nodes") or []}
-    owners, saved_owners = container_owners(graph["nodes"]), container_owners(saved.values())
+    saved = _Drawing.of(shown.get("nodes") or [], shown.get("edges") or [])
+    owners = read_scopes(graph["nodes"]).owners
     nodes = [
-        _known_node(node, saved.get(node["id"]), moved=owners.get(node["id"]) != saved_owners.get(node["id"]))
+        _known_node(node, saved.nodes.get(node["id"]), moved=owners.get(node["id"]) != saved.owners.get(node["id"]))
         for node in graph["nodes"]
     ]
-    kinds = {node["id"]: _CONTAINERS[_type_of(node)] for node in nodes if _type_of(node) in _CONTAINERS}
-    nodes = [_completed_node(node, saved.get(node["id"]), owners, kinds, tool_defaults) for node in nodes]
-    edges = list(graph.get("edges") or [])
-    nodes, edges = _with_container_starts(nodes, edges, saved, shown.get("edges") or [])
+    kinds = {node["id"]: CONTAINERS[_type_of(node)] for node in nodes if _type_of(node) in CONTAINERS}
+    nodes = [_completed_node(node, saved.nodes.get(node["id"]), owners, kinds, tool_defaults) for node in nodes]
+    drawing = _with_container_starts(_Drawing.of(nodes, graph.get("edges") or []), saved)
     # The canvas lays out an app saved without positions itself, so such a step is not Dify's to move here.
-    _place(nodes, edges, skip={node_id for node_id, node in saved.items() if not _has_position(node)})
+    _place(drawing, skip={node_id for node_id, node in saved.nodes.items() if not _has_position(node)})
     kept = {key: copy.deepcopy(value) for key, value in shown.items() if key not in _AUTHORED_GRAPH_KEYS}
-    return {**kept, **graph, "nodes": nodes, "edges": _completed_edges(edges, nodes, shown.get("edges") or [])}
+    return {**kept, **graph, "nodes": list(drawing.nodes.values()), "edges": _completed_edges(drawing, saved.edges)}
+
+
+@dataclass(frozen=True)
+class _Drawing:
+    """A graph with what the completion looks up in it: its steps by id and the container of each inner step."""
+
+    nodes: Mapping[str, _Node]
+    edges: Sequence[dict[str, Any]]
+    owners: Mapping[str, str]
+
+    @classmethod
+    def of(cls, nodes: Sequence[_Node], edges: Sequence[dict[str, Any]]) -> _Drawing:
+        return cls({node["id"]: node for node in nodes}, edges, read_scopes(nodes).owners)
+
+    def inside(self, container_id: str) -> tuple[frozenset[str], frozenset[tuple[str, str]]]:
+        """The steps of a container other than its entry step, and the connections between them."""
+        steps = frozenset(
+            node_id
+            for node_id, owner in self.owners.items()
+            if owner == container_id
+            and _type_of(self.nodes[node_id]) not in START_CANVAS_TYPES
+            and not is_canvas_note(self.nodes[node_id])
+        )
+        links = ((str(edge.get("source")), str(edge.get("target"))) for edge in self.edges)
+        return steps, frozenset((source, target) for source, target in links if source in steps and target in steps)
+
+    def first_steps(self, container_id: str) -> frozenset[str]:
+        """The inner steps nothing in the container leads to."""
+        steps, links = self.inside(container_id)
+        return steps - {target for _, target in links}
+
+    def is_entry_of(self, step_id: str, container_id: str, kind: Container) -> bool:
+        node = self.nodes.get(step_id)
+        return node is not None and _type_of(node) == kind.start_type and self.owners.get(step_id) == container_id
 
 
 def _type_of(node: Mapping[str, Any]) -> str:
@@ -126,7 +142,7 @@ def _known_node(node: _Node, saved: Mapping[str, Any] | None, *, moved: bool) ->
     server_keys = _SERVER_SETTINGS.get(_type_of(node), ()) if _type_of(node) == _type_of(saved) else ()
     settings = {
         key: copy.deepcopy(saved["data"][key])
-        for key in (*server_keys, *(() if moved else _INSIDE_MARKS))
+        for key in (*server_keys, *(() if moved else INSIDE_MARKS))
         if key in saved["data"]
     }
     return {**kept, **node, "data": {**settings, **node["data"]}}
@@ -136,7 +152,7 @@ def _completed_node(
     node: _Node,
     saved: Mapping[str, Any] | None,
     owners: Mapping[str, str],
-    kinds: Mapping[str, _Container],
+    kinds: Mapping[str, Container],
     tool_defaults: ToolDefaultsOf,
 ) -> _Node:
     if node == saved or is_canvas_note(node):
@@ -148,7 +164,7 @@ def _completed_node(
         # A setting still as shown stays untouched: filling inside it would hide that the save must keep its secrets.
         unchanged = {key for key, value in node["data"].items() if key in saved["data"] and saved["data"][key] == value}
         data = {**data, **{key: node["data"][key] for key in unchanged}}
-    completed = {"type": _START_CANVAS_TYPES.get(_type_of(node), _CANVAS_TYPE), **node, "data": data}
+    completed = {"type": START_CANVAS_TYPES.get(_type_of(node), _CANVAS_TYPE), **node, "data": data}
     owner = owners.get(node["id"])
     if owner is None:
         return completed
@@ -170,40 +186,76 @@ def _with_tool_defaults(data: dict[str, Any], defaults: ToolDefaults) -> dict[st
     return {**data, **filled}
 
 
-def _with_container_starts(
-    nodes: list[_Node],
-    edges: list[dict[str, Any]],
-    saved: Mapping[str, Mapping[str, Any]],
-    shown_edges: Sequence[Mapping[str, Any]],
-) -> tuple[list[_Node], list[dict[str, Any]]]:
-    """Give each container the entry step the engine starts it from, connected when only one inner step can be first."""
-    ids = {node["id"] for node in nodes}
-    shown_sources = {edge.get("source") for edge in shown_edges}
-    completed: list[_Node] = []
-    added: list[_Node] = []
+def _with_container_starts(sent: _Drawing, saved: _Drawing) -> _Drawing:
+    """Give each container the entry step the engine starts it from, connected where the run has to begin.
+
+    An entry the agent named stays as named, and a saved container left as it was stays as unfinished as it was.
+    """
+    nodes = dict(sent.nodes)
+    starts: list[_Node] = []
     links: list[dict[str, Any]] = []
-    for node in nodes:
-        kind = _CONTAINERS.get(_type_of(node))
-        if kind is None:
-            completed.append(node)
-            continue
-        start_id = str(node["data"].get("start_node_id") or f"{node['id']}start")
-        completed.append(
-            node
-            if node["data"].get("start_node_id") == start_id
-            else {**node, "data": {**node["data"], "start_node_id": start_id}}
+    containers = {node_id: kind for node_id, node in nodes.items() if (kind := CONTAINERS.get(_type_of(node)))}
+    for container_id, kind in containers.items():
+        container = nodes[container_id]
+        edited = container != saved.nodes.get(container_id) or sent.inside(container_id) != saved.inside(container_id)
+        start_id = _known_start_id(container, sent, kind) or (
+            _free_id(f"{container_id}start", {*nodes, *saved.nodes}) if edited else None
         )
-        if start_id not in ids:
-            added.append(copy.deepcopy(dict(saved.get(start_id) or _start_node(start_id, node["id"], kind))))
-        entry = _only_entry(node["id"], start_id, nodes, edges)
-        # A saved start that led nowhere is unfinished work on the canvas, not something this edit left out.
-        was_linked = node["id"] not in saved or start_id in shown_sources
-        if entry is not None and was_linked and all(edge.get("source") != start_id for edge in edges):
-            links.append({"source": start_id, "target": entry})
-    return [*completed, *added], [*edges, *links]
+        if start_id is not None and container["data"].get("start_node_id") != start_id:
+            nodes[container_id] = {**container, "data": {**container["data"], "start_node_id": start_id}}
+        if start_id is not None and start_id not in nodes:
+            restored = saved.is_entry_of(start_id, container_id, kind)
+            if restored or edited:
+                start = copy.deepcopy(saved.nodes[start_id]) if restored else _start_node(start_id, container_id, kind)
+                starts.append(start)
+        placed = {start["id"] for start in starts}
+        if start_id is not None and (start_id in placed or sent.is_entry_of(start_id, container_id, kind)):
+            links.extend(_entry_links(start_id, container_id, sent, saved))
+    node_places = {node_id: index for index, node_id in enumerate(saved.nodes)}
+    edge_places = {_ends(edge): index for index, edge in enumerate(saved.edges)}
+    return _Drawing.of(
+        _put_back(nodes.values(), starts, lambda node: node_places.get(node["id"])),
+        _put_back(sent.edges, links, lambda edge: edge_places.get(_ends(edge))),
+    )
 
 
-def _start_node(start_id: str, container_id: str, kind: _Container) -> _Node:
+def _known_start_id(container: _Node, sent: _Drawing, kind: Container) -> str | None:
+    """The entry step a container names, or the one it holds without naming it."""
+    named = container["data"].get("start_node_id")
+    held = (node_id for node_id in sent.nodes if sent.is_entry_of(node_id, container["id"], kind))
+    return str(named) if named else next(held, None)
+
+
+def _entry_links(start_id: str, container_id: str, sent: _Drawing, saved: _Drawing) -> list[dict[str, Any]]:
+    """The connections out of an entry step that nothing leaves yet: the saved ones that still fit, or a new one."""
+    if any(edge.get("source") == start_id for edge in sent.edges):
+        return []
+    before = [copy.deepcopy(edge) for edge in saved.edges if edge.get("source") == start_id]
+    if container_id in saved.nodes and sent.inside(container_id) == saved.inside(container_id):
+        return before
+    first = sent.first_steps(container_id)
+    kept = [edge for edge in before if edge.get("target") in first]
+    return kept or [{"source": start_id, "target": step_id} for step_id in first if len(first) == 1]
+
+
+def _put_back[T](items: Iterable[T], returned: Iterable[T], place_of: Callable[[T], int | None]) -> list[T]:
+    """``items`` with each returned one where it was saved, before the first item saved after it; a new one is last."""
+    placed = list(items)
+    for item in returned:
+        place = place_of(item)
+        places = [place_of(other) for other in placed] if place is not None else []
+        later = [
+            index for index, other in enumerate(places) if place is not None and other is not None and other > place
+        ]
+        placed.insert(min(later, default=len(placed)), item)
+    return placed
+
+
+def _ends(edge: Mapping[str, Any]) -> tuple[object, ...]:
+    return edge.get("source"), edge.get("sourceHandle") or SOURCE_HANDLE, edge.get("target")
+
+
+def _start_node(start_id: str, container_id: str, kind: Container) -> _Node:
     return {
         "id": start_id,
         "type": kind.start_canvas_type,
@@ -215,88 +267,65 @@ def _start_node(start_id: str, container_id: str, kind: _Container) -> _Node:
     }
 
 
-def _only_entry(
-    container_id: str, start_id: str, nodes: Sequence[_Node], edges: Sequence[Mapping[str, Any]]
-) -> str | None:
-    targets = {edge.get("target") for edge in edges}
-    entries = [
-        node["id"]
-        for node in nodes
-        if node.get("parentId") == container_id
-        and node["id"] != start_id
-        and node["id"] not in targets
-        and not is_canvas_note(node)
-    ]
-    return entries[0] if len(entries) == 1 else None
-
-
-def _completed_edges(
-    edges: Sequence[dict[str, Any]], nodes: Sequence[_Node], shown: Sequence[Mapping[str, Any]]
-) -> list[dict[str, Any]]:
+def _completed_edges(drawing: _Drawing, shown: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Give each connection its ends, type and a unique id; the canvas adds the rest when it opens the app.
 
     A connection that leaves a branching step without saying which branch stays that way for the check to report.
     """
-    data = {node["id"]: node["data"] for node in nodes}
     saved: dict[tuple[object, object], list[Mapping[str, Any]]] = {}
     for edge in shown:
         saved.setdefault((edge.get("source"), edge.get("target")), []).append(edge)
-    taken = {edge["id"] for edge in edges if edge.get("id")}
+    taken: set[object] = {edge["id"] for edge in drawing.edges if edge.get("id")}
     completed: list[dict[str, Any]] = []
-    for edge in edges:
+    for edge in drawing.edges:
         candidates = saved.get((edge.get("source"), edge.get("target")), [])
         known = next((other for other in candidates if _same_handles(edge, other)), None)
         if known is not None:
             candidates.remove(known)
             if edge.get("id") or known.get("id") not in taken:
                 edge = {**copy.deepcopy(dict(known)), **edge}
-            if edge == known:
-                taken.add(edge.get("id"))
-                completed.append(edge)
-                continue
-        handles = branch_handles(data.get(edge.get("source"), {}))
-        source = {"sourceHandle": SOURCE_HANDLE} if handles is None or SOURCE_HANDLE in handles else {}
-        full = {"type": _CANVAS_TYPE, **source, "targetHandle": _TARGET_HANDLE, **edge}
-        if not full.get("id"):
-            full["id"] = _free_edge_id(full, taken)
-        taken.add(full["id"])
+        full = edge if edge == known else _full_edge(edge, drawing, taken)
+        taken.add(full.get("id"))
         completed.append(full)
     return completed
 
 
+def _full_edge(edge: Mapping[str, Any], drawing: _Drawing, taken: Collection[object]) -> dict[str, Any]:
+    source_step = drawing.nodes.get(str(edge.get("source")))
+    branches = branch_handles(source_step["data"]) if source_step else None
+    source = {"sourceHandle": SOURCE_HANDLE} if branches is None or SOURCE_HANDLE in branches else {}
+    written = {key: value for key, value in edge.items() if value is not None or key not in _HANDLE_KEYS}
+    full = {"type": _CANVAS_TYPE, **source, "targetHandle": _TARGET_HANDLE, **written}
+    if not full.get("id"):
+        full["id"] = _free_id("-".join(str(full.get(key) or SOURCE_HANDLE) for key in _EDGE_ID_PARTS), taken)
+    return full
+
+
 def _same_handles(edge: Mapping[str, Any], saved: Mapping[str, Any]) -> bool:
     """Whether two connections between the same steps are one; ``edge`` may leave out an old target handle."""
-    return edge.get("sourceHandle", SOURCE_HANDLE) == saved.get("sourceHandle", SOURCE_HANDLE) and edge.get(
-        "targetHandle", saved.get("targetHandle")
-    ) == saved.get("targetHandle")
+    same_branch = (edge.get("sourceHandle") or SOURCE_HANDLE) == (saved.get("sourceHandle") or SOURCE_HANDLE)
+    return same_branch and (edge.get("targetHandle") or saved.get("targetHandle")) == saved.get("targetHandle")
 
 
-def _free_edge_id(edge: Mapping[str, Any], taken: Collection[str]) -> str:
-    source_handle = edge.get("sourceHandle", SOURCE_HANDLE)
-    base = f"{edge.get('source')}-{source_handle}-{edge.get('target')}-{edge.get('targetHandle')}"
+def _free_id(base: str, taken: Collection[object]) -> str:
     names = (base if index == 0 else f"{base}-{index}" for index in range(len(taken) + 1))
     return next(name for name in names if name not in taken)
 
 
-def _place(nodes: Sequence[_Node], edges: Sequence[Mapping[str, Any]], *, skip: Collection[str]) -> None:
+def _place(drawing: _Drawing, *, skip: Collection[str]) -> None:
     """Give a position to each step without one and not in ``skip``, a container's inner steps before itself."""
     scopes: dict[str | None, list[_Node]] = {}
-    for node in nodes:
-        scopes.setdefault(node.get("parentId"), []).append(node)
-    by_id = {node["id"]: node for node in nodes}
-    for parent_id in sorted(scopes, key=lambda scope: _depth(scope, by_id), reverse=True):
-        origin = _ORIGIN if parent_id is None else _INNER_ORIGIN
-        placed_any = _place_scope(scopes[parent_id], edges, origin=origin, skip=skip)
-        if placed_any and parent_id in by_id:
-            _fit(by_id[parent_id], scopes[parent_id])
+    for node_id, node in drawing.nodes.items():
+        scopes.setdefault(drawing.owners.get(node_id), []).append(node)
+    for owner in sorted(scopes, key=lambda scope: _depth(scope, drawing.owners), reverse=True):
+        origin = _ORIGIN if owner is None else _INNER_ORIGIN
+        placed_any = _place_scope(scopes[owner], drawing.edges, origin=origin, skip=skip)
+        if placed_any and owner is not None:
+            _fit(drawing.nodes[owner], scopes[owner])
 
 
-def _depth(node_id: str | None, by_id: Mapping[str, _Node]) -> int:
-    seen: set[str] = set()
-    while node_id in by_id and node_id not in seen:
-        seen.add(node_id)
-        node_id = by_id[node_id].get("parentId")
-    return len(seen)
+def _depth(node_id: str | None, owners: Mapping[str, str]) -> int:
+    return 0 if node_id is None else 1 + _depth(owners.get(node_id), owners)
 
 
 def _place_scope(
@@ -362,9 +391,9 @@ def _size(node: Mapping[str, Any]) -> tuple[float, float]:
     kind = _type_of(node)
     default = (
         (_START_SIZE, _START_SIZE)
-        if kind in _START_CANVAS_TYPES
+        if kind in START_CANVAS_TYPES
         else _CONTAINER_MIN
-        if kind in CONTAINER_NODE_TYPES
+        if kind in CONTAINERS
         else (_STEP_WIDTH, _STEP_HEIGHT)
     )
     return _number(node.get("width"), default[0]), _number(node.get("height"), default[1])

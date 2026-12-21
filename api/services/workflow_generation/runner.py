@@ -116,6 +116,7 @@ from services.dify_builder.native_http_output_contract import (
     native_http_variable_types,
     snapshot_http_plan_context,
 )
+from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES
 from services.workflow.step_outputs import STRUCTURED_OUTPUT, declares_output, is_builtin_simple_code, llm_has_no_schema
 from services.workflow_generation import graph_normalizers
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts
@@ -1297,7 +1298,7 @@ class WorkflowGenerator:
         for node in nodes:
             if not isinstance(node, dict) or not node.get("node_type"):
                 raise _StageSchemaError("Planner", f"malformed node entry: {node!r}")
-            if node.get("node_type") in ("iteration-start", "loop-start"):
+            if str(node["node_type"]) in START_CANVAS_TYPES:
                 raise _StageSchemaError("Planner", "container start markers are owned by the generator")
             node_id = node.get("id")
             if not isinstance(node_id, str) or not node_id.strip():
@@ -1751,13 +1752,10 @@ class WorkflowGenerator:
                 node["parentId"] = parent_id
                 node.setdefault("position", {"x": 240 + 260 * child_index, "y": 60})
                 node.setdefault("data", {})
-                parent_type = type_by_id.get(parent_id)
-                if parent_type == BuiltinNodeTypes.ITERATION:
-                    node["data"].setdefault("isInIteration", True)
-                    node["data"].setdefault("iteration_id", parent_id)
-                elif parent_type == BuiltinNodeTypes.LOOP:
-                    node["data"].setdefault("isInLoop", True)
-                    node["data"].setdefault("loop_id", parent_id)
+                parent_kind = CONTAINERS.get(type_by_id.get(parent_id, ""))
+                if parent_kind is not None:
+                    node["data"].setdefault(parent_kind.inside_key, True)
+                    node["data"].setdefault(parent_kind.owner_key, parent_id)
                 children_by_parent.setdefault(parent_id, []).append(node_id)
             elif node.get("parentId"):
                 # The container was dropped from the plan: strip the stale
@@ -1766,21 +1764,20 @@ class WorkflowGenerator:
                 for wrapper_key in ("parentId", "extent", "zIndex", "position", "positionAbsolute"):
                     node.pop(wrapper_key, None)
                 if isinstance(node.get("data"), dict):
-                    for marker_key in ("isInIteration", "iteration_id", "isInLoop", "loop_id"):
+                    for marker_key in INSIDE_MARKS:
                         node["data"].pop(marker_key, None)
 
             nodes.append(node)
-            if node_type in cls._CONTAINER_TYPES:
+            if (container := CONTAINERS.get(node_type)) is not None:
                 start_id = f"{node_id}start"
                 node.setdefault("data", {})["start_node_id"] = start_id
                 node.setdefault("width", 808)
                 node.setdefault("height", 204)
                 node.setdefault("zIndex", 1)
-                is_iteration = node_type == BuiltinNodeTypes.ITERATION
                 nodes.append(
                     {
                         "id": start_id,
-                        "type": "custom-iteration-start" if is_iteration else "custom-loop-start",
+                        "type": container.start_canvas_type,
                         "parentId": node_id,
                         "extent": "parent",
                         "draggable": False,
@@ -1788,11 +1785,11 @@ class WorkflowGenerator:
                         "zIndex": 1002,
                         "position": {"x": 60, "y": 78},
                         "data": {
-                            "type": "iteration-start" if is_iteration else "loop-start",
+                            "type": container.start_type,
                             "title": "",
                             "desc": "",
                             "selected": False,
-                            "isInIteration" if is_iteration else "isInLoop": True,
+                            container.inside_key: True,
                         },
                     }
                 )
@@ -3044,10 +3041,7 @@ class WorkflowGenerator:
     def _fill_node_defaults(cls, node: dict[str, Any]) -> None:
         """Ensure every node has the wrapper-level fields the Studio canvas needs."""
         data = node.setdefault("data", {})
-        marker_flow_type = {
-            "iteration-start": "custom-iteration-start",
-            "loop-start": "custom-loop-start",
-        }.get(data.get("type"))
+        marker_flow_type = START_CANVAS_TYPES.get(data.get("type"))
         if marker_flow_type:
             node["type"] = marker_flow_type
         else:
@@ -3066,7 +3060,6 @@ class WorkflowGenerator:
     # ------------------------------------------------------------------
     # Validation
     # ------------------------------------------------------------------
-    _CONTAINER_TYPES: ClassVar = frozenset({BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP})
 
     @classmethod
     def _validate_structure(
@@ -3311,7 +3304,7 @@ class WorkflowGenerator:
         by_id: dict[str, dict[str, Any]] = {n.get("id", ""): n for n in nodes if n.get("id")}
 
         # Containers and the set of node-ids that have a parentId pointing at them.
-        container_ids = {n.get("id", "") for n in nodes if n.get("data", {}).get("type") in cls._CONTAINER_TYPES}
+        container_ids = {n.get("id", "") for n in nodes if n.get("data", {}).get("type") in CONTAINERS}
         children_by_parent: dict[str, list[str]] = {cid: [] for cid in container_ids}
         for n in nodes:
             parent = (n.get("data") or {}).get("parentId") or n.get("parentId")
@@ -3319,7 +3312,7 @@ class WorkflowGenerator:
                 continue
             if parent in container_ids:
                 node_type = (n.get("data") or {}).get("type")
-                if node_type not in {"iteration-start", "loop-start"}:
+                if node_type not in START_CANVAS_TYPES:
                     children_by_parent.setdefault(parent, []).append(n.get("id", ""))
             elif parent in by_id:
                 # Parent exists but isn't a container — that's a topology bug.

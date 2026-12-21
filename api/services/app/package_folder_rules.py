@@ -17,7 +17,7 @@ from machinery.context import RequestContext
 from services.agent.dsl_entities import parse_agent_node_graph
 from services.app.package_folder import APP_FILE
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.workflow.containers import CONTAINER_NODE_TYPES
+from services.workflow.containers import CONTAINERS
 from services.workflow.graph_check import GraphIssue, GraphNode, GraphView, IssueCode, shape_issues
 from services.workflow.kept_values import step_identity
 from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from, successors_of
@@ -68,15 +68,19 @@ def _unreachable_steps(edit: _Edit) -> Iterable[FolderIssue]:
     if not entries:
         yield _issue(FolderIssueCode.STEP_UNREACHABLE, "The app has no Start or trigger step, so nothing in it runs")
         return
+    scopes = edit.graph.scopes
     into_containers = [
-        {"source": node.id, "target": node.data.get(_START_ID_KEY)}
+        {"source": node.id, "target": start}
         for node in nodes.values()
-        if node.type in CONTAINER_NODE_TYPES
+        if node.type in CONTAINERS and scopes.owners.get(start := str(node.data.get(_START_ID_KEY))) == node.id
     ]
-    reached = reached_from(entries, successors_of([*edit.graph.edges, *into_containers]))
+    inside_one_scope = [
+        edge for edge in edit.graph.edges if scopes.same(str(edge.get("source")), str(edge.get("target")))
+    ]
+    reached = reached_from(entries, successors_of([*inside_one_scope, *into_containers]))
     for node_id in nodes:
         # Steps inside a container nothing reaches are cut off with it, so only the container is reported.
-        if node_id not in reached and edit.graph.owners.get(node_id, node_id) in {node_id, *reached}:
+        if node_id not in reached and scopes.owners.get(node_id, node_id) in {node_id, *reached}:
             yield _issue(
                 FolderIssueCode.STEP_UNREACHABLE,
                 f"No connection leads to step {node_id!r}, so it never runs",

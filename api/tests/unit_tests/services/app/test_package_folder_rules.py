@@ -80,6 +80,16 @@ def test_steps_in_a_container_run_with_it_and_are_cut_off_with_it() -> None:
     ]
 
 
+def test_a_connection_out_of_a_container_leads_nowhere() -> None:
+    loop = _step("loop", {"type": "loop", "start_node_id": "loopstart"})
+    inside = _step("loopstart", "loop-start", "loop")
+    links = (("start", "loop"), ("loopstart", "after"))
+
+    assert _found(_graph(_step("start", "start"), loop, inside, _step("after", "end"), links=links)) == [
+        (FolderIssueCode.STEP_UNREACHABLE, "after")
+    ]
+
+
 def test_an_app_without_an_entry_is_reported_once() -> None:
     assert _found(_graph(_step("a", "end"), _step("b", "end"))) == [(FolderIssueCode.STEP_UNREACHABLE, None)]
 

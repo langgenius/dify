@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.dify_builder.models import Graph, MutationIntent
 from services.dify_builder import credentials
+from services.workflow.containers import START_CANVAS_TYPES
 from services.workflow.node_defaults import generated_node_defaults
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight
 from services.workflow_variable_reference_validator import branch_handles
@@ -370,12 +371,7 @@ def _build_node(
 
     node: dict[str, Any] = {
         "id": new_id,
-        "type": {
-            "iteration-start": "custom-iteration-start",
-            "loop-start": "custom-loop-start",
-        }.get(node_type)
-        or flow_type
-        or "custom",
+        "type": START_CANVAS_TYPES.get(node_type) or flow_type or "custom",
         "position": position if position is not None else _default_position(graph),
         "data": data,
     }

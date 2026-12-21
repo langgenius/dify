@@ -21,7 +21,7 @@ from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
 from graphon.variables import VariableBase
 from models import AppMode
-from services.workflow.containers import CONTAINER_NODE_TYPES, container_owners
+from services.workflow.containers import CONTAINERS, ContainerScopes, read_scopes
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
@@ -48,6 +48,9 @@ class IssueCode(StrEnum):
     BRANCH_HANDLE_INVALID = "branch_handle_invalid"
     REFERENCE_MISSING = "reference_missing"
     CONTAINER_START_MISSING = "container_start_missing"
+    CONTAINER_UNCLEAR = "container_unclear"
+    EDGE_CROSSES_CONTAINER = "edge_crosses_container"
+    EDGE_ID_DUPLICATE = "edge_id_duplicate"
     OUTPUT_NAME_DUPLICATE = "output_name_duplicate"
     BRANCH_UNCONNECTED = "branch_unconnected"
     RESOURCE_UNAVAILABLE = "resource_unavailable"
@@ -128,11 +131,9 @@ class GraphNode:
 
 @dataclass(frozen=True)
 class GraphView:
-    """``owners`` names the container each inner step runs in."""
-
     nodes: Mapping[str, GraphNode]
     edges: Sequence[Mapping[str, Any]]
-    owners: Mapping[str, str]
+    scopes: ContainerScopes
 
 
 @dataclass(frozen=True)
@@ -208,13 +209,43 @@ def _node_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         yield from node.issues
         start = node.data.get("start_node_id")
-        if node.type in CONTAINER_NODE_TYPES and start and start not in graph.nodes:
+        if node.type in CONTAINERS and start and graph.scopes.owners.get(str(start)) != node.id:
+            reason = "is not in the graph" if start not in graph.nodes else f"is not a step inside {node.id!r}"
             yield GraphIssue(
                 IssueCode.CONTAINER_START_MISSING,
-                f"start_node_id {start!r} is not in the graph",
+                f"start_node_id {start!r} {reason}",
                 node.id,
                 _data_loc(node.id, "start_node_id"),
             )
+
+
+def _scope_issues(graph: GraphView) -> Iterable[GraphIssue]:
+    """What the engine refuses about containers: an unclear one, a connection into or out of one, a repeated id."""
+    for node_id, problem in graph.scopes.problems.items():
+        yield GraphIssue(IssueCode.CONTAINER_UNCLEAR, problem, node_id, ("nodes", node_id))
+    seen: set[tuple[str | None, str]] = set()
+    for index, edge in enumerate(graph.edges):
+        source, target, edge_id = edge.get("source"), edge.get("target"), edge.get("id")
+        if source not in graph.nodes or target not in graph.nodes:
+            continue
+        if not graph.scopes.same(source, target):
+            yield GraphIssue(
+                IssueCode.EDGE_CROSSES_CONTAINER,
+                f"The connection {source!r} -> {target!r} leads into or out of a container; connect the container "
+                "itself, or steps inside the same one",
+                None,
+                ("edges", str(edge_id or index)),
+            )
+        elif edge_id:
+            key = (graph.scopes.owners.get(source), edge_id)
+            if key in seen:
+                yield GraphIssue(
+                    IssueCode.EDGE_ID_DUPLICATE,
+                    f"Edge id {edge_id!r} is used by more than one connection; edge ids must be unique",
+                    None,
+                    ("edges", index, "id"),
+                )
+            seen.add(key)
 
 
 def _edge_issues(graph: GraphView) -> Iterable[GraphIssue]:
@@ -297,6 +328,7 @@ def _reference_issues(graph: GraphView) -> Iterable[GraphIssue]:
 _CHECKS: Final[tuple[Callable[[GraphView], Iterable[GraphIssue]], ...]] = (
     _node_issues,
     _edge_issues,
+    _scope_issues,
     _unconnected_branch_issues,
     _output_name_issues,
     _reference_issues,
@@ -357,7 +389,7 @@ def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[
     view = GraphView(
         nodes={node_id: _read_node(node_id, raw) for node_id, raw in raw_nodes.items()},
         edges=graph.get("edges") or [],
-        owners=container_owners(raw_nodes.values()),
+        scopes=read_scopes(raw_nodes.values()),
     )
     return view, raw_nodes
 
