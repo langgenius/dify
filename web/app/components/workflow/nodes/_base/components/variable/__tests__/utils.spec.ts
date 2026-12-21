@@ -274,6 +274,103 @@ describe('variable utils', () => {
       )
     })
 
+    it('exposes nested Agent v2 object fields to downstream pickers', () => {
+      const node = createNode<AgentV2NodeType>({
+        type: BlockEnum.AgentV2,
+        title: 'Agent',
+        desc: '',
+        agent_node_kind: 'dify_agent',
+        version: '2',
+        agent_declared_outputs: [
+          {
+            name: 'report',
+            type: 'object',
+            children: [
+              {
+                name: 'metrics',
+                type: 'object',
+                required: true,
+                children: [{ name: 'score', type: 'number', required: true }],
+              },
+            ],
+          },
+        ],
+      })
+
+      const availableVars = toNodeAvailableVars({
+        beforeNodes: [node],
+        isChatflow: false,
+        filterVar: () => true,
+        allPluginInfoList: {},
+      })
+
+      expect(availableVars.find((item) => item.nodeId === node.id)?.vars).toEqual(
+        expect.arrayContaining([
+          {
+            variable: 'report',
+            type: VarType.object,
+            children: [
+              {
+                variable: 'metrics',
+                type: VarType.object,
+                children: [{ variable: 'score', type: VarType.number }],
+              },
+            ],
+          },
+        ]),
+      )
+    })
+
+    it('keeps nested Agent v2 number fields in a number-only picker', () => {
+      const node = createNode<AgentV2NodeType>({
+        type: BlockEnum.AgentV2,
+        title: 'Agent',
+        desc: '',
+        agent_node_kind: 'dify_agent',
+        version: '2',
+        agent_declared_outputs: [
+          {
+            name: 'report',
+            type: 'object',
+            children: [
+              {
+                name: 'metrics',
+                type: 'object',
+                required: true,
+                children: [
+                  { name: 'score', type: 'number', required: true },
+                  { name: 'label', type: 'string', required: false },
+                ],
+              },
+              { name: 'title', type: 'string', required: false },
+            ],
+          },
+          { name: 'summary', type: 'string' },
+        ],
+      })
+
+      const availableVars = toNodeAvailableVars({
+        beforeNodes: [node],
+        isChatflow: false,
+        filterVar: (variable) => variable.type === VarType.number,
+        allPluginInfoList: {},
+      })
+
+      expect(availableVars.find((item) => item.nodeId === node.id)?.vars).toEqual([
+        {
+          variable: 'report',
+          type: VarType.object,
+          children: [
+            {
+              variable: 'metrics',
+              type: VarType.object,
+              children: [{ variable: 'score', type: VarType.number }],
+            },
+          ],
+        },
+      ])
+    })
+
     it('exposes the default text selector when an external agent has an empty declaration', () => {
       const node = createNode<ExternalAgentWorkflowPreviewNodeData>({
         type: BlockEnum.AgentV2,
@@ -1001,6 +1098,41 @@ describe('structFieldToVarType', () => {
     expect(structFieldToVarType({ type: ['string', 'null'] as unknown as Type })).toBe(
       VarType.string,
     )
+  })
+})
+
+describe('getVarType for Agent v2 nested object fields', () => {
+  it('resolves report.metrics.score as a number', () => {
+    const node = createNode<AgentV2NodeType>({
+      type: BlockEnum.AgentV2,
+      title: 'Agent',
+      desc: '',
+      agent_node_kind: 'dify_agent',
+      version: '2',
+      agent_declared_outputs: [
+        {
+          name: 'report',
+          type: 'object',
+          children: [
+            {
+              name: 'metrics',
+              type: 'object',
+              required: true,
+              children: [{ name: 'score', type: 'number', required: true }],
+            },
+          ],
+        },
+      ],
+    })
+
+    expect(
+      getVarType({
+        availableNodes: [node],
+        isChatflow: false,
+        allPluginInfoList: {},
+        valueSelector: ['node-1', 'report', 'metrics', 'score'],
+      }),
+    ).toBe(VarType.number)
   })
 })
 

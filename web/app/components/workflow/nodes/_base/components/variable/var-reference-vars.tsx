@@ -1,6 +1,6 @@
 'use client'
 import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
-import type { Field, StructuredOutput } from '../../../llm/types'
+import type { StructuredOutput } from '../../../llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -15,16 +15,15 @@ import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
-import { Type } from '../../../llm/types'
 import ManageInputField from './manage-input-field'
 import PickerStructurePanel from './object-child-tree-panel/picker'
-import { varTypeToStructType } from './utils'
 import {
   filterReferenceVars,
   getValueSelector,
   getVariableCategory,
   getVariableDisplayName,
   normalizeSpecialVariableSelector,
+  objectChildrenToStructuredOutput,
   resolveSelectedChildVar,
 } from './var-reference-vars.helpers'
 import VariableIconWithColor from './variable-label/variable-icon-with-color'
@@ -159,21 +158,8 @@ const Item = ({
 
   const objStructuredOutput: StructuredOutput | null = useMemo(() => {
     if (!isObj) return null
-    const properties: Record<string, Field> = {}
     const childrenVars = (itemData.children as Var[]) || []
-    childrenVars.forEach((c) => {
-      properties[c.variable] = {
-        type: varTypeToStructType(c.type),
-      }
-    })
-    return {
-      schema: {
-        type: Type.object,
-        properties,
-        required: [],
-        additionalProperties: false,
-      },
-    }
+    return objectChildrenToStructuredOutput(childrenVars)
   }, [isObj, itemData.children])
 
   const structuredOutput = (() => {

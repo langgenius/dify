@@ -4,7 +4,7 @@ import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
 import { checkKeys } from '@/utils/var'
-import { structFieldToVarType } from './utils'
+import { structFieldToVarType, varTypeToStructType } from './utils'
 import { isSpecialVar } from './var-prefix'
 
 export const getVariableDisplayName = (
@@ -97,6 +97,41 @@ const includesSearchText = (value: string | undefined, searchTextLower: string) 
 const isStructuredOutputChildren = (children: Var['children']): children is StructuredOutput => {
   return !!children && !Array.isArray(children) && 'schema' in children
 }
+
+function varsToStructProperties(children: Var[]): Record<string, Field> {
+  const properties: Record<string, Field> = {}
+  for (const child of children) properties[child.variable] = varToStructField(child)
+
+  return properties
+}
+
+function varToStructField(variable: Var): Field {
+  const field: Field = {
+    type: varTypeToStructType(variable.type),
+  }
+
+  if (Array.isArray(variable.children) && variable.children.length > 0) {
+    if (variable.type === VarType.object)
+      field.properties = varsToStructProperties(variable.children)
+    else if (variable.type === VarType.arrayObject) {
+      field.items = {
+        type: Type.object,
+        properties: varsToStructProperties(variable.children),
+      }
+    }
+  }
+
+  return field
+}
+
+export const objectChildrenToStructuredOutput = (children: Var[]): StructuredOutput => ({
+  schema: {
+    type: Type.object,
+    properties: varsToStructProperties(children),
+    required: [],
+    additionalProperties: false,
+  },
+})
 
 const findStructFieldByPath = (
   structuredOutput: StructuredOutput,
