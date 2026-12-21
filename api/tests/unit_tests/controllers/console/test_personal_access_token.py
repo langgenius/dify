@@ -291,6 +291,26 @@ def test_retrying_create_with_the_same_key_returns_the_original_pat(client: Flas
     assert changed.status_code == 409
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/openapi/v1/oauth/device/approve",
+        "/openapi/v1/oauth/device/deny",
+        "/console/api/mcp/authorize",
+        "/console/api/knowledge-fs/agent-access/tokens",
+    ],
+)
+def test_admin_api_key_cannot_get_a_credential_for_an_account(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    apply_config_overrides(monkeypatch, ADMIN_API_KEY_ENABLE=True, ADMIN_API_KEY="test-admin-key")
+
+    response = client.post(path, json={}, headers={"Authorization": "Bearer test-admin-key"})
+
+    assert response.status_code == 401
+    assert response.get_json()["message"] == "This action requires a browser session."
+
+
 def test_admin_api_key_cannot_bypass_personal_pat_browser_admission(
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1225,7 +1245,7 @@ def test_expiration_rejects_new_business_requests_at_the_exact_boundary(
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
 @pytest.mark.parametrize("operation", ["workflow:run", "chat:run", "advanced-chat:run", "completion:run"])
-def test_enterprise_private_app_permission_is_rechecked_on_each_business_request(
+def test_enterprise_app_access_is_rechecked_on_each_business_request(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -1255,18 +1275,19 @@ def test_enterprise_private_app_permission_is_rechecked_on_each_business_request
         )
     token = client.post(BASE, json={"name": "private-app"}).get_json()
     secret = token["secret"]
-    permission: dict[str, object] = {"allowed": True, "mode": "private"}
+    permission: dict[str, object] = {"allowed": True}
 
     def send(_method: str, endpoint: str, **_kwargs: object) -> dict[str, object]:
         if endpoint == "/info":
             return {}
-        if endpoint == "/webapp/access-mode/id":
-            return {"accessMode": permission["mode"]}
         if endpoint == "/webapp/permission":
             return {"result": permission["allowed"]}
         raise AssertionError(f"Unexpected Enterprise request: {endpoint}")
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", send)
+    # The composition root binds this to the edition; the fixture composes for Community.
+    services = client.application.extensions["application_services"]
+    monkeypatch.setattr(services.webapp_access, "_webapp_auth_enabled", True)
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     headers = {
         "Authorization": f"Bearer {secret}",
@@ -1278,13 +1299,11 @@ def test_enterprise_private_app_permission_is_rechecked_on_each_business_request
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 403
     permission["allowed"] = True
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
-    permission["mode"] = "public"
     permission["allowed"] = False
+    domain.transport.response = {"allowed": True}
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
-    permission["mode"] = "unknown-mode"
-    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 403
-
-    assert domain.transport.requests == []
+    permission["allowed"] = "not-a-decision"
+    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 503
 
 
 def test_workspace_candidates_are_searchable_and_paginated_across_current_memberships(
