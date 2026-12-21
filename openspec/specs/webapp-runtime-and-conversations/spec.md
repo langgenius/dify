@@ -131,3 +131,38 @@ End users SHALL be able to upload one file per request (rejecting missing, multi
 - **GIVEN** a published Web App
 - **WHEN** an end user uploads two files in one multipart request or uploads an image with `source=datasets`
 - **THEN** the multi-file request fails as too many files and the non-document upload under `datasets` fails as an unsupported file type
+
+### Requirement: Enforce published speech settings and message ownership
+
+Published speech features MUST use the application's own published settings. A requested voice may override the configured voice only when text-to-speech is enabled. A message must belong to the caller's live conversation, including valid transferred guest history.
+
+#### Scenario: Speech recognition accepts common audio media types
+
+- **GIVEN** an end user has access to an app with speech recognition enabled
+- **WHEN** they upload an MP3, WAV or M4A recording as `audio/mpeg`, `audio/x-wav` or `audio/mp4` respectively
+- **THEN** they can transcribe the recording without overriding the media type
+
+#### Scenario: Web audio rechecks passport access after input parsing
+
+- **GIVEN** a valid Web App passport for a published app
+- **WHEN** the site is disabled, its code changes or the end user no longer belongs to the app while a speech request is parsed
+- **THEN** the request returns app not found without invoking the model, even if a new publication enables speech
+
+#### Scenario: EE - Web App speech requires current user permission
+
+- **GIVEN** an Enterprise passport admitted before speech input is parsed
+- **WHEN** the user's permission is revoked, the access mode changes or the SSO settings invalidate the grant
+- **THEN** the request is denied without invoking a speech model
+
+#### Scenario: A voice cannot enable disabled Web App speech
+
+- **GIVEN** a published Web App with text-to-speech disabled
+- **WHEN** an end user requests speech with a voice, an empty voice, or no voice
+- **THEN** the request fails without calling the model
+
+#### Scenario: Empty replies produce no speech
+
+- **WHEN** the caller requests speech for a missing, inaccessible or whitespace-only reply
+- **THEN** the result is null and the model is not invoked
+- **AND** an interrupted reply with usable text can still be spoken
+- **AND** the player returns to the Play action on a null response and can retry without replaying cached JSON

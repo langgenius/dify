@@ -41,22 +41,15 @@ const multimodalAssetGet = vi.hoisted(() => vi.fn())
 
 // Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
 vi.mock('../../reindex-confirm-dialog', async () => {
-  const { useEffect } = await import('react')
+  const { useEffect, useRef } = await import('react')
   return {
-    ReindexConfirmDialog: ({
-      onConfirm,
-      onOpenChange,
-      open,
-    }: {
-      onConfirm: () => void
-      onOpenChange: (open: boolean) => void
-      open: boolean
-    }) => {
+    ReindexConfirmDialogContent: ({ onConfirm }: { onConfirm: () => void }) => {
+      const confirmedRef = useRef(false)
       useEffect(() => {
-        if (!open) return
-        onOpenChange(false)
+        if (confirmedRef.current) return
+        confirmedRef.current = true
         onConfirm()
-      }, [onConfirm, onOpenChange, open])
+      }, [onConfirm])
       return null
     },
   }

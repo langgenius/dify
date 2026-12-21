@@ -70,7 +70,7 @@ export function RenameDocumentForm({
                 {t(($) => $['list.table.name'], { ns: 'datasetDocuments' })}
               </FieldLabel>
               <Input
-                className="h-10"
+                size="lg"
                 defaultValue={document.name}
                 placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
               />

@@ -698,17 +698,20 @@ export function WebsiteCrawlPreview({
       if (draft.creationAttempted) {
         const reconciled = await findProvisionalSource(knowledgeSpaceId, draft.clientRequestId)
         if (reconciled) {
-          draft.source = reconciled
+          const reconciledDraft = { ...draft, source: reconciled }
+          draftRef.current = reconciledDraft
           updateWorkflowUncertain(false)
-          return draft
+          return reconciledDraft
         }
         updateWorkflowUncertain(true)
         throw new Error('Provisional source creation is still reconciling')
       }
 
-      draft.creationAttempted = true
+      draft = { ...draft, creationAttempted: true }
+      draftRef.current = draft
+      let source: Source
       try {
-        draft.source = sourceFromApi(
+        source = sourceFromApi(
           await createSource({
             body: {
               connectionId: connection.id,
@@ -735,10 +738,9 @@ export function WebsiteCrawlPreview({
             params: { control_space_id: knowledgeSpaceId },
           }),
         )
-        updateWorkflowUncertain(false)
       } catch (error) {
         if (isDefinitiveRequestFailure(error)) {
-          draft.creationAttempted = false
+          draftRef.current = { ...draft, creationAttempted: false }
           updateWorkflowUncertain(false)
           throw error
         }
@@ -747,10 +749,12 @@ export function WebsiteCrawlPreview({
           updateWorkflowUncertain(true)
           throw error
         }
-        draft.source = reconciled
-        updateWorkflowUncertain(false)
+        source = reconciled
       }
-      return draft
+      const createdDraft = { ...draft, source }
+      draftRef.current = createdDraft
+      updateWorkflowUncertain(false)
+      return createdDraft
     },
     [
       connection.id,

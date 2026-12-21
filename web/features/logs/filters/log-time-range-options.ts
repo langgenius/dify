@@ -1,7 +1,6 @@
 import type { CloudSandboxPlanState } from './log-time-range'
 import { useTranslation } from 'react-i18next'
 import {
-  CLOUD_SANDBOX_CLEARED_TIME_PERIOD,
   CLOUD_SANDBOX_TIME_PERIOD_KEYS,
   isLogTimePeriodRestricted,
   resolveLogTimePeriodOption,
@@ -20,6 +19,5 @@ export function useLogTimeFilterOptions(planState: CloudSandboxPlanState) {
   return {
     periods,
     allowCustom: !restricted,
-    clearedPeriod: restricted ? CLOUD_SANDBOX_CLEARED_TIME_PERIOD : '9',
   }
 }
