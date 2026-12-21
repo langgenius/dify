@@ -12,7 +12,7 @@ from datetime import UTC, timedelta
 from datetime import datetime as _dify_owned_contracts_datetime
 from datetime import datetime as _entities_datetime
 from decimal import Decimal
-from typing import Any, cast, override
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -1379,7 +1379,10 @@ def _build_timeout_node(
 
 
 def _publish_node_events(node: HumanInputNode) -> list[AppQueueEvent]:
-    events = cast(Iterable[EngineEvent], node.run())
+    events: list[EngineEvent] = []
+    for event in node.run():
+        assert isinstance(event, EngineEvent)
+        events.append(event)
     return _publish_graph_events(
         _filter_human_input_events(events, node=node),
         graph=Graph(root_node=node),
@@ -1448,9 +1451,13 @@ def test_form_events_keep_titles_for_interleaved_executions_of_one_node() -> Non
         }
     )
 
+    assert isinstance(first_start, EngineEvent)
+    assert isinstance(second_start, EngineEvent)
+    assert isinstance(second_result, EngineEvent)
+    assert isinstance(first_result, EngineEvent)
     filtered = list(
         _filter_human_input_events(
-            cast(Iterable[EngineEvent], [first_start, second_start, second_result, first_result]),
+            [first_start, second_start, second_result, first_result],
             node=node,
         )
     )
