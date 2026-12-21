@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import override
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 from flask import Flask
@@ -39,13 +40,19 @@ from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Endpoin
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject, Subject
 from enums import DeploymentEdition
 from extensions.application_services.app import AppServices
+from extensions.ext_application_services import build_webapp_access
 from machinery.context import AppRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED
+from models.account import AccountStatus
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.app.run_access import AppLogin, AppTarget, OutsideAppAccessRefusedError
 from services.app_service import AppService
+from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
+    SIGNED_IN_AT,
     TENANT_ID,
     account_subject,
     make_account,
@@ -120,6 +127,18 @@ def _run(
         session=session,
         call=call,
     )
+
+
+def _sso_last_changed(monkeypatch: pytest.MonkeyPatch, answer: datetime | Exception) -> None:
+    """Make the outside SSO settings' last change ``answer``, or fail to tell it."""
+    policy = create_autospec(EnterpriseWebAppAccessPolicyGateway, instance=True)
+    policy.sso_updated_at.side_effect = [answer]
+    webapp_access = build_webapp_access(
+        webapp_access_repository=create_autospec(WebAppAccessQueryRepository, instance=True), webapp_auth_enabled=True
+    )
+    monkeypatch.setattr(webapp_access, "_policy", policy)
+    services = SimpleNamespace(webapp_access=webapp_access)
+    monkeypatch.setattr("controllers.openapi.auth.pipelines.application_services", lambda: services)
 
 
 def test_requirements_run_in_rank_order(sqlite_session: Session) -> None:
@@ -256,6 +275,7 @@ def test_a_refused_sso_request_never_creates_an_end_user(
     moved it earlier would side-effect before the gate that exists to stop it.
     """
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    _sso_last_changed(monkeypatch, SIGNED_IN_AT)
     persist(sqlite_session, make_app(enable_api=enable_api), make_tenant())
     monkeypatch.setattr(MOUNT, never_reached)
     monkeypatch.setattr("controllers.openapi.auth.subjects.application_services", never_reached)
@@ -275,6 +295,52 @@ def test_a_refused_sso_request_never_creates_an_end_user(
             _run(ExternalSsoPipeline(), subject, ctx, sqlite_session, requirements=requirements)
 
     assert ctx._caller is None
+
+
+@pytest.mark.parametrize(
+    ("signed_in_at", "last_change", "refusal"),
+    [
+        (SIGNED_IN_AT, SIGNED_IN_AT, None),
+        (SIGNED_IN_AT, SIGNED_IN_AT + timedelta(seconds=1), (401, "sign in again")),
+        (None, SIGNED_IN_AT, (401, "sign in again")),
+        (SIGNED_IN_AT, WebAppAccessUnavailableError(), (503, "try again later")),
+    ],
+    ids=["unchanged since login", "changed since login", "unknown login time", "enterprise unavailable"],
+)
+def test_an_outside_login_ends_when_the_sso_settings_change(
+    app: Flask,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    signed_in_at: datetime | None,
+    last_change: datetime | Exception,
+    refusal: tuple[int, str] | None,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    _sso_last_changed(monkeypatch, last_change)
+    subject = sso_subject(signed_in_at=signed_in_at)
+    ctx = make_ctx(sqlite_session, subject)
+
+    with app.test_request_context("/openapi/v1/apps", headers=_current_catalog(app)):
+        if refusal is None:
+            _run(ExternalSsoPipeline(), subject, ctx, sqlite_session)
+            return
+        status, message = refusal
+        with pytest.raises(HTTPException, match=message) as refused:
+            _run(ExternalSsoPipeline(), subject, ctx, sqlite_session)
+    assert refused.value.code == status
+
+
+@pytest.mark.parametrize("status", [status for status in AccountStatus if status is not AccountStatus.ACTIVE])
+def test_an_account_that_is_not_active_is_refused_even_without_a_workspace(
+    app: Flask, sqlite_session: Session, status: AccountStatus
+) -> None:
+    persist(sqlite_session, make_account(status=status))
+    subject = account_subject()
+
+    with app.test_request_context("/openapi/v1/apps", headers=_current_catalog(app)):
+        with pytest.raises(Unauthorized, match="account is not active"):
+            _run(AccountPipeline(), subject, make_ctx(sqlite_session, subject), sqlite_session)
 
 
 def test_every_registrable_subject_has_a_pipeline() -> None:

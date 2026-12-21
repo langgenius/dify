@@ -10,7 +10,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Final, NoReturn, override
 from unittest.mock import patch
 
@@ -65,6 +65,8 @@ SSO_EMAIL = "user@sso.com"
 SSO_ISSUER = "https://idp.example"
 GRANT_ID = "00000000-0000-0000-0000-000000000007"
 
+SIGNED_IN_AT: Final = datetime(2026, 1, 2, tzinfo=UTC)
+
 # Where openapi admission looks up the shared bearer check and the public URLs.
 GRANT_ACCESS_SERVICES: Final = "controllers.openapi.auth.grant_access.application_services"
 MOUNT: Final = "controllers.openapi.auth.pipelines._mount_flask_login"
@@ -81,6 +83,7 @@ def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
         "client_id": CLIENT_ID,
         "token_id": uuid.UUID(TOKEN_ID),
         "expires_at": None,
+        "signed_in_at": SIGNED_IN_AT,
     }
     fields.update(overrides)
     return AuthContext(**fields)  # type: ignore[arg-type]
@@ -255,6 +258,7 @@ class AdmittingVerifier(BearerVerifier):
             subject_email=auth.subject_email,
             subject_issuer=auth.subject_issuer,
             client_id=auth.client_id,
+            created_at=auth.signed_in_at or SIGNED_IN_AT,
             expires_at=auth.expires_at,
             grant=auth.grant,
         )

@@ -8,7 +8,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.openapi.auth.context import Caller, Context, RouteContractError
 from extensions.ext_application_services import application_services
-from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
+from models.account import Account, Tenant, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import App, EndUser
 from services.app_service import AppService
@@ -141,7 +141,7 @@ def _workspace_from_request(ctx: Context) -> Tenant:
 def _fetch_workspace_role(ctx: Context) -> TenantAccountRole:
     workspace = load_workspace(ctx)
     caller = load_caller(ctx)
-    if not isinstance(caller, Account) or caller.status != AccountStatus.ACTIVE:
+    if not isinstance(caller, Account):
         raise NotFound("workspace not found")
     role = application_services().workspaces.members.get_role(str(workspace.id), str(ctx.subject.account_id))
     if role is None:

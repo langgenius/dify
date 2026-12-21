@@ -18,7 +18,7 @@ from controllers.openapi.auth.data import AuthContext, ExternalIdentity
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
-from models.account import Account
+from models.account import Account, AccountStatus
 from models.enums import EndUserType
 from models.model import EndUser
 
@@ -80,6 +80,8 @@ class AccountSubject(Subject):
         account = application_services().accounts.identity.get_account_by_id(str(self.account_id))
         if account is None:
             raise Unauthorized("account not found")
+        if account.status != AccountStatus.ACTIVE:
+            raise Unauthorized("account is not active")
         if ctx._workspace is not None:
             account.set_current_tenant_with_session(ctx._workspace, session=session)
         return account

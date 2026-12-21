@@ -126,7 +126,17 @@ class WebAppAccessQueryService:
             user_id=grant.user_id, app_id=app_id
         ):
             raise WebPassportAccessDeniedError()
-        if grant.granted_at < self._policy.sso_updated_at(external=mode == WebAppAccessMode.SSO_VERIFIED):
+        self.require_login_since_sso_change(
+            signed_in_at=grant.granted_at, external=mode == WebAppAccessMode.SSO_VERIFIED
+        )
+
+    def require_login_since_sso_change(self, *, signed_in_at: datetime, external: bool) -> None:
+        """Refuse a login made before the SSO settings it relied on last changed.
+
+        ``external`` picks the outside-user SSO settings, otherwise the workspace members' ones. Unavailable
+        Enterprise policy fails closed with WebAppAccessUnavailableError.
+        """
+        if signed_in_at < self._policy.sso_updated_at(external=external):
             raise WebPassportAccessDeniedError("SSO settings have been updated. Please re-login.")
 
     def batch_get_access_modes(self, *, app_ids: Sequence[str]) -> Mapping[str, WebAppAccessMode]:

@@ -16,7 +16,7 @@ import pytest
 from flask import Flask
 from flask_login import LoginManager, user_logged_in
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden, HTTPException, ImATeapot, NotFound, ServiceUnavailable
+from werkzeug.exceptions import Forbidden, HTTPException, ImATeapot, ServiceUnavailable, Unauthorized
 from werkzeug.routing import Rule
 from werkzeug.test import TestResponse
 
@@ -299,15 +299,8 @@ class TestRequirementsCases:
         def test_the_workspace_role_reads_the_role_through_the_loader(
             self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
         ) -> None:
-            """The answer is `load_workspace_role`'s, not a direct role read's: an
-            account that is not `ACTIVE` is a non-member, and hears 404 rather than
-            the workspace role check's own 403.
-
-            No matrix row reaches this. An `EARLY` membership check pre-empts the
-            `NORMAL` workspace role check on every shipped route, and the matrix mints only `ACTIVE`
-            accounts — so this is the only thing standing between the workspace role check and a
-            refactor that calls `get_account_role_in_tenant` itself, which would
-            re-admit a banned admin and answer 403 where the surface answers 404.
+            """The answer is `load_workspace_role`'s, not a direct role read's: it resolves the caller first, so an
+            account that is not `ACTIVE` is refused as a login however high its role.
             """
             config_overrides(RBAC_ENABLED=False)
             persist(
@@ -321,7 +314,7 @@ class TestRequirementsCases:
             ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
 
             with app.test_request_context(f"/openapi/v1/apps/{APP_ID}"):
-                with pytest.raises(NotFound, match="workspace not found"):
+                with pytest.raises(Unauthorized, match="account is not active"):
                     CheckWorkspaceRole(self.admin_only).run(subject, ctx, sqlite_session)
 
     class TestCheckAppAccess:
@@ -486,6 +479,7 @@ class Case(StrEnum):
     EE_EXTERNAL_PRIVATE_ALL = auto()
     EE_EXTERNAL_PRIVATE = auto()
     EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE = auto()
+    EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE = auto()
     RBAC_ON_LOW_ROLE = auto()
     RBAC_ON_DENIED = auto()
 
@@ -532,6 +526,7 @@ class Scenario:
     access_mode: _auth_matrix_WebAppAccessMode = _auth_matrix_WebAppAccessMode.PUBLIC
     web_access_admits: bool = True
     web_access_answers: bool = True
+    sso_changed_since_login: bool = False
     license_status: LicenseStatus = LicenseStatus.ACTIVE
     rbac_enabled: bool = False
     rbac_allows: bool = True
@@ -548,6 +543,7 @@ DENY_API_DISABLED = Expect(403, ServiceApiDisabled.description)
 DENY_UNKNOWN_APP = Expect(404, "app not found")
 DENY_ACCESS_MODE = Expect(403, "subject_not_allowed_for_access_mode")
 DENY_WEB_ACCESS_UNAVAILABLE = Expect(503)
+DENY_SSO_CHANGED = Expect(401, "SSO settings have been updated. Please sign in again.")
 DENY_PRIVATE_APP = Expect(403, PrivateAppAccessDenied.description)
 DENY_LICENSE = Expect(403, "license_invalid")
 DENY_RBAC = Expect(403, note="bare werkzeug Forbidden from enforce_rbac_checks")
@@ -1428,6 +1424,7 @@ CASE_REQUIRES: dict[Case, frozenset[Trait]] = {
     Case.EE_EXTERNAL_PRIVATE_ALL: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_PRIVATE: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: frozenset({Trait.EXTERNAL_REACHABLE}),
     Case.RBAC_ON_LOW_ROLE: frozenset({Trait.ACCOUNT_PRIMARY}),
     Case.RBAC_ON_DENIED: frozenset({Trait.ACCOUNT_PRIMARY}),
 }
@@ -1489,6 +1486,13 @@ SCENARIOS: dict[Case, Scenario] = {
         edition=DeploymentEdition.ENTERPRISE,
         webapp_auth=True,
         web_access_answers=False,
+    ),
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: Scenario(
+        bearer=Bearer.EXTERNAL,
+        edition=DeploymentEdition.ENTERPRISE,
+        webapp_auth=True,
+        access_mode=_auth_matrix_WebAppAccessMode.PUBLIC,
+        sso_changed_since_login=True,
     ),
     Case.RBAC_ON_LOW_ROLE: Scenario(bearer=Bearer.ACCOUNT_LOW_ROLE, rbac_enabled=True, rbac_allows=True),
     Case.RBAC_ON_DENIED: Scenario(bearer=Bearer.ACCOUNT_MEMBER, rbac_enabled=True, rbac_allows=False),
@@ -1558,6 +1562,7 @@ _DUAL_SUBJECT_RUN: dict[Case, Expect] = {
     Case.EE_EXTERNAL_PRIVATE_ALL: DENY_ACCESS_MODE,
     Case.EE_EXTERNAL_PRIVATE: DENY_ACCESS_MODE,
     Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: DENY_WEB_ACCESS_UNAVAILABLE,
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: DENY_SSO_CHANGED,
     Case.RBAC_ON_DENIED: DENY_RBAC,
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
 }
@@ -1617,9 +1622,10 @@ _WEBAPP_ACCESS_EDITOR: dict[Case, Expect] = {
 _ANY_BEARER: dict[Case, Expect] = {
     **{case: ADMIT for case in Case if CASE_REQUIRES[case] <= {Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE}},
     Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: DENY_SSO_CHANGED,
 }
-"""A route with no requirements admits every case that carries a valid bearer. The one
-exception is the router's own answer: an external-SSO bearer is refused outside enterprise."""
+"""A route with no requirements admits every case that carries a valid bearer. The exceptions are the
+pipeline's own answers to an external-SSO bearer: outside enterprise, or older than the SSO settings."""
 
 MATRIX: dict[str, dict[Case, Expect]] = {
     "describe.account": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
@@ -2511,6 +2517,13 @@ def _run_case(
                 EnterpriseService.WebAppAuth,
                 "list_externally_accessible_apps",
                 return_value={"data": [], "total": 0, "hasMore": False},
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                EnterpriseService,
+                "get_app_sso_settings_last_update_time",
+                return_value=datetime.now(UTC) + timedelta(days=1 if scenario.sso_changed_since_login else -1),
             )
         )
         services = subjects.application_services()
