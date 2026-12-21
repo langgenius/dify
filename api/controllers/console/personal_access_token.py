@@ -11,7 +11,16 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from werkzeug.exceptions import Conflict, Forbidden, NotFound, ServiceUnavailable
 
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from constants.personal_access_token import (
+    PersonalAccessTokenResourceUnavailableReason,
+    PersonalAccessTokenWorkspaceUnavailableReason,
+)
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_personal_account_admission
 from controllers.console.wraps import model_validate
@@ -118,7 +127,9 @@ class PersonalAccessTokenResourceResponse(ResponseModel):
     display_name: str
     workspace_name: str
     available: bool
-    reason: str | None
+    reason: PersonalAccessTokenResourceUnavailableReason | None = Field(
+        description="Unavailability reason when available is false; null when available is true."
+    )
     parent_app_id: str | None = None
     app_deployments: list["PersonalAccessTokenResourceResponse"] = Field(default_factory=list)
 
@@ -127,7 +138,9 @@ class PersonalAccessTokenWorkspaceResponse(ResponseModel):
     workspace_id: str
     display_name: str
     available: bool
-    reason: str | None
+    reason: PersonalAccessTokenWorkspaceUnavailableReason | None = Field(
+        description="Unavailability reason when available is false; null when available is true."
+    )
     role: str | None
 
 
@@ -161,6 +174,11 @@ class PersonalAccessTokenWorkspaceCandidateResponse(ResponseModel):
     has_more: bool
 
 
+register_enum_models(
+    console_ns,
+    PersonalAccessTokenResourceUnavailableReason,
+    PersonalAccessTokenWorkspaceUnavailableReason,
+)
 register_schema_models(
     console_ns,
     PersonalAccessTokenCreatePayload,

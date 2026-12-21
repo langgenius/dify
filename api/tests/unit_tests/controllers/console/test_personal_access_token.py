@@ -2492,3 +2492,406 @@ def test_disabled_workspace_member_marks_pat_grants_disabled_and_hides_candidate
     assert removed_ws["role"] is None
     assert after_remove["resources"][0]["available"] is False
     assert after_remove["resources"][0]["reason"] == "access_removed"
+
+
+def test_pat_detail_and_list_distinguish_mixed_unavailable_reasons_across_resource_types(
+    client: FlaskClient,
+    runner_catalog: RunnerCatalog,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Verify per-entry reason isolation across disabled seats, removed membership, deleted resources, and runners."""
+    from sqlalchemy import select, update
+
+    from enums.account import TenantAccountJoinStatus
+    from tests.helpers.unit.model_factories import make_dataset
+
+    account = client.application.config["TEST_BROWSER_ACCOUNT"]
+    disabled_ws, disabled_apps, environment_id, disabled_deployment_ids, responses, _ = runner_catalog
+    disabled_app = disabled_apps[0]
+    disabled_deployment_id = disabled_deployment_ids[0]
+
+    removed_ws = make_tenant(tenant_id=str(uuid4()), name="Removed Workspace")
+    active_ws = make_tenant(tenant_id=str(uuid4()), name="Active Current Workspace")
+    other_active_ws = make_tenant(tenant_id=str(uuid4()), name="Other Active Workspace")
+
+    disabled_dataset = make_dataset(
+        dataset_id=str(uuid4()),
+        tenant_id=disabled_ws.id,
+        name="Restricted Dataset",
+        created_by=account.id,
+        maintainer=account.id,
+    )
+    removed_ws_app = make_app(
+        app_id=str(uuid4()), tenant_id=removed_ws.id, name="Removed WS App", mode=AppMode.WORKFLOW
+    )
+    active_app = make_app(app_id=str(uuid4()), tenant_id=active_ws.id, name="Active App", mode=AppMode.WORKFLOW)
+    deleted_app = make_app(app_id=str(uuid4()), tenant_id=active_ws.id, name="Deleted App", mode=AppMode.WORKFLOW)
+    other_active_app = make_app(
+        app_id=str(uuid4()), tenant_id=other_active_ws.id, name="Other Runner App", mode=AppMode.WORKFLOW
+    )
+    other_deployment_id = str(uuid4())
+    responses[other_active_app.id] = {
+        "environment_deployments": [
+            {
+                "deployment_id": other_deployment_id,
+                "environment": {"id": environment_id, "display_name": "Staging"},
+                "deployment": {"runtime_state": "RUNNING"},
+                "access": {"enable_api": True},
+            }
+        ]
+    }
+    responses[active_app.id] = {"environment_deployments": []}
+    responses[deleted_app.id] = {"environment_deployments": []}
+
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                removed_ws,
+                active_ws,
+                other_active_ws,
+                disabled_dataset,
+                removed_ws_app,
+                active_app,
+                deleted_app,
+                other_active_app,
+                TenantAccountJoin(
+                    tenant_id=removed_ws.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.EDITOR,
+                    current=False,
+                ),
+                TenantAccountJoin(
+                    tenant_id=active_ws.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                    current=False,
+                ),
+                TenantAccountJoin(
+                    tenant_id=other_active_ws.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.ADMIN,
+                    current=False,
+                ),
+            ]
+        )
+
+    # Create the PAT while disabled_ws is current so its app_deployment grant is validated.
+    created = client.post(
+        BASE,
+        json={
+            "name": "mixed-reasons",
+            "resource_scope": {
+                "mode": "selected",
+                "resources": [
+                    {"resource_type": "app", "resource_id": disabled_app.id},
+                    {"resource_type": "dataset", "resource_id": disabled_dataset.id},
+                    {"resource_type": "app_deployment", "resource_id": disabled_deployment_id},
+                    {"resource_type": "app", "resource_id": removed_ws_app.id},
+                    {"resource_type": "app", "resource_id": active_app.id},
+                    {"resource_type": "app", "resource_id": deleted_app.id},
+                ],
+            },
+            "workspace_scope": {
+                "mode": "selected",
+                "workspace_ids": [disabled_ws.id, removed_ws.id, active_ws.id],
+            },
+        },
+    )
+    assert created.status_code == 201, created.get_json()
+    token_id = created.get_json()["id"]
+
+    # Switch current workspace to other_active_ws to add its app_deployment, then switch to active_ws.
+    with sqlite_session_factory.begin() as session:
+        session.execute(
+            update(TenantAccountJoin).where(TenantAccountJoin.account_id == account.id).values(current=False)
+        )
+        session.execute(
+            update(TenantAccountJoin)
+            .where(TenantAccountJoin.account_id == account.id, TenantAccountJoin.tenant_id == other_active_ws.id)
+            .values(current=True)
+        )
+    added_other_runner = client.patch(
+        f"{BASE}/{token_id}",
+        json={
+            "name": "mixed-reasons",
+            "version": 1,
+            "resource_scope": {
+                "mode": "selected",
+                "resources": [
+                    {"resource_type": "app", "resource_id": disabled_app.id},
+                    {"resource_type": "dataset", "resource_id": disabled_dataset.id},
+                    {"resource_type": "app_deployment", "resource_id": disabled_deployment_id},
+                    {"resource_type": "app", "resource_id": removed_ws_app.id},
+                    {"resource_type": "app", "resource_id": active_app.id},
+                    {"resource_type": "app", "resource_id": deleted_app.id},
+                    {"resource_type": "app_deployment", "resource_id": other_deployment_id},
+                ],
+            },
+            "workspace_scope": {
+                "mode": "selected",
+                "workspace_ids": [disabled_ws.id, removed_ws.id, active_ws.id],
+            },
+        },
+    )
+    assert added_other_runner.status_code == 200, added_other_runner.get_json()
+
+    # Apply mixed state transitions:
+    # - active_ws becomes current
+    # - disabled_ws seat becomes DISABLED (not current, to prove workspace_member_disabled beats workspace_not_current)
+    # - removed_ws membership is deleted
+    # - deleted_app in active_ws is deleted
+    with sqlite_session_factory.begin() as session:
+        session.execute(
+            update(TenantAccountJoin).where(TenantAccountJoin.account_id == account.id).values(current=False)
+        )
+        session.execute(
+            update(TenantAccountJoin)
+            .where(TenantAccountJoin.account_id == account.id, TenantAccountJoin.tenant_id == active_ws.id)
+            .values(current=True)
+        )
+        disabled_join = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.account_id == account.id,
+                TenantAccountJoin.tenant_id == disabled_ws.id,
+            )
+        )
+        assert disabled_join is not None
+        disabled_join.status = TenantAccountJoinStatus.DISABLED
+        session.execute(
+            delete(TenantAccountJoin).where(
+                TenantAccountJoin.account_id == account.id,
+                TenantAccountJoin.tenant_id == removed_ws.id,
+            )
+        )
+        session.execute(delete(App).where(App.id == deleted_app.id))
+
+    detail = client.get(f"{BASE}/{token_id}").get_json()
+    # 7 unavailable: disabled_ws + 3 resources in disabled_ws + removed_ws + removed_ws_app + deleted_app.
+    # Excludes active_ws, active_app, and other_deployment_id (workspace_not_current).
+    assert detail["token"]["status"] == "access_issue"
+    assert detail["token"]["unavailable_count"] == 7
+
+    ws_by_id = {row["workspace_id"]: row for row in detail["workspaces"]}
+    assert ws_by_id[disabled_ws.id]["available"] is False
+    assert ws_by_id[disabled_ws.id]["reason"] == "workspace_member_disabled"
+    assert ws_by_id[disabled_ws.id]["display_name"] == "Runner workspace"
+    assert ws_by_id[disabled_ws.id]["role"] == TenantAccountRole.NORMAL.value
+    assert ws_by_id[removed_ws.id]["available"] is False
+    assert ws_by_id[removed_ws.id]["reason"] == "not_a_member"
+    assert ws_by_id[removed_ws.id]["role"] is None
+    assert ws_by_id[active_ws.id]["available"] is True
+    assert ws_by_id[active_ws.id]["reason"] is None
+
+    res_by_key = {(row["resource_type"], row["resource_id"]): row for row in detail["resources"]}
+    assert res_by_key[("app", disabled_app.id)]["available"] is False
+    assert res_by_key[("app", disabled_app.id)]["reason"] == "workspace_member_disabled"
+    assert res_by_key[("dataset", disabled_dataset.id)]["available"] is False
+    assert res_by_key[("dataset", disabled_dataset.id)]["reason"] == "workspace_member_disabled"
+    assert res_by_key[("app_deployment", disabled_deployment_id)]["available"] is False
+    assert res_by_key[("app_deployment", disabled_deployment_id)]["reason"] == "workspace_member_disabled"
+    assert res_by_key[("app", removed_ws_app.id)]["available"] is False
+    assert res_by_key[("app", removed_ws_app.id)]["reason"] == "access_removed"
+    assert res_by_key[("app", active_app.id)]["available"] is True
+    assert res_by_key[("app", active_app.id)]["reason"] is None
+    assert res_by_key[("app", deleted_app.id)]["available"] is False
+    assert res_by_key[("app", deleted_app.id)]["reason"] == "access_removed"
+    assert res_by_key[("app_deployment", other_deployment_id)]["available"] is False
+    assert res_by_key[("app_deployment", other_deployment_id)]["reason"] == "workspace_not_current"
+
+    # List endpoint reports the exact same summary status and unavailable_count.
+    listed = client.get(BASE).get_json()["data"]
+    summary = next(row for row in listed if row["id"] == token_id)
+    assert summary["status"] == "access_issue"
+    assert summary["unavailable_count"] == 7
+
+    # Disabled seat boundary takes precedence: deleting a resource inside a disabled workspace
+    # still reports workspace_member_disabled rather than disclosing internal deletion.
+    with sqlite_session_factory.begin() as session:
+        session.execute(delete(App).where(App.id == disabled_app.id))
+    after_internal_delete = client.get(f"{BASE}/{token_id}").get_json()
+    res_after_delete = {(row["resource_type"], row["resource_id"]): row for row in after_internal_delete["resources"]}
+    assert res_after_delete[("app", disabled_app.id)]["available"] is False
+    assert res_after_delete[("app", disabled_app.id)]["reason"] == "workspace_member_disabled"
+
+
+def test_pat_disabled_workspace_grants_survive_edit_and_recover_when_seat_reactivated(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Verify PATCH preserves or removes disabled grants and seat restoration clears the access issue."""
+    from sqlalchemy import select
+
+    from enums.account import TenantAccountJoinStatus
+    from tests.helpers.unit.model_factories import make_dataset
+
+    account = client.application.config["TEST_BROWSER_ACCOUNT"]
+    workspace = make_tenant(tenant_id=str(uuid4()), name="Recoverable Workspace")
+    app_model = make_app(app_id=str(uuid4()), tenant_id=workspace.id, name="Recoverable App", mode=AppMode.WORKFLOW)
+    dataset = make_dataset(
+        dataset_id=str(uuid4()),
+        tenant_id=workspace.id,
+        name="Recoverable Dataset",
+        created_by=account.id,
+        maintainer=account.id,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                workspace,
+                app_model,
+                dataset,
+                TenantAccountJoin(
+                    tenant_id=workspace.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.ADMIN,
+                    current=True,
+                ),
+            ]
+        )
+
+    created = client.post(
+        BASE,
+        json={
+            "name": "recoverable-token",
+            "resource_scope": {
+                "mode": "selected",
+                "resources": [
+                    {"resource_type": "app", "resource_id": app_model.id},
+                    {"resource_type": "dataset", "resource_id": dataset.id},
+                ],
+            },
+            "workspace_scope": {
+                "mode": "selected",
+                "workspace_ids": [workspace.id],
+            },
+        },
+    )
+    assert created.status_code == 201, created.get_json()
+    token_id = created.get_json()["id"]
+
+    with sqlite_session_factory.begin() as session:
+        join = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == workspace.id,
+                TenantAccountJoin.account_id == account.id,
+            )
+        )
+        assert join is not None
+        join.status = TenantAccountJoinStatus.DISABLED
+
+    # Renaming while retaining disabled grants succeeds and keeps workspace_member_disabled.
+    renamed = client.patch(f"{BASE}/{token_id}", json={"name": "renamed-token", "version": 1})
+    assert renamed.status_code == 200, renamed.get_json()
+    renamed_body = renamed.get_json()
+    assert renamed_body["token"]["status"] == "access_issue"
+    assert renamed_body["token"]["unavailable_count"] == 3
+    assert renamed_body["workspaces"][0]["reason"] == "workspace_member_disabled"
+    assert all(row["reason"] == "workspace_member_disabled" for row in renamed_body["resources"])
+
+    # Submitting scopes that retain existing disabled items also succeeds.
+    retained = client.patch(
+        f"{BASE}/{token_id}",
+        json={
+            "name": "retained-token",
+            "version": 2,
+            "resource_scope": {
+                "mode": "selected",
+                "resources": [
+                    {"resource_type": "app", "resource_id": app_model.id},
+                    {"resource_type": "dataset", "resource_id": dataset.id},
+                ],
+            },
+            "workspace_scope": {
+                "mode": "selected",
+                "workspace_ids": [workspace.id],
+            },
+        },
+    )
+    assert retained.status_code == 200, retained.get_json()
+    assert retained.get_json()["token"]["unavailable_count"] == 3
+
+    # Reactivating the workspace seat immediately restores availability without re-editing the PAT.
+    with sqlite_session_factory.begin() as session:
+        join = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == workspace.id,
+                TenantAccountJoin.account_id == account.id,
+            )
+        )
+        assert join is not None
+        join.status = TenantAccountJoinStatus.ACTIVE
+
+    recovered = client.get(f"{BASE}/{token_id}").get_json()
+    assert recovered["token"]["status"] == "active"
+    assert recovered["token"]["unavailable_count"] == 0
+    assert recovered["workspaces"][0]["available"] is True
+    assert recovered["workspaces"][0]["reason"] is None
+    assert all(row["available"] is True and row["reason"] is None for row in recovered["resources"])
+
+    listed = client.get(BASE).get_json()["data"]
+    summary = next(row for row in listed if row["id"] == token_id)
+    assert summary["status"] == "active"
+    assert summary["unavailable_count"] == 0
+
+
+def test_pat_response_models_constrain_unavailable_reasons_to_enum_values() -> None:
+    """Verify PAT response DTOs accept only documented unavailable reason enum members."""
+    from pydantic import ValidationError
+
+    from constants.personal_access_token import (
+        PersonalAccessTokenResourceUnavailableReason,
+        PersonalAccessTokenWorkspaceUnavailableReason,
+    )
+    from controllers.console.personal_access_token import (
+        PersonalAccessTokenResourceResponse,
+        PersonalAccessTokenWorkspaceResponse,
+    )
+
+    for reason in (*PersonalAccessTokenResourceUnavailableReason, None):
+        model = PersonalAccessTokenResourceResponse.model_validate(
+            {
+                "resource_type": "app",
+                "resource_id": str(uuid4()),
+                "workspace_id": str(uuid4()),
+                "display_name": "App",
+                "workspace_name": "Workspace",
+                "available": reason is None,
+                "reason": reason,
+            }
+        )
+        assert model.reason == reason
+
+    for reason in (*PersonalAccessTokenWorkspaceUnavailableReason, None):
+        model = PersonalAccessTokenWorkspaceResponse.model_validate(
+            {
+                "workspace_id": str(uuid4()),
+                "display_name": "Workspace",
+                "available": reason is None,
+                "reason": reason,
+                "role": "editor",
+            }
+        )
+        assert model.reason == reason
+
+    with pytest.raises(ValidationError):
+        PersonalAccessTokenResourceResponse.model_validate(
+            {
+                "resource_type": "app",
+                "resource_id": str(uuid4()),
+                "workspace_id": str(uuid4()),
+                "display_name": "App",
+                "workspace_name": "Workspace",
+                "available": False,
+                "reason": "unknown_reason",
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        PersonalAccessTokenWorkspaceResponse.model_validate(
+            {
+                "workspace_id": str(uuid4()),
+                "display_name": "Workspace",
+                "available": False,
+                "reason": "access_removed",
+            }
+        )
