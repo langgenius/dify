@@ -121,7 +121,7 @@ def test_role_query_aliases_and_context_are_forwarded(app: Flask, domain: RBACDo
         "reverse": "true",
         "include_owner": 1,
         "language": "zh",
-        "biiling_enabled": True,
+        "billing_enabled": True,
         "dataset_operator_enabled": False,
     }
 

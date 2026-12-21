@@ -36,7 +36,7 @@ class RoleService:
             context.account_id,
             options=options,
             include_owner=include_owner,
-            biiling_enabled=self._settings.billing_enabled,
+            billing_enabled=self._settings.billing_enabled,
             language=language,
         )
 

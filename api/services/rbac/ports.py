@@ -43,7 +43,7 @@ class RolesGateway(Protocol):
         tenant_id: str,
         account_id: str | None = None,
         include_owner: int | None = None,
-        biiling_enabled: bool | None = None,
+        billing_enabled: bool | None = None,
         *,
         options: ListOption | None = None,
         language: str | None = None,

@@ -555,13 +555,13 @@ class RBACService:
             tenant_id: str,
             account_id: str | None = None,
             include_owner: int | None = None,
-            biiling_enabled: bool | None = None,
+            billing_enabled: bool | None = None,
             *,
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
             params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "biiling_enabled": biiling_enabled}
+                {"include_owner": include_owner, "billing_enabled": billing_enabled}
             )
             params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
             data = _inner_call(

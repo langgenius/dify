@@ -80,7 +80,7 @@ def test_enterprise_roles_receive_identity_billing_and_language(
         "page_number": 3,
         "results_per_page": 10,
         "include_owner": 1,
-        "biiling_enabled": True,
+        "billing_enabled": True,
         "language": "ja",
         "dataset_operator_enabled": False,
     }
