@@ -28,13 +28,14 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final, Literal, override
+from typing import Annotated, Any, Final, override
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from domain.workflow.agent_node import iter_agent_v2_nodes
+from enums import IconType
 from libs.archive_writer import ArchiveEntry, ArchivePathError, StrictPathPolicy
 from services.agent.package_resource import package_file_extension
 from services.agent.package_store import package_icon_ids
@@ -731,7 +732,7 @@ class _AppSettings(BaseModel):
     mode: str
     name: str = Field(min_length=1, max_length=255)
     description: str = Field(default="", max_length=400)
-    icon_type: Literal["emoji", "image", "link"] | None = None
+    icon_type: Annotated[IconType, Field(strict=False)] | None = None
     icon: str | None = Field(default=None, max_length=255)
     icon_background: str | None = Field(default=None, max_length=255)
     use_icon_as_answer_icon: bool = False

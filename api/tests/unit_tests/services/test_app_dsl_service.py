@@ -1021,16 +1021,7 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
     _without_draft_agent_sync(monkeypatch)
     _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
-    app = SimpleNamespace(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Workflow",
-        description="",
-        icon_type=IconType.EMOJI,
-        icon="robot",
-        icon_background="#FFFFFF",
-        use_icon_as_answer_icon=False,
-    )
+    app = _app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
     workflow_service = SimpleNamespace(
         get_draft_workflow=Mock(return_value=None),
         sync_draft_workflow=Mock(return_value=SimpleNamespace(id="workflow-1")),
@@ -1043,7 +1034,7 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
     }
 
     service._create_or_update_app(
-        app=cast(App, app),
+        app=app,
         data={
             "app": {"mode": AppMode.WORKFLOW.value},
             "workflow": {"graph": imported_graph},
@@ -1062,16 +1053,7 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), commit=Mock(), get=Mock()))
     _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
-    app = SimpleNamespace(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Workflow",
-        description="",
-        icon_type=IconType.EMOJI,
-        icon="robot",
-        icon_background="#FFFFFF",
-        use_icon_as_answer_icon=False,
-    )
+    app = _app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
     workflow = SimpleNamespace(id="workflow-1")
     workflow_service = SimpleNamespace(
         get_draft_workflow=Mock(return_value=None),
@@ -1101,7 +1083,7 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     )
 
     service._create_or_update_app(
-        app=cast(App, app),
+        app=app,
         data={
             "app": {"mode": AppMode.WORKFLOW.value},
             "workflow": {"graph": {"nodes": [], "edges": []}},
