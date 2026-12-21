@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server'
 import { loadServerEnvFiles } from './load-env'
 
 async function startServer() {
+  process.env.NODE_ENV ||= 'production'
   loadServerEnvFiles()
 
   const [{ env }, { createNodeWebApp }] = await Promise.all([import('@/env'), import('./node-app')])

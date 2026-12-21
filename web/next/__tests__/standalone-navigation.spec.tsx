@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
@@ -153,5 +153,80 @@ describe('standalone navigation outside React Router', () => {
 
     expect(screen.getByText('Installed Ready')).toBeInTheDocument()
     expect(onInvoke).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves query parameters immediately on router.replace redirects and refreshes async routes on router.refresh()', async () => {
+    const originalHref = window.location.href
+    window.history.replaceState(null, '', '/app/wf-1/workflow')
+
+    let capturedRedirectOnFirstSigninRender: string | null = 'unset'
+    let renderCount = 0
+
+    function ProtectedEntry() {
+      const router = useRouter()
+      return (
+        <button
+          type="button"
+          onClick={() => router.replace('/signin?redirect_url=%2Fapp%2Fwf-1%2Fworkflow')}
+        >
+          Redirect to Signin
+        </button>
+      )
+    }
+
+    function SignInDestination() {
+      const searchParams = useSearchParams()
+      const router = useRouter()
+      if (capturedRedirectOnFirstSigninRender === 'unset') {
+        capturedRedirectOnFirstSigninRender = searchParams.get('redirect_url')
+      }
+      return (
+        <div>
+          <span data-testid="redirect-param">{searchParams.get('redirect_url') ?? 'missing'}</span>
+          <button type="button" onClick={() => router.refresh()}>
+            Refresh Route
+          </button>
+        </div>
+      )
+    }
+
+    async function AsyncTemplatesBanner() {
+      renderCount += 1
+      return <div data-testid="async-count">count:{renderCount}</div>
+    }
+
+    const router = createBrowserRouter([
+      {
+        path: '/app/:appId/workflow',
+        element: <ProtectedEntry />,
+      },
+      {
+        path: '/signin',
+        element: (
+          <>
+            <SignInDestination />
+            <RoutePageAdapter component={AsyncTemplatesBanner} />
+          </>
+        ),
+      },
+    ])
+
+    try {
+      render(<RouterProvider router={router} />)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Redirect to Signin' }))
+      })
+
+      expect(screen.getByTestId('redirect-param')).toHaveTextContent('/app/wf-1/workflow')
+      expect(capturedRedirectOnFirstSigninRender).toBe('/app/wf-1/workflow')
+      expect(screen.getByTestId('async-count')).toHaveTextContent('count:1')
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh Route' }))
+      })
+      expect(screen.getByTestId('async-count')).toHaveTextContent('count:2')
+    } finally {
+      window.history.replaceState(null, '', originalHref)
+    }
   })
 })

@@ -1,5 +1,4 @@
 import type { AppRouterInstance, NavigateOptions, RouteParams } from './navigation-context'
-import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8'
 import { useContext, useMemo, useSyncExternalStore } from 'react'
 import {
   useInRouterContext,
@@ -48,14 +47,36 @@ function isExternalHref(href: string): boolean {
 }
 
 let historyRevision = 0
+let refreshRevision = 0
 let syncedRouterKey: string | null = null
 let syncedRouterRevision = 0
 const patchedHistories = new WeakSet<History>()
 const historyListeners = new Set<() => void>()
+const refreshListeners = new Set<() => void>()
 
 function notifyHistoryListeners() {
   historyRevision += 1
   for (const listener of historyListeners) listener()
+}
+
+function notifyRefreshListeners() {
+  refreshRevision += 1
+  for (const listener of refreshListeners) listener()
+}
+
+function subscribeRefresh(listener: () => void): () => void {
+  refreshListeners.add(listener)
+  return () => {
+    refreshListeners.delete(listener)
+  }
+}
+
+function getRefreshRevision(): number {
+  return refreshRevision
+}
+
+export function useRouterRefreshRevision(): number {
+  return useSyncExternalStore(subscribeRefresh, getRefreshRevision, getServerHistoryRevision)
 }
 
 function ensureHistoryPatched() {
@@ -197,6 +218,7 @@ function useActiveRouterHooks(): AppRouterInstance {
         void navigate(1)
       },
       refresh: () => {
+        notifyRefreshListeners()
         void revalidator.revalidate()
       },
       prefetch: () => {},
@@ -256,11 +278,7 @@ export function useSearchParams(): ReadonlyURLSearchParams {
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   const routerLocation = useLocation()
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- Subscribes to shallow nuqs updates before history flushes.
-  const optimisticSearchParams = useOptimisticSearchParams()
-  const liveLocation = resolveRouterWithHistoryLocation(routerLocation, revision)
-  const effectiveSearch =
-    revision !== syncedRouterRevision ? liveLocation.search : optimisticSearchParams.toString()
+  const effectiveSearch = resolveRouterWithHistoryLocation(routerLocation, revision).search
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   return useMemo(() => new ReadonlyURLSearchParams(effectiveSearch), [effectiveSearch])

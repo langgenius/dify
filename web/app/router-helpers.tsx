@@ -1,9 +1,16 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { RouteHandle } from '@/next/navigation'
 import { Suspense, use, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useMatches, useRevalidator, useRouteError } from 'react-router'
 import { env } from '@/env'
-import { isNotFoundError, isRedirectError, useParams, useSearchParams } from '@/next/navigation'
+import {
+  isNotFoundError,
+  isRedirectError,
+  useParams,
+  useRouterRefreshRevision,
+  useSearchParams,
+} from '@/next/navigation'
 import ConsoleError from './(console)/error'
 import ConsoleLayout from './(console)/layout'
 import ConsoleNotFound from './(console)/not-found'
@@ -55,6 +62,9 @@ function AsyncPromiseRenderer({ promise }: { promise: Promise<ReactNode | void> 
 export function RoutePageAdapter({ component }: { component: RouteEntryComponent }) {
   const params = useParams()
   const searchParams = useSearchParams()
+  const { i18n } = useTranslation([])
+  const activeLanguage = i18n.language
+  const refreshRevision = useRouterRefreshRevision()
   const searchObject = useMemo(() => searchParamsToObject(searchParams), [searchParams])
   const paramsPromise = useMemo(() => Promise.resolve(params), [params])
   const searchParamsPromise = useMemo(() => Promise.resolve(searchObject), [searchObject])
@@ -62,10 +72,14 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
     () => ({ params: paramsPromise, searchParams: searchParamsPromise }),
     [paramsPromise, searchParamsPromise],
   )
-  const asyncPromise = useMemo(
-    () => (isAsyncFunction(component) ? component(routeProps) : null),
-    [component, routeProps],
-  )
+  const asyncPromise = useMemo(() => {
+    if (!isAsyncFunction(component)) return null
+    return component({
+      ...routeProps,
+      __locale: activeLanguage,
+      __refreshRevision: refreshRevision,
+    })
+  }, [activeLanguage, component, refreshRevision, routeProps])
 
   if (asyncPromise) {
     return (
@@ -81,16 +95,23 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
 
 export function RouteLayoutAdapter({ component }: { component: RouteEntryComponent }) {
   const params = useParams()
+  const { i18n } = useTranslation([])
+  const activeLanguage = i18n.language
+  const refreshRevision = useRouterRefreshRevision()
   const paramsPromise = useMemo(() => Promise.resolve(params), [params])
   const outlet = useMemo(() => <Outlet />, [])
   const routeProps = useMemo(
     () => ({ params: paramsPromise, children: outlet }),
     [outlet, paramsPromise],
   )
-  const asyncPromise = useMemo(
-    () => (isAsyncFunction(component) ? component(routeProps) : null),
-    [component, routeProps],
-  )
+  const asyncPromise = useMemo(() => {
+    if (!isAsyncFunction(component)) return null
+    return component({
+      ...routeProps,
+      __locale: activeLanguage,
+      __refreshRevision: refreshRevision,
+    })
+  }, [activeLanguage, component, refreshRevision, routeProps])
 
   if (asyncPromise) {
     return (
