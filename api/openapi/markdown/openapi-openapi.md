@@ -3203,14 +3203,31 @@ credentials in this workspace.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /workspaces/{workspace_id}/tool-providers/{provider}/tools/{name}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| name | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Tool | **application/json**: [ToolDetailResponse](#tooldetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/tools
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| brief | query | Only names, a one-line description and whether each is ready; describe.tool gives the rest | No | boolean |
 | limit | query |  | No | integer, <br>**Default:** 20 |
 | page | query |  | No | integer, <br>**Default:** 1 |
-| provider | query | Only this provider's tools | No | string |
+| provider | query | Only this provider's tools; its id, or its short name such as tavily | No | string |
 | provider_type | query | Only tools of this provider type | No | string, <br>**Available values:** "api", "builtin", "mcp", "workflow" |
 | query | query | Words to match in the tool name or label, or the provider id or label | No | string |
 | workspace_id | path |  | Yes | string |
@@ -5380,7 +5397,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_folder_invalid", "app_folder_not_exportable", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_folder_invalid", "app_folder_not_exportable", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "tool_not_found", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -5954,6 +5971,18 @@ types it as a required `'success'` rather than an optional field.
 | output_schema | object |  | No |
 | parameters | [ [ToolParameter](#toolparameter) ] |  | No |
 
+#### ToolBriefRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| configured | boolean | Ready to use: needs no credential, or the workspace has one. MCP: authorize or refresh in the console | Yes |
+| description | string |  | Yes |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| provider | string |  | Yes |
+| provider_label | string |  | Yes |
+| provider_type | string |  | Yes |
+
 #### ToolCredentialCreatePayload
 
 | Name | Type | Description | Required |
@@ -5968,12 +5997,51 @@ types it as a required `'success'` rather than an optional field.
 | credentials | object | Secret values, keyed by the field names in credential_form of the describe op. Send [__HIDDEN__] for a secret you keep unchanged. | Yes |
 | name | string |  | No |
 
+#### ToolDetailResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| configured | boolean | Ready to use: needs no credential, or the workspace has one. MCP: authorize or refresh in the console | Yes |
+| description | string |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| inputs | [ [ToolInputRow](#toolinputrow) ] |  | Yes |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| outputs | [ [ToolOutputRow](#tooloutputrow) ] |  | Yes |
+| provider | string |  | Yes |
+| provider_label | string |  | Yes |
+| provider_type | string |  | Yes |
+| step | [ToolStep](#toolstep) | Use as the tool step's data. Set every null value: the tool needs it. An optional input left out keeps the tool's own behavior. Pass an earlier step's output as {type: mixed, value: "{{#step.name#}}"} or {type: variable, value: [step, name]} | Yes |
+
 #### ToolEmojiIcon
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | background | string |  | Yes |
 | content | string |  | Yes |
+
+#### ToolInputPlace
+
+The part of a tool step an input is written in. Inputs of any other form are fixed when the tool is added.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ToolInputPlace | string, <br>**Available values:** "tool_configurations", "tool_parameters" | The part of a tool step an input is written in. Inputs of any other form are fixed when the tool is added. |  |
+
+#### ToolInputRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default |  |  | Yes |
+| description | string |  | Yes |
+| label | string |  | Yes |
+| max | number |  | Yes |
+| min | number |  | Yes |
+| name | string |  | Yes |
+| options | [ string ] |  | Yes |
+| required | boolean |  | Yes |
+| set_in | [ToolInputPlace](#toolinputplace) | The part of `step` this input is written in | Yes |
+| type | string |  | Yes |
 
 #### ToolInputType
 
@@ -5994,9 +6062,10 @@ Binding modes for persisted tool input values.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| brief | boolean | Only names, a one-line description and whether each is ready; describe.tool gives the rest | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
-| provider | string | Only this provider's tools | No |
+| provider | string | Only this provider's tools; its id, or its short name such as tavily | No |
 | provider_type | [ToolSource](#toolsource) | Only tools of this provider type | No |
 | query | string | Words to match in the tool name or label, or the provider id or label | No |
 
@@ -6004,7 +6073,7 @@ Binding modes for persisted tool input values.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| data | [ [ToolRow](#toolrow) ] |  | Yes |
+| data | [ [ToolRow](#toolrow)<br>[ToolBriefRow](#toolbriefrow) ] |  | Yes |
 | has_more | boolean |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | limit | integer |  | Yes |
@@ -6029,6 +6098,15 @@ A tool node's data with every value as {type, value}.
 | tool_node_version | string, <br>**Default:** 2 |  | No |
 | tool_parameters | object |  | Yes |
 | type | string, <br>**Default:** tool |  | No |
+
+#### ToolOutputRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| name | string | Read it from a later step as [step id, name] | Yes |
+| schema | object | Null when the tool does not describe it | Yes |
+| type | string |  | Yes |
 
 #### ToolParameter
 
@@ -6128,6 +6206,24 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ToolSource | string, <br>**Available values:** "api", "builtin", "mcp", "workflow" | Tool provider types a workflow tool node can call; values match the node's provider_type. |  |
+
+#### ToolStep
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| output_schema | object |  | Yes |
+| plugin_id | string |  | Yes |
+| plugin_unique_identifier | string |  | Yes |
+| provider_id | string |  | Yes |
+| provider_name | string |  | Yes |
+| provider_type | string |  | Yes |
+| title | string |  | Yes |
+| tool_configurations | object |  | Yes |
+| tool_label | string |  | Yes |
+| tool_name | string |  | Yes |
+| tool_node_version | string, <br>**Default:** 2 |  | No |
+| tool_parameters | object |  | Yes |
+| type | string, <br>**Default:** tool |  | No |
 
 #### TransferredFile
 

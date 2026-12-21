@@ -2144,6 +2144,7 @@ export const zOpenApiErrorCode = z.enum([
   'test_credentials_not_ready',
   'too_many_files',
   'too_many_requests',
+  'tool_not_found',
   'transfers_busy',
   'trigger_subscription_conflict',
   'trigger_subscription_limit_exceeded',
@@ -2795,6 +2796,19 @@ export const zTaskStopResponse = z.object({
 })
 
 /**
+ * ToolBriefRow
+ */
+export const zToolBriefRow = z.object({
+  configured: z.boolean(),
+  description: z.string().nullable(),
+  label: z.string(),
+  name: z.string(),
+  provider: z.string(),
+  provider_label: z.string().nullable(),
+  provider_type: z.string(),
+})
+
+/**
  * ToolCredentialCreatePayload
  */
 export const zToolCredentialCreatePayload = z.object({
@@ -2849,6 +2863,29 @@ export const zApiToolProviderResponse = z.object({
 })
 
 /**
+ * ToolInputPlace
+ *
+ * The part of a tool step an input is written in. Inputs of any other form are fixed when the tool is added.
+ */
+export const zToolInputPlace = z.enum(['tool_configurations', 'tool_parameters'])
+
+/**
+ * ToolInputRow
+ */
+export const zToolInputRow = z.object({
+  default: z.unknown(),
+  description: z.string().nullable(),
+  label: z.string().nullable(),
+  max: z.number().nullable(),
+  min: z.number().nullable(),
+  name: z.string(),
+  options: z.array(z.string()),
+  required: z.boolean(),
+  set_in: zToolInputPlace,
+  type: z.string(),
+})
+
+/**
  * ToolInputType
  *
  * Binding modes for persisted tool input values.
@@ -2881,6 +2918,16 @@ export const zToolNodeTemplate = z.object({
   tool_node_version: z.string().optional().default('2'),
   tool_parameters: z.record(z.string(), zToolInputValue),
   type: z.string().optional().default('tool'),
+})
+
+/**
+ * ToolOutputRow
+ */
+export const zToolOutputRow = z.object({
+  description: z.string().nullable(),
+  name: z.string(),
+  schema: z.record(z.string(), z.unknown()).nullable(),
+  type: z.string().nullable(),
 })
 
 /**
@@ -3021,7 +3068,7 @@ export const zToolRow = z.object({
  * ToolListResponse
  */
 export const zToolListResponse = z.object({
-  data: z.array(zToolRow),
+  data: z.array(z.union([zToolRow, zToolBriefRow])),
   has_more: z.boolean(),
   hints: z.array(zHint).optional(),
   limit: z.int(),
@@ -3040,11 +3087,48 @@ export const zToolSource = z.enum(['api', 'builtin', 'mcp', 'workflow'])
  * ToolListQuery
  */
 export const zToolListQuery = z.object({
+  brief: z.boolean().optional().default(false),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).optional().default(1),
   provider: z.string().nullish(),
   provider_type: zToolSource.nullish(),
   query: z.string().optional().default(''),
+})
+
+/**
+ * ToolStep
+ */
+export const zToolStep = z.object({
+  output_schema: z.record(z.string(), z.unknown()),
+  plugin_id: z.string().nullable(),
+  plugin_unique_identifier: z.string().nullable(),
+  provider_id: z.string(),
+  provider_name: z.string(),
+  provider_type: z.string(),
+  title: z.string(),
+  tool_configurations: z.record(z.string(), zToolInputValue),
+  tool_label: z.string(),
+  tool_name: z.string(),
+  tool_node_version: z.string().optional().default('2'),
+  tool_parameters: z.record(z.string(), zToolInputValue),
+  type: z.string().optional().default('tool'),
+})
+
+/**
+ * ToolDetailResponse
+ */
+export const zToolDetailResponse = z.object({
+  configured: z.boolean(),
+  description: z.string().nullable(),
+  hints: z.array(zHint).optional(),
+  inputs: z.array(zToolInputRow),
+  label: z.string(),
+  name: z.string(),
+  outputs: z.array(zToolOutputRow),
+  provider: z.string(),
+  provider_label: z.string().nullable(),
+  provider_type: z.string(),
+  step: zToolStep,
 })
 
 /**
@@ -5628,11 +5712,24 @@ export const zPatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCr
 export const zPatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponse =
   zCredentialWriteResponse
 
+export const zGetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNamePath = z.object({
+  name: z.string(),
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Tool
+ */
+export const zGetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponse =
+  zToolDetailResponse
+
 export const zGetWorkspacesByWorkspaceIdToolsPath = z.object({
   workspace_id: z.string(),
 })
 
 export const zGetWorkspacesByWorkspaceIdToolsQuery = z.object({
+  brief: z.boolean().optional().default(false),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).optional().default(1),
   provider: z.string().optional(),

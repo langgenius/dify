@@ -27,6 +27,8 @@ from services.app.package_folder_service import (
     FolderLimits,
     FolderNotExportableError,
     PackageSave,
+    StepTools,
+    StepToolsUnavailableError,
 )
 from services.app_in_place import SavedApp
 from services.app_package_service import AppPackageService
@@ -34,6 +36,7 @@ from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
+from services.workflow.graph_completion import ToolDefaultsOf
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _APP_ID = "app-1"
@@ -129,6 +132,14 @@ class _Saves:
         return self.result
 
 
+class _Tools:
+    """Every tool has one setting, ``depth``, with a default."""
+
+    def defaults_of(self, context: RequestContext) -> ToolDefaultsOf:
+        assert context == _CONTEXT
+        return lambda _data: {"tool_configurations": {"depth": "basic"}}
+
+
 class _Accounts:
     def step_accounts(self, context: RequestContext, app_id: str) -> Mapping[str, StepAccount]:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
@@ -151,12 +162,14 @@ def _service(
     *,
     limits: FolderLimits = _LIMITS,
     saves: _Saves | None = None,
+    tools: StepTools | None = None,
 ) -> AppPackageFolderService:
     return AppPackageFolderService(
         packages=exports,
         validator=AppPackageService(),
         saves=saves or _Saves(),
         graph=graph or _GraphCheck(),
+        tools=tools or _Tools(),
         accounts=_Accounts(),
         knowledge_bases=_KnowledgeBases(),
         limits=limits,
@@ -519,3 +532,51 @@ def test_a_problem_in_the_steps_is_reported_and_saved_like_an_unfinished_draft()
     ]
     assert not result.check.valid
     assert result.saved
+
+
+def _with_tool_step() -> dict[str, bytes]:
+    app = yaml.safe_load(_app_yaml())
+    tool = {"type": "tool", "title": "Search", "provider_type": "builtin", "provider_id": "google", "tool_name": "find"}
+    app["workflow"]["graph"]["nodes"].append({"id": "search", "data": tool})
+    return {**_folder(), APP_FILE: dump_yaml(app)}
+
+
+def _checked_step(graph: _GraphCheck, node_id: str) -> dict[str, object]:
+    nodes = yaml.safe_load(graph.checked[0])["workflow"]["graph"]["nodes"]
+    return next(node["data"] for node in nodes if node["id"] == node_id)
+
+
+def test_a_new_tool_step_is_checked_with_the_tools_own_settings() -> None:
+    graph = _GraphCheck()
+
+    _check(_with_tool_step(), graph=graph)
+
+    assert _checked_step(graph, "search")["tool_configurations"] == {"depth": {"type": "constant", "value": "basic"}}
+
+
+class _ToolsDown:
+    def defaults_of(self, context: RequestContext) -> ToolDefaultsOf:
+        assert context == _CONTEXT
+
+        def defaults(_data: Mapping[str, object]) -> dict[str, dict[str, object]]:
+            raise StepToolsUnavailableError("down")
+
+        return defaults
+
+
+def test_tools_that_cannot_be_listed_are_a_warning_and_the_rest_is_still_filled() -> None:
+    graph = _GraphCheck()
+
+    check = _service(_Exports(folder=_folder()), graph, tools=_ToolsDown()).check_folder(
+        _CONTEXT, _APP_ID, _with_tool_step()
+    )
+
+    [issue] = [issue for issue in check.issues if issue.code == FolderIssueCode.TOOL_DEFAULTS_UNKNOWN]
+    assert (issue.severity, issue.stops_save) == (IssueSeverity.WARNING, False)
+    assert _checked_step(graph, "search")["tool_node_version"] == "2"
+
+
+def test_an_outage_goes_unnoticed_when_no_tool_step_changed() -> None:
+    check = _service(_Exports(folder=_folder()), tools=_ToolsDown()).check_folder(_CONTEXT, _APP_ID, _folder())
+
+    assert FolderIssueCode.TOOL_DEFAULTS_UNKNOWN not in {issue.code for issue in check.issues}

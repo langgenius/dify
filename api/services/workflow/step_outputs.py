@@ -28,7 +28,8 @@ STRUCTURED_OUTPUT: Final = "structured_output"
 
 # What an LLM step publishes however it is configured; ``structured_output`` exists only with a schema.
 _LLM_OUTPUTS: Final = frozenset({"text", "reasoning_content", "usage", "finish_reason", "files"})
-_TOOL_OUTPUTS: Final = frozenset({"text", "files", "json"})
+# What every tool step gives, whatever else its tool declares.
+STANDARD_TOOL_OUTPUTS: Final = frozenset({"text", "files", "json"})
 # Start inputs whose value has parts a name can reach into. A ``file-list`` is an array, so ``docs.url`` finds nothing.
 _START_TYPES_WITH_PARTS: Final = frozenset({"file", "json_object"})
 
@@ -89,8 +90,8 @@ def _tool(data: StepData, name: str) -> bool:
         return declares_native_api_output(name)
     root = _root(name)
     if is_builtin_simple_code(data):
-        return root in _TOOL_OUTPUTS and (root != "text" or name == root)
-    if root in _TOOL_OUTPUTS:
+        return root in STANDARD_TOOL_OUTPUTS and (root != "text" or name == root)
+    if root in STANDARD_TOOL_OUTPUTS:
         return True
     schema = data.get("output_schema")
     properties = schema.get("properties") if isinstance(schema, Mapping) else None

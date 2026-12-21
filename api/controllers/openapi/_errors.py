@@ -117,6 +117,7 @@ class OpenApiErrorCode(StrEnum):
     PLUGIN_INSTALL_FORBIDDEN = "plugin_install_forbidden"
     PLUGIN_NOT_INSTALLED = "plugin_not_installed"
     PROVIDER_NOT_FOUND = "provider_not_found"
+    TOOL_NOT_FOUND = "tool_not_found"
     CREDENTIAL_INVALID = "credential_invalid"
     CREDENTIAL_OAUTH_ONLY = "credential_oauth_only"
     CREDENTIAL_NOT_FOUND = "credential_not_found"
@@ -561,6 +562,13 @@ class ProviderNotFound(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.PROVIDER_NOT_FOUND
     description = "No provider with this id in the workspace."
     hint = "Provider ids look like langgenius/openai/openai; get.plugin shows them under provides."
+
+
+class ToolNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.TOOL_NOT_FOUND
+    description = "This workspace has no such tool."
+    hint = "Find installed tools with get.tool, and plugins to install with get.marketplace.plugin."
 
 
 class TriggerProviderNotFound(ProviderNotFound):

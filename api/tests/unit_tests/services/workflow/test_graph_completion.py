@@ -1,4 +1,5 @@
 import copy
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -219,6 +220,32 @@ def test_an_old_tool_step_does_not_become_a_new_version_when_edited() -> None:
 
     assert "tool_node_version" not in _data(complete_graph(sent, shown=shown), "search")
     assert _data(complete_graph(sent, shown={}), "search")["tool_node_version"] == "2"
+
+
+def test_a_tool_input_left_out_gets_the_tools_default_and_a_written_one_stays() -> None:
+    asked: list[object] = []
+
+    def tool_defaults(data: Mapping[str, object]) -> dict[str, dict[str, object]]:
+        asked.append(data["title"])
+        return {"tool_parameters": {"limit": 5}, "tool_configurations": {"depth": "basic", "raw": False}}
+
+    written = {"depth": {"type": "constant", "value": "deep"}}
+    old = _saved("old", 80.0, "tool", data={"tool_configurations": {"depth": "basic"}})
+    sent = _graph(
+        [
+            copy.deepcopy(old),
+            _step("new", "tool", data={"tool_configurations": written}),
+            _step("broken", "tool", data={"tool_parameters": "x", "tool_configurations": None}),
+        ]
+    )
+
+    completed = complete_graph(sent, shown=_graph([old]), tool_defaults=tool_defaults)
+
+    assert _data(completed, "new")["tool_parameters"] == {"limit": {"type": "constant", "value": 5}}
+    assert _data(completed, "new")["tool_configurations"] == {**written, "raw": {"type": "constant", "value": False}}
+    assert _data(completed, "broken")["tool_parameters"] == "x"
+    assert _by_id(completed)["old"] == old
+    assert asked == ["new", "broken"]
 
 
 def test_a_connection_id_never_repeats() -> None:

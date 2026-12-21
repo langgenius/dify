@@ -31,7 +31,6 @@ from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.tools.entities.api_entities import ToolApiEntity
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
-    ToolProviderType,
     WorkflowToolParameterConfiguration,
 )
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
@@ -53,6 +52,7 @@ from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
+from services.tools.workflow_tool_lookup import ToolInputPlace, ToolSource
 from services.workflow.graph_check import GraphIssue
 from services.workflow.graph_diff import WorkflowDiff
 
@@ -1342,21 +1342,17 @@ class ToolCredentialUpdatePayload(BaseModel):
     name: str | None = Field(None, max_length=30)
 
 
-class ToolSource(StrEnum):
-    """Tool provider types a workflow tool node can call; values match the node's provider_type."""
-
-    BUILTIN = ToolProviderType.BUILT_IN.value
-    WORKFLOW = ToolProviderType.WORKFLOW.value
-    API = ToolProviderType.API.value
-    MCP = ToolProviderType.MCP.value
-
-
 class ToolListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field("", description="Words to match in the tool name or label, or the provider id or label")
     provider_type: ToolSource | None = Field(None, description="Only tools of this provider type")
-    provider: str | None = Field(None, description="Only this provider's tools")
+    provider: str | None = Field(
+        None, description="Only this provider's tools; its id, or its short name such as tavily"
+    )
+    brief: bool = Field(
+        False, description="Only names, a one-line description and whether each is ready; describe.tool gives the rest"
+    )
 
 
 class ToolInputValue(BaseModel):
@@ -1397,7 +1393,7 @@ class ToolNodeTemplate(BaseModel):
     tool_configurations: dict[str, ToolInputValue]
 
 
-class ToolRow(BaseModel):
+class ToolBriefRow(BaseModel):
     provider: str
     provider_type: str
     provider_label: str | None
@@ -1409,6 +1405,9 @@ class ToolRow(BaseModel):
     name: str
     label: str
     description: str | None
+
+
+class ToolRow(ToolBriefRow):
     parameters: list[ToolParameterRow]
     node_data: ToolNodeTemplate = Field(
         description=(
@@ -1418,8 +1417,46 @@ class ToolRow(BaseModel):
     )
 
 
-class ToolListResponse(PaginationEnvelope[ToolRow]):
+class ToolListResponse(PaginationEnvelope[ToolRow | ToolBriefRow]):
     pass
+
+
+class ToolInputRow(BaseModel):
+    name: str
+    label: str | None
+    description: str | None
+    type: str
+    required: bool
+    default: Any
+    options: list[str]
+    min: float | None
+    max: float | None
+    set_in: ToolInputPlace = Field(description="The part of `step` this input is written in")
+
+
+class ToolOutputRow(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(description="Read it from a later step as [step id, name]")
+    type: str | None
+    description: str | None
+    schema_: dict[str, Any] | None = Field(alias="schema", description="Null when the tool does not describe it")
+
+
+class ToolStep(ToolNodeTemplate):
+    output_schema: dict[str, Any]
+
+
+class ToolDetailResponse(Hinted, ToolBriefRow):
+    inputs: list[ToolInputRow]
+    outputs: list[ToolOutputRow]
+    step: ToolStep = Field(
+        description=(
+            "Use as the tool step's data. Set every null value: the tool needs it. An optional input left out keeps "
+            "the tool's own behavior. Pass an earlier step's output as {type: mixed, value: \"{{#step.name#}}\"} or "
+            "{type: variable, value: [step, name]}"
+        )
+    )
 
 
 class ModelListQuery(PageQuery):

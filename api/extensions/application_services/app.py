@@ -41,6 +41,7 @@ from services.app.import_service import AppImportService
 from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
 from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.query_service import AppDiscoveryService
+from services.app.step_tool_gateway import StepToolGateway
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
@@ -138,6 +139,7 @@ def build_app_services(
             validator=AppPackageService(),
             saves=transfers,
             graph=dsl_imports,
+            tools=StepToolGateway(),
             accounts=StepAccountRepository(session_factory=database_client),
             knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
             limits=FolderLimits(

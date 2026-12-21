@@ -107,7 +107,9 @@ class MarketplaceSearchUnavailableError(Exception):
     """The marketplace could not be reached or answered with something other than a search page."""
 
 
-def search_plugins(*, query: str, category: str, page: int, page_size: int) -> MarketplaceSearchPage:
+def search_plugins(
+    *, query: str, category: str, page: int, page_size: int, timeout: float = MARKETPLACE_TIMEOUT
+) -> MarketplaceSearchPage:
     """The marketplace's own search, with the body the web plugin page sends."""
     url = str(marketplace_api_url / "api/v1/plugins/search/advanced")
     try:
@@ -125,7 +127,7 @@ def search_plugins(*, query: str, category: str, page: int, page_size: int) -> M
                 "type": "plugin",
             },
             headers={"X-Dify-Version": dify_config.project.version},
-            timeout=MARKETPLACE_TIMEOUT,
+            timeout=timeout,
         )
         response.raise_for_status()
         return _MarketplaceSearchResponse.model_validate_json(response.content).data

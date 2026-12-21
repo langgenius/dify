@@ -13,7 +13,7 @@ Invariants:
 from __future__ import annotations
 
 import copy
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Final
@@ -71,9 +71,22 @@ _CONTAINER_PADDING: Final = (16.0, 20.0)
 
 _Node = dict[str, Any]
 
+# The defaults of a tool's inputs, by the part of the step they are written in.
+type ToolDefaults = Mapping[str, Mapping[str, Any]]
+type ToolDefaultsOf = Callable[[Mapping[str, Any]], ToolDefaults]
+_TOOL_VERSION_WITH_TYPED_INPUTS: Final = "2"
 
-def complete_graph(sent: Mapping[str, Any], *, shown: Mapping[str, Any]) -> dict[str, Any]:
+
+def no_tool_defaults(_data: Mapping[str, Any]) -> ToolDefaults:
+    return {}
+
+
+def complete_graph(
+    sent: Mapping[str, Any], *, shown: Mapping[str, Any], tool_defaults: ToolDefaultsOf = no_tool_defaults
+) -> dict[str, Any]:
     """``sent`` with every value Dify manages filled in, from ``shown`` where the step or connection is the same.
+
+    ``tool_defaults`` answers with the defaults of the tool a step calls; it is asked only about new or edited steps.
 
     Preconditions: ``shown`` is the saved graph as export shows it, or empty for an app with none. Postconditions:
     changes no argument; a graph the check calls malformed comes back as it was sent.
@@ -88,7 +101,7 @@ def complete_graph(sent: Mapping[str, Any], *, shown: Mapping[str, Any]) -> dict
         for node in graph["nodes"]
     ]
     kinds = {node["id"]: _CONTAINERS[_type_of(node)] for node in nodes if _type_of(node) in _CONTAINERS}
-    nodes = [_completed_node(node, saved.get(node["id"]), owners, kinds) for node in nodes]
+    nodes = [_completed_node(node, saved.get(node["id"]), owners, kinds, tool_defaults) for node in nodes]
     edges = list(graph.get("edges") or [])
     nodes, edges = _with_container_starts(nodes, edges, saved, shown.get("edges") or [])
     # The canvas lays out an app saved without positions itself, so such a step is not Dify's to move here.
@@ -134,11 +147,17 @@ def _owners(nodes: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 
 
 def _completed_node(
-    node: _Node, saved: Mapping[str, Any] | None, owners: Mapping[str, str], kinds: Mapping[str, _Container]
+    node: _Node,
+    saved: Mapping[str, Any] | None,
+    owners: Mapping[str, str],
+    kinds: Mapping[str, _Container],
+    tool_defaults: ToolDefaultsOf,
 ) -> _Node:
     if node == saved or is_canvas_note(node):
         return node
     data = complete_new_node_data(node["data"]) if saved is None else fill_node_data(node["data"])
+    if data.get("type") == BuiltinNodeTypes.TOOL and data.get("tool_node_version") == _TOOL_VERSION_WITH_TYPED_INPUTS:
+        data = _with_tool_defaults(data, tool_defaults(data))
     if saved is not None:
         # A setting still as shown stays untouched: filling inside it would hide that the save must keep its secrets.
         unchanged = {key for key, value in node["data"].items() if key in saved["data"] and saved["data"][key] == value}
@@ -150,6 +169,19 @@ def _completed_node(
     data[kinds[owner].inside_key] = True
     data[kinds[owner].owner_key] = owner
     return {**completed, "parentId": owner}
+
+
+def _with_tool_defaults(data: dict[str, Any], defaults: ToolDefaults) -> dict[str, Any]:
+    """Add each input the step leaves out that its tool has a default for; a run would pass the tool nothing."""
+    filled: dict[str, Any] = {}
+    for place, values in defaults.items():
+        written = data.get(place) or {}
+        if isinstance(written, Mapping):
+            filled[place] = {
+                **{name: {"type": "constant", "value": value} for name, value in values.items()},
+                **written,
+            }
+    return {**data, **filled}
 
 
 def _with_container_starts(

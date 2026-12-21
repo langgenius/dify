@@ -51,7 +51,7 @@ from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
-from services.workflow.graph_completion import complete_graph
+from services.workflow.graph_completion import ToolDefaultsOf, complete_graph, no_tool_defaults
 
 type Folder = Mapping[str, bytes]
 
@@ -677,7 +677,9 @@ def folder_graph(folder: Folder) -> dict[str, Any]:
     return _graph(load_app_document(folder))
 
 
-def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
+def complete_folder(
+    sent: Folder, current: Folder, *, tool_defaults: ToolDefaultsOf = no_tool_defaults
+) -> dict[str, bytes]:
     """``sent`` with the values Dify manages in its graph filled in (``services.workflow.graph_completion``).
 
     Precondition: both folders have a readable ``app.yaml``. A folder with nothing to fill in comes back as sent.
@@ -687,7 +689,7 @@ def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
     graph = workflow.get(_GRAPH_KEY)
     if not isinstance(graph, dict):
         return dict(sent)
-    completed = complete_graph(graph, shown=folder_graph(current))
+    completed = complete_graph(graph, shown=folder_graph(current), tool_defaults=tool_defaults)
     if completed == graph:
         return dict(sent)
     return {**sent, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: completed}})}

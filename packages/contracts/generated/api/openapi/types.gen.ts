@@ -1618,6 +1618,7 @@ export type OpenApiErrorCode =
   | 'test_credentials_not_ready'
   | 'too_many_files'
   | 'too_many_requests'
+  | 'tool_not_found'
   | 'transfers_busy'
   | 'trigger_subscription_conflict'
   | 'trigger_subscription_limit_exceeded'
@@ -2060,6 +2061,16 @@ export type ToolApiEntity = {
   parameters?: Array<ToolParameter> | null
 }
 
+export type ToolBriefRow = {
+  configured: boolean
+  description: string | null
+  label: string
+  name: string
+  provider: string
+  provider_label: string | null
+  provider_type: string
+}
+
 export type ToolCredentialCreatePayload = {
   credentials: {
     [key: string]: unknown
@@ -2074,9 +2085,38 @@ export type ToolCredentialUpdatePayload = {
   name?: string | null
 }
 
+export type ToolDetailResponse = {
+  configured: boolean
+  description: string | null
+  hints?: Array<Hint>
+  inputs: Array<ToolInputRow>
+  label: string
+  name: string
+  outputs: Array<ToolOutputRow>
+  provider: string
+  provider_label: string | null
+  provider_type: string
+  step: ToolStep
+}
+
 export type ToolEmojiIcon = {
   background: string
   content: string
+}
+
+export type ToolInputPlace = 'tool_configurations' | 'tool_parameters'
+
+export type ToolInputRow = {
+  default: unknown
+  description: string | null
+  label: string | null
+  max: number | null
+  min: number | null
+  name: string
+  options: Array<string>
+  required: boolean
+  set_in: ToolInputPlace
+  type: string
 }
 
 export type ToolInputType = 'constant' | 'mixed' | 'variable'
@@ -2087,6 +2127,7 @@ export type ToolInputValue = {
 }
 
 export type ToolListQuery = {
+  brief?: boolean
   limit?: number
   page?: number
   provider?: string | null
@@ -2095,7 +2136,7 @@ export type ToolListQuery = {
 }
 
 export type ToolListResponse = {
-  data: Array<ToolRow>
+  data: Array<ToolRow | ToolBriefRow>
   has_more: boolean
   hints?: Array<Hint>
   limit: number
@@ -2120,6 +2161,15 @@ export type ToolNodeTemplate = {
     [key: string]: ToolInputValue
   }
   type?: string
+}
+
+export type ToolOutputRow = {
+  description: string | null
+  name: string
+  schema: {
+    [key: string]: unknown
+  } | null
+  type: string | null
 }
 
 export type ToolParameter = {
@@ -2220,6 +2270,28 @@ export type ToolRow = {
 }
 
 export type ToolSource = 'api' | 'builtin' | 'mcp' | 'workflow'
+
+export type ToolStep = {
+  output_schema: {
+    [key: string]: unknown
+  }
+  plugin_id: string | null
+  plugin_unique_identifier: string | null
+  provider_id: string
+  provider_name: string
+  provider_type: string
+  title: string
+  tool_configurations: {
+    [key: string]: ToolInputValue
+  }
+  tool_label: string
+  tool_name: string
+  tool_node_version?: string
+  tool_parameters: {
+    [key: string]: ToolInputValue
+  }
+  type?: string
+}
 
 export type TransferredFile = {
   download_before: string
@@ -6709,12 +6781,38 @@ export type PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCred
 export type PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponse =
   PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses[keyof PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses]
 
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameData = {
+  body?: never
+  path: {
+    name: string
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/tool-providers/{provider}/tools/{name}'
+}
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameError =
+  GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameErrors[keyof GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameErrors]
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponses = {
+  200: ToolDetailResponse
+}
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponse =
+  GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponses[keyof GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponses]
+
 export type GetWorkspacesByWorkspaceIdToolsData = {
   body?: never
   path: {
     workspace_id: string
   }
   query?: {
+    brief?: boolean
     limit?: number
     page?: number
     provider?: string

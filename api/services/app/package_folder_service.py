@@ -46,6 +46,7 @@ from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, IssueSeverity
+from services.workflow.graph_completion import ToolDefaultsOf
 
 _FOLDER_EXTENSION = ".zip"
 _PACKAGE_EXTENSION = ".ifpkg"
@@ -96,6 +97,27 @@ class GraphCheck(Protocol):
     def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
         """Every graph issue in an App DSL, checked against the app's mode; raises DslNotCheckableError."""
         ...
+
+
+class StepToolsUnavailableError(Exception):
+    """The workspace's tools could not be listed."""
+
+
+class StepTools(Protocol):
+    def defaults_of(self, context: RequestContext) -> ToolDefaultsOf:
+        """Answers with the defaults of the tool a step calls; nothing for a tool this workspace does not have.
+
+        The answer raises StepToolsUnavailableError when the tools cannot be listed.
+        """
+        ...
+
+
+_TOOL_DEFAULTS_UNKNOWN: Final = FolderIssue(
+    code=FolderIssueCode.TOOL_DEFAULTS_UNKNOWN,
+    message="Dify could not list the installed tools, so inputs left out of a tool step did not get the tool's "
+    "defaults. Check again later, or write every input that describe.tool lists.",
+    path=APP_FILE,
+)
 
 
 @dataclass(frozen=True)
@@ -154,6 +176,7 @@ class AppPackageFolderService:
         validator: AppPackageValidator,
         saves: AppPackageSaves,
         graph: GraphCheck,
+        tools: StepTools,
         accounts: StepAccounts,
         knowledge_bases: KnowledgeBases,
         limits: FolderLimits,
@@ -162,6 +185,7 @@ class AppPackageFolderService:
         self._validator = validator
         self._saves = saves
         self._graph = graph
+        self._tools = tools
         self._accounts = accounts
         self._knowledge_bases = knowledge_bases
         self._limits = limits
@@ -247,7 +271,11 @@ class AppPackageFolderService:
             return FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems]), None
         current = folder_of_package(current_package, like=sent_app)
         issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
-        folder = complete_folder(folder, current)
+        try:
+            folder = complete_folder(folder, current, tool_defaults=self._tools.defaults_of(context))
+        except StepToolsUnavailableError:
+            issues.append(_TOOL_DEFAULTS_UNKNOWN)
+            folder = complete_folder(folder, current)
         packed: PackedFolder | None
         try:
             packed = package_of_folder(folder)
