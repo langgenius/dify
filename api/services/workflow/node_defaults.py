@@ -99,21 +99,28 @@ def node_data_type(node_type: str, node_class: type[Node]) -> type[BaseModel]:
 
 
 _LEGACY_IF_CASE_ID: Final = "true"
+_LEGACY_IF_KEYS: Final = frozenset({"conditions", "logical_operator"})
 _DEFAULT_LOGICAL_OPERATOR: Final = "and"
 _ENGINE_SWITCH: Final = "structured_output_switch_on"
 _EDITOR_SWITCH: Final = "structured_output_enabled"
 
 
 def _cases_from_legacy_conditions(data: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Old if-else nodes keep one condition list and branch on "true"; the editor reads them as one case."""
-    if "cases" in data or "conditions" not in data:
+    """Old if-else nodes keep one condition list and branch on "true"; the editor reads them as one case.
+
+    The engine reads the old list only when there are no cases, so beside cases it is dropped.
+    """
+    if "conditions" not in data:
         return data
+    current = {key: value for key, value in data.items() if key not in _LEGACY_IF_KEYS}
+    if data.get("cases") is not None:
+        return current
     case = {
         "case_id": _LEGACY_IF_CASE_ID,
         "logical_operator": data.get("logical_operator") or _DEFAULT_LOGICAL_OPERATOR,
         "conditions": data["conditions"],
     }
-    return {**data, "cases": [case]}
+    return {**current, "cases": [case]}
 
 
 def _editors_structured_output_switch(data: Mapping[str, Any]) -> Mapping[str, Any]:

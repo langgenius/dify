@@ -33,7 +33,7 @@ class _ListedDefaults(StepToolDefaults):
 
     @override
     def of(self, data: Mapping[str, Any]) -> ToolDefaults:
-        if data.get("provider_type") not in set(ToolSource):
+        if data.get("provider_type") not in list(ToolSource):
             return {}
         source = ToolSource(data["provider_type"])
         if source not in self._providers:

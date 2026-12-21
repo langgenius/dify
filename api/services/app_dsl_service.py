@@ -1283,6 +1283,10 @@ class AppDslService:
             dependencies = extract_agent_soul_dependencies(app_dsl.package.soul)
             return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies)
 
+        # Read before anything it covers, and held until the end so the export below reads this very draft: a save
+        # landing in between then leaves the token older than the export, never newer.
+        draft = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session) if for_editing else None
+        token = kept_values_token(session, draft) if draft is not None else None
         export_data = dict(make_app_dsl(app_model))
         if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
             dependencies = cls._append_workflow_export_data(
@@ -1294,6 +1298,7 @@ class AppDslService:
                 resource_exporter=resource_exporter,
                 preserve_agent_bindings=preserve_agent_bindings,
                 for_editing=for_editing,
+                workflow=draft,
             )
         else:
             dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
@@ -1303,9 +1308,6 @@ class AppDslService:
         else:
             export_data.pop("site", None)
 
-        # The session already holds this draft, so the token describes what was exported.
-        draft = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session) if for_editing else None
-        token = kept_values_token(session, draft) if draft is not None else None
         return AppDslExportData(app_model.tenant_id, export_data, dependencies, token)
 
     @staticmethod
@@ -1341,14 +1343,16 @@ class AppDslService:
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
         for_editing: bool = False,
+        workflow: Workflow | None = None,
     ) -> list[str]:
         """
         Append workflow export data
         :param export_data: export data
         :param app_model: App instance
         :param workflow_id: Optional published workflow version to export
+        :param workflow: The version to export when the caller already read it
         """
-        workflow = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session)
+        workflow = workflow or cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session)
         workflow_dict = workflow.to_dict(include_secret=include_secret)
         graph = workflow_dict.get("graph", {})
         reference_nodes: dict[str, dict[str, Any]] = {}

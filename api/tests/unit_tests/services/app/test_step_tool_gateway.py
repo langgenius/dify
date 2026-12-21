@@ -64,12 +64,15 @@ def test_a_steps_defaults_come_from_its_tool_and_each_source_is_listed_once(list
 def test_a_tool_that_is_not_here_has_no_defaults(listed: list[list[ToolSource]]) -> None:
     defaults = StepToolGateway().defaults(_CONTEXT)
 
-    for step in (
+    odd: dict[str, object] = {"provider_type": [], "provider_id": [], "tool_name": []}
+    steps: tuple[dict[str, object], ...] = (
         {"provider_type": "mcp", "provider_id": "search", "tool_name": "gone"},
         {"provider_type": "builtin", "provider_id": "search", "tool_name": "find"},
         {"provider_type": "from-the-future", "provider_id": "search", "tool_name": "find"},
         {"title": "names no tool"},
-    ):
+        odd,
+    )
+    for step in steps:
         assert defaults.of(step) == {}
     assert listed == [[ToolSource.MCP], [ToolSource.BUILTIN]]
     assert defaults.unavailable == []

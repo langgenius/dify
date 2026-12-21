@@ -6,6 +6,7 @@ from services.workflow.http_keys import (
     secret_headers,
     typed_key,
     with_blank_key,
+    without_saved_key,
     without_typed_key,
 )
 from services.workflow.kept_values import keep_hidden
@@ -82,3 +83,12 @@ def test_a_typed_credential_is_named_by_its_header_only() -> None:
         "X-Api-Key",
         "Authorization",
     ]
+
+
+def test_writing_the_saved_key_is_no_edit_even_when_the_address_is_left_out() -> None:
+    shown, saved = without_typed_key(_call()), typed_key(_call())
+    sent = {"authorization": _call()["authorization"]}
+
+    assert without_saved_key(sent, saved, shown=shown) == {"authorization": shown["authorization"]}
+    assert without_saved_key({**sent, "url": "https://x"}, saved, shown=shown) == {**sent, "url": "https://x"}
+    assert without_saved_key({"title": "New"}, saved, shown=shown) == {"title": "New"}

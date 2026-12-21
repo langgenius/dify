@@ -50,6 +50,7 @@ from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
+from services.workflow.graph_check import well_formed_parts
 from services.workflow.graph_completion import ToolDefaultsOf, complete_graph, no_tool_defaults
 from services.workflow.http_keys import TypedKey, without_saved_key
 from services.workflow.kept_values import canonical
@@ -698,8 +699,13 @@ def complete_folder(
     if not isinstance(graph, dict):
         return dict(sent)
     keys = saved_keys or {}
-    nodes = [{**node, "data": without_saved_key(node["data"], keys.get(node["id"]))} for node in graph["nodes"]]
-    completed = complete_graph({**graph, "nodes": nodes}, shown=folder_graph(current), tool_defaults=tool_defaults)
+    shown = folder_graph(current)
+    shown_data = {node["id"]: node["data"] for node in well_formed_parts(shown)[0]}
+    nodes = [
+        {**node, "data": without_saved_key(node["data"], keys.get(node["id"]), shown=shown_data.get(node["id"], {}))}
+        for node in graph["nodes"]
+    ]
+    completed = complete_graph({**graph, "nodes": nodes}, shown=shown, tool_defaults=tool_defaults)
     if completed == graph:
         return dict(sent)
     return {**sent, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: completed}})}
@@ -788,17 +794,21 @@ def _put(found: dict[tuple[str, ...], _Subject], key: tuple[str, ...], subject: 
     found[next(candidate for candidate in repeats if candidate not in found)] = subject
 
 
+def _items(value: object) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
 def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
     """Every part of ``app.yaml`` a person would name, keyed by what identifies it, with its label and value."""
     found: dict[tuple[str, ...], _Subject] = {}
     workflow = _mapping(app.get(_WORKFLOW_KEY))
     graph = _mapping(workflow.get(_GRAPH_KEY))
-    nodes = [node for node in graph.get("nodes") or [] if isinstance(node, dict)]
+    nodes = [node for node in _items(graph.get("nodes")) if isinstance(node, dict)]
     titles = {str(node.get("id")): str(_mapping(node.get("data")).get("title") or node.get("id")) for node in nodes}
     for node in nodes:
         node_id = str(node.get("id"))
         _put(found, ("step", node_id), _Subject(f"step {titles[node_id]}", node))
-    for edge in (edge for edge in graph.get("edges") or [] if isinstance(edge, dict)):
+    for edge in (edge for edge in _items(graph.get("edges")) if isinstance(edge, dict)):
         source, target = str(edge.get("source")), str(edge.get("target"))
         handle, target_handle = edge.get("sourceHandle"), edge.get("targetHandle")
         branch = f" ({handle})" if handle not in (None, _DEFAULT_SOURCE_HANDLE) else ""
@@ -808,7 +818,7 @@ def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
         if key not in {"nodes", "edges"}:
             _put(found, (_GRAPH_KEY, key), _Subject(f"graph {key}", value))
     for key, label in _NAMED_LISTS:
-        for variable in workflow.get(key) or []:
+        for variable in _items(workflow.get(key)):
             name = str(_mapping(variable).get(_NAME_KEY))
             _put(found, (key, name), _Subject(f"{label} {name}", variable))
     for key, value in workflow.items():

@@ -662,6 +662,27 @@ def test_a_changed_step_names_the_settings_it_left_out_and_kept() -> None:
     assert "leaves out model_selector;" in kept.message
 
 
+@pytest.mark.parametrize("key", ["nodes", "edges"])
+def test_a_graph_list_that_is_no_list_is_reported_not_a_crash(key: str) -> None:
+    app = yaml.safe_load(_app_yaml())
+    app["workflow"]["graph"][key] = 1
+
+    check = _check({**_folder(), APP_FILE: dump_yaml(app)})
+
+    assert not check.savable
+    assert check.changes
+
+
+def test_a_connection_handle_must_be_text() -> None:
+    app = yaml.safe_load(_app_yaml())
+    app["workflow"]["graph"]["edges"] = [{"source": "start", "target": "start", "sourceHandle": ["x"]}]
+
+    check = _check({**_folder(), APP_FILE: dump_yaml(app)})
+
+    assert not check.savable
+    assert "The edge sourceHandle must be a string" in {issue.message for issue in check.issues}
+
+
 def test_writing_the_saved_key_back_is_no_change_and_another_key_is_one() -> None:
     def folder(key: str) -> dict[str, bytes]:
         app = yaml.safe_load(_app_yaml())

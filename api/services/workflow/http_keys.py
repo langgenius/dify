@@ -91,9 +91,15 @@ def with_blank_key(data: Mapping[str, Any]) -> dict[str, Any]:
     return dict(data) if config is None or _KEY in config else _with_key(data, "")
 
 
-def without_saved_key(data: Mapping[str, Any], saved: TypedKey | None) -> dict[str, Any]:
-    """The step's data with its key blank when it is the saved one, so writing the saved key is no edit."""
-    return without_typed_key(data) if saved is not None and typed_key(data) == saved else dict(data)
+def without_saved_key(data: Mapping[str, Any], saved: TypedKey | None, *, shown: Mapping[str, Any]) -> dict[str, Any]:
+    """The step's data with its key blank when it is the saved one, so writing the saved key is no edit.
+
+    ``shown`` is the saved step as its folder shows it; a setting ``data`` leaves out is read from there.
+    """
+    whole = {**shown, **data}
+    if saved is None or typed_key(whole) != saved:
+        return dict(data)
+    return {**data, _AUTHORIZATION: without_typed_key(whole)[_AUTHORIZATION]}
 
 
 def needs_key(data: Mapping[str, Any]) -> bool:

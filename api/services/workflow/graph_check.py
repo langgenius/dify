@@ -209,7 +209,7 @@ def _node_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         yield from node.issues
         start = node.data.get("start_node_id")
-        if node.type in CONTAINERS and start and graph.scopes.owners.get(str(start)) != node.id:
+        if node.type in CONTAINERS and start and isinstance(start, str) and graph.scopes.owners.get(start) != node.id:
             reason = "is not in the graph" if start not in graph.nodes else f"is not a step inside {node.id!r}"
             yield GraphIssue(
                 IssueCode.CONTAINER_START_MISSING,
@@ -368,7 +368,7 @@ def _edge_shape_issues(edges: Sequence[object]) -> Iterable[GraphIssue]:
         if not isinstance(edge, Mapping):
             yield _malformed("An edge must be a mapping", "edges", index)
         else:
-            for key in ("id", "source", "target"):
+            for key in ("id", "source", "target", "sourceHandle", "targetHandle"):
                 if not isinstance(edge.get(key), str | None):
                     yield _malformed(f"The edge {key} must be a string", "edges", index, key)
 
@@ -382,6 +382,15 @@ def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
     if not isinstance(edges, list | None):
         return [*_node_shape_issues(nodes), _malformed("graph.edges must be a list", "edges")]
     return [*_node_shape_issues(nodes), *_edge_shape_issues(edges or [])]
+
+
+def well_formed_parts(graph: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
+    """The nodes and edges of a saved graph that later code can read; an older draft may hold others."""
+    nodes, edges = graph.get("nodes"), graph.get("edges")
+    return (
+        [node for node in nodes if not any(_node_shape_issues([node]))] if isinstance(nodes, list) else [],
+        [edge for edge in edges if not any(_edge_shape_issues([edge]))] if isinstance(edges, list) else [],
+    )
 
 
 def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[str, Any]]]:

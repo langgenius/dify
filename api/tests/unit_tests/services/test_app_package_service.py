@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import hashlib
 import io
 import json
@@ -1912,6 +1913,41 @@ class TestInPlaceUpdateCases:
 
         assert exported_token(for_editing=True) == kept_values_token(sqlite_session, _draft(sqlite_session, app_id))
         assert exported_token(for_editing=False) is None
+
+    @staticmethod
+    def test_a_save_landing_during_the_export_is_never_overwritten(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        read_site = App.site_with_session
+
+        def site_after_another_save(app: App, *, session: Session) -> object:
+            with Session(sqlite_session.get_bind()) as other:
+                draft = _draft(other, app_id)
+                graph = draft.graph_dict
+                graph["nodes"][0]["data"]["desc"] = "theirs"
+                draft.graph = json.dumps(graph)
+                other.commit()
+            # The session holds rows weakly: one nobody keeps is read again, and would then be the newer one.
+            gc.collect()
+            return read_site(app, session=session)
+
+        with monkeypatch.context() as during_export:
+            during_export.setattr(App, "site_with_session", site_after_another_save)
+            # Its failed plugin lookup is logged, and pytest's log capture would keep the draft alive through it.
+            during_export.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda *_args, **_kwargs: [])
+            with AppPackageService().export_app(
+                workspace_skills=_workspace_skills(sqlite_session, storage),
+                may_bundle=_bundle_any_app,
+                app_model=sqlite_session.get_one(App, app_id),
+                preserve_agent_bindings=True,
+                for_editing=True,
+            ) as exported:
+                folder, token = folder_of_package(exported.archive.read()), exported.kept_token
+        sqlite_session.expire_all()
+
+        assert b"theirs" not in folder[APP_FILE]
+        with pytest.raises(DraftChangedError):
+            _save_in_place(sqlite_session, folder, app_id, kept_token=token)
 
     @staticmethod
     def test_a_save_refused_after_storing_files_leaves_no_blob_or_record_for_its_skill_or_icon(

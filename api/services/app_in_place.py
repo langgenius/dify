@@ -124,6 +124,7 @@ def read_saved_app(session: Session, app: App) -> SavedApp:
         session=session,
         preserve_agent_bindings=True,
         for_editing=True,
+        workflow=workflow,
     )
     shown: dict[str, Any] = export["workflow"]
     saved: dict[str, Any] = copy.deepcopy(dict(workflow.to_dict(include_secret=True)))

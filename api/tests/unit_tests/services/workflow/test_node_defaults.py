@@ -59,7 +59,7 @@ _CONDITION = {"variable_selector": ["start", "q"], "comparison_operator": "is", 
 def test_legacy_if_else_conditions_become_the_true_case() -> None:
     data = fill_node_data({"type": "if-else", "logical_operator": "or", "conditions": [_CONDITION]})
     assert data["cases"] == [{"case_id": "true", "logical_operator": "or", "conditions": [_CONDITION]}]
-    assert data["conditions"] == [_CONDITION]
+    assert {"conditions", "logical_operator"}.isdisjoint(data)
 
 
 def test_legacy_if_else_without_operator_uses_and() -> None:

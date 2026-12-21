@@ -1934,15 +1934,12 @@ class WorkflowGenerator:
             # world keep the defaults (isInIteration=False, isInLoop=False).
             src_parent = inner_node_to_parent.get(edge.get("source", ""))
             tgt_parent = inner_node_to_parent.get(edge.get("target", ""))
-            in_iter = bool(src_parent and src_parent == tgt_parent and parent_type.get(src_parent) == "iteration")
-            in_loop = bool(src_parent and src_parent == tgt_parent and parent_type.get(src_parent) == "loop")
-            edge["data"].setdefault("isInIteration", in_iter)
-            edge["data"].setdefault("isInLoop", in_loop)
-            if in_iter:
-                edge["data"].setdefault("iteration_id", src_parent)
-                edge.setdefault("zIndex", 1002)
-            if in_loop:
-                edge["data"].setdefault("loop_id", src_parent)
+            shared_parent = src_parent if src_parent == tgt_parent else None
+            inside = CONTAINERS.get(parent_type.get(shared_parent, "")) if shared_parent else None
+            for kind in CONTAINERS.values():
+                edge["data"].setdefault(kind.inside_key, kind is inside)
+            if inside is not None:
+                edge["data"].setdefault(inside.owner_key, shared_parent)
                 edge.setdefault("zIndex", 1002)
 
         viewport = graph.get("viewport") or _DEFAULT_VIEWPORT
@@ -2138,7 +2135,7 @@ class WorkflowGenerator:
 
     # Strings inside ``data`` that look like node-id slugs and need
     # remapping when we defensively sanitize LLM-emitted ids.
-    _ID_FIELDS: ClassVar = frozenset({"start_node_id", "iteration_id", "loop_id", "parentId"})
+    _ID_FIELDS: ClassVar = frozenset({"start_node_id", "parentId", *(kind.owner_key for kind in CONTAINERS.values())})
 
     # ``data`` keys whose SUBTREE holds no ``[node_id, var]`` value-selector —
     # so the reference walker must not read a 2-element string list inside one

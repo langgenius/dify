@@ -511,6 +511,74 @@ def test_only_the_chosen_settings_a_changed_step_left_out_are_named() -> None:
     assert kept == {"ask": ["model_selector"]}
 
 
+def test_going_back_to_the_old_condition_list_is_an_edit() -> None:
+    def old(value: str) -> dict[str, object]:
+        return {"logical_operator": "and", "conditions": [{"variable_selector": ["start", "q"], "value": value}]}
+
+    def cases(value: str) -> dict[str, object]:
+        return {"cases": [{"case_id": "true", **old(value)}]}
+
+    shown = _graph([_saved("a", 80.0, "if-else", data={**old("one"), **cases("two")})])
+
+    completed = complete_graph(_graph([_step("a", "if-else", data=old("one"))]), shown=shown)
+
+    assert _data(completed, "a")["cases"] == cases("one")["cases"]
+    assert "conditions" not in _data(completed, "a")
+
+
+def test_another_version_of_a_step_that_leaves_its_type_out_starts_new_with_that_type() -> None:
+    shown = _graph([_saved("ask", 80.0, "human-input", data={"version": "1", "form_content": "old"})])
+    sent = _graph([{"id": "ask", "data": {"title": "New", "version": "2"}}])
+
+    data = _data(complete_graph(sent, shown=shown), "ask")
+
+    assert (data["type"], data["version"], data["title"]) == ("human-input", "2", "New")
+    assert "form_content" not in data
+
+
+def test_an_edge_an_older_draft_left_malformed_does_not_stop_its_repair() -> None:
+    nodes = [_saved("start", 80.0, "start"), _saved("end", 380.0, "end")]
+    shown = _graph(nodes, {**_link("start", "end"), "id": "e", "sourceHandle": ["x"]})
+    sent = _graph(nodes, _link("start", "end"))
+
+    [edge] = complete_graph(sent, shown=shown)["edges"]
+
+    assert (edge["source"], edge["target"], edge["sourceHandle"]) == ("start", "end", "source")
+
+
+def test_a_malformed_entry_name_is_left_for_the_check() -> None:
+    completed = complete_graph(_graph([_step("L", "loop", data={"start_node_id": ["z"]})]), shown={})
+
+    assert [node["id"] for node in completed["nodes"]] == ["L"]
+    assert _data(completed, "L")["start_node_id"] == ["z"]
+
+
+def test_a_saved_container_that_never_named_its_entry_is_no_edit() -> None:
+    entry = {**_saved("Lstart", 24.0, "loop-start"), "parentId": "L"}
+    shown = _graph([_saved("L", 80.0, "loop"), entry])
+
+    assert complete_graph(shown, shown=shown)["nodes"] == shown["nodes"]
+
+
+def test_a_new_entry_never_takes_the_id_another_container_names() -> None:
+    sent = _graph([_step("K", "loop", data={"start_node_id": "Lstart"}), _step("L", "loop")])
+
+    completed = complete_graph(sent, shown={})
+
+    starts = {node_id: _data(completed, node_id)["start_node_id"] for node_id in ("K", "L")}
+    assert starts == {"K": "Lstart", "L": "Lstart-1"}
+    assert {node["id"] for node in completed["nodes"]} == {"K", "L", "Lstart", "Lstart-1"}
+
+
+def test_a_connection_out_of_the_container_does_not_stand_in_for_the_entrys_own() -> None:
+    inner = [{**_step("X", "loop-start"), "parentId": "L"}, {**_step("a"), "parentId": "L"}]
+    sent = _graph([_step("end", "end"), _step("L", "loop", data={"start_node_id": "X"}), *inner], _link("X", "end"))
+
+    edges = {(edge["source"], edge["target"]) for edge in complete_graph(sent, shown={})["edges"]}
+
+    assert edges == {("X", "end"), ("X", "a")}
+
+
 def test_a_connection_id_never_repeats() -> None:
     sent = _graph(
         [_step("a"), _step("b")],

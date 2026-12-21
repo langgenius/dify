@@ -20,7 +20,7 @@ from typing import Any, Final
 
 from graphon.enums import BuiltinNodeTypes
 from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES, Container, read_scopes
-from services.workflow.graph_check import is_canvas_note, shape_issues
+from services.workflow.graph_check import is_canvas_note, shape_issues, well_formed_parts
 from services.workflow.graph_diff import DATA_UI_KEYS
 from services.workflow.http_keys import with_blank_key
 from services.workflow.kept_values import same_value
@@ -108,7 +108,7 @@ def complete_graph(
     graph = copy.deepcopy(dict(sent))
     if shape_issues(graph):
         return graph
-    saved = _Drawing.of(shown.get("nodes") or [], shown.get("edges") or [])
+    saved = _Drawing.of(*well_formed_parts(shown))
     owners = read_scopes(graph["nodes"]).owners
     nodes = [
         _completed_node(node, saved.nodes.get(node["id"]), owner, saved.owners.get(node["id"]), tool_defaults)
@@ -175,19 +175,21 @@ def _completed_node(
 
     A step moved into or out of a container keeps neither its place nor the marks of where it was.
     """
-    if saved is None:
-        wrapper, settings = node, None
-    else:
+    sent, wrapper, settings = node["data"], node, None
+    if saved is not None:
+        # A step that does not say its type keeps it, whatever else changes.
+        sent = {**{key: value for key, value in saved["data"].items() if key == "type"}, **sent}
         moved = owner != saved_owner
         dropped = {"data", "parentId", "position", "positionAbsolute"} if moved else {"data"}
         wrapper = {**{key: copy.deepcopy(value) for key, value in saved.items() if key not in dropped}, **node}
-        as_shown = {**wrapper, "data": {**saved["data"], **node["data"]}}
-        if not moved and same_value(as_shown, saved):
+        known = current_shape(saved["data"])
+        as_shown = {**wrapper, "data": {**known, **current_shape(sent)}}
+        if not moved and same_value(as_shown, {**saved, "data": known}):
             return copy.deepcopy(dict(saved))
-        settings = _kept_settings(node["data"], saved["data"], moved=moved)
+        settings = _kept_settings(sent, saved["data"], moved=moved)
     if is_canvas_note(wrapper):
-        return {**wrapper, "data": {**(settings or {}), **node["data"]}}
-    data = _completed_data(node["data"], settings, tool_defaults)
+        return {**wrapper, "data": {**(settings or {}), **sent}}
+    data = _completed_data(sent, settings, tool_defaults)
     kind = str(data.get("type", ""))
     return {"type": START_CANVAS_TYPES.get(kind, _CANVAS_TYPE), **wrapper, "data": data}
 
@@ -218,7 +220,7 @@ def _completed_data(
     if settings is None:
         data, untouched = complete_new_node_data(with_blank_key(sent)), {}
     else:
-        written = with_blank_key({**settings, **current_shape({"type": settings.get("type"), **sent})})
+        written = with_blank_key({**settings, **current_shape(sent)})
         # A setting still as shown stays as it is: filling inside it would hide that the save must keep its secrets.
         untouched = {key: value for key, value in settings.items() if same_value(written[key], value)}
         data = {**fill_node_data(written), **untouched}
@@ -244,7 +246,7 @@ def kept_settings(
     ``completed`` is what ``complete_graph`` made of ``sent`` and ``shown``, and none of them is malformed.
     """
     written = {node["id"]: node["data"] for node in sent["nodes"]}
-    saved = {node["id"]: node["data"] for node in shown.get("nodes") or []}
+    saved = {node["id"]: node["data"] for node in well_formed_parts(shown)[0]}
     changed = {
         node["id"]: node["data"]
         for node in completed["nodes"]
@@ -292,14 +294,21 @@ def _with_container_starts(sent: _Drawing, saved: _Drawing) -> _Drawing:
     nodes = dict(sent.nodes)
     starts: list[_Node] = []
     links: list[dict[str, Any]] = []
-    containers = {node_id: kind for node_id, node in nodes.items() if (kind := CONTAINERS.get(_type_of(node)))}
+    # A container whose entry is not named by a string is left alone for the check to report.
+    containers = {
+        node_id: kind
+        for node_id, node in nodes.items()
+        if (kind := CONTAINERS.get(_type_of(node))) and isinstance(_named_start(node), str | None)
+    }
+    taken = {*nodes, *saved.nodes, *(_named_start(nodes[container_id]) for container_id in containers)}
     for container_id, kind in containers.items():
         container = nodes[container_id]
         edited = container != saved.nodes.get(container_id) or sent.inside(container_id) != saved.inside(container_id)
         start_id = _known_start_id(container, sent, kind) or (
-            _free_id(f"{container_id}start", {*nodes, *saved.nodes}) if edited else None
+            _free_id(f"{container_id}start", taken) if edited else None
         )
-        if start_id is not None and container["data"].get("start_node_id") != start_id:
+        taken.add(start_id)
+        if edited and start_id is not None and _named_start(container) != start_id:
             nodes[container_id] = {**container, "data": {**container["data"], "start_node_id": start_id}}
         if start_id is not None and start_id not in nodes:
             restored = saved.is_entry_of(start_id, container_id, kind)
@@ -319,14 +328,20 @@ def _with_container_starts(sent: _Drawing, saved: _Drawing) -> _Drawing:
 
 def _known_start_id(container: _Node, sent: _Drawing, kind: Container) -> str | None:
     """The entry step a container names, or the one it holds without naming it."""
-    named = container["data"].get("start_node_id")
     held = (node_id for node_id in sent.nodes if sent.is_entry_of(node_id, container["id"], kind))
-    return str(named) if named else next(held, None)
+    return _named_start(container) or next(held, None)
+
+
+def _named_start(container: Mapping[str, Any]) -> Any:
+    return container["data"].get("start_node_id")
 
 
 def _entry_links(start_id: str, container_id: str, sent: _Drawing, saved: _Drawing) -> list[dict[str, Any]]:
     """The connections out of an entry step that nothing leaves yet: the saved ones that still fit, or a new one."""
-    if any(edge.get("source") == start_id for edge in sent.edges):
+    if any(
+        edge.get("source") == start_id and sent.owners.get(str(edge.get("target"))) == container_id
+        for edge in sent.edges
+    ):
         return []
     before = [copy.deepcopy(edge) for edge in saved.edges if edge.get("source") == start_id]
     if container_id in saved.nodes and sent.inside(container_id) == saved.inside(container_id):
