@@ -1029,6 +1029,69 @@ class TestRetrievalServiceInternals:
         assert result_by_segment_id["segment-parent-summary"].summary == "summary for parent"
         assert result_by_segment_id["segment-parent-summary"].child_chunks == []
 
+    @pytest.mark.parametrize("direct_image_hit", [False, True])
+    def test_format_retrieval_documents_returns_bound_image_for_summary_hit(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, direct_image_hit: bool
+    ):
+        dataset = _dataset()
+        owner = _dataset_document(document_id="doc-summary", doc_form=IndexStructureType.PARAGRAPH_INDEX)
+        owner.indexing_status = IndexingStatus.COMPLETED
+        segment = _segment(segment_id="segment-summary", document_id=owner.id, index_node_id="original-node")
+        summary = DocumentSegmentSummary(
+            dataset_id=dataset.id,
+            document_id=owner.id,
+            chunk_id=segment.id,
+            summary_content="Manually authored summary",
+            summary_index_node_id="summary-node",
+            status=SummaryStatus.COMPLETED,
+        )
+        image = _upload_file(file_id="bound-image")
+        unrelated = _upload_file(file_id="unbound-image")
+        binding = SegmentAttachmentBinding(
+            tenant_id=dataset.tenant_id,
+            dataset_id=dataset.id,
+            document_id=owner.id,
+            segment_id=segment.id,
+            attachment_id=image.id,
+        )
+        sqlite_session.add_all([dataset, owner, segment, summary, image, unrelated, binding])
+        sqlite_session.commit()
+        monkeypatch.setattr(
+            retrieval_service_module,
+            "sign_upload_file_preview_url",
+            lambda upload_file_id, extension: f"signed://{upload_file_id}.{extension}",
+        )
+        candidates = [
+            Document(
+                page_content="Manually authored summary",
+                metadata={
+                    "document_id": owner.id,
+                    "doc_id": "summary-node",
+                    "is_summary": True,
+                    "original_chunk_id": segment.id,
+                    "score": 0.9,
+                },
+                provider="dify",
+            )
+        ]
+        if direct_image_hit:
+            candidates.append(
+                Document(
+                    page_content="",
+                    metadata={"document_id": owner.id, "doc_id": image.id, "doc_type": DocType.IMAGE, "score": 0.5},
+                    provider="dify",
+                )
+            )
+
+        (record,) = RetrievalService.format_retrieval_documents(sqlite_session, candidates)
+
+        assert record.segment.id == segment.id
+        assert record.score == pytest.approx(0.9)
+        assert record.summary == "Manually authored summary"
+        assert record.files is not None
+        assert [file["id"] for file in record.files] == [image.id]
+        assert record.files[0]["source_url"] == "signed://bound-image.png"
+
     def test_format_retrieval_documents_rolls_back_and_raises_when_db_fails(
         self, mocker: MockerFixture, sqlite_session: Session
     ):
