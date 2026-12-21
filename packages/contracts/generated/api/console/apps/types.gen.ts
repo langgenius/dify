@@ -158,6 +158,16 @@ export type WorkflowOnlineUsersResponse = {
   data: Array<WorkflowOnlineUsersByApp>
 }
 
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
+}
+
 export type UpdateAppPayload = {
   description?: string | null
   icon?: string | null
@@ -5554,6 +5564,8 @@ export type DeleteAppsByAppIdData = {
 
 export type DeleteAppsByAppIdErrors = {
   403: ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 

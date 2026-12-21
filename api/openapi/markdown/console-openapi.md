@@ -2487,6 +2487,8 @@ Delete application
 | ---- | ----------- | ------ |
 | 204 | App deleted successfully |  |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AppInUseError](#appinuseerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [AppDeployUnavailableError](#appdeployunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}
@@ -25303,6 +25305,14 @@ This class is used to store the schema information of an api based tool.
 | ---- | ---- | ----------- | -------- |
 | dataset | [AppDatasetSelectionPayload](#appdatasetselectionpayload) |  | Yes |
 
+#### AppDeployUnavailableError
+
+Cannot verify the deployment status of this resource right now. Please try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppDeployUnavailableError |  | Cannot verify the deployment status of this resource right now. Please try again later. |  |
+
 #### AppDetail
 
 | Name | Type | Description | Required |
@@ -25622,6 +25632,14 @@ The imported app is not one the app list filtered by list_mode shows.
 | imported_dsl_version | string |  | No |
 | status | [ImportStatus](#importstatus) |  | Yes |
 | warnings | [ [DslImportWarning](#dslimportwarning) ] |  | No |
+
+#### AppInUseError
+
+The app is deployed, or being deployed, to one or more environments. Undeploy it from every environment before deleting the app.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppInUseError |  | The app is deployed, or being deployed, to one or more environments. Undeploy it from every environment before deleting the app. |  |
 
 #### AppInputFieldPayload
 

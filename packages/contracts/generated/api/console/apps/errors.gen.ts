@@ -66,6 +66,22 @@ const zAppNotFoundError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAppInUseError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_in_use'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zAppDeployUnavailableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_deploy_unavailable'),
+      status: z.literal(503),
+    }),
+  ))()
+
 const zRateLimitError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -1591,6 +1607,11 @@ export const delete14Errors = { app_not_found: { status: 404, data: zAppNotFound
 export const patch3Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const get99Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const delete15Errors = {
+  app_deploy_unavailable: { status: 503, data: zAppDeployUnavailableError },
+  app_in_use: { status: 409, data: zAppInUseError },
+}
 
 export const post76Errors = {
   agent_not_published: { status: 409, data: zAgentNotPublishedError },

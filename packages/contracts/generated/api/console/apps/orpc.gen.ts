@@ -11,7 +11,9 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zAppDeployUnavailableError,
   zAppImportListModeMismatchError,
+  zAppInUseError,
   zAppNotFoundError,
   zAppSuggestedQuestionsAfterAnswerDisabledError,
   zAppTriggerNotFoundError,
@@ -6200,6 +6202,10 @@ export const delete15 = oc
   })
   .input(z.object({ params: zDeleteAppsByAppIdPath }))
   .output(zDeleteAppsByAppIdResponse)
+  .errors({
+    app_deploy_unavailable: { status: 503, data: zAppDeployUnavailableError },
+    app_in_use: { status: 409, data: zAppInUseError },
+  })
 
 /**
  * Get application details

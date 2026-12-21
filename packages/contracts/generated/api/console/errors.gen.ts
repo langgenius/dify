@@ -10,6 +10,7 @@ export { delete13Errors as 'DELETE /knowledge-fs/spaces/{control_space_id}' } fr
 export { delete13Errors as 'DELETE /workspaces/current/network-access-groups/{group_id}' } from './workspaces/errors.gen.ts'
 export { delete14Errors as 'DELETE /apps/{app_id}/workflows/{workflow_id}' } from './apps/errors.gen.ts'
 export { delete14Errors as 'DELETE /knowledge-fs/uploads/{upload_id}' } from './knowledge-fs/errors.gen.ts'
+export { delete15Errors as 'DELETE /apps/{app_id}' } from './apps/errors.gen.ts'
 export { delete21Errors as 'DELETE /workspaces/current/skills/{skill_id}' } from './workspaces/errors.gen.ts'
 export { delete2Errors as 'DELETE /agent/{agent_id}/build-draft' } from './agent/errors.gen.ts'
 export { delete2Errors as 'DELETE /apps/{app_id}/agent/config/skills/{name}' } from './apps/errors.gen.ts'
