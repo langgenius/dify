@@ -62,6 +62,42 @@ it('adds, edits, and removes prompt messages', async () => {
   expect(manager.getNodes()[0]).toHaveProperty('data.prompt_template', [edited])
 })
 
+it('recovers rejected prompt edits for the leader and a third peer after rejoining on the same socket', async () => {
+  const graph = (text: string) => [createLLMNode([{ id: 'system', role: 'system', text }])]
+  const leader = await createSession({ nodes: graph('A') })
+  const writer = await createSession({ role: 'follower' })
+  const peer = await createSession({ role: 'follower' })
+  const baseline = leader.snapshot()
+  writer.receive('graph_update', baseline)
+  peer.receive('graph_update', baseline)
+
+  const updates = () => writer.emit.mock.calls.filter(([event]) => event === 'graph_event')
+  const edit = (text: string) => writer.manager.setNodes(writer.manager.getNodes(), graph(text))
+  const relay = (update: Uint8Array) => {
+    leader.receive('graph_update', update)
+    peer.receive('graph_update', update)
+  }
+
+  edit('AB')
+  updates()[0]![2]({ msg: 'unauthorized' }, 401)
+  expect(updates()).toHaveLength(1)
+  writer.receive('status', { isLeader: false })
+  writer.acknowledge('user_connect', { msg: 'connected' })
+  edit('ABC')
+  edit('ABCD')
+  for (const [, update] of updates().slice(1)) relay(update)
+
+  for (const session of [leader, peer])
+    expect(session.manager.getNodes()[0]).toHaveProperty('data.prompt_template.0.text', 'ABCD')
+
+  leader.manager.setNodes(leader.manager.getNodes(), graph('ABCDE'))
+  const [, reply] = leader.emit.mock.lastCall!
+  for (const session of [writer, peer]) {
+    session.receive('graph_update', reply)
+    expect(session.manager.getNodes()[0]).toHaveProperty('data.prompt_template.0.text', 'ABCDE')
+  }
+})
+
 it('adds, edits, and removes extraction parameters', async () => {
   const first: Param = { name: 'first', type: 'string', description: 'First', required: false }
   const added: Param = { name: 'second', type: 'number', description: 'Second', required: true }

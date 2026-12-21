@@ -56,7 +56,7 @@ const CrawledResultItem = ({
       </label>
       {showPreview && (
         <Button
-          size="small"
+          size="sm"
           onClick={onPreview}
           className="inset-e-2 top-2 hidden px-1.5 system-xs-medium-uppercase group-hover:absolute group-hover:block"
         >

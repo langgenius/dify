@@ -42,6 +42,7 @@
     "segmented-control",
     "select",
     "separator",
+    "sheet",
     "slider",
     "spinner",
     "status-dot",

@@ -166,7 +166,31 @@ describe('Combobox wrappers', () => {
       await expect.element(screen.getByText('Resource type')).toBeInTheDocument()
       await expect
         .element(screen.getByRole('combobox', { name: 'Resource type' }))
-        .toBeInTheDocument()
+        .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type on a non-native trigger render', async () => {
+      const screen = await render(
+        <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
+          <ComboboxTrigger aria-label="Resource type" nativeButton={false} render={<div />}>
+            <ComboboxValue />
+          </ComboboxTrigger>
+          <ComboboxPortal>
+            <ComboboxPositioner>
+              <ComboboxPopup aria-label="Resource type">
+                <ComboboxInput aria-label="Filter resources" />
+                <ComboboxList>
+                  <ComboboxItem value="workflow">Workflow</ComboboxItem>
+                </ComboboxList>
+              </ComboboxPopup>
+            </ComboboxPositioner>
+          </ComboboxPortal>
+        </Combobox>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Resource type' })
+      expect(trigger.element().tagName).toBe('DIV')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
 
     it('should expose readonly styling state while allowing options to be inspected', async () => {
@@ -336,6 +360,104 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Trigger from label' }))
         .not.toHaveAttribute('aria-label')
+    })
+
+    it('should omit type when clear and input trigger render as non-native buttons', async () => {
+      const screen = await renderInputCombobox({
+        children: (
+          <ComboboxInputGroup>
+            <ComboboxInput aria-label="Search resources" />
+            <ComboboxClear nativeButton={false} render={<span />} />
+            <ComboboxInputTrigger
+              data-testid="input-trigger"
+              nativeButton={false}
+              render={<span />}
+            />
+          </ComboboxInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear combobox' })
+      const trigger = screen.getByTestId('input-trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open combobox options')
+      await expect.element(trigger).not.toHaveAttribute('type')
+    })
+
+    it.each([
+      { size: 'sm', fontOrder: -1, controlOrder: 0 },
+      { size: 'lg', fontOrder: 1, controlOrder: 1 },
+    ] as const)(
+      'should size the input and controls from a $size input group',
+      async ({ size, fontOrder, controlOrder }) => {
+        const screen = await render(
+          <React.Fragment>
+            <Combobox items={['workflow']} defaultValue="workflow">
+              <ComboboxInputGroup>
+                <ComboboxInput aria-label="Medium combobox" />
+                <ComboboxClear aria-label="Clear medium combobox" />
+                <ComboboxInputTrigger aria-label="Open medium combobox" />
+              </ComboboxInputGroup>
+            </Combobox>
+            <Combobox items={['workflow']} defaultValue="workflow">
+              <ComboboxInputGroup size={size} data-testid="sized-group">
+                <ComboboxInput aria-label="Sized combobox" />
+                <ComboboxClear aria-label="Clear sized combobox" />
+                <ComboboxInputTrigger aria-label="Open sized combobox" />
+              </ComboboxInputGroup>
+            </Combobox>
+          </React.Fragment>,
+        )
+        const group = screen.getByTestId('sized-group').element()
+        const fontSize = (name: string) =>
+          Number.parseFloat(
+            getComputedStyle(screen.getByRole('combobox', { name }).element()).fontSize,
+          )
+        const width = (name: string) =>
+          screen.getByRole('button', { name }).element().getBoundingClientRect().width
+
+        expect(group.getBoundingClientRect().height).toBe(
+          Number.parseFloat(getComputedStyle(group).minHeight),
+        )
+        expect(Math.sign(fontSize('Sized combobox') - fontSize('Medium combobox'))).toBe(fontOrder)
+        expect(Math.sign(width('Clear sized combobox') - width('Clear medium combobox'))).toBe(
+          controlOrder,
+        )
+        expect(Math.sign(width('Open sized combobox') - width('Open medium combobox'))).toBe(
+          controlOrder,
+        )
+      },
+    )
+
+    it('should render a clear button outside the input group at the md size', async () => {
+      const screen = await render(
+        <React.Fragment>
+          <Combobox items={['workflow']} defaultValue="workflow">
+            <ComboboxInputGroup>
+              <ComboboxInput aria-label="Grouped combobox" />
+              <ComboboxClear aria-label="Clear grouped combobox" />
+            </ComboboxInputGroup>
+          </Combobox>
+          <Combobox items={['workflow']} defaultValue="workflow">
+            <ComboboxTrigger aria-label="Standalone combobox">
+              <ComboboxValue />
+            </ComboboxTrigger>
+            <ComboboxClear aria-label="Clear standalone combobox" />
+          </Combobox>
+        </React.Fragment>,
+      )
+      const rectOf = (name: string) =>
+        screen.getByRole('button', { name }).element().getBoundingClientRect()
+
+      expect(rectOf('Clear standalone combobox').width).toBe(rectOf('Clear grouped combobox').width)
+      expect(rectOf('Clear standalone combobox').height).toBe(
+        rectOf('Clear grouped combobox').height,
+      )
     })
   })
 
@@ -664,6 +786,35 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Remove selected item' }))
         .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type when chip remove renders as a non-native button', async () => {
+      const screen = await renderWithSafeViewport(
+        <Combobox multiple defaultValue={['maya']} items={['maya', 'nora']}>
+          <ComboboxInputGroup>
+            <ComboboxChips>
+              <ComboboxValue<string, true>>
+                {(selectedValue) => (
+                  <React.Fragment>
+                    {selectedValue?.map((item) => (
+                      <ComboboxChip key={item}>
+                        <span>{item}</span>
+                        <ComboboxChipRemove nativeButton={false} render={<span />} />
+                      </ComboboxChip>
+                    ))}
+                    <ComboboxInput aria-label="Reviewers" />
+                  </React.Fragment>
+                )}
+              </ComboboxValue>
+            </ComboboxChips>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+
+      const removeButton = screen.getByRole('button', { name: 'Remove selected item' })
+      expect(removeButton.element().tagName).toBe('SPAN')
+      await expect.element(removeButton).toHaveAttribute('role', 'button')
+      await expect.element(removeButton).not.toHaveAttribute('type')
     })
 
     it('should preserve chip remove aria-labelledby over fallback label', async () => {

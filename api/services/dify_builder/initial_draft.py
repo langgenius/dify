@@ -20,6 +20,10 @@ def _initial_data(data: dict) -> dict:
 
 
 def is_initial_chatflow(graph: Graph, *, mode: str) -> bool:
+    """Return whether the draft matches the replaceable Chatflow template. Leave the graph unchanged.
+
+    A saved temperature of 0.7 can be a user setting even though older templates supplied it by default.
+    """
     nodes, edges = graph.get("nodes", []), graph.get("edges", [])
     if mode != "advanced-chat" or len(nodes) != 3 or len(edges) != 2 or any(n.get("parentId") for n in nodes):
         return False
@@ -53,7 +57,7 @@ def is_initial_chatflow(graph: Graph, *, mode: str) -> bool:
         and llm_data
         == {
             "type": "llm",
-            "model": {"mode": "chat", "completion_params": {"temperature": 0.7}},
+            "model": {"mode": "chat", "completion_params": {}},
             "prompt_template": [{"role": "system", "text": ""}],
             "context": {"enabled": False, "variable_selector": []},
             "vision": {"enabled": False},
