@@ -935,11 +935,12 @@ def test_workflow_starter_draft_is_empty() -> None:
     assert console_gateway._STARTER_DRAFT_GRAPHS[AppMode.WORKFLOW] == {"nodes": [], "edges": []}
 
 
+@pytest.mark.parametrize("webapp_auth", [False, True])
 @pytest.mark.parametrize("commit_fails", [False, True])
 @pytest.mark.parametrize("entry", ["import", "confirm", "copy"])
 @pytest.mark.parametrize("status", list(ImportStatus))
 @pytest.mark.parametrize("created", [False, True])
-def test_import_creator_access_runs_after_successful_commit(
+def test_import_access_runs_after_successful_commit(
     sqlite_session_factory: sessionmaker[Session],
     copy_source: tuple[RequestContext, str],
     copy_connections: set[object],
@@ -948,6 +949,7 @@ def test_import_creator_access_runs_after_successful_commit(
     status: ImportStatus,
     created: bool,
     commit_fails: bool,
+    webapp_auth: bool,
 ) -> None:
     context, app_id = copy_source
     result = Import(id="import", status=status, app_id=app_id, app_mode=AppMode.WORKFLOW, app_created=created)
@@ -981,7 +983,14 @@ def test_import_creator_access_runs_after_successful_commit(
         )
         events.append("sync")
 
+    def set_access(imported_id: str, access_mode: str) -> None:
+        assert not copy_connections
+        assert (imported_id, access_mode) == (app_id, "private")
+        events.append("private")
+
     monkeypatch.setattr("services.enterprise.rbac_service.try_sync_creator_access_policy_member_bindings", sync)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(EnterpriseService.WebAppAuth, "update_app_access_mode", set_access)
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
         workspace_skills=workspace_skills,
@@ -1003,20 +1012,51 @@ def test_import_creator_access_runs_after_successful_commit(
     if commit_fails and status != ImportStatus.FAILED and not (entry == "copy" and status == ImportStatus.PENDING):
         if entry == "confirm":
             with pytest.raises(RuntimeError, match="commit failed"):
-                gateway.confirm_import(context, "import")
+                gateway.confirm_definition(context, "import")
         else:
             with pytest.raises(RuntimeError, match="commit failed"):
                 import_entry(context, AppImportParams(mode="yaml-content"))
         assert "sync" not in events
+        assert "private" not in events
         return
     if entry == "confirm":
-        returned, was_created = gateway.confirm_import(context, "import")
-        assert was_created is created
+        returned = gateway.confirm_definition(context, "import")
     else:
         returned = import_entry(context, AppImportParams(mode="yaml-content"))
     assert returned is result
     expected = created and status in (ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS)
     assert (events.count("sync") == 1) is expected
+    # A copy inherits its source app's access mode instead.
+    assert (events.count("private") == 1) is (expected and webapp_auth and entry != "copy")
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.parametrize("webapp_auth", [False, True])
+def test_non_console_import_makes_the_new_app_private(
+    app_services: AppServices,
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+    webapp_auth: bool,
+    confirm: bool,
+) -> None:
+    """difyctl and the enterprise inner API import through AppImportService, not the console service."""
+    context, app_id = copy_source
+    result = Import(id="import", status=ImportStatus.COMPLETED, app_id=app_id, app_created=True)
+    access_updates: list[tuple[str, str]] = []
+    monkeypatch.setattr(AppDslService, "confirm_import" if confirm else "import_app", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "update_app_access_mode",
+        lambda imported_id, access_mode: access_updates.append((imported_id, access_mode)),
+    )
+
+    if confirm:
+        app_services.imports.confirm_import(context, "import")
+    else:
+        app_services.imports.import_app(context, AppImportParams(mode="yaml-content", yaml_content="app: {}"))
+
+    assert access_updates == ([(app_id, "private")] if webapp_auth else [])
 
 
 def test_console_package_export_forwards_roster_options(

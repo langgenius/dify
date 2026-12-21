@@ -160,10 +160,6 @@ class Access:
         del context, app_id
         pytest.fail("Unexpected import permissions lookup")
 
-    def initialize_import_access(self, app_id: str) -> None:
-        del app_id
-        pytest.fail("Unexpected import access initialization")
-
     def permissions(self, context: RequestContext, *, app_id: str | None = None) -> Permissions:
         self.calls.append(("permissions", context, app_id))
         return Permissions()
@@ -209,7 +205,7 @@ class Transfers:
         del source
         pytest.fail("Unexpected package read")
 
-    def confirm_import(self, context: RequestContext, import_id: str) -> tuple[Import, bool]:
+    def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
         del context, import_id
         pytest.fail("Unexpected import confirmation")
 

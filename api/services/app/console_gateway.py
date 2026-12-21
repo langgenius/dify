@@ -197,11 +197,6 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
         return self.created_permissions(context, app_id) if dify_config.RBAC_ENABLED else []
 
     @override
-    def initialize_import_access(self, app_id: str) -> None:
-        if SystemFeatureService.is_webapp_auth_enabled():
-            EnterpriseService.WebAppAuth.update_app_access_mode(app_id, "private")
-
-    @override
     def inherit_access(self, source_app_id: str, app_id: str) -> None:
         if not SystemFeatureService.is_webapp_auth_enabled():
             return
@@ -307,13 +302,16 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         package: AppImportPackage | None = None,
         preserve_agent_bindings: bool = False,
     ) -> Import:
-        return self._import(
+        result = self._import(
             context,
             params,
             package=package,
             preserve_agent_bindings=preserve_agent_bindings,
             discarded=_DISCARDED_IMPORT_STATUSES,
         )
+        if result.created_app_id:
+            AppService.initialize_webapp_access(result.created_app_id)
+        return result
 
     @override
     def import_copy(self, context: RequestContext, params: AppImportParams) -> Import:
@@ -358,11 +356,6 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         return result
 
     @override
-    def confirm_import(self, context: RequestContext, import_id: str) -> tuple[Import, bool]:
-        result = self.confirm_definition(context, import_id)
-        return result, result.app_created
-
-    @override
     def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
         account = self._import_actor(context)
         with self._session_factory() as session:
@@ -374,6 +367,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         initialize_imported_app_creator_access(
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
+        if result.created_app_id:
+            AppService.initialize_webapp_access(result.created_app_id)
         return result
 
     @override
@@ -563,11 +558,7 @@ def notify_app_created(context: RequestContext, app: AppRecord) -> None:
 def inherit_agent_webapp_access(source_app_id: str, target_app_id: str) -> None:
     """Apply the source App's Enterprise access mode to the committed copy."""
     if SystemFeatureService.is_webapp_auth_enabled():
-        try:
-            access_mode = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(source_app_id).access_mode
-        except Exception:
-            access_mode = "public"
-        EnterpriseService.WebAppAuth.update_app_access_mode(target_app_id, access_mode)
+        EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, target_app_id)
 
 
 def notify_app_deleted(context: RequestContext, deleted: AppDeletion) -> None:
