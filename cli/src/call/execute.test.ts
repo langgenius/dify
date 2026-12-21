@@ -61,6 +61,15 @@ it('refuses --only without --stream, exit 2, before any op request', async () =>
   expect(w.mock.requestCount).toBe(1) // only the first-run catalog fetch
 })
 
+it('refuses --into with --output, exit 2, before any op request', async () => {
+  const w = await world(['export', 'skill', '--into', 'app', '--output', 'app.zip'])
+  await expect((await w.ctx.get(commands)).run()).rejects.toMatchObject({
+    code: 'usage_invalid_flag',
+    message: '--into and --output cannot be used together',
+  })
+  expect(w.mock.requestCount).toBe(1) // only the first-run catalog fetch
+})
+
 it('warns once on stderr for a deprecated op and still runs it', async () => {
   const w = await world([
     'legacy_run',
