@@ -53,12 +53,13 @@ def _record(dataset_id: str) -> DatasetDetailRecord:
 
 
 class ListedDatasets:
-    """Lists those of ``accessible`` a query asks for by id; none by default."""
+    """Lists those of ``accessible`` a query asks for by id, without model lookups; none by default."""
 
     def __init__(self, accessible: Collection[str] = ()) -> None:
         self._accessible = accessible
 
     def list_accessible_datasets(self, context: RequestContext, query: DatasetListFilter) -> DatasetPage:
+        assert query.for_selection
         found = [_record(dataset_id) for dataset_id in query.ids if dataset_id in self._accessible]
         page = found[: query.limit]
         return DatasetPage(data=page, has_more=len(found) > len(page), total=len(found), page=1, limit=query.limit)

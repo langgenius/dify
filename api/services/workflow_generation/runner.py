@@ -116,6 +116,7 @@ from services.dify_builder.native_http_output_contract import (
     snapshot_http_plan_context,
 )
 from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES
+from services.workflow.node_defaults import TOOL_NODE_VERSION
 from services.workflow.step_outputs import STRUCTURED_OUTPUT, is_builtin_simple_code, is_native_api_tool
 from services.workflow_generation import graph_normalizers
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts
@@ -1633,7 +1634,7 @@ class WorkflowGenerator:
                     "tool_name": entry["tool_name"],
                     "tool_label": entry["tool_label"] or entry["tool_name"],
                     "tool_description": entry.get("description", ""),
-                    "tool_node_version": "2",
+                    "tool_node_version": TOOL_NODE_VERSION,
                 }
             )
             for field in ("plugin_id", "plugin_unique_identifier"):

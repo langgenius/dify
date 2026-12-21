@@ -6,7 +6,6 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter, ToolProviderType
 from machinery.context import RequestContext
 from services.app import step_tool_gateway
-from services.app.package_folder_service import StepToolsUnavailableError
 from services.app.step_tool_gateway import StepToolGateway
 from services.tools.workflow_tool_lookup import ToolSource, find_step_tool
 
@@ -53,17 +52,17 @@ def listed(monkeypatch: pytest.MonkeyPatch) -> list[list[ToolSource]]:
 
 
 def test_a_steps_defaults_come_from_its_tool_and_each_source_is_listed_once(listed: list[list[ToolSource]]) -> None:
-    defaults_of = StepToolGateway().defaults_of(_CONTEXT)
+    defaults = StepToolGateway().defaults(_CONTEXT)
     step = {"provider_type": "mcp", "provider_id": "search", "tool_name": "find"}
     expected = {"tool_parameters": {"limit": "5"}, "tool_configurations": {"depth": "basic"}}
 
     assert listed == []
-    assert (defaults_of(step), defaults_of(step)) == (expected, expected)
+    assert (defaults.of(step), defaults.of(step)) == (expected, expected)
     assert listed == [[ToolSource.MCP]]
 
 
 def test_a_tool_that_is_not_here_has_no_defaults(listed: list[list[ToolSource]]) -> None:
-    defaults_of = StepToolGateway().defaults_of(_CONTEXT)
+    defaults = StepToolGateway().defaults(_CONTEXT)
 
     for step in (
         {"provider_type": "mcp", "provider_id": "search", "tool_name": "gone"},
@@ -71,18 +70,31 @@ def test_a_tool_that_is_not_here_has_no_defaults(listed: list[list[ToolSource]])
         {"provider_type": "from-the-future", "provider_id": "search", "tool_name": "find"},
         {"title": "names no tool"},
     ):
-        assert defaults_of(step) == {}
+        assert defaults.of(step) == {}
     assert listed == [[ToolSource.MCP], [ToolSource.BUILTIN]]
+    assert defaults.unavailable == []
 
 
-def test_a_plugin_service_that_does_not_answer_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    def providers(**_kwargs: object) -> list[ToolProviderApiEntity]:
-        raise PluginDaemonInternalServerError("down")
+def test_a_source_that_does_not_answer_is_asked_once_and_leaves_the_others_alone(
+    listed: list[list[ToolSource]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering = step_tool_gateway.list_tool_providers
+    refused: list[ToolSource] = []
+
+    def providers(*, account_id: str, workspace_id: str, sources: list[ToolSource]) -> list[ToolProviderApiEntity]:
+        if sources == [ToolSource.BUILTIN]:
+            refused.extend(sources)
+            raise PluginDaemonInternalServerError("down")
+        return answering(account_id=account_id, workspace_id=workspace_id, sources=sources)
 
     monkeypatch.setattr(step_tool_gateway, "list_tool_providers", providers)
+    defaults = StepToolGateway().defaults(_CONTEXT)
+    builtin = {"provider_type": "builtin", "provider_id": "search", "tool_name": "find"}
 
-    with pytest.raises(StepToolsUnavailableError):
-        StepToolGateway().defaults_of(_CONTEXT)({"provider_type": "builtin"})
+    assert (defaults.of(builtin), defaults.of(builtin)) == ({}, {})
+    assert defaults.of({**builtin, "provider_type": "mcp"})["tool_parameters"] == {"limit": "5"}
+    assert (refused, defaults.unavailable) == ([ToolSource.BUILTIN], [ToolSource.BUILTIN])
+    assert listed == [[ToolSource.MCP]]
 
 
 @pytest.mark.parametrize(

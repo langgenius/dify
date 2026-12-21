@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Protocol, override
+from itertools import batched
+from typing import Final, Protocol, override
 
 from machinery.context import RequestContext
 from services.app.package_folder_rules import KnowledgeBases
 from services.app_dsl_service import AppDslService
 from services.knowledge.datasets.contracts import DatasetListFilter
 from services.knowledge.entities.datasets import DatasetPage
+
+# The most a listing returns at once.
+_LOOKUP_BATCH: Final = 100
 
 
 class AccessibleDatasets(Protocol):
@@ -25,8 +29,12 @@ class KnowledgeBaseGateway(KnowledgeBases):
         workspace_id = context.active_workspace_id
         ids = {ref: AppDslService.decrypt_dataset_id(encrypted_data=ref, tenant_id=workspace_id) for ref in references}
         known = sorted({dataset_id for dataset_id in ids.values() if dataset_id})
-        if not known:
-            return frozenset()
-        page = self._datasets.list_accessible_datasets(context, DatasetListFilter(ids=known, limit=len(known)))
-        accessible = {record["id"] for record in page["data"]}
+        accessible = {
+            record["id"]
+            for batch in batched(known, _LOOKUP_BATCH, strict=False)
+            # A listing for selection does not ask the model providers, whose outage says nothing about access.
+            for record in self._datasets.list_accessible_datasets(
+                context, DatasetListFilter(ids=list(batch), limit=_LOOKUP_BATCH, for_selection=True)
+            )["data"]
+        }
         return frozenset(reference for reference, dataset_id in ids.items() if dataset_id in accessible)

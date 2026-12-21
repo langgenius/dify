@@ -17,8 +17,9 @@ Invariants:
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 
 from machinery.context import RequestContext
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -54,7 +55,7 @@ from services.errors.app import DraftChangedError
 from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphReport, IssueSeverity
-from services.workflow.graph_completion import ToolDefaultsOf, kept_settings
+from services.workflow.graph_completion import ToolDefaults, kept_settings
 
 _FOLDER_EXTENSION = ".zip"
 _PACKAGE_EXTENSION = ".ifpkg"
@@ -108,25 +109,28 @@ class GraphCheck(Protocol):
         ...
 
 
-class StepToolsUnavailableError(Exception):
-    """The workspace's tools could not be listed."""
+class StepToolDefaults(Protocol):
+    @property
+    def unavailable(self) -> Collection[str]:
+        """The provider types asked about so far whose tools could not be listed."""
+        ...
 
-
-class StepTools(Protocol):
-    def defaults_of(self, context: RequestContext) -> ToolDefaultsOf:
-        """Answers with the defaults of the tool a step calls; nothing for a tool this workspace does not have.
-
-        The answer raises StepToolsUnavailableError when the tools cannot be listed.
-        """
+    def of(self, data: Mapping[str, Any]) -> ToolDefaults:
+        """The defaults of the tool a step calls; none for a tool that is not here or could not be listed."""
         ...
 
 
-_TOOL_DEFAULTS_UNKNOWN: Final = FolderIssue(
-    code=FolderIssueCode.TOOL_DEFAULTS_UNKNOWN,
-    message="Dify could not list the installed tools, so inputs left out of a tool step did not get the tool's "
-    "defaults. Check again later, or write every input that describe.tool lists.",
-    path=APP_FILE,
-)
+class StepTools(Protocol):
+    def defaults(self, context: RequestContext) -> StepToolDefaults: ...
+
+
+def _tool_defaults_unknown(provider_type: str) -> FolderIssue:
+    return FolderIssue(
+        code=FolderIssueCode.TOOL_DEFAULTS_UNKNOWN,
+        message=f"Dify could not list the installed tools of type {provider_type!r}, so inputs left out of their steps "
+        "did not get the tool's defaults. Check again later, or write every input that describe.tool lists.",
+        path=APP_FILE,
+    )
 
 
 @dataclass(frozen=True)
@@ -304,13 +308,9 @@ class AppPackageFolderService:
         unreadable = unreadable_parts(sent_graph)
         sign_ins = self._sign_ins.saved(context, app_id)
         if not unreadable:
-            keys = sign_ins.typed_keys
-            try:
-                defaults = self._tools.defaults_of(context)
-                folder = complete_folder(folder, current, tool_defaults=defaults, saved_keys=keys)
-            except StepToolsUnavailableError:
-                issues.append(_TOOL_DEFAULTS_UNKNOWN)
-                folder = complete_folder(folder, current, saved_keys=keys)
+            tools = self._tools.defaults(context)
+            folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=sign_ins.typed_keys)
+            issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))
             issues.extend(
                 kept_setting_issues(kept_settings(sent_graph, completed=folder_graph(folder), shown=shown_graph))
             )

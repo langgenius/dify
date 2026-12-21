@@ -29,8 +29,8 @@ from services.app.package_folder_service import (
     FolderLimits,
     FolderNotExportableError,
     PackageSave,
+    StepToolDefaults,
     StepTools,
-    StepToolsUnavailableError,
 )
 from services.app_in_place import SavedApp
 from services.app_package_service import AppPackageService
@@ -38,7 +38,7 @@ from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
-from services.workflow.graph_completion import ToolDefaultsOf
+from services.workflow.graph_completion import ToolDefaults
 from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
@@ -163,9 +163,24 @@ class _Saves:
 class _Tools:
     """Every tool has one setting, ``depth``, with a default."""
 
-    def defaults_of(self, context: RequestContext) -> ToolDefaultsOf:
+    def defaults(self, context: RequestContext) -> StepToolDefaults:
         assert context == _CONTEXT
-        return lambda _data: {"tool_configurations": {"depth": "basic"}}
+        return _Defaults({"tool_configurations": {"depth": "basic"}})
+
+
+@dataclass
+class _Defaults:
+    answer: ToolDefaults
+    down: bool = False
+    asked: set[str] = field(default_factory=set)
+
+    @property
+    def unavailable(self) -> Collection[str]:
+        return self.asked if self.down else ()
+
+    def of(self, data: Mapping[str, object]) -> ToolDefaults:
+        self.asked.add(str(data.get("provider_type")))
+        return self.answer
 
 
 @dataclass
@@ -604,13 +619,9 @@ def test_a_new_tool_step_is_checked_with_the_tools_own_settings() -> None:
 
 
 class _ToolsDown:
-    def defaults_of(self, context: RequestContext) -> ToolDefaultsOf:
+    def defaults(self, context: RequestContext) -> StepToolDefaults:
         assert context == _CONTEXT
-
-        def defaults(_data: Mapping[str, object]) -> dict[str, dict[str, object]]:
-            raise StepToolsUnavailableError("down")
-
-        return defaults
+        return _Defaults({}, down=True)
 
 
 def test_tools_that_cannot_be_listed_are_a_warning_and_the_rest_is_still_filled() -> None:

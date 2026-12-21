@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from machinery.context import RequestContext
 from services.app.knowledge_base_gateway import KnowledgeBaseGateway
 from services.app_dsl_service import AppDslService
@@ -17,3 +19,9 @@ def test_a_plain_id_and_an_exported_reference_both_resolve() -> None:
 
 def test_names_alone_need_no_lookup() -> None:
     assert KnowledgeBaseGateway(datasets=ListedDatasets([_MINE])).usable(_CONTEXT, ["product docs"]) == frozenset()
+
+
+def test_more_knowledge_bases_than_one_listing_returns_are_all_looked_up() -> None:
+    ids = [str(UUID(int=number)) for number in range(1, 151)]
+
+    assert KnowledgeBaseGateway(datasets=ListedDatasets(ids)).usable(_CONTEXT, ids) == set(ids)
