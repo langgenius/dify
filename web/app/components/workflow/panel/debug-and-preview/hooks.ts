@@ -670,7 +670,7 @@ export const useChat = (
         onNodeFinished,
         onAgentLog: ({ data }) => {
           upsertWorkflowToolActivity(responseItem, data)
-          recordAgentTraceLog(responseItem.workflowProcess!.tracing, data)
+          recordAgentTraceLog(responseItem.workflowProcess?.tracing, data)
 
           updateCurrentQAOnTree({
             placeholderQuestionId,

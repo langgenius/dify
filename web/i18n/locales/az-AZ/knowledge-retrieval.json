@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Keyfiyyət",
   "retrievalTest.queryImages": "Sorğu şəkilləri",
   "retrievalTest.queryPlaceholder": "Axtarışı sınamaq üçün sorğu daxil edin…",
+  "retrievalTest.recordCount": "{{count}} fraqment",
   "retrievalTest.recordSummary": "{{duration}} ərzində {{count}} fraqment",
   "retrievalTest.records": "Qeydlər",
   "retrievalTest.removeImage": "{{name}} sil",

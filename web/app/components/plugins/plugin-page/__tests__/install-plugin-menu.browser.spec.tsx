@@ -2,17 +2,17 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import InstallPluginMenu from '../install-plugin-menu'
 
 async function renderMenu(options: ConsoleQueryTestOptions) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper(options)
-  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  const onUrlUpdate = vi.fn()
   await render(
     <ConsoleProvider>
-      <UrlProvider>
+      <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
         <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
-      </UrlProvider>
+      </QueryTestingAdapter>
     </ConsoleProvider>,
   )
   return onUrlUpdate

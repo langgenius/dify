@@ -3,7 +3,8 @@ import type {
   Import,
   PostAppsImportsData,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { safe } from '@orpc/client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -48,7 +49,6 @@ type PendingImport = {
   id: string
   versions: { importedVersion: string; systemVersion: string }
   callbacks: AppImportCallbacks
-  open: boolean
 }
 
 const toImportBody = async (
@@ -82,8 +82,8 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
       meta: { errorToast: false },
     }),
   )
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
-  const versionConfirmActionsRef = useRef<AlertDialogActions>(null)
+  const [versionConfirmDialog] = useState(() => createAlertDialogHandle<PendingImport>())
+  const pendingImportRef = useRef<PendingImport | null>(null)
 
   const notifyFailure = (description?: string | null) =>
     toast.error(
@@ -170,15 +170,16 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
     }
 
     if (response.status === DSLImportStatus.PENDING) {
-      setPendingImport({
+      const pending: PendingImport = {
         id: response.id,
         versions: {
           importedVersion: response.imported_dsl_version ?? '',
           systemVersion: response.current_dsl_version ?? '',
         },
         callbacks,
-        open: true,
-      })
+      }
+      pendingImportRef.current = pending
+      versionConfirmDialog.openWithPayload(pending)
       callbacks.onPending?.()
       return
     }
@@ -190,12 +191,13 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
     await completeImport(response, callbacks)
   }
 
-  const confirmPendingImport = async () => {
-    if (!pendingImport?.open || confirmMutation.isPending) return
+  const confirmPendingImport = async (payload?: PendingImport) => {
+    const target = payload ?? pendingImportRef.current
+    if (!target || confirmMutation.isPending) return
 
     let response: Import
     try {
-      response = await confirmMutation.mutateAsync({ params: { import_id: pendingImport.id } })
+      response = await confirmMutation.mutateAsync({ params: { import_id: target.id } })
     } catch (error) {
       notifyFailure(getErrorMessage(error))
       return
@@ -205,27 +207,30 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
       notifyFailure(response.error)
       return
     }
-    versionConfirmActionsRef.current?.close()
-    await completeImport(response, pendingImport.callbacks)
+    pendingImportRef.current = null
+    versionConfirmDialog.close()
+    await completeImport(response, target.callbacks)
   }
 
   return {
     startImport,
     isImporting: importMutation.isPending,
     /** Drops a pending version confirmation without reporting it as abandoned. */
-    discardPendingImport: () => setPendingImport(null),
+    discardPendingImport: () => {
+      pendingImportRef.current = null
+      versionConfirmDialog.close()
+    },
     /** Props for `DSLConfirmModal`. */
     versionConfirm: {
-      open: pendingImport?.open ?? false,
-      versions: pendingImport?.versions,
+      handle: versionConfirmDialog,
       confirmLoading: confirmMutation.isPending,
-      actionsRef: versionConfirmActionsRef,
       onConfirm: confirmPendingImport,
       onOpenChange: ((nextOpen, details) => {
         if (nextOpen) return
-        setPendingImport((current) => current && { ...current, open: false })
-        if (details.reason !== 'imperative-action') pendingImport?.callbacks.onAbandoned?.()
-      }) satisfies AlertDialogProps['onOpenChange'],
+        const abandoned = pendingImportRef.current
+        pendingImportRef.current = null
+        if (details.reason !== 'imperative-action') abandoned?.callbacks.onAbandoned?.()
+      }) satisfies AlertDialogProps<PendingImport>['onOpenChange'],
     },
   }
 }

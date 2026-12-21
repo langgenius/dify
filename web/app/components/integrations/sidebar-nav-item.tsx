@@ -25,7 +25,13 @@ export type IntegrationSidebarNavItemData = {
   stepByStepTourTarget?: string
 }
 
-const renderIcon = (icon: IconComponent | string, className = 'size-4') => {
+export function IntegrationNavIcon({
+  className = 'size-4',
+  icon,
+}: {
+  className?: string
+  icon: IconComponent | string
+}) {
   if (typeof icon === 'string') return <span className={cn(className, icon)} />
 
   const Icon = icon
@@ -45,12 +51,14 @@ const StepByStepTourTargetAnchor = ({ target }: { target?: string }) => {
 }
 
 type IntegrationSidebarNavItemProps = {
+  className?: string
   item: IntegrationSidebarNavItemData
   onSelect?: (section: IntegrationSection) => void
   section: IntegrationSection
 }
 
 export function IntegrationSidebarNavItem({
+  className: classNameProp,
   item,
   onSelect,
   section,
@@ -65,6 +73,7 @@ export function IntegrationSidebarNavItem({
       ? integrationSidebarActiveNavItemClassName
       : integrationSidebarInactiveNavItemClassName,
     item.className,
+    classNameProp,
   )
 
   if (!item.section) {
@@ -75,12 +84,13 @@ export function IntegrationSidebarNavItem({
           integrationSidebarDisabledNavItemClassName,
           item.stepByStepTourTarget && 'relative',
           item.className,
+          classNameProp,
         )}
         aria-disabled="true"
       >
         <StepByStepTourTargetAnchor target={item.stepByStepTourTarget} />
         <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-          {renderIcon(item.icon, item.iconClassName)}
+          <IntegrationNavIcon icon={item.icon} className={item.iconClassName} />
         </span>
         <span className="min-w-0 truncate" title={item.label}>
           {item.label}
@@ -92,7 +102,7 @@ export function IntegrationSidebarNavItem({
   const content = (
     <>
       <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-        {renderIcon(icon, item.iconClassName)}
+        <IntegrationNavIcon icon={icon} className={item.iconClassName} />
       </span>
       <span className="min-w-0 truncate" title={item.label}>
         {item.label}

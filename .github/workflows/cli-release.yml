@@ -148,3 +148,13 @@ jobs:
                         --repo "$GITHUB_REPOSITORY" --yes
                 fi
               done
+
+  plugin:
+    name: publish the Claude Code / Codex plugin
+    needs: [validate, release]
+    if: github.event_name == 'release'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/agent-plugin-release.yml
+    with:
+      release_tag: ${{ needs.validate.outputs.dify_tag }}

@@ -90,20 +90,6 @@ describe('useDocLink', () => {
   })
 
   describe('Product prefix handling', () => {
-    it.each(['CLOUD', 'ENTERPRISE'] as const)(
-      'can open a localized self-host guide from %s',
-      (edition) => {
-        mockDeploymentEdition.value = edition
-        vi.mocked(useLocale).mockReturnValue('ja-JP')
-
-        const { result } = renderHook(() => useDocLink({ product: 'self-host' }))
-
-        expect(result.current('/use-dify/nodes/agent#external-agents')).toBe(
-          `${defaultDocBaseUrl}/ja/self-host/use-dify/nodes/agent#external-agents`,
-        )
-      },
-    )
-
     it.each([
       ['CLOUD', 'cloud'],
       ['COMMUNITY', 'self-host'],
@@ -116,6 +102,9 @@ describe('useDocLink', () => {
 
         expect(result.current('/use-dify/build/new-agent/overview')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/overview`,
+        )
+        expect(result.current('/use-dify/build/new-agent/external-agents#connect')).toBe(
+          `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/external-agents#connect`,
         )
         expect(result.current('/use-dify/build/new-agent/build#prompt')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/build#prompt`,

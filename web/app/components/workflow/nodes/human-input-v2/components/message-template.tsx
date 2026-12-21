@@ -43,7 +43,7 @@ import { SecretInput } from '@/app/components/base/secret-input'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { isENV } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { isENV } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import { VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -396,7 +396,7 @@ const MessageTemplateSession = ({
               {configured.isError && (
                 <div role="alert" className="mt-1 system-xs-regular text-text-destructive">
                   {t(($) => $['imPlatform.loadError.title'], { ns: 'contacts' })}
-                  <Button size="small" onClick={() => void configured.refetch()}>
+                  <Button size="sm" onClick={() => void configured.refetch()}>
                     {t(($) => $['operation.retry'], { ns: 'common' })}
                   </Button>
                 </div>

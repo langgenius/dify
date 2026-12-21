@@ -104,7 +104,7 @@ export function AgentDifyctlPatCard() {
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   loading={isIssuing}
                   disabled={isMutating}
                   onClick={handleIssue}
@@ -148,7 +148,7 @@ export function AgentDifyctlPatCard() {
                 {data.is_owner === true && (
                   <Link
                     href={PERSONAL_ACCESS_TOKENS_HREF}
-                    className={buttonVariants({ variant: 'secondary', size: 'small' })}
+                    className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                   >
                     {t(($) => $['agentDetail.configure.difyctl.actions.editPermissions'])}
                   </Link>
@@ -156,7 +156,7 @@ export function AgentDifyctlPatCard() {
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   loading={isIssuing}
                   disabled={isMutating}
                   onClick={handleIssue}
@@ -167,7 +167,7 @@ export function AgentDifyctlPatCard() {
                   type="button"
                   variant="secondary"
                   tone="destructive"
-                  size="small"
+                  size="sm"
                   loading={isDisabling}
                   disabled={isMutating}
                   onClick={handleDisable}

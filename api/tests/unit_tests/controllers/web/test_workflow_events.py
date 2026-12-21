@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common.errors import NotFoundError
 from controllers.web.workflow_events import WorkflowEventsApi
+from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
@@ -153,15 +154,30 @@ class TestWorkflowEventsApi:
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
         mock_factory.create_api_workflow_run_repository.return_value = mock_repo
 
-        finish_response = MagicMock()
-        finish_response.model_dump.return_value = {"task_id": "run-1"}
-        finish_response.event.value = "workflow_finished"
+        finish_response = WorkflowFinishStreamResponse(
+            task_id="wf-run-1",
+            workflow_run_id="wf-run-1",
+            data=WorkflowFinishStreamResponse.Data(
+                id="wf-run-1",
+                workflow_id="workflow-1",
+                status=WorkflowExecutionStatus.SUCCEEDED,
+                outputs={"answer": "done"},
+                elapsed_time=1.0,
+                total_tokens=7,
+                total_steps=1,
+                created_at=1,
+                finished_at=2,
+            ),
+        )
         mock_converter.workflow_run_result_to_finish_response.return_value = finish_response
 
         with app.test_request_context("/workflow/run-1/events"):
             response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
         assert response.mimetype == "text/event-stream"
+        body = response.get_data(as_text=True)
+        assert "workflow_finished" in body
+        assert "total_tokens" not in body
 
     @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")

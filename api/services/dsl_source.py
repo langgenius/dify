@@ -4,11 +4,9 @@ Kept apart from ``services.dsl_content`` because fetching needs the SSRF-guarded
 framework-neutral slices must not import.
 """
 
-from urllib.parse import urlparse
-
-from core.file import remote_fetcher
-from libs.url_utils import github_blob_to_raw_url
-from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
+from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
+from services.app_import_source import download_app_import_source
+from services.dsl_content import DSL_MAX_SIZE
 
 
 class YamlUrlFetchError(Exception):
@@ -16,28 +14,22 @@ class YamlUrlFetchError(Exception):
 
 
 def fetch_yaml_url(yaml_url: str) -> str:
-    """The YAML text at a URL, fetched as AppDslService.import_app does; a GitHub blob link reads its raw file.
+    """The YAML text at a URL, read no further than the size limit; a GitHub blob link reads its raw file.
 
-    Any error while fetching becomes ``YamlUrlFetchError``, as before this module existed: a Dify file link
-    is served from storage, whose backends raise too many error types to name.
+    Any error while fetching becomes ``YamlUrlFetchError``: a Dify file link is served from storage, whose
+    backends raise too many error types to name.
     """
     try:
-        response = remote_fetcher.make_request("GET", _download_url(yaml_url), follow_redirects=True, timeout=(10, 10))
-        response.raise_for_status()
-        raw_content = response.content
-        if dsl_content_size(raw_content) > DSL_MAX_SIZE:
-            raise YamlUrlFetchError("File size exceeds the limit of 10MB")
-        content = raw_content.decode("utf-8")
-    except YamlUrlFetchError:
-        raise
-    except Exception as e:
-        raise YamlUrlFetchError(f"Error fetching YAML from URL: {str(e)}") from e
+        with download_app_import_source(yaml_url, max_bytes=DSL_MAX_SIZE) as source:
+            content = source.read().decode("utf-8")
+    except RosterAgentPackageTooLargeError as error:
+        raise YamlUrlFetchError("File size exceeds the limit of 10MB") from error
+    except InvalidRosterAgentPackageError as error:
+        raise YamlUrlFetchError(f"Error fetching YAML from URL: {error.__cause__ or error.description}") from (
+            error.__cause__ or error
+        )
+    except Exception as error:
+        raise YamlUrlFetchError(f"Error fetching YAML from URL: {error}") from error
     if not content:
         raise YamlUrlFetchError("Empty content from url")
     return content
-
-
-def _download_url(yaml_url: str) -> str:
-    """The URL to request: a link to a YAML file on a GitHub page is read from its raw file."""
-    is_yaml_file = urlparse(yaml_url).path.endswith((".yml", ".yaml"))
-    return (github_blob_to_raw_url(yaml_url) if is_yaml_file else yaml_url).strip()

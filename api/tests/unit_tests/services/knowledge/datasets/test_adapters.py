@@ -1736,3 +1736,58 @@ def test_query_history_pagination_preserves_invalid_image_records(
     assert second.data[0].queries[0].content == "legacy text"
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(DatasetQuery.content).order_by(DatasetQuery.created_at))) == contents
+
+
+@pytest.mark.parametrize(
+    ("rbac_enabled", "auto_include"),
+    [(False, False), (True, False), (True, True)],
+)
+def test_initialize_creator_access_respects_auto_include_config(
+    rbac_domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    auto_include: bool,
+) -> None:
+    from services.knowledge.datasets import adapters as dataset_adapters
+
+    config_overrides(RBAC_ENABLED=rbac_enabled, RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS=auto_include)
+    rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
+        "data": [
+            {
+                "id": "binding-1",
+                "tenant_id": "tenant-1",
+                "resource_type": "dataset",
+                "resource_id": "dataset-1",
+                "account_id": "account-1",
+                "access_policy_id": "policy-creator",
+            }
+        ]
+    }
+    monkeypatch.setattr(dataset_adapters.initialize_created_app_rbac_access_task, "delay", rbac_domain.tasks.delay)
+    context = RequestContext(
+        request_id="req-1",
+        trace_id="trace-1",
+        account_id="account-1",
+        active_workspace_id="tenant-1",
+    )
+
+    SQLAlchemyDatasetOperations.initialize_creator_access(context, "dataset-1")
+
+    if not rbac_enabled:
+        assert rbac_domain.transport.requests == []
+        assert rbac_domain.tasks.queued == []
+        return
+
+    assert [req.endpoint for req in rbac_domain.transport.requests] == [
+        "/rbac/datasets/whitelist",
+        "/rbac/access-policies/creator-member-bindings",
+        "/rbac/datasets/whitelist/members/batch",
+    ]
+    assert rbac_domain.transport.requests[0].json == {"automatic_include_workspace_members": auto_include}
+    if auto_include:
+        assert [(item.tenant_id, item.account_id, item.resources) for item in rbac_domain.tasks.queued] == [
+            ("tenant-1", "account-1", {"dataset_id": "dataset-1"})
+        ]
+    else:
+        assert rbac_domain.tasks.queued == []

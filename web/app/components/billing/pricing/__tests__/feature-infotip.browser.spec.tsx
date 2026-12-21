@@ -39,7 +39,7 @@ async function outlastHoverCloseDelay() {
   await vi.advanceTimersByTimeAsync(300)
 }
 
-// Base UI keeps a hover-opened popup open on clicks within 500 ms, so pin and unpin after that window.
+// Base UI keeps a hover-opened popup open on clicks within 500 ms; a later click toggles it.
 async function outlastPatientClickThreshold() {
   await vi.advanceTimersByTimeAsync(500)
 }
@@ -56,7 +56,7 @@ it('reanchors a pinned explanation to a hovered feature in the same or another p
   for (const [label, explanation] of [
     ['200 AI credits total (basic models)', billing['pricing.credits.basic']],
     [
-      '5,000 AI credits/month (basic and selected advanced models)',
+      '5,000 AI credits / month (basic and selected advanced models)',
       billing['pricing.credits.advanced'],
     ],
   ] as const) {
@@ -92,6 +92,8 @@ it('reanchors a pinned explanation to a hovered feature in the same or another p
     await next.hover()
     await expect.element(popup).toBeVisible()
     await outlastPatientClickThreshold()
+    await next.click()
+    await expect.element(popup).not.toBeInTheDocument()
     await next.click()
     await title.hover()
     await outlastHoverCloseDelay()
@@ -150,7 +152,6 @@ it('lists every published entitlement per plan and explains only the marked ones
       'Up to 30 days of app logs ⓘ',
       '50 knowledge documents',
       '50 MB knowledge base vector storage ⓘ',
-      '10 knowledge requests / minute',
       'Standard document processing ⓘ',
       '1,000 trigger events total ⓘ',
       'Standard workflow execution queue',
@@ -158,7 +159,7 @@ it('lists every published entitlement per plan and explains only the marked ones
     ],
     [
       'No monthly app run limit',
-      '5,000 AI credits/month (basic and selected advanced models) ⓘ',
+      '5,000 AI credits / month (basic and selected advanced models) ⓘ',
       '3 team members',
       'Real-time canvas collaboration ⓘ',
       'Up to 50 apps',
@@ -167,7 +168,6 @@ it('lists every published entitlement per plan and explains only the marked ones
       'App log retention and archiving ⓘ',
       '500 knowledge documents',
       '5 GB knowledge base vector storage ⓘ',
-      '100 knowledge requests / minute',
       'Priority document processing ⓘ',
       '20,000 trigger events / month ⓘ',
       'Faster workflow execution queue',
@@ -177,7 +177,7 @@ it('lists every published entitlement per plan and explains only the marked ones
     ],
     [
       'No monthly app run limit',
-      '10,000 AI credits/month (basic and selected advanced models) ⓘ',
+      '10,000 AI credits / month (basic and selected advanced models) ⓘ',
       '50 team members',
       'Real-time canvas collaboration ⓘ',
       'Up to 200 apps',
@@ -186,7 +186,6 @@ it('lists every published entitlement per plan and explains only the marked ones
       'App log retention and archiving ⓘ',
       '5,000 knowledge documents',
       '20 GB knowledge base vector storage ⓘ',
-      '1,000 knowledge requests / minute',
       'Top-priority document processing ⓘ',
       'Unlimited trigger events ⓘ',
       'Priority workflow execution queue',

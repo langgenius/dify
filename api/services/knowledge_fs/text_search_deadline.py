@@ -1,39 +1,13 @@
-"""One bounded budget for a full-text search, including connection setup and cleanup."""
+"""Preserve the full-text timeout classification in existing diagnostic events."""
 
-import time
-from collections.abc import Generator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from typing import ClassVar
 
-from gevent import Timeout
+from services.knowledge_fs.search_deadline import SearchDeadline, SearchTimeoutError
 
 
-class TextSearchTimeoutError(RuntimeError):
-    """The search must stop without returning a successful empty result."""
+class TextSearchTimeoutError(SearchTimeoutError):
+    """The text search must stop without returning a successful empty result."""
 
 
-@dataclass(frozen=True)
-class TextSearchDeadline:
-    expires_at: float
-
-    @classmethod
-    def from_epoch_ms(cls, deadline_ms: int | None) -> "TextSearchDeadline":
-        # Old KFS callers have no header. They still must finish before the 60s bridge/client.
-        seconds = 50.0 if deadline_ms is None else min(50.0, deadline_ms / 1000 - time.time())
-        deadline = cls(time.monotonic() + seconds)
-        deadline.remaining()
-        return deadline
-
-    def remaining(self) -> float:
-        seconds = self.expires_at - time.monotonic()
-        if seconds <= 0:
-            raise TextSearchTimeoutError("KnowledgeFS full-text search deadline exceeded")
-        return seconds
-
-    @contextmanager
-    def enforce(self) -> Generator[None]:
-        # Dify's gevent workers can interrupt cooperative I/O, including endpoint discovery.
-        # Socket timeouts and SQL execution hints additionally bound TiDB-side work.
-        with Timeout(self.remaining(), TextSearchTimeoutError("KnowledgeFS full-text search deadline exceeded")):
-            yield
-            self.remaining()
+class TextSearchDeadline(SearchDeadline):
+    timeout_error: ClassVar[type[SearchTimeoutError]] = TextSearchTimeoutError

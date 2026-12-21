@@ -23,6 +23,7 @@ from models.workflow import Workflow
 from models.workflow_conversion import ConversionExtension, ConvertedWorkflow, WorkflowConversionSource
 from repositories.app.console_repository import ConsoleAppRepository
 from services.app.console_gateway import EnterpriseConsoleAppAccess
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_service import AppService
 from services.enterprise.enterprise_service import EnterpriseRequest
 from services.errors.enterprise import EnterpriseServiceError
@@ -288,13 +289,15 @@ def test_inherit_failure_propagates_after_converted_app_commits(
     monkeypatch.setattr(EnterpriseRequest, "send_request", request)
     access = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
 
-    with pytest.raises(EnterpriseServiceError) as raised:
+    with pytest.raises(InitialAccessNotSavedError) as raised:
         conversion_service(source, access).convert(source.context, source.app_id, {"name": "Converted"})
 
-    assert raised.value is failure
+    assert raised.value.__cause__ is failure
     assert target_id is not None
     with sqlite_session_factory() as session:
         target = session.get(App, target_id)
         assert target is not None
         assert target.name == "Converted"
+        assert target.enable_site is False
+        assert target.enable_api is False
         assert session.scalar(select(func.count()).select_from(Workflow).where(Workflow.app_id == target_id)) == 1
