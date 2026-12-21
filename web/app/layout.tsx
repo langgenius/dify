@@ -196,9 +196,9 @@ export default function RootLayout({
                   <TanStackQueryProvider>
                     <CloudAnalytics />
                     <I18nServerProvider>
-                      <DocumentMetadataSync />
-                      <AppToaster timeout={5000} limit={3} />
                       <Suspense fallback={<div className="min-h-dvh flex-1 bg-background-body" />}>
+                        <DocumentMetadataSync />
+                        <AppToaster timeout={5000} limit={3} />
                         <SystemFeaturesBootstrapBoundary>
                           <HotkeysProvider platform={hotkeyPlatform}>
                             <TooltipProvider>

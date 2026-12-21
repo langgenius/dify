@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { openapi } from '@dify/openapi-content-mapper/vite'
-import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
+import { configDefaults, defineConfig, lazyPlugins, loadEnv } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
@@ -42,7 +42,10 @@ const forceRerunTriggers = [
 
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH?.replace(/\/$/, '') || ''
+  const fileEnv = isTest ? {} : loadEnv(mode, projectRoot, '')
+  const configuredBasePath =
+    process.env.NEXT_PUBLIC_BASE_PATH ?? fileEnv.NEXT_PUBLIC_BASE_PATH ?? ''
+  const basePath = configuredBasePath.replace(/\/$/, '')
 
   return {
     base: basePath ? `${basePath}/` : '/',

@@ -3,6 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { bindings, defineWorker } from 'cf/config'
+import { loadServerEnvFiles } from './server/load-env.ts'
 
 const PASSTHROUGH_ENV_KEYS = [
   'CONSOLE_API_URL',
@@ -13,6 +14,7 @@ const PASSTHROUGH_ENV_KEYS = [
   'WORKFLOW_GENERATION_TIMEOUT_MS',
 ]
 
+const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const appDir = fileURLToPath(new URL('./app', import.meta.url))
 const publicDir = fileURLToPath(new URL('./public', import.meta.url))
 
@@ -46,6 +48,7 @@ function staticPublicRoutes(basePath: string) {
 }
 
 export function createWorker() {
+  loadServerEnvFiles({ envDir: projectRoot })
   const textEnv = Object.fromEntries(
     Object.entries(process.env)
       .filter(

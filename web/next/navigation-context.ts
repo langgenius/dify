@@ -42,6 +42,7 @@ export type TestNavigationContextValue = {
 }
 
 export const TestNavigationContext = createContext<TestNavigationContextValue | null>(null)
+export const StandaloneRouterContext = createContext<Partial<AppRouterInstance> | null>(null)
 
 export class RedirectError extends Error {
   readonly destination: string

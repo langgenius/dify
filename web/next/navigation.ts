@@ -14,6 +14,7 @@ import {
   NotFoundError,
   ReadonlyURLSearchParams,
   RedirectError,
+  StandaloneRouterContext,
   TestNavigationContext,
 } from './navigation-context'
 
@@ -46,17 +47,52 @@ function isExternalHref(href: string): boolean {
   return /^[a-z][a-z\d+\-.]*:/i.test(href) || href.startsWith('//')
 }
 
-const noopRouter: AppRouterInstance = {
-  push: () => {},
-  replace: () => {},
-  back: () => {
-    if (typeof window !== 'undefined') window.history.back()
-  },
-  forward: () => {
-    if (typeof window !== 'undefined') window.history.forward()
-  },
-  refresh: () => {},
-  prefetch: () => {},
+function createFallbackRouter(
+  standaloneRouter: Partial<AppRouterInstance> | null,
+): AppRouterInstance {
+  const canNavigateDocument =
+    typeof window !== 'undefined' && process.env.NODE_ENV !== 'test'
+
+  return {
+    push: (href, options) => {
+      if (standaloneRouter?.push) {
+        standaloneRouter.push(href, options)
+        return
+      }
+      if (canNavigateDocument) window.location.assign(href)
+    },
+    replace: (href, options) => {
+      if (standaloneRouter?.replace) {
+        standaloneRouter.replace(href, options)
+        return
+      }
+      if (canNavigateDocument) window.location.replace(href)
+    },
+    back: () => {
+      if (standaloneRouter?.back) {
+        standaloneRouter.back()
+        return
+      }
+      if (typeof window !== 'undefined') window.history.back()
+    },
+    forward: () => {
+      if (standaloneRouter?.forward) {
+        standaloneRouter.forward()
+        return
+      }
+      if (typeof window !== 'undefined') window.history.forward()
+    },
+    refresh: () => {
+      if (standaloneRouter?.refresh) {
+        standaloneRouter.refresh()
+        return
+      }
+      if (canNavigateDocument) window.location.reload()
+    },
+    prefetch: (href) => {
+      standaloneRouter?.prefetch?.(href)
+    },
+  }
 }
 
 function useActiveRouterHooks(): AppRouterInstance {
@@ -101,9 +137,14 @@ function useActiveRouterHooks(): AppRouterInstance {
 
 export function useRouter(): AppRouterInstance {
   const testCtx = useContext(TestNavigationContext)
+  const standaloneRouter = useContext(StandaloneRouterContext)
   const inRouter = useInRouterContext()
+  const fallbackRouter = useMemo(
+    () => createFallbackRouter(standaloneRouter),
+    [standaloneRouter],
+  )
   if (testCtx) return testCtx.router
-  if (!inRouter) return noopRouter
+  if (!inRouter) return fallbackRouter
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   return useActiveRouterHooks()
 }

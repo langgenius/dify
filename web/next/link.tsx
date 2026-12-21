@@ -2,7 +2,7 @@ import type { AnchorHTMLAttributes, MouseEvent, Ref } from 'react'
 import { useContext } from 'react'
 import { Link as ReactRouterLink, useInRouterContext } from 'react-router'
 import { env } from '@/env'
-import { TestNavigationContext } from './navigation-context'
+import { StandaloneRouterContext, TestNavigationContext } from './navigation-context'
 
 type UrlObject = {
   pathname?: string | null
@@ -84,6 +84,7 @@ export default function Link({
 }: LinkProps) {
   const resolvedHref = formatHref(href)
   const testCtx = useContext(TestNavigationContext)
+  const standaloneRouter = useContext(StandaloneRouterContext)
   const inRouter = useInRouterContext()
 
   if (isExternalHref(resolvedHref)) {
@@ -110,10 +111,27 @@ export default function Link({
           return
         }
       }
-      event.preventDefault()
       if (testCtx) {
+        event.preventDefault()
         if (replace) testCtx.router.replace(resolvedHref, { scroll })
         else testCtx.router.push(resolvedHref, { scroll })
+        return
+      }
+      if (standaloneRouter) {
+        const handler = replace ? standaloneRouter.replace : standaloneRouter.push
+        if (handler) {
+          event.preventDefault()
+          handler(resolvedHref, { scroll })
+          return
+        }
+      }
+      if (process.env.NODE_ENV === 'test') {
+        event.preventDefault()
+        return
+      }
+      if (replace && typeof window !== 'undefined') {
+        event.preventDefault()
+        window.location.replace(resolvedHref)
       }
     }
 

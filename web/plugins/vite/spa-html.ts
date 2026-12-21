@@ -12,20 +12,29 @@ export function spaDevPlugin(projectRoot: string): Plugin {
       }
     },
     configureServer(server) {
+      const configuredBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
+
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url ?? '/'
         const pathname = rawUrl.split('?')[0] ?? '/'
+        const routePathname =
+          configuredBasePath &&
+          (pathname === configuredBasePath || pathname.startsWith(`${configuredBasePath}/`))
+            ? pathname.slice(configuredBasePath.length) || '/'
+            : pathname
 
-        if (pathname === '/explore/apps') {
+        if (routePathname === '/explore/apps') {
           res.statusCode = 308
-          res.setHeader('Location', '/')
+          res.setHeader('Location', configuredBasePath || '/')
           res.end()
           return
         }
 
         if (
-          pathname === '/auth/refresh' ||
-          /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname)
+          routePathname === '/auth/refresh' ||
+          /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(
+            routePathname,
+          )
         ) {
           void (async () => {
             const mod = await server.ssrLoadModule('/server/routes.ts')

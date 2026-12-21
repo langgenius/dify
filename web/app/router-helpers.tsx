@@ -10,6 +10,8 @@ import ConsoleNotFound from './(console)/not-found'
 import { LoadingPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
+import { getQueryClient } from './get-query-client'
+import { TanStackQueryProvider } from './query-provider'
 
 export type RouteEntryComponent =
   | ComponentType<Record<string, unknown>>
@@ -110,6 +112,20 @@ export function RootHydrateFallback() {
   return <div className="min-h-dvh flex-1 bg-background-body" />
 }
 
+export function AppRouteErrorBoundary() {
+  const error = useRouteError()
+  const revalidator = useRevalidator()
+
+  if (isRedirectError(error)) {
+    return <Navigate to={stripBasePath(error.destination)} replace />
+  }
+  if (isNotFoundError(error)) {
+    return <ConsoleNotFound />
+  }
+
+  return <AppError error={normalizeRouteError(error)} retry={() => void revalidator.revalidate()} />
+}
+
 export function RootErrorBoundary() {
   const error = useRouteError()
   const revalidator = useRevalidator()
@@ -121,10 +137,21 @@ export function RootErrorBoundary() {
     return <ConsoleNotFound />
   }
 
+  const handleRetry = () => {
+    void getQueryClient().resetQueries({
+      predicate: (query) => query.state.status === 'error',
+    })
+    void revalidator.revalidate()
+  }
+
   return (
-    <I18nServerProvider>
-      <AppError error={normalizeRouteError(error)} retry={() => void revalidator.revalidate()} />
-    </I18nServerProvider>
+    <TanStackQueryProvider>
+      <I18nServerProvider>
+        <Suspense fallback={<RootHydrateFallback />}>
+          <AppError error={normalizeRouteError(error)} retry={handleRetry} />
+        </Suspense>
+      </I18nServerProvider>
+    </TanStackQueryProvider>
   )
 }
 
