@@ -260,10 +260,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                               {t(($) => $['account.editWorkspaceInfo'], { ns: 'accountSettings' })}
                             </TooltipContent>
                           </Tooltip>
-                          <DialogContent
-                            initialFocus={workspaceNameInputRef}
-                            backdropProps={{ forceRender: true }}
-                          >
+                          <DialogContent initialFocus={workspaceNameInputRef}>
                             <EditWorkspaceContent inputRef={workspaceNameInputRef} />
                           </DialogContent>
                         </Dialog>
@@ -420,7 +417,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
           >
             {({ payload: invitee }) => (
               <AlertDialogContent
-                backdropProps={{ forceRender: true }}
                 finalFocus={() => {
                   if (!revocation.isSuccess) return true
                   listRef.current?.focus({ preventScroll: true })
@@ -501,7 +497,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               const memberName = payload?.member.name || payload?.member.email || ''
               return (
                 <AlertDialogContent
-                  backdropProps={{ forceRender: true }}
                   className={showContactsRemovalDesign ? 'w-110' : undefined}
                   finalFocus={() => {
                     const fallback = payload?.fallbackFocus.current
@@ -625,7 +620,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               )
             }}
           </AlertDialog>
-          <DialogContent className="w-110" backdropProps={{ forceRender: true }}>
+          <DialogContent className="w-110">
             {member && (
               <form
                 className="contents"

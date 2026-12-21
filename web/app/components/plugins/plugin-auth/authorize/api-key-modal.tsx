@@ -175,7 +175,7 @@ const ApiKeyModalContent = ({
       disablePointerDismissal
       onOpenChange={handleOpenChange}
     >
-      <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+      <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>{t(($) => $['auth.useApiAuth'], { ns: 'plugin' })}</DialogTitle>
           <DialogDescription>

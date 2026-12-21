@@ -386,10 +386,7 @@ export function ContactsImPlatformManagementSurface() {
       >
         {({ payload: target }) =>
           target && (
-            <DialogContent
-              backdropProps={{ forceRender: true }}
-              className={target.provider.provider === 'resend' ? 'w-130' : 'w-120'}
-            >
+            <DialogContent className={target.provider.provider === 'resend' ? 'w-130' : 'w-120'}>
               <ConfigurationSession target={target} onClose={() => bindingDialog.close()} />
             </DialogContent>
           )
@@ -398,7 +395,7 @@ export function ContactsImPlatformManagementSurface() {
       <AlertDialog handle={replacementDialog}>
         {({ payload: provider }) =>
           provider && (
-            <AlertDialogContent backdropProps={{ forceRender: true }}>
+            <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   {t(($) => $['imPlatform.replacement.title'], {
@@ -443,7 +440,7 @@ export function ContactsImPlatformManagementSurface() {
       >
         {({ payload: target }) =>
           target && (
-            <AlertDialogContent backdropProps={{ forceRender: true }}>
+            <AlertDialogContent>
               <DeleteChannelConfirm target={target} onDeleted={() => deleteDialog.close()} />
             </AlertDialogContent>
           )

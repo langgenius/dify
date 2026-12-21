@@ -84,7 +84,6 @@ export function ApiKeyListContent({
               allowCopy={allowCopy}
             />
             <AlertDialogContent
-              backdropProps={{ forceRender: true }}
               finalFocus={() => (deleteSucceededRef.current ? finalFocus.current : true)}
             >
               <AlertDialogHeader>

@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from '../../alert-dialog'
 import { Button } from '../../button'
-import { Dialog, DialogContent, DialogTitle } from '../../dialog'
+import { Dialog, DialogContent, DialogPopup, DialogPortal, DialogTitle } from '../../dialog'
 import {
   createSheetHandle,
   Sheet,
@@ -59,6 +59,21 @@ function hasVisibleShadow(boxShadow: string) {
 
 function getVeilOpacity(element: Element) {
   return getComputedStyle(element, '::after').opacity
+}
+
+/** Brightness of the sheet's own background, and of that background under its veil. */
+function getSurfaceBrightness(element: Element) {
+  const context = document.createElement('canvas').getContext('2d')!
+  const paint = (color: string) => {
+    context.fillStyle = color
+    context.fillRect(0, 0, 1, 1)
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
+    return red! + green! + blue!
+  }
+  return {
+    surface: paint(getComputedStyle(element).backgroundColor),
+    veiled: paint(getComputedStyle(element, '::after').backgroundColor),
+  }
 }
 
 async function widenViewport() {
@@ -179,6 +194,26 @@ describe('Sheet', () => {
       await expect.poll(() => getBackdrops().length).toBe(1)
     })
 
+    it('should render the backdrop of a modal sheet opened from a modal DialogPopup', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Integrations</DialogTitle>
+              <Sheet open>
+                <SheetContent>
+                  <SheetTitle>Create tool</SheetTitle>
+                </SheetContent>
+              </Sheet>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Create tool' })).toBeVisible()
+      await expect.poll(() => getBackdrops().length).toBe(1)
+    })
+
     it('should leave the backdrop to the parent when a modal sheet opens from a modal sheet', async () => {
       const screen = await render(
         <Sheet open>
@@ -215,6 +250,35 @@ describe('Sheet', () => {
       await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
       expect(getComputedStyle(sheet.element(), '::after').content).not.toBe('none')
       await expect.poll(() => getVeilOpacity(sheet.element())).toBe('1')
+    })
+
+    it.each(['light', 'dark'])('should darken a dimmed sheet in the %s theme', async (theme) => {
+      const previousTheme = document.documentElement.dataset.theme
+      onTestFinished(() => {
+        if (previousTheme === undefined) delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = previousTheme
+      })
+      document.documentElement.dataset.theme = theme
+      const screen = await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Tool settings</SheetTitle>
+            <Dialog open>
+              <DialogContent>
+                <DialogTitle>Credentials</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const sheet = screen.getByRole('dialog', { name: 'Tool settings', includeHidden: true })
+      await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
+      const { surface, veiled } = getSurfaceBrightness(sheet.element())
+      expect(veiled).toBeLessThan(surface)
+      expect(getComputedStyle(sheet.element()).borderTopColor).toBe(
+        getComputedStyle(sheet.element(), '::after').backgroundColor,
+      )
     })
 
     it('should not dim a non-modal sheet while a nested dialog is open', async () => {
