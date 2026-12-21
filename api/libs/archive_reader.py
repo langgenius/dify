@@ -8,6 +8,7 @@ Callers apply ``entries_from_folder`` and a ``PathPolicy`` when they turn the me
 from __future__ import annotations
 
 import io
+import stat
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ _READ_CHUNK_SIZE: Final = 64 * 1024
 _SEPARATOR: Final = "/"
 _WINDOWS_SEPARATOR: Final = "\\"
 _ENCRYPTED_FLAG: Final = 0x1
+_UNIX_MODE_SHIFT: Final = 16
 _READ_ERRORS: Final = (zipfile.BadZipFile, NotImplementedError, zlib.error, EOFError)
 
 
@@ -30,6 +32,7 @@ class ArchiveUnreadableReason(StrEnum):
     NOT_A_ZIP = ("not_a_zip", "the file is not a zip archive")
     ENCRYPTED = ("encrypted", "a member is encrypted")
     DAMAGED = ("damaged", "a member cannot be read")
+    LINK = ("link", "a member is a link, not a file")
 
     def __new__(cls, value: str, message: str) -> ArchiveUnreadableReason:
         member = str.__new__(cls, value)
@@ -72,7 +75,7 @@ def read_archive(content: bytes, limits: ArchiveLimits) -> list[ArchiveMember]:
     are skipped and do not count toward ``limits.max_entries``. Each member is read in pieces and reading stops
     as soon as the running total passes ``limits.max_bytes``, whatever the headers claim. Raises
     ``ArchiveTooLargeError`` past a limit and ``ArchiveUnreadableError`` for bytes that are not a zip, an
-    encrypted member or a member that fails to read.
+    encrypted member, a link or a member that fails to read.
     """
     try:
         archive = open_zip_with_replacement_names(content)
@@ -87,6 +90,8 @@ def read_archive(content: bytes, limits: ArchiveLimits) -> list[ArchiveMember]:
         for info in files:
             if info.flag_bits & _ENCRYPTED_FLAG:
                 raise ArchiveUnreadableError(ArchiveUnreadableReason.ENCRYPTED, path=_path_of(info))
+            if stat.S_ISLNK(info.external_attr >> _UNIX_MODE_SHIFT):
+                raise ArchiveUnreadableError(ArchiveUnreadableReason.LINK, path=_path_of(info))
             member, total = _read_member(archive, info, total=total, max_bytes=limits.max_bytes)
             members.append(member)
     return members

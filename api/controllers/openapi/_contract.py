@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Final, Protocol, get_args, get_origin, override
 
@@ -45,15 +46,19 @@ from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Effect, EndpointSpec, Example, Kind
 from controllers.openapi.auth.subjects import Subject
 from enums import DeploymentEdition
+from libs.archive_writer import ArchiveLimits
+from services.file_upload_policy import configured_file_upload_policy
 
 __all__ = [
     "MULTIPART_HEADER_BYTES_PER_PART",
     "CapRequestBody",
     "Effect",
     "Example",
+    "FileLimits",
     "Kind",
     "accepts",
     "endpoint",
+    "file_limits_of",
     "multipart_header_allowance",
     "op_of",
     "paginated",
@@ -100,9 +105,18 @@ def paginated(op: str) -> _ViewDecorator:
 
 
 class CapRequestBody(Requirement):
-    def __init__(self, *, max_bytes: Callable[[], int], max_parts: Callable[[], int]) -> None:
+    """``folder`` is what the route's folder field may unpack to, when it has one."""
+
+    def __init__(
+        self,
+        *,
+        max_bytes: Callable[[], int],
+        max_parts: Callable[[], int],
+        folder: Callable[[], ArchiveLimits] | None = None,
+    ) -> None:
         self.max_bytes = max_bytes
         self.max_parts = max_parts
+        self.folder = folder
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -112,6 +126,23 @@ class CapRequestBody(Requirement):
 
 def multipart_header_allowance(parts: int) -> int:
     return parts * MULTIPART_HEADER_BYTES_PER_PART
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FileLimits:
+    """The files one call of an operation may carry together. ``folder`` is None when it takes no folder."""
+
+    max_bytes: int
+    folder: ArchiveLimits | None
+
+
+def file_limits_of(spec: EndpointSpec) -> FileLimits:
+    """Postcondition: the limits the operation declares for its folder field, else the largest file an app takes."""
+    for requirement in spec.requirements:
+        if isinstance(requirement, CapRequestBody) and requirement.folder is not None:
+            folder = requirement.folder()
+            return FileLimits(max_bytes=folder.max_bytes, folder=folder)
+    return FileLimits(max_bytes=configured_file_upload_policy().largest_file_bytes, folder=None)
 
 
 def _read_body(body_file_fields: frozenset[str], body_folder_fields: frozenset[str]) -> dict[str, Any]:

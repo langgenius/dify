@@ -3,9 +3,10 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
+from http import HTTPStatus
 from typing import Any, ClassVar, assert_never, override
 
-from flask import current_app, request
+from flask import Response, current_app, request
 from flask_login import user_logged_in
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
@@ -13,6 +14,7 @@ from werkzeug.exceptions import Forbidden
 from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
+from controllers.openapi._inner_call import CallStep, current_step
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
@@ -55,10 +57,19 @@ class Pipeline:
         """Endpoint-declared requirements are merged ahead of the fixed ones,
         so a stable sort leaves them first at equal rank — which is what keeps
         `CheckSubject` ahead of `_RequiresEnterprise`.
+
+        A call that is only being checked (`CallStep`) stops after the requirements that decide access: 204, with no
+        end user made, no budget spent and no handler run.
         """
-        requirements = spec.requirements + self.fixed
-        for requirement in sorted(requirements, key=lambda item: item.rank):
-            requirement.run(subject, ctx, session)
+        requirements = sorted(spec.requirements + self.fixed, key=lambda item: item.rank)
+        for requirement in requirements:
+            if requirement.rank < Rank.CALLER:
+                requirement.run(subject, ctx, session)
+        if current_step() is not CallStep.RAN:
+            return Response(status=HTTPStatus.NO_CONTENT)
+        for requirement in requirements:
+            if requirement.rank >= Rank.CALLER:
+                requirement.run(subject, ctx, session)
         with mounted(subject, auth, ctx):
             # Bind handler arguments while the admission Session is still open.
             handler_call: Callable[[], Any]

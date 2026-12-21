@@ -40,7 +40,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Response
 
-from constants import HEADER_NAME_FILE_RESULT, HEADER_NAME_STREAM_RESULT
+from constants import HEADER_NAME_FILE_RESULT, HEADER_NAME_STREAM_RESULT, INNER_CALL_KEY
 from controllers.openapi._catalog import (
     _QUERY_METHODS,
     CATALOG_HEADER,
@@ -50,6 +50,7 @@ from controllers.openapi._catalog import (
     current_catalog,
     op_registry,
 )
+from controllers.openapi._inner_call import InnerCall
 from controllers.openapi._stream_result import JOB_FIELD_HEADERS, StreamResult
 from controllers.openapi._transfer import FileResult
 from controllers.openapi.auth.spec import Kind
@@ -79,6 +80,7 @@ class OpCall:
     input: Mapping[str, Any]
     authorization: str | None  # the caller's Authorization header value, forwarded as is
     trace_id: str | None
+    inner: InnerCall | None = None  # set by a one-shot call, see ``_inner_call.py``
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -121,6 +123,19 @@ class _Request:
 
 
 def call_op(call: OpCall) -> OpResult:
+    """Run ``call.op`` as ``open_op`` does and read its whole answer."""
+    return _result(_respond(call, buffered=True))
+
+
+def open_op(call: OpCall) -> Response:
+    """Run ``call.op`` through the app's WSGI stack and return its raw response, not read yet.
+
+    The caller closes it, which runs what the operation left for the end of its response. Otherwise as ``_respond``.
+    """
+    return _respond(call, buffered=False)
+
+
+def _respond(call: OpCall, *, buffered: bool) -> Response:
     """Run ``call.op`` through the app's WSGI stack.
 
     Precondition: runs inside a Flask request. Postcondition: the operation ran
@@ -136,8 +151,7 @@ def call_op(call: OpCall) -> OpResult:
     built = _split_input(registered.entry, method, call.input)
     _prove_route(registered, method, built)
     environ = _environ(call, method, built)
-    response = contextvars.copy_context().run(_run, app_ctx.app, environ)
-    return _result(response)
+    return contextvars.copy_context().run(_run, app_ctx.app, environ, buffered)
 
 
 def _split_input(entry: CatalogOp, method: HTTPMethod, input: Mapping[str, Any]) -> _Request:
@@ -267,7 +281,8 @@ def _environ(call: OpCall, method: HTTPMethod, built: _Request) -> dict[str, Any
     _, fingerprint = current_catalog()
     headers = Headers({CATALOG_HEADER: fingerprint, ACCEPT_HEADER: JSON_CONTENT_TYPE, **built.headers})
     headers[HEADER_NAME_STREAM_RESULT] = StreamResult.JOB
-    headers[HEADER_NAME_FILE_RESULT] = FileResult.TRANSFER
+    if call.inner is None:
+        headers[HEADER_NAME_FILE_RESULT] = FileResult.TRANSFER
     if call.authorization is not None:
         headers[AUTHORIZATION_HEADER] = call.authorization
     if call.trace_id is not None:
@@ -279,7 +294,7 @@ def _environ(call: OpCall, method: HTTPMethod, built: _Request) -> dict[str, Any
         query_string=built.query,
         json=built.body,
         headers=headers,
-        environ_overrides={_REMOTE_ADDR_KEY: request.remote_addr},
+        environ_overrides={_REMOTE_ADDR_KEY: request.remote_addr, INNER_CALL_KEY: call.inner},
     )
     try:
         return builder.get_environ()
@@ -287,16 +302,16 @@ def _environ(call: OpCall, method: HTTPMethod, built: _Request) -> dict[str, Any
         builder.close()
 
 
-def _run(app: Flask, environ: dict[str, Any]) -> Response:
-    """Run the request through ``app`` and read its whole body.
+def _run(app: Flask, environ: dict[str, Any], buffered: bool) -> Response:
+    """Run the request through ``app``.
 
     Precondition: called in a copied context, so context variables the inner
-    request sets stay in the copy. Postcondition: the response is buffered. A fresh
+    request sets stay in the copy. Postcondition: with ``buffered`` the response is read and closed. A fresh
     app context is pushed first: Flask reuses an already pushed one for a request
     of the same app, which would share the outer request's ``flask.g``.
     """
     with app.app_context():
-        return Response.from_app(app.wsgi_app, environ, buffered=True)
+        return Response.from_app(app.wsgi_app, environ, buffered=buffered)
 
 
 def _result(response: Response) -> OpResult:

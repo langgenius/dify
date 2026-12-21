@@ -153,6 +153,10 @@ class OpenApiErrorCode(StrEnum):
     UPLOAD_FIELD_TOO_LONG = "upload_field_too_long"
     UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
     TRANSFERS_BUSY = "transfers_busy"
+    ONE_SHOT_CALL_GONE = "one_shot_call_gone"
+    ONE_SHOT_CALL_UNFINISHED = "one_shot_call_unfinished"
+    ONE_SHOT_CALL_OUTDATED = "one_shot_call_outdated"
+    ONE_SHOT_CALL_FILES_DIFFER = "one_shot_call_files_differ"
     FILE_TRANSFERS_DISABLED = "file_transfers_disabled"
     TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
     TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
@@ -861,6 +865,32 @@ class TransfersBusy(OpenApiError):  # noqa: N818
     def __init__(self, *, retry_after_seconds: int) -> None:
         super().__init__(f"{self.description} Retry after {retry_after_seconds} seconds.")
         self.headers = {"Retry-After": str(retry_after_seconds)}
+
+
+class OneShotCallGone(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_GONE
+    description = "This command has expired or was used. An earlier try may have run. Look before you try again."
+
+
+class OneShotCallUnfinished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_UNFINISHED
+    description = "This command started and has not finished here. Look at the current state before you try again."
+
+
+class OneShotCallOutdated(OpenApiError):  # noqa: N818
+    code = 412
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_OUTDATED
+    description = "The server changed after this command was made. Nothing ran. Call the operation again for a new one."
+
+
+class OneShotCallFilesDiffer(OpenApiError):  # noqa: N818
+    """The command was not used up, so the same one works once it sends the right files."""
+
+    code = 400
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_FILES_DIFFER
+    description = "These are not the files this command was made for."
 
 
 class FileTransfersDisabled(OpenApiError):  # noqa: N818

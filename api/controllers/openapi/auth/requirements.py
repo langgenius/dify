@@ -67,7 +67,7 @@ _DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRE
 
 
 class Rank(IntEnum):
-    """Four bands, coarsest first. Ties fall back to declaration order —
+    """Five bands, coarsest first. Ties fall back to declaration order —
     endpoint-declared ahead of pipeline-fixed — so `Pipeline.run`'s sort stays
     stable rather than needing every requirement in its own band.
     """
@@ -75,6 +75,9 @@ class Rank(IntEnum):
     FIRST = 0  # reject the caller before anything touches data
     EARLY = 10  # must precede permission checks
     NORMAL = 20  # default - declared order decides
+    # From here on a requirement leaves something behind, so it runs only when the operation does, not when a caller
+    # is only checked (see `Pipeline.run`).
+    CALLER = 25  # resolves the caller, which may create an end user
     LAST = 30  # spends a budget, so it runs after every check that refuses without spending
 
 
@@ -427,6 +430,8 @@ class CheckAppAccess(Requirement):
 
 
 class ResolveCaller(Requirement):
+    rank = Rank.CALLER
+
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if not subject.mounts_caller(ctx):

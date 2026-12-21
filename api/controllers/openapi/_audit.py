@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from contextlib import suppress
 from uuid import UUID
 
+from controllers.openapi._inner_call import CallStep
+
 logger = logging.getLogger(__name__)
 
 EVENT_APP_RUN_OPENAPI = "app.run.openapi"
@@ -109,11 +111,13 @@ def emit_personal_request(
     http_status: int,
     streaming: bool,
     trace_id: str | None,
+    step: CallStep,
 ) -> None:
     """Audit authenticated PAT requests without headers, bodies or exception text.
 
     A successful SSE response records admission only, not execution completion.
-    trace_id is absent when no server trace was assigned.
+    trace_id is absent when no server trace was assigned. step says whether the operation ran, or a one-shot call
+    was only made for it, or its kept answer was given again.
     """
     outcome = (
         "failed"
@@ -125,7 +129,8 @@ def emit_personal_request(
         else "succeeded"
     )
     logger.info(
-        "audit: pat.request.openapi token_id=%s account_id=%s operation=%s target=%s ids=%s outcome=%s status=%s",
+        "audit: pat.request.openapi token_id=%s account_id=%s operation=%s target=%s ids=%s outcome=%s status=%s "
+        "step=%s",
         token_id,
         account_id,
         operation,
@@ -133,6 +138,7 @@ def emit_personal_request(
         target_ids,
         outcome,
         http_status,
+        step,
         extra={
             "audit": True,
             "event": "pat.request.openapi",
@@ -144,5 +150,6 @@ def emit_personal_request(
             "outcome": outcome,
             "http_status": http_status,
             "trace_id": trace_id,
+            "step": step.value,
         },
     )

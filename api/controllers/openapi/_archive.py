@@ -12,7 +12,6 @@ from controllers.openapi._contract import CapRequestBody, multipart_header_allow
 from controllers.openapi._errors import ErrorDetail, OpenApiError
 from controllers.openapi._multipart import folder_streams
 from controllers.openapi._upload import UploadParts, file_fields
-from libs.archive_reader import read_archive
 from libs.archive_writer import (
     ArchiveEmptyError,
     ArchiveError,
@@ -23,6 +22,7 @@ from libs.archive_writer import (
     ArchiveTooLargeError,
     StrictPathPolicy,
     entries_from_folder,
+    read_entries,
     write_archive,
 )
 
@@ -44,11 +44,16 @@ class FolderUpload:
 
     def cap(self) -> CapRequestBody:
         return CapRequestBody(
-            max_bytes=lambda: self.max_bytes() + multipart_header_allowance(self.parts()), max_parts=self.parts
+            max_bytes=lambda: self.max_bytes() + multipart_header_allowance(self.parts()),
+            max_parts=self.parts,
+            folder=self.limits,
         )
 
     def limits(self) -> ArchiveLimits:
         return ArchiveLimits(max_entries=self.max_entries(), max_bytes=self.max_bytes())
+
+    def _options(self) -> ArchiveOptions:
+        return ArchiveOptions(StrictPathPolicy(), self.limits())
 
     def _rejection(self, error: ArchiveError) -> OpenApiError:
         if isinstance(error, ArchiveTooLargeError):
@@ -65,9 +70,7 @@ class FolderUpload:
     def archive(self, folder: UploadParts) -> bytes:
         """The folder as a zip, after dropping OS junk files; raises ``invalid`` or ``too_large``."""
         try:
-            result = write_archive(
-                entries_from_folder(folder_streams(folder)), ArchiveOptions(StrictPathPolicy(), self.limits())
-            )
+            result = write_archive(entries_from_folder(folder_streams(folder)), self._options())
         except ArchiveError as error:
             raise self._rejection(error) from error
         try:
@@ -77,4 +80,7 @@ class FolderUpload:
 
     def files(self, folder: UploadParts) -> dict[str, bytes]:
         """The folder's files by path, under the same rules as ``archive``."""
-        return {member.path: member.content for member in read_archive(self.archive(folder), self.limits())}
+        try:
+            return read_entries(entries_from_folder(folder_streams(folder)), self._options())
+        except ArchiveError as error:
+            raise self._rejection(error) from error

@@ -17,6 +17,7 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import AppModeMismatch, JobNotFound, JobNotSupported, require_uuid
 from controllers.openapi._files import end_read_transaction
+from controllers.openapi._inner_call import let_go_of_call_files
 from controllers.openapi._models import Hint, JobState
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.app_run import JOB_GUARDS, reply_hint, takes_reply
@@ -205,6 +206,7 @@ def start_job(
 
     def after_launch() -> None:
         end_read_transaction(ctx.session)
+        let_go_of_call_files()
         let_go_of_transfer_inputs()
 
     end_read_transaction(ctx.session)

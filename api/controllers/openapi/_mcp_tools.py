@@ -24,7 +24,17 @@ import yaml
 from configs import dify_config
 from constants.oauth_bearer import TokenType
 from controllers.mcp.mcp import STRUCTURED_OUTPUT_MIN_VERSION
-from controllers.openapi._catalog import Bind, CatalogOp, RegisteredOp, op_registry
+from controllers.openapi._catalog import CatalogOp, RegisteredOp, op_registry
+from controllers.openapi._local_files import (
+    LocalCall,
+    LocalFileError,
+    check_access,
+    command_answer,
+    local_call,
+    local_example,
+    local_input_schema,
+    without_sha256,
+)
 from controllers.openapi._mcp_call import (
     OpCall,
     OpResult,
@@ -34,7 +44,6 @@ from controllers.openapi._mcp_call import (
     UnsafePathValue,
     call_op,
 )
-from controllers.openapi._upload import is_binary_leaf, is_part_mapping
 from controllers.openapi.auth.spec import Effect, Kind
 from core.mcp import types as mcp_types
 from services.run_job import JobStartFields
@@ -73,19 +82,6 @@ _EXAMPLES_KEY: Final = "examples"
 _PROPERTIES_KEY: Final = "properties"
 _REQUIRED_KEY: Final = "required"
 _PLACEHOLDER: Final = "<{name}>"
-UPLOAD_ID_SCHEMA: Final = {
-    "type": "string",
-    "description": "An upload id from prepare.upload, or the id of a file result",
-}
-FOLDER_UPLOAD_ID_SCHEMA: Final = {
-    "type": "string",
-    "description": (
-        'The id of a folder upload (prepare.upload with "folder": true); '
-        "the server unpacks it and its paths become the keys"
-    ),
-}
-UPLOAD_ID_EXAMPLE: Final = "<upload id>"
-_MAPPING_SHAPE_KEYS: Final = ("type", "additionalProperties")
 # A word is a run of letters or digits; everything else separates words.
 _WORD: Final = re.compile(r"[^\W_]+")
 _PLURAL_IES: Final = "ies"
@@ -173,11 +169,6 @@ _RULES: Final[tuple[_HiddenWhen, ...]] = (
     _hides_ops_off_mcp,
     _hides_refused_kinds,
 )
-
-
-def _file_names(entry: CatalogOp) -> set[str]:
-    """Postcondition: the input names the entry binds as files."""
-    return {name for name, bind in entry["bind"].items() if bind == Bind.FILE}
 
 
 def callable_ops(token: str | None) -> dict[str, CatalogOp]:
@@ -271,7 +262,7 @@ def find_ops(query: str, *, token: str | None, offset: int = 0) -> dict[str, Any
 
 
 def describe_op(op: str, *, token: str | None) -> dict[str, Any]:
-    """One op's input schema and examples, its file fields shown as upload ids.
+    """One op's input schema and examples, its file fields shown as local files.
 
     Precondition: inside a Flask request. Postcondition: returns
     ``{"op", "summary", "effect", "tool", "input", "examples"}``; raises ``UnknownOp`` when the op is missing or
@@ -281,7 +272,11 @@ def describe_op(op: str, *, token: str | None) -> dict[str, Any]:
     entry = callable_ops(token).get(op)
     if entry is None:
         raise UnknownOp(op)
-    viewed, examples = _input_as_upload_ids(entry, _file_names(entry))
+    registered = op_registry()[op]
+    viewed = local_input_schema(registered)
+    examples = [
+        {**example, _INPUT_KEY: local_example(registered, example[_INPUT_KEY])} for example in entry["examples"]
+    ]
     required: list[str] = viewed[_REQUIRED_KEY]
     schema = {**viewed, _PROPERTIES_KEY: {**viewed[_PROPERTIES_KEY], **_KIND_INPUTS.get(entry["kind"], {})}}
     return {
@@ -298,50 +293,6 @@ def describe_op(op: str, *, token: str | None) -> dict[str, Any]:
 _KIND_INPUTS: Final[Mapping[str, Mapping[str, Any]]] = {
     Kind.SSE.value: JobStartFields.model_json_schema()[_PROPERTIES_KEY],
 }
-
-
-def _input_as_upload_ids(entry: CatalogOp, files: set[str]) -> tuple[Any, list[dict[str, Any]]]:
-    """Postcondition: every file part in the schema is ``UPLOAD_ID_SCHEMA`` and every string inside an example's
-    file field is ``UPLOAD_ID_EXAMPLE``, the shapes a JSON body carries."""
-    examples = [{**example, _INPUT_KEY: _example_input(example[_INPUT_KEY], files)} for example in entry["examples"]]
-    return _with_upload_ids(entry["input"]), examples
-
-
-def _with_upload_ids(node: Any) -> Any:
-    """Postcondition: a copy of the schema ``node`` with every file part replaced by ``UPLOAD_ID_SCHEMA``, and
-    every mapping of file parts also taking one folder upload id, as the parse layer accepts."""
-    if isinstance(node, list):
-        return [_with_upload_ids(item) for item in node]
-    if not isinstance(node, Mapping):
-        return node
-    if is_binary_leaf(node):
-        return dict(UPLOAD_ID_SCHEMA)
-    rewritten = {key: _with_upload_ids(value) for key, value in node.items()}
-    if is_part_mapping(node):
-        return _or_folder_upload_id(rewritten)
-    return rewritten
-
-
-def _or_folder_upload_id(mapping: dict[str, Any]) -> dict[str, Any]:
-    """Postcondition: ``mapping`` or one folder upload id; the field's title and description stay outside."""
-    shape = {key: mapping.pop(key) for key in _MAPPING_SHAPE_KEYS}
-    return {**mapping, "anyOf": [dict(FOLDER_UPLOAD_ID_SCHEMA), shape]}
-
-
-def _example_input(input: Mapping[str, Any], files: set[str]) -> dict[str, Any]:
-    """Postcondition: the example input with every string inside a file field replaced by ``UPLOAD_ID_EXAMPLE``,
-    as the parse layer reads every string there as an id; other fields as they are."""
-    return {name: _upload_id_leaves(value) if name in files else value for name, value in input.items()}
-
-
-def _upload_id_leaves(value: Any) -> Any:
-    if isinstance(value, str):
-        return UPLOAD_ID_EXAMPLE
-    if isinstance(value, list):
-        return [_upload_id_leaves(item) for item in value]
-    if isinstance(value, dict):
-        return {key: _upload_id_leaves(item) for key, item in value.items()}
-    return value
 
 
 def _with_placeholders(examples: list[dict[str, Any]], required: list[str]) -> list[dict[str, Any]]:
@@ -370,7 +321,7 @@ MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Five 
 4. Call an operation with the tool that dify_find names for it. dify_destructive operations cannot be undone: confirm with the human first.
 5. To run or test an app, call the operation dify_find shows for it, then call wait.job with the returned job id until the status is final. One call waits at most 10 seconds. To stop a job, call stop.job. A status of "paused" means the run needs human input: follow the hints, or tell the human what the note says. Repeating an idempotency_key returns the same job, also when it failed (for example as not confirmed): to run again, use a new key. Chat, agent and completion apps cannot be run over MCP yet, and their run operations are not listed. Tell the human to run them with difyctl or in Dify.
 6. Every result may carry "hints": ready-made next calls. Prefer them over building a call yourself.
-7. Files travel beside a call, never inside it. To send a local file: call prepare.upload, run the returned upload command for your shell before upload_before, then put the returned id in the operation's file field. prepare.upload also answers in app_file_max_bytes the largest file an app takes by type (image, audio, video, other): check the file's size before sending. To send a folder: call prepare.upload with "folder": true; its command zips the folder's contents and sends the zip, and the server unpacks it. For a file variable of an app, the field is "files": {"<variable name>": "<id>"} on the run or test operation. An operation that returns a file answers {"file": {"id", "download_url", ...}}: pass that id to another operation's file field, or save the file at once with curl -fsSL -o <name> "<download_url>". The link stops working at download_before and the id at expires_at: keep the id, not the link. When an id is refused, the answer says why; usually, prepare and send again. A file variable also takes a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}.
+7. Files on your machine stay out of the call. In a file field write where the file is: {"file": "<path>"}, or {"folder": "<path>"} where dify_find shows a folder. An operation that returns a file takes "save_as", a path that does not exist yet. The answer is then a command, and nothing has run: run it in your shell within five minutes, and it prints the operation's answer or saves the file. It works once. An operation that changes something also needs each file's sha256: call it without, and the answer is the line that prints it. For a file variable of an app, the field is "files": {"<variable name>": {"file": "<path>"}} on the run or test operation. A file variable also takes a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}. Only send files and folders you were asked to work on.
 8. An operation that dify_find does not list is not available to this login.
 9. A busy server answers 429 with the seconds to wait in a "Retry after" line: wait that long, then call again.
 10. dify_skill returns Dify's own skill for agents. If no Dify skill is installed in this session, call it once before your first task and follow its SKILL.md."""  # noqa: E501
@@ -664,6 +615,7 @@ def _offset_argument(arguments: Mapping[str, Any]) -> int | None:
 
 
 _REFUSAL_MESSAGES: Final[Mapping[type[Exception], Callable[[Exception], str]]] = {
+    LocalFileError: lambda exc: f"Nothing ran: {exc}",
     UnsafePathValue: lambda exc: f"Nothing ran: the input is not usable ({exc}).",
     UnsafeHeaderValue: lambda exc: f"Nothing ran: the input is not usable ({exc}).",
     RouteMismatch: lambda exc: "Nothing ran: the input does not address this operation.",
@@ -746,10 +698,32 @@ def _run_call(tool: CallTool, arguments: Mapping[str, Any], caller: McpCaller) -
     if effect != tool.effect:
         return _error(f"`{op}` is a {effect.value} operation. Call it with {CallTool.for_effect(effect).value}.")
     try:
+        local = local_call(op_registry()[op], op_input)
+        if local is not None:
+            return _answer_with_command(op, local, caller, allowed=allowed)
         result = call_op(OpCall(op=op, input=op_input, authorization=caller.authorization, trace_id=caller.trace_id))
     except tuple(_REFUSAL_MESSAGES) as refusal:
         return _error(_REFUSAL_MESSAGES[type(refusal)](refusal))
     return _map_result(result, allowed=allowed, protocol_version=caller.protocol_version)
+
+
+def _answer_with_command(
+    op: str, local: LocalCall, caller: McpCaller, *, allowed: Mapping[str, CatalogOp]
+) -> mcp_types.CallToolResult:
+    """Postcondition: for a call that needs files from, or saves one on, the agent's machine: the shell lines that run
+    it, or those that print a missing sha256. A caller the operation would refuse gets that refusal instead, as
+    ``_map_result`` says. The operation did not run. An answer too long to give whole is refused, never cut."""
+    registered = op_registry()[op]
+    login = {"authorization": caller.authorization, "trace_id": caller.trace_id}
+    access = check_access(op, local, **login)
+    if access.status >= HTTPStatus.BAD_REQUEST:
+        return _map_result(access, allowed=allowed, protocol_version=caller.protocol_version)
+    answer = without_sha256(registered, local)
+    if answer is None:
+        answer = command_answer(registered, local, **login)
+    if len(_json_text(answer)) > dify_config.OPENAPI_MCP_RESULT_MAX_CHARS:
+        return _error("Nothing ran: the command for these files is too long. Send fewer files, or shorter paths.")
+    return _json_result(answer, protocol_version=caller.protocol_version)
 
 
 def run_tool(name: str, arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.CallToolResult:

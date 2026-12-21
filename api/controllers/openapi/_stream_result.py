@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from constants import HEADER_NAME_IDEMPOTENCY_KEY, HEADER_NAME_JOB_WAIT_SECONDS, HEADER_NAME_STREAM_RESULT
 from controllers.openapi._errors import refuse_invalid_request
+from controllers.openapi._inner_call import let_go_of_call_files
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.auth.spec import AdmissionContext
 from services.run_job import JobStartFields
@@ -128,6 +129,7 @@ def answers_stream_or_job(op: str) -> Callable[[Callable[..., Any]], Callable[..
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if request.headers.get(HEADER_NAME_STREAM_RESULT) != StreamResult.JOB:
                 frames = view(*args, **kwargs)
+                let_go_of_call_files()
                 let_go_of_transfer_inputs()
                 return stream_response(frames)
             fields = job_start_fields()

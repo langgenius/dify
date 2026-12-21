@@ -34,13 +34,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any, BinaryIO, Final, cast
 
 from flask import request
 from werkzeug.datastructures import FileStorage
 
 from controllers.openapi._errors import InvalidFilePart
+from controllers.openapi._inner_call import ArrivedFile, current_inner_call
 from controllers.openapi._transfer import parts_of
 from controllers.openapi._upload import UploadParts
 
@@ -75,6 +76,18 @@ def _place(body: dict[str, Any], name: str, parts: list[FileStorage], *, file_fi
     target[leaf] = value
 
 
+def _arrived(value: Any, files: Mapping[str, ArrivedFile]) -> Any:
+    """Postcondition: ``value`` with every string replaced by the file that arrived under that part name. The server
+    wrote those names itself, so each one is there."""
+    if isinstance(value, str):
+        return files[value]
+    if isinstance(value, list):
+        return [_arrived(item, files) for item in value]
+    if isinstance(value, dict):
+        return {key: _arrived(item, files) for key, item in value.items()}
+    return value
+
+
 def _resolved(value: Any, *, field: str, folder: bool) -> Any:
     """Postcondition: every string in ``value`` replaced by the parts of its transfer: the string ``value`` itself
     must be a folder when ``folder`` is true, and every string inside a list or mapping must be one file."""
@@ -92,6 +105,10 @@ def body_from_request(*, file_fields: Collection[str] = (), folder_fields: Colle
         sent = request.get_json(silent=True) or {}
         if not isinstance(sent, dict):
             return sent
+        inner = current_inner_call()
+        if inner is not None and inner.held is not None:
+            files = inner.held.files
+            return {name: _arrived(value, files) if name in file_fields else value for name, value in sent.items()}
         # Every string inside a file field, at any depth, is replaced by its parts.
         return {
             name: _resolved(value, field=name, folder=name in folder_fields) if name in file_fields else value
