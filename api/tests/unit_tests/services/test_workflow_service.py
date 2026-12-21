@@ -5114,7 +5114,7 @@ class TestWorkflowAgentPreviewIdentityCases:
         ("private", "success"),
         ("private_all", "success"),
         ("sso_verified", "success"),
-        ("private", "read_timeout"),
+        ("public", "read_timeout"),
         ("private", "write_error"),
         ("private", "false_result"),
         ("private", "disabled"),
@@ -5199,7 +5199,7 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert endpoint == "/webapp/access-mode"
             target_id = kwargs["json"]["appId"]
             assert target_id != source_id
-            assert kwargs["json"]["accessMode"] == ("public" if outcome == "read_timeout" else access_mode)
+            assert kwargs["json"]["accessMode"] == ("private" if outcome == "read_timeout" else access_mode)
             if outcome == "write_error":
                 raise write_error
             written[target_id] = kwargs["json"]["accessMode"]
@@ -5224,7 +5224,7 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert target.workflow_id is None
             assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
             if outcome != "disabled":
-                assert written == {target.id: "public" if outcome == "read_timeout" else access_mode}
+                assert written == {target.id: "private" if outcome == "read_timeout" else access_mode}
 
     with sqlite_session_factory() as verification:
         target = verification.scalar(select(App).where(App.name == "Converted"))
