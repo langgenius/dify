@@ -16,6 +16,7 @@ import {
   useCallAgent,
   useCallDetail,
 } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
+import { getAgentLogHref } from './agent-log-location'
 
 // The baseline contract predates target_icon. Accept only Agent display fields.
 const displayIcon = zAgentAppPartial
@@ -48,6 +49,7 @@ export function RecordedExchange({ source, callId, expected }: RecordedExchangeP
   )
     return <CallLogLoadError onRetry={() => void detailPages.refetch()} />
 
+  const agentLogHref = getAgentLogHref(detail.target_execution)
   return (
     <div className="flex flex-col">
       <AgentCallExchange call={detail} isFollowUp={!!detail.previous_call_id} recorded />
@@ -61,11 +63,9 @@ export function RecordedExchange({ source, callId, expected }: RecordedExchangeP
           {t(($) => $['common.loadMore'], { ns: 'workflow' })}
         </Button>
       )}
-      {detail.target_execution && (
+      {agentLogHref && (
         <div className="py-1 system-xs-medium">
-          <TextLink href={`/agents/${encodeURIComponent(detail.target_execution.agent_id)}/logs`}>
-            {t(($) => $['subagentCalls.openAgentLogs'])}
-          </TextLink>
+          <TextLink href={agentLogHref}>{t(($) => $['subagentCalls.openAgentLogs'])}</TextLink>
         </div>
       )}
     </div>

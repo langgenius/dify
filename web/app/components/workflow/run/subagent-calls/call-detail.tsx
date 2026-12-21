@@ -11,6 +11,7 @@ import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-f
 import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+import { getAgentLogHref } from '@/features/logs/agent-log-location'
 import useTimestamp from '@/hooks/use-timestamp'
 import { MetaDataRow } from '../meta'
 import StatusContainer from '../status-container'
@@ -143,6 +144,7 @@ export function SubagentCallDetail({
   isLoadingMoreMessages?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'workflow', 'runLog'])
+  const agentLogHref = getAgentLogHref(detail.target_execution)
   const { status, status_details: statusDetails } = detail
   const statusMessage =
     'status_message' in detail && typeof detail.status_message === 'string'
@@ -201,11 +203,9 @@ export function SubagentCallDetail({
       <CallDetailSection label={t(($) => $['meta.title'], { ns: 'runLog' })}>
         <CallMetadata detail={detail} />
       </CallDetailSection>
-      {detail.target_execution && (
+      {agentLogHref && (
         <div className="px-3 py-1 system-xs-medium">
-          <TextLink href={`/agents/${encodeURIComponent(detail.target_execution.agent_id)}/logs`}>
-            {t(($) => $['subagentCalls.openAgentLogs'])}
-          </TextLink>
+          <TextLink href={agentLogHref}>{t(($) => $['subagentCalls.openAgentLogs'])}</TextLink>
         </div>
       )}
     </div>

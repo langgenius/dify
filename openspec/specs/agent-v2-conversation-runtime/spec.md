@@ -97,6 +97,17 @@ Agent logs SHALL show each answer's recorded thoughts, tools and direct Agent Ca
 - **THEN** the reader can inspect each recorded call for that turn, including repeated calls to the same Agent
 - **AND** a call alone is sufficient to show Thinking, while an answer without activity has no empty section
 
+#### Scenario: Locate an authorized target message
+
+- **WHEN** a reader opens a delegated execution from Workflow or Chatflow logs or revisits its link
+- **THEN** the target conversation opens at that message even if the conversation or message is outside the first page
+- **AND** a missing or inaccessible message is not replaced by a different turn
+
+#### Scenario: Keep target access separate
+
+- **WHEN** a reader can inspect a parent exchange but no target execution is available to that reader
+- **THEN** the exchange has no link to target logs
+
 ### Requirement: Read Agent Calls from published Chatflow conversations
 
 An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.

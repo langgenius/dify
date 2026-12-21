@@ -3,6 +3,7 @@ import type {
   AgentLogMessageListResponse,
   AgentLogSourceListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import { ORPCError } from '@orpc/client'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -206,7 +207,7 @@ const messagesResponse: AgentLogMessageListResponse = {
   total: 1,
 }
 
-const renderPage = (agentId = 'agent-1') => {
+const renderPage = (agentId = 'agent-1', searchParams = '') => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -221,7 +222,7 @@ const renderPage = (agentId = 'agent-1') => {
   seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
   queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
 
-  const { wrapper: UrlState } = createNuqsTestWrapper()
+  const { wrapper: UrlState } = createNuqsTestWrapper({ searchParams })
 
   const page = (agentId: string) => (
     <QueryClientTestProvider queryClient={queryClient}>
@@ -255,6 +256,50 @@ describe('AgentLogsPage', () => {
     mocks.messagesQueryFn.mockResolvedValue(messagesResponse)
     mocks.messageCalls.mockResolvedValue({ page: { items: [] } })
     mocks.feedbackMutationFn.mockResolvedValue({ result: 'success' })
+  })
+
+  it('rejects a stale delegation when the handoff belongs to a different message', async () => {
+    const conversation_id = '019a0000-0000-7000-8000-000000000101'
+    const message_id = '019a0000-0000-7000-8000-000000000201'
+    mocks.messagesQueryFn.mockResolvedValue({
+      ...messagesResponse,
+      data: [{ ...messagesResponse.data[0], conversation_id, message_id }],
+    })
+    mocks.nativeCalls.mockResolvedValue({
+      target_execution: { agent_id: 'agent-1', conversation_id, message_id: 'another-turn' },
+    })
+    renderPage('agent-1', `?conversation_id=${conversation_id}&message_id=${message_id}`)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('agentV2.agentDetail.logs.empty')).toBeVisible()
+    expect(dialog.queryByText('Translated chapter summary')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [403, 'agentV2.subagentCalls.permissionDenied'],
+    [404, 'agentV2.agentDetail.logs.empty'],
+    [410, 'agentV2.agentDetail.logs.empty'],
+    [200, 'agentV2.agentDetail.logs.empty'],
+  ] as const)(
+    'does not substitute another turn for an inaccessible or missing message (%s)',
+    async (status, label) => {
+      if (status !== 200)
+        mocks.messagesQueryFn.mockRejectedValue(new ORPCError('UNAVAILABLE', { status }))
+      renderPage(
+        'agent-1',
+        '?conversation_id=019a0000-0000-7000-8000-000000000101&message_id=019a0000-0000-7000-8000-000000000201',
+      )
+      const dialog = await screen.findByRole('dialog')
+      expect(await within(dialog).findByText(label)).toBeVisible()
+      expect(within(dialog).queryByText('Translated chapter summary')).not.toBeInTheDocument()
+    },
+  )
+
+  it('does not request details for an incomplete location', async () => {
+    renderPage('agent-1', '?conversation_id=broken')
+    expect(
+      within(await screen.findByRole('dialog')).getByText('agentV2.agentDetail.logs.empty'),
+    ).toBeVisible()
+    expect(mocks.messagesQueryFn).not.toHaveBeenCalled()
   })
 
   afterEach(() => vi.useRealTimers())

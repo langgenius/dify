@@ -539,3 +539,95 @@ it('orders recorded calls with thoughts and tools, isolates turns and pages exch
     .element(screen.getByRole('link', { name: 'Open agent logs' }))
     .not.toBeInTheDocument()
 })
+
+// spec: agent-v2-conversation-runtime/locate-an-authorized-target-message
+it('opens a bookmarked conversation outside the list and scrolls to its delegated message on the next page', async () => {
+  await page.viewport(1100, 720)
+  const target = createLogMessage({ id: MESSAGE_ID_2, answer: 'Exact delegated answer' })
+  const earlier = createLogMessage({
+    id: MESSAGE_ID_1,
+    answer: 'Earlier answer',
+    query: 'Previous turn. '.repeat(600),
+  })
+  onTestFinished(
+    installFakeApi({
+      console: {
+        agent: {
+          byAgentId: {
+            get: () => createAgentFixture({ id: TEST_APP_ID, name: 'Delivery analyst' }),
+            logSources: { get: () => ({ data: [], groups: [] }) },
+            logs: {
+              get: () => ({ data: [], page: 1, limit: 25, total: 0, has_more: false }),
+              byConversationId: {
+                messages: {
+                  get: ({ query, params }) => {
+                    if (params.conversation_id !== CONVERSATION_ID)
+                      throw apiError({ status: 404, message: 'Missing' })
+                    return query?.page === 2
+                      ? { ...createMessageList([target]), page: 2, total: 2 }
+                      : { ...createMessageList([earlier]), has_more: true, total: 2 }
+                  },
+                },
+              },
+              agentCalls: {
+                bySourceCallId: {
+                  get: ({ params }) => ({
+                    target_execution: {
+                      agent_id: TEST_AGENT_ID,
+                      conversation_id: CONVERSATION_ID,
+                      message_id: params.source_call_id,
+                      execution_id: TEST_APP_ID,
+                      status: 'succeeded',
+                    },
+                    page: { items: params.source_call_id === MESSAGE_ID_2 ? [firstCall] : [] },
+                  }),
+                },
+              },
+            },
+            traceRuns: {
+              byMessageId: {
+                get: ({ params }) => ({
+                  source_id: params.message_id,
+                  source_kind: 'message',
+                  status: 'not_collected',
+                }),
+              },
+            },
+          },
+        },
+      },
+    }),
+  )
+  const i18n = await createTestI18n()
+  const { queryClient } = createConsoleQueryWrapper()
+  onTestFinished(() => queryClient.clear())
+  const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({
+    searchParams: { conversation_id: CONVERSATION_ID, message_id: MESSAGE_ID_2 },
+    hasMemory: true,
+  })
+  const bookmark = (visit: number) => (
+    <QueryClientTestProvider queryClient={queryClient}>
+      <UrlState key={visit}>
+        <I18nextProvider i18n={i18n}>
+          <AgentLogsPage agentId={TEST_AGENT_ID} />
+        </I18nextProvider>
+      </UrlState>
+    </QueryClientTestProvider>
+  )
+  const screen = await render(bookmark(1))
+  const answer = screen.getByText('Exact delegated answer')
+  await expect.element(answer).toBeVisible()
+  await expect
+    .poll(() => answer.element().getBoundingClientRect().bottom)
+    .toBeLessThan(window.innerHeight)
+  await screen.getByRole('button', { name: /Thinking/ }).click()
+  await expect.element(screen.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
+  await screen.rerender(bookmark(2))
+  await expect.element(answer).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: /Thinking/ }))
+    .toHaveAttribute('aria-expanded', 'false')
+  await screen.getByRole('button', { name: 'Close' }).click()
+  await expect.element(answer).not.toBeInTheDocument()
+  await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].queryString).toBe('')
+})

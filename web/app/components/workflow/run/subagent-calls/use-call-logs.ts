@@ -101,6 +101,9 @@ export function useCallList(source: CallLogSource | undefined) {
     ...(afterCallId ? { after_call_id: afterCallId } : {}),
   })
   const listOptions = {
+    // The delegation header and answer share a single mounted handoff.
+    // Its cache is dropped once the last observer leaves.
+    ...(source?.kind === 'native' ? { refetchOnMount: false } : {}),
     initialPageParam: null as string | null,
     getNextPageParam: (response: ConsoleCallLogsResponse) =>
       response.page?.next_call_id ?? undefined,

@@ -20,7 +20,7 @@ import workflowLogic from '@/i18n/locales/en-US/workflow-logic.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { SubagentCallDetail } from '../subagent-calls/call-detail'
 import TracingPanel from '../tracing-panel'
 import {
@@ -294,11 +294,23 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   await expect.element(screen.getByText(timeoutMessage)).not.toBeInTheDocument()
   await expect
     .element(screen.getByRole('link', { name: 'Open agent logs' }))
-    .toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+    .toHaveAttribute(
+      'href',
+      `/agents/${analyst.id}/logs?conversation_id=${successfulCall.target_execution!.conversation_id}&message_id=${successfulCall.target_execution!.message_id}`,
+    )
   expect(calls).toHaveBeenNthCalledWith(3, {
     params: callParams,
     query: expect.objectContaining({ call_id: successfulCall.call_id }),
   })
+  await successful.click()
+  calls.mockImplementationOnce(() => {
+    throw apiError({ status: 403, message: 'Access revoked' })
+  })
+  await successful.click()
+  await expect.element(screen.getByText('Failed to load logs')).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: 'Open agent logs' }))
+    .not.toBeInTheDocument()
 })
 
 it('opens nested calls under their own source execution and hides empty child lists', async () => {
@@ -428,7 +440,10 @@ it('updates a subagent call in place during editor preview and enriches it after
   )
   await expect
     .element(screen.getByRole('link', { name: 'Open agent logs' }))
-    .toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+    .toHaveAttribute(
+      'href',
+      `/agents/${analyst.id}/logs?conversation_id=${successfulCall.target_execution!.conversation_id}&message_id=${successfulCall.target_execution!.message_id}`,
+    )
   const draftParams = {
     app_id: TEST_APP_ID,
     node_id: draftAgent.node_id,

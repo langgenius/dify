@@ -202,7 +202,12 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
   await expect.element(page.getByText('Task')).toBeVisible()
   await expect.element(page.getByText(task)).toBeVisible()
   await expect.element(page.getByText(result)).toBeVisible()
-  await expect.element(link).toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+  await expect
+    .element(link)
+    .toHaveAttribute(
+      'href',
+      `/agents/${analyst.id}/logs?conversation_id=${target.conversation_id}&message_id=${target.message_id}`,
+    )
   expect(calls).toHaveBeenLastCalledWith({
     params: { app_id: TEST_APP_ID, workflow_run_id: workflowRunId, node_execution_id: executionId },
     query: expect.objectContaining({ call_id: call.call_id }),
@@ -213,6 +218,7 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
 })
 
 // spec: agent-v2-workflow-execution/keep-chatflow-answers-readable-without-call-access
+// spec: agent-v2-conversation-runtime/keep-target-access-separate
 it('shows a recorded handoff without linking to an unauthorized target log', async () => {
   fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get.mockImplementation(() => {
     throw apiError({ status: 403, message: 'Run details unavailable' })

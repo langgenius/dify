@@ -322,6 +322,7 @@ export const freshnessPolicies: ConsolePolicies = {
         agentCalls: { bySourceCallId: { get: logPages } },
         byConversationId: {
           messages: {
+            get: logPages,
             byMessageId: { agentCalls: { get: logPages } },
           },
         },

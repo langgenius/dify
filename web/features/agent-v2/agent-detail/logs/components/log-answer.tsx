@@ -16,16 +16,22 @@ import { RecordedCall } from '@/features/logs/recorded-call'
 import { useVisibleAnswer } from '@/features/logs/use-visible-answer'
 import { getHttpErrorStatus } from '@/service/http-error'
 
+function scrollToAnswer(element: HTMLDivElement | null) {
+  element?.scrollIntoView({ block: 'center' })
+}
+
 export function AgentLogAnswer({
   agentId,
   conversationId,
   item,
   delegated,
+  targeted,
 }: {
   agentId: string
   conversationId: string
   item: ChatItem
   delegated: boolean
+  targeted: boolean
 }) {
   const { t } = useTranslation(['agentRoster'])
   const { visible, observe } = useVisibleAnswer()
@@ -35,7 +41,7 @@ export function AgentLogAnswer({
         kind: 'message',
         params: { agent_id: agentId, conversation_id: conversationId, message_id: item.id },
       }
-  const logs = useCallList(visible ? source : undefined)
+  const logs = useCallList(visible || targeted ? source : undefined)
   const byId = new Map<string, CallLogSummary>()
   if (!logs.isError) {
     for (const response of logs.data?.pages ?? []) {
@@ -52,7 +58,10 @@ export function AgentLogAnswer({
   }
 
   return (
-    <div ref={observe}>
+    <div
+      ref={targeted ? scrollToAnswer : observe}
+      className={targeted ? 'rounded-lg bg-state-accent-hover p-1' : undefined}
+    >
       {byId.size || item.agent_thoughts?.length ? (
         <AgentRosterResponseContent
           item={{ ...item, agent_calls: [...byId.values()] }}
