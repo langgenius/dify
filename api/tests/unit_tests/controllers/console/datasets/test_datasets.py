@@ -1018,6 +1018,48 @@ class TestDatasetQueryApi(_UsesSQLiteSession):
         ]
         assert session.get(UploadFile, "file-1") is upload_file
 
+    @pytest.mark.parametrize(
+        "raw_query",
+        [
+            "11",
+            "null",
+            '"quoted query"',
+            '{"question": "find a policy"}',
+            '[{"content_type": ["text_query"], "content": "legacy"}]',
+            '[{"content_type": "text_query", "content": 11}]',
+            "[]",
+            "plain text",
+        ],
+    )
+    def test_get_queries_preserves_legacy_text(self, app: Flask, raw_query: str):
+        api = DatasetQueryApi()
+        method = unwrap(api.get)
+        dataset_id = "dataset-id"
+        current_user = make_account()
+        dataset = make_dataset(id=dataset_id)
+        legacy = self._query_record(1)
+        legacy.content = raw_query
+        structured = self._query_record(2)
+
+        with (
+            app.test_request_context("/datasets/queries"),
+            patch.object(DatasetService, "get_dataset", return_value=dataset),
+            patch.object(DatasetService, "check_dataset_permission", return_value=None),
+            patch.object(DatasetService, "get_dataset_queries", return_value=([legacy, structured], 2)),
+        ):
+            response, status = method(api, self.session, current_user, dataset_id)
+
+        assert status == 200
+        assert response["total"] == 2
+        assert [record["id"] for record in response["data"]] == ["query-1", "query-2"]
+        assert response["data"][0]["queries"] == [
+            {"content_type": "text_query", "content": raw_query, "file_info": None}
+        ]
+        assert response["data"][1]["queries"] == [
+            {"content_type": "text_query", "content": "question 2", "file_info": None}
+        ]
+        assert legacy.content == raw_query
+
     def test_get_queries_dataset_not_found(self, app: Flask):
         api = DatasetQueryApi()
         method = unwrap(api.get)
