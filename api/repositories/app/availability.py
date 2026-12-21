@@ -6,6 +6,7 @@ Roster Agent owns its quota state even when its runtime App is still normal.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal
 
 from sqlalchemy import and_, or_, select
@@ -64,22 +65,50 @@ def app_quota_disabled() -> ColumnElement[bool]:
     return or_(App.status == AppStatus.DISABLED, ~available_agent_binding())
 
 
+class AppAvailabilityStatus(StrEnum):
+    """Availability classification for a persisted App execution target."""
+
+    AVAILABLE = "available"
+    DISABLED = "disabled"
+    MISSING = "missing"
+
+
+def app_availability_status_in_session(
+    session: Session | scoped_session, *, tenant_id: str, app_id: str
+) -> AppAvailabilityStatus:
+    """Classify a persisted execution target's availability inside the caller's session.
+
+    Preconditions: ``session`` is an open SQLAlchemy session; ``tenant_id`` and ``app_id``
+    identify the candidate execution target.
+    Postconditions: returns ``AppAvailabilityStatus.AVAILABLE`` only when the App is ``normal``
+    and any owning Agent is active, ``AppAvailabilityStatus.DISABLED`` when explicitly
+    quota-locked, and ``AppAvailabilityStatus.MISSING`` otherwise without mutating state.
+    """
+    row = session.execute(
+        select(App.status, App.mode).where(App.tenant_id == tenant_id, App.id == app_id)
+    ).one_or_none()
+    if row is None:
+        return AppAvailabilityStatus.MISSING
+    status, mode = row
+    if status == AppStatus.DISABLED:
+        return AppAvailabilityStatus.DISABLED
+    if status != AppStatus.NORMAL:
+        return AppAvailabilityStatus.MISSING
+    if mode != AppMode.AGENT:
+        return AppAvailabilityStatus.AVAILABLE
+    is_agent_disabled = (
+        session.scalar(select(App.id).where(App.tenant_id == tenant_id, App.id == app_id, ~available_agent_binding()))
+        is not None
+    )
+    return AppAvailabilityStatus.DISABLED if is_agent_disabled else AppAvailabilityStatus.AVAILABLE
+
+
 def app_availability_status(
     tenant_id: str, app_id: str, *, sessions: Callable[[], Session] = session_factory.create_session
-) -> Literal["available", "disabled", "missing"]:
+) -> AppAvailabilityStatus:
     """Classify a persisted execution target's availability without leaking internal details."""
     with sessions() as session:
-        row = session.execute(
-            select(available_app(), app_quota_disabled()).where(App.tenant_id == tenant_id, App.id == app_id)
-        ).one_or_none()
-        if row is None:
-            return "missing"
-        is_available, is_disabled = row
-        if is_available:
-            return "available"
-        if is_disabled:
-            return "disabled"
-        return "missing"
+        return app_availability_status_in_session(session, tenant_id=tenant_id, app_id=app_id)
 
 
 def is_app_available(

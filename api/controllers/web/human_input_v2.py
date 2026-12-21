@@ -10,6 +10,7 @@ from werkzeug.exceptions import NotFound
 
 from controllers.common.human_input_v2_errors import (
     HumanInputV2AlreadySubmittedError,
+    HumanInputV2AppDisabledError,
     HumanInputV2ExpiredError,
     HumanInputV2InvalidInputError,
     HumanInputV2WorkflowNotActiveError,
@@ -89,6 +90,7 @@ class WebAppHumanInputV2FormApi(WebApiResource):
 
     @error_responses(
         HumanInputV2AlreadySubmittedError,
+        HumanInputV2AppDisabledError,
         HumanInputV2ExpiredError,
         HumanInputV2WorkflowNotActiveError,
         HumanInputV2InvalidInputError,
@@ -99,6 +101,7 @@ class WebAppHumanInputV2FormApi(WebApiResource):
         responses={
             400: "Invalid inputs",
             401: "Invalid passport",
+            403: "Owning app is disabled",
             404: "Form not found",
             409: "Already submitted or workflow not active",
             410: "Expired",

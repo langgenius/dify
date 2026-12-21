@@ -24,6 +24,7 @@ from graphon.file import FileTransferMethod, FileUploadConfig
 from graphon.variables.factory import build_segment
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from libs.datetime_utils import naive_utc_now
+from repositories.app.availability import AppAvailabilityStatus, app_availability_status_in_session
 from repositories.human_input_v2.contact import ContactType
 from repositories.human_input_v2.delivery_repository import (
     Delivery,
@@ -75,6 +76,7 @@ class HumanInputFormErrorCode(StrEnum):
     EXPIRED = "expired"
     WORKFLOW_NOT_ACTIVE = "workflow_not_active"
     INVALID_INPUT = "invalid_input"
+    APP_DISABLED = "app_disabled"
 
 
 class HumanInputFormError(Exception):
@@ -295,10 +297,49 @@ class HumanInputSubmissionService:
                 form.workflow_run_id,
             )
 
+    def get_form_app_availability(self, form: Form) -> AppAvailabilityStatus:
+        """Classify the owning App's persisted availability for a resolved v2 form.
+
+        Preconditions: ``form`` carries trusted ``tenant_id`` and ``app_id`` values.
+        Postconditions: performs a short read without mutating state and returns an
+        ``AppAvailabilityStatus`` value.
+        """
+        with self._session_factory() as session:
+            return app_availability_status_in_session(session, tenant_id=str(form.tenant_id), app_id=form.app_id)
+
+    def ensure_form_app_available(self, form: Form) -> None:
+        """Reject forms whose owning App is quota-disabled or missing.
+
+        Preconditions: ``form`` has already been authorized for the caller.
+        Postconditions: returns ``None`` only when the owning App is available; raises
+        ``HumanInputFormError(APP_DISABLED)`` when quota-disabled and ``NOT_FOUND`` when missing.
+        """
+        with self._session_factory() as session:
+            self._ensure_app_available_in_session(session, form)
+
+    @staticmethod
+    def _ensure_app_available_in_session(session: Session, form: Form) -> None:
+        app_status = app_availability_status_in_session(session, tenant_id=str(form.tenant_id), app_id=form.app_id)
+        if app_status == "disabled":
+            raise HumanInputFormError(HumanInputFormErrorCode.APP_DISABLED, form_id=form.id)
+        if app_status != "available":
+            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+
     def get_console_form(self, *, account_id: AccountId, form_token: str, ip_address: str | None = None) -> Form:
+        """Read an authorized Console v2 form, preserving view access while quota-disabled.
+
+        Preconditions: ``account_id`` is an authenticated Console account.
+        Postconditions: rejects missing Apps with ``NOT_FOUND`` and expired forms with
+        ``EXPIRED``; returns the form with refreshed file URLs even when quota-disabled.
+        """
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
             form = self._authorize_console(session, account_id=account_id, token_hash=token_hash).form
+            if (
+                app_availability_status_in_session(session, tenant_id=str(form.tenant_id), app_id=form.app_id)
+                == "missing"
+            ):
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         self._record_form_view(form, ip_address=ip_address)
@@ -375,6 +416,11 @@ class HumanInputSubmissionService:
             _ensure_form_waiting(form)
             if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
                 raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
+            if (
+                app_availability_status_in_session(session, tenant_id=str(form.tenant_id), app_id=form.app_id)
+                == "missing"
+            ):
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
             return form
 
     def submit_web_app_form(
@@ -459,6 +505,7 @@ class HumanInputSubmissionService:
         """
         with self._session_factory() as session:
             form = authorize(session).form
+            self._ensure_app_available_in_session(session, form)
         self._ensure_run_not_stopped(form)
         # File reconstruction can access storage or remote URLs. Keep it outside
         # the write transaction, then recheck authorization and terminal state.
@@ -500,6 +547,7 @@ class HumanInputSubmissionService:
                 # current recipient authorization before accepting the form.
                 authorized = authorize(session)
             form, recipient = authorized.form, authorized.recipient
+            self._ensure_app_available_in_session(session, form)
             result = SQLAlchemyFormRepository(session, form.tenant_id, form.app_id).submit_form(
                 form.id,
                 submitted_by_recipient_id=recipient.id,

@@ -31,6 +31,7 @@ from models.model import App, AppMode, Site
 from services.feature_service import FeatureService
 from services.human_input_service import (
     Form,
+    FormAppDisabledError,
     FormExpiredError,
     FormNotFoundError,
     FormSubmittedError,
@@ -53,6 +54,7 @@ class HumanInputFormDefinitionResponse(ResponseModel):
     user_actions: list[UserActionConfig]
     expiration_time: int
     site: WebAppSiteResponse | None = None
+    app_disabled: bool = False
 
     @classmethod
     def from_form(
@@ -61,6 +63,7 @@ class HumanInputFormDefinitionResponse(ResponseModel):
         *,
         inputs: Sequence[FormInputConfig] = (),
         site: WebAppSiteResponse | None = None,
+        app_disabled: bool = False,
     ) -> Self:
         definition_payload = form.get_definition().model_dump(mode="json")
         expiration_time = to_timestamp(form.expiration_time)
@@ -73,6 +76,7 @@ class HumanInputFormDefinitionResponse(ResponseModel):
             user_actions=definition_payload["user_actions"],
             expiration_time=expiration_time,
             site=site,
+            app_disabled=app_disabled,
         )
 
 
@@ -110,13 +114,14 @@ _FORM_UPLOAD_TOKEN_RATE_LIMITER = RateLimiter(
 class HumanInputFormUploadTokenApi(Resource):
     """API for issuing HITL upload tokens for active human input forms."""
 
-    @error_responses(FormExpiredError, FormSubmittedError, WebFormRateLimitExceededError)
+    @error_responses(FormAppDisabledError, FormExpiredError, FormSubmittedError, WebFormRateLimitExceededError)
     @web_ns.doc("create_human_input_form_upload_token")
     @web_ns.doc(description="Issue an upload token for an active human input form")
     @web_ns.doc(params={"form_token": "Human input form token"})
     @web_ns.doc(
         responses={
             200: "Upload token issued successfully",
+            403: "Owning app is disabled",
             404: "Form not found",
             412: "Form already submitted or expired",
             429: "Too many requests",
@@ -189,27 +194,41 @@ class HumanInputFormApi(Resource):
 
         service.ensure_form_active(form)
         app_model, site, tenant = _get_app_site_from_form(form)
+        app_status = service.get_form_app_availability(form)
+        if app_status == "missing":
+            raise NotFoundError("Form not found")
         inputs = service.resolve_form_inputs(form)
         features = FeatureService.get_features(app_model.tenant_id, exclude_vector_space=True)
 
-        return dump_response(
-            HumanInputFormDefinitionResponse,
-            HumanInputFormDefinitionResponse.from_form(
-                form,
-                inputs=inputs,
-                site=WebAppSiteResponse.from_app_site(
-                    tenant=tenant,
-                    app_model=app_model,
-                    mode=AppMode.value_of(app_model.mode),
-                    site=site,
-                    end_user_id=None,
-                    features=features,
-                    can_replace_logo=features.can_replace_logo,
+        return (
+            dump_response(
+                HumanInputFormDefinitionResponse,
+                HumanInputFormDefinitionResponse.from_form(
+                    form,
+                    inputs=inputs,
+                    site=WebAppSiteResponse.from_app_site(
+                        tenant=tenant,
+                        app_model=app_model,
+                        mode=AppMode.value_of(app_model.mode),
+                        site=site,
+                        end_user_id=None,
+                        features=features,
+                        can_replace_logo=features.can_replace_logo,
+                    ),
+                    app_disabled=app_status == "disabled",
                 ),
             ),
+            200,
+            {"Cache-Control": "no-store"},
         )
 
-    @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError, WebFormRateLimitExceededError)
+    @error_responses(
+        FormAppDisabledError,
+        FormExpiredError,
+        FormSubmittedError,
+        InvalidFormDataError,
+        WebFormRateLimitExceededError,
+    )
     @web_ns.expect(web_ns.models[HumanInputFormSubmitPayload.__name__])
     @web_ns.doc("submit_human_input_form")
     @web_ns.doc(description="Submit a human input form by token")
@@ -218,6 +237,7 @@ class HumanInputFormApi(Resource):
         responses={
             200: "Form submitted successfully",
             400: "Bad request - invalid submission data",
+            403: "Owning app is disabled",
             404: "Form not found",
             412: "Form already submitted or expired",
             429: "Too many requests",

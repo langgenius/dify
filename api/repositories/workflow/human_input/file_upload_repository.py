@@ -15,6 +15,7 @@ from models.human_input import (
     HumanInputFormUploadToken,
 )
 from models.model import App, EndUser
+from repositories.app.availability import AppAvailabilityStatus, app_availability_status_in_session
 from repositories.file.upload_file_repository import (
     lock_and_validate_owned_upload_files_in_session,
 )
@@ -24,6 +25,7 @@ from services.human_input_file_upload_service import (
     HumanInputUploadGrantRecord,
     InvalidUploadTokenError,
 )
+from services.human_input_service import FormAppDisabledError
 
 
 class SQLAlchemyHumanInputFileUploadRepository(HumanInputFileUploadRepository):
@@ -44,6 +46,12 @@ class SQLAlchemyHumanInputFileUploadRepository(HumanInputFileUploadRepository):
                 return None
             recipient, form = row
             return self._to_form_record(form=form, recipient_id=recipient.id)
+
+    @override
+    def get_app_availability(self, *, tenant_id: str, app_id: str) -> AppAvailabilityStatus:
+        """Read the owning App's persisted availability in a short session."""
+        with self._session_factory() as session:
+            return app_availability_status_in_session(session, tenant_id=tenant_id, app_id=app_id)
 
     @override
     def create_upload_token(self, *, form: HumanInputUploadFormRecord, upload_token: str) -> None:
@@ -194,6 +202,11 @@ class SQLAlchemyHumanInputFileUploadRepository(HumanInputFileUploadRepository):
             .with_for_update(read=True)
         )
         if app_exists is None:
+            raise InvalidUploadTokenError()
+        app_status = app_availability_status_in_session(session, tenant_id=tenant_id, app_id=app_id)
+        if app_status == "disabled":
+            raise FormAppDisabledError()
+        if app_status != "available":
             raise InvalidUploadTokenError()
 
         # The form is the aggregate owner. Conversation cleanup takes these

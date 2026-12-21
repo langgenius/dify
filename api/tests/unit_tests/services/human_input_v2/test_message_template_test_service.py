@@ -43,6 +43,7 @@ from models.human_input_v2 import (
     HumanInputRecipient,
     IMIdentityRawPayload,
 )
+from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.delivery_repository import (
@@ -183,6 +184,14 @@ def context(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _Context:
             [
                 account,
                 tenant,
+                App(
+                    id=_APP,
+                    tenant_id=str(_TENANT),
+                    name="Approval App",
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                ),
                 contact,
                 TenantAccountJoin(tenant_id=str(_TENANT), account_id=str(_ACCOUNT), role=TenantAccountRole.NORMAL),
                 Workflow(

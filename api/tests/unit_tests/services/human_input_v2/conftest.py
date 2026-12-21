@@ -18,6 +18,7 @@ from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
+from models.model import App, AppMode
 from models.workflow import WorkflowRun, WorkflowType
 from services.human_input_v2.form_service import AccountInitiator, FormExecutionContext, HumanInputFormService
 from tests.helpers.unit.core.human_input_v2.slack import SlackApiServer, run_slack_api_server
@@ -61,6 +62,14 @@ def context(sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch) -> FormRu
             [
                 account,
                 tenant,
+                App(
+                    id=APP_ID,
+                    tenant_id=TENANT_ID,
+                    name="Approval App",
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                ),
                 identity,
                 TenantAccountJoin(tenant_id=TENANT_ID, account_id=ACCOUNT_ID, role=TenantAccountRole.NORMAL),
                 WorkflowRun(

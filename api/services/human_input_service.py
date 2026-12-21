@@ -11,6 +11,9 @@ from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.human_input_repository import (
+    FormNotFoundError as RepoFormNotFoundError,
+)
+from core.repositories.human_input_repository import (
     HumanInputFormRecord,
     HumanInputFormSubmissionRepository,
 )
@@ -38,8 +41,9 @@ from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.exception import BaseHTTPException
 from models.human_input import RecipientType
 from models.model import App, AppMode
+from repositories.app.availability import AppAvailabilityStatus, app_availability_status
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.errors.human_input import FormAlreadyHandledError
+from services.errors.human_input import FormAlreadyHandledError, FormAppDisabledConflictError
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 
 _file_access_controller = DatabaseFileAccessController()
@@ -135,6 +139,23 @@ class WebAppDeliveryNotEnabledError(HumanInputError, BaseException):
     pass
 
 
+HUMAN_INPUT_APP_DISABLED_MESSAGE = "This app is currently unavailable. Please try again later."
+
+
+class FormAppDisabledError(BaseHTTPException, HumanInputError):
+    """Raised when a Human Input form's owning App is quota-disabled."""
+
+    error_code = "human_input_app_disabled"
+    description = HUMAN_INPUT_APP_DISABLED_MESSAGE
+    code = 403
+
+    @override
+    def get_headers(self, environ=None, scope=None):
+        headers = list(super().get_headers(environ, scope))
+        headers.append(("Cache-Control", "no-store"))
+        return headers
+
+
 class FormExpiredError(BaseHTTPException, HumanInputError):
     error_code = "human_input_form_expired"
     code = 412
@@ -212,6 +233,15 @@ class HumanInputService:
             for form_input in inputs
         ]
 
+    def get_form_app_availability(self, form: Form) -> AppAvailabilityStatus:
+        """Classify the owning App's persisted availability for a resolved form.
+
+        Preconditions: ``form`` carries trusted ``tenant_id`` and ``app_id`` values.
+        Postconditions: performs a short read without mutating state and returns an
+        ``AppAvailabilityStatus`` value.
+        """
+        return app_availability_status(form.tenant_id, form.app_id, sessions=self._session_factory)
+
     def submit_form_by_token(
         self,
         recipient_type: RecipientType,
@@ -221,11 +251,23 @@ class HumanInputService:
         submission_end_user_id: str | None = None,
         submission_user_id: str | None = None,
     ):
+        """Validate and atomically submit a waiting v1 Human Input form.
+
+        Preconditions: ``form_token`` belongs to ``recipient_type``.
+        Postconditions: rejects quota-disabled Apps with ``FormAppDisabledError`` and missing
+        Apps with ``FormNotFoundError`` before marking the form submitted or enqueuing resume;
+        on rejection the form remains ``WAITING`` and retryable once the App is restored.
+        """
         form = self.get_form_by_token(form_token)
         if form is None or form.recipient_type != recipient_type:
             raise WebAppDeliveryNotEnabledError()
 
         self.ensure_form_active(form)
+        app_status = self.get_form_app_availability(form)
+        if app_status == "disabled":
+            raise FormAppDisabledError()
+        if app_status != "available":
+            raise FormNotFoundError()
         normalized_form_data = self._validate_submission(
             form=form,
             selected_action_id=selected_action_id,
@@ -245,6 +287,10 @@ class HumanInputService:
             if exc.status == HumanInputFormStatus.SUBMITTED:
                 raise FormSubmittedError(form.id) from exc
             raise FormExpiredError(form.id) from exc
+        except FormAppDisabledConflictError as exc:
+            raise FormAppDisabledError() from exc
+        except RepoFormNotFoundError as exc:
+            raise FormNotFoundError() from exc
 
         if result.form_kind != HumanInputFormKind.RUNTIME:
             return

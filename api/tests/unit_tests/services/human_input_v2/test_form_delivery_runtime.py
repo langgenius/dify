@@ -2308,7 +2308,7 @@ def created_im_cards(
 
     form_id, token = console_approval
     with context.sessions.begin() as session:
-        session.add(
+        session.merge(
             App(
                 id=_APP, tenant_id=_TENANT, name="IM approval", mode=AppMode.WORKFLOW, enable_api=True, enable_site=True
             )
@@ -3382,7 +3382,7 @@ def test_public_email_links_use_the_v2_form_page(
     from services.human_input_v2.submission_service import HumanInputSubmissionService
 
     with context.sessions.begin() as session:
-        session.add(
+        session.merge(
             App(id=_APP, tenant_id=_TENANT, name="Email form", mode=AppMode.WORKFLOW, enable_api=True, enable_site=True)
         )
 
@@ -3515,17 +3515,19 @@ def web_app_approval(
 
     end_user_id = str(uuid4())
     with context.sessions.begin() as session:
+        session.merge(
+            App(
+                id=_APP,
+                tenant_id=_TENANT,
+                name="Web approval",
+                mode=AppMode.WORKFLOW,
+                workflow_id="published-approval-workflow",
+                enable_site=True,
+                enable_api=True,
+            )
+        )
         session.add_all(
             [
-                App(
-                    id=_APP,
-                    tenant_id=_TENANT,
-                    name="Web approval",
-                    mode=AppMode.WORKFLOW,
-                    workflow_id="published-approval-workflow",
-                    enable_site=True,
-                    enable_api=True,
-                ),
                 Workflow(
                     id="published-approval-workflow",
                     tenant_id=_TENANT,
@@ -3958,7 +3960,7 @@ def public_form_approval(
     from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail
 
     with context.sessions.begin() as session:
-        session.add(
+        session.merge(
             App(id=_APP, tenant_id=_TENANT, name="Email form", mode=AppMode.WORKFLOW, enable_api=True, enable_site=True)
         )
         contact_id = ContactId(str(uuid4()))

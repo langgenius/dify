@@ -45,6 +45,7 @@ from models.account import Account
 from models.enums import AppStatus, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from repositories.app.availability import app_allows_use
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
@@ -256,7 +257,7 @@ class _AppRunner:
         """
         exec_params = self._exec_params
         if (
-            app.status != AppStatus.NORMAL
+            not app_allows_use(session, app)
             or app.tenant_id != exec_params.tenant_id
             or app.id != exec_params.app_id
             or workflow.tenant_id != app.tenant_id
@@ -706,8 +707,13 @@ def _resume_app_execution(
             return
 
         app_model = session.get(App, workflow_run.app_id)
-        if app_model is None or app_model.tenant_id != workflow_run.tenant_id or app_model.status != AppStatus.NORMAL:
-            # Leave the pause intact; restoring availability must not start execution by itself.
+        # Quota disablement is enforced before Human Input submission enters a terminal state;
+        # once accepted, async resumption continues even if the App is disabled before delivery.
+        if (
+            app_model is None
+            or app_model.tenant_id != workflow_run.tenant_id
+            or app_model.status not in (AppStatus.NORMAL, AppStatus.DISABLED)
+        ):
             logger.info("App %s unavailable during resume", workflow_run.app_id)
             return
 

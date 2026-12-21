@@ -14,9 +14,15 @@ from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from models.account import Account
 from models.model import EndUser
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
+from repositories.app.availability import AppAvailabilityStatus
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.file_service import FileService
-from services.human_input_service import FormExpiredError, FormNotFoundError, FormSubmittedError
+from services.human_input_service import (
+    FormAppDisabledError,
+    FormExpiredError,
+    FormNotFoundError,
+    FormSubmittedError,
+)
 from services.remote_file_service import RemoteFileService, RemoteFileUploadResult
 
 HITL_UPLOAD_TOKEN_PREFIX = "hitl_upload_"
@@ -68,6 +74,8 @@ class InvalidUploadTokenError(Exception):
 
 class HumanInputFileUploadRepository(Protocol):
     def get_form_by_recipient_token(self, form_token: str) -> HumanInputUploadFormRecord | None: ...
+
+    def get_app_availability(self, *, tenant_id: str, app_id: str) -> AppAvailabilityStatus: ...
 
     def create_upload_token(self, *, form: HumanInputUploadFormRecord, upload_token: str) -> None: ...
 
@@ -125,19 +133,30 @@ class HumanInputFileUploadService:
         self._remote_files = remote_files
 
     def issue_upload_token(self, form_token: str) -> HumanInputUploadToken:
-        """Create an upload token for an active human input recipient token."""
+        """Create an upload token for an active human input recipient token.
+
+        Preconditions: ``form_token`` references a recipient form token.
+        Postconditions: rejects quota-disabled Apps with ``FormAppDisabledError`` and missing
+        Apps with ``FormNotFoundError`` without creating a token.
+        """
 
         form = self._uploads.get_form_by_recipient_token(form_token)
         if form is None:
             raise FormNotFoundError()
 
         self._ensure_form_active(form)
+        self._ensure_app_available(form, missing_error=FormNotFoundError)
         upload_token = self._generate_unique_upload_token()
         self._uploads.create_upload_token(form=form, upload_token=upload_token)
         return HumanInputUploadToken(upload_token=upload_token, expires_at=form.expiration_time)
 
     def validate_upload_token(self, upload_token: str) -> HumanInputUploadContext:
-        """Resolve an upload token and ensure the bound form is still active."""
+        """Resolve an upload token and ensure the bound form and owning App are active.
+
+        Preconditions: ``upload_token`` is a bearer HITL upload token string.
+        Postconditions: raises ``FormAppDisabledError`` when the owning App is quota-disabled
+        and ``InvalidUploadTokenError`` when the token or App is missing.
+        """
 
         grant = self._uploads.get_upload_grant(upload_token)
         if grant is None:
@@ -145,6 +164,7 @@ class HumanInputFileUploadService:
 
         form = grant.form
         self._ensure_form_active(form)
+        self._ensure_app_available(form, missing_error=InvalidUploadTokenError)
         owner = self._resolve_upload_owner(form=form)
         return HumanInputUploadContext(
             tenant_id=form.tenant_id,
@@ -189,7 +209,7 @@ class HumanInputFileUploadService:
         )
         try:
             self.record_upload_file(context=context, file_id=upload_file.id)
-        except (InvalidUploadTokenError, FormExpiredError, FormSubmittedError):
+        except (InvalidUploadTokenError, FormAppDisabledError, FormExpiredError, FormSubmittedError):
             self._reclaim_definite_publication_failure(context=context, file_id=upload_file.id)
             raise
         return upload_file
@@ -211,7 +231,7 @@ class HumanInputFileUploadService:
         )
         try:
             self.record_upload_file(context=context, file_id=upload_file.id)
-        except (InvalidUploadTokenError, FormExpiredError, FormSubmittedError):
+        except (InvalidUploadTokenError, FormAppDisabledError, FormExpiredError, FormSubmittedError):
             self._reclaim_definite_publication_failure(context=context, file_id=upload_file.id)
             raise
         return upload_file
@@ -269,6 +289,18 @@ class HumanInputFileUploadService:
         if owner is None:
             raise InvalidUploadTokenError()
         return owner
+
+    def _ensure_app_available(
+        self,
+        form: HumanInputUploadFormRecord,
+        *,
+        missing_error: type[Exception],
+    ) -> None:
+        app_status = self._uploads.get_app_availability(tenant_id=form.tenant_id, app_id=form.app_id)
+        if app_status == "disabled":
+            raise FormAppDisabledError()
+        if app_status != "available":
+            raise missing_error()
 
     @staticmethod
     def _ensure_form_active(form: HumanInputUploadFormRecord) -> None:
