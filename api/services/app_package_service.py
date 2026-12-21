@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, BinaryIO, Literal, Self, cast
 
 import yaml
@@ -442,12 +442,12 @@ class AppPackageService(RosterAgentPackageReader):
         include_secret: bool = False,
         workflow_id: str | None = None,
         preserve_agent_bindings: bool = False,
-        keep_schedules: bool = False,
+        for_editing: bool = False,
         may_bundle: Callable[[App], bool],
     ) -> RosterAgentPackageExport:
         """Export an App with the workflows it calls; ``may_bundle`` admits each called workflow's App.
 
-        ``keep_schedules`` keeps the App's schedule trigger settings instead of resetting them.
+        ``for_editing`` keeps what a shareable export resets and names the draft that was read.
         """
         prepared, resources = self._prepare_export(
             workspace_skills=workspace_skills,
@@ -455,7 +455,7 @@ class AppPackageService(RosterAgentPackageReader):
             include_secret=include_secret,
             workflow_id=workflow_id,
             preserve_agent_bindings=preserve_agent_bindings,
-            keep_schedules=keep_schedules,
+            for_editing=for_editing,
         )
         workflow_tools = self._export_workflow_tools(
             workspace_skills=workspace_skills,
@@ -465,13 +465,14 @@ class AppPackageService(RosterAgentPackageReader):
             may_bundle=may_bundle,
         )
         try:
-            return self.export(
+            package = self.export(
                 dsl=AppDslService.serialize_export_data(prepared),
                 name=app_model.name,
                 resources=resources,
                 accept_roster_references=preserve_agent_bindings,
                 workflow_tools=workflow_tools,
             )
+            return replace(package, kept_token=prepared.kept_token)
         finally:
             for workflow_tool in workflow_tools:
                 workflow_tool.package.close()
@@ -484,7 +485,7 @@ class AppPackageService(RosterAgentPackageReader):
         include_secret: bool,
         workflow_id: str | None,
         preserve_agent_bindings: bool,
-        keep_schedules: bool = False,
+        for_editing: bool = False,
     ) -> tuple[AppDslExportData, AgentPackageResourceExporter]:
         resources = AgentPackageResourceExporter(storage_backend=storage)
         with session_factory.create_session() as session:
@@ -495,7 +496,7 @@ class AppPackageService(RosterAgentPackageReader):
                 workflow_id=workflow_id,
                 resource_exporter=resources,
                 preserve_agent_bindings=preserve_agent_bindings,
-                keep_schedules=keep_schedules,
+                for_editing=for_editing,
             )
             metadata = [prepared.data["app"]]
             if isinstance(prepared.data.get("site"), dict):

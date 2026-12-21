@@ -542,11 +542,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             include_secret=options.include_secret,
             workflow_id=options.workflow_id,
             preserve_agent_bindings=options.preserve_agent_bindings,
-            keep_schedules=options.keep_schedules,
+            for_editing=options.for_editing,
             may_bundle=lambda called_app: options.bundle_workflow_tools and self._may_export_app(context, called_app),
         )
 
-    def save_app_package(self, context: RequestContext, app_id: str, package: bytes) -> PackageSave:
+    def save_app_package(self, context: RequestContext, app_id: str, package: bytes, *, kept_token: str) -> PackageSave:
         """Save the app's own edited package over its draft in place, in one session that commits only a save.
 
         Roster links are kept as links. A failed save is rolled back and reported in ``error``; DraftChangedError,
@@ -565,7 +565,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 app_id=app_id,
                 package=prepared,
                 preserve_agent_bindings=True,
-                update_in_place=True,
+                kept_token=kept_token,
             )
             if result.status in _DISCARDED_IMPORT_STATUSES:
                 session.rollback()

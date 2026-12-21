@@ -314,13 +314,14 @@ class AppDslService:
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
         list_mode: AppListMode | None = None,
-        update_in_place: bool = False,
+        kept_token: str | None = None,
     ) -> Import:
         """Import an App DSL after validating applicable entitlements and staging archive resources.
 
-        With ``update_in_place``, the DSL is the app's own edited package and is saved over ``app_id`` keeping what
-        the package does not show (``services.app_in_place``); the import fails for any other app or a DSL version
-        that needs confirmation, and raises DraftChangedError when a kept value changes before the write.
+        With ``kept_token``, the DSL is the app's own edited package and is saved over ``app_id`` keeping what the
+        package does not show (``services.app_in_place``). It is the ``kept_values_token`` of the draft the package
+        was edited from: the import raises DraftChangedError when the draft is another one by the time it writes. It
+        fails for any other app or a DSL version that needs confirmation.
 
         With ``draft_hash``, an overwrite saves only while the draft's ``draft_token`` still equals it and
         raises DraftChangedError otherwise; a pending import keeps it for the confirm.
@@ -437,7 +438,7 @@ class AppDslService:
                 allow_premium_site_settings = FeatureService.can_import_premium_site_settings(tenant_id)
 
             saved_app: SavedApp | None = None
-            if update_in_place:
+            if kept_token is not None:
                 if not app_id:
                     raise ValueError("An in-place update needs the App it updates")
                 if status == ImportStatus.PENDING:
@@ -448,6 +449,8 @@ class AppDslService:
                         raise ValueError("App not found")
                     self._validate_workflow_overwrite(target, data)
                     saved_app = read_saved_app(read_session, target)
+                if saved_app.token != kept_token:
+                    raise DraftChangedError()
                 data["workflow"] = saved_app.workflow(data["workflow"])
 
             if package is not None and package.has_resources:
@@ -1245,12 +1248,12 @@ class AppDslService:
         version_id: uuid.UUID | None = None,
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
-        keep_schedules: bool = False,
+        for_editing: bool = False,
     ) -> AppDslExportData:
         """Load App and Site data, optionally retaining roster references for duplication.
 
-        ``keep_schedules`` keeps each schedule trigger's settings; otherwise they are reset to the default,
-        so a shared DSL does not carry the source app's timing.
+        ``for_editing`` keeps each schedule trigger's settings and names the draft that was read; otherwise they are
+        reset to the default, so a shared DSL does not carry the source app's timing.
         """
         app_mode = AppMode.value_of(app_model.mode)
 
@@ -1288,7 +1291,7 @@ class AppDslService:
                 session=session,
                 resource_exporter=resource_exporter,
                 preserve_agent_bindings=preserve_agent_bindings,
-                keep_schedules=keep_schedules,
+                for_editing=for_editing,
             )
         else:
             dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
@@ -1298,7 +1301,10 @@ class AppDslService:
         else:
             export_data.pop("site", None)
 
-        return AppDslExportData(app_model.tenant_id, export_data, dependencies)
+        # The session already holds this draft, so the token describes what was exported.
+        draft = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session) if for_editing else None
+        token = kept_values_token(session, draft) if draft is not None else None
+        return AppDslExportData(app_model.tenant_id, export_data, dependencies, token)
 
     @staticmethod
     def serialize_export_data(prepared: AppDslExportData) -> str:
@@ -1332,7 +1338,7 @@ class AppDslService:
         workflow_id: str | None = None,
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
-        keep_schedules: bool = False,
+        for_editing: bool = False,
     ) -> list[str]:
         """
         Append workflow export data
@@ -1402,7 +1408,7 @@ class AppDslService:
             if not include_secret and data_type == BuiltinNodeTypes.AGENT:
                 for tool in _agent_strategy_tools(node_data):
                     tool.pop("credential_id", None)
-            if data_type == TRIGGER_SCHEDULE_NODE_TYPE and not keep_schedules:
+            if data_type == TRIGGER_SCHEDULE_NODE_TYPE and not for_editing:
                 # override the config with the default config
                 node_data["config"] = TriggerScheduleNode.get_default_config()["config"]
             if data_type == TRIGGER_WEBHOOK_NODE_TYPE:

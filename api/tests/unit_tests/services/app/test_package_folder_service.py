@@ -17,6 +17,7 @@ from services.app.package_folder import (
     FolderProblem,
     complete_folder,
     dump_yaml,
+    folder_of_package,
     package_of_folder,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
@@ -84,10 +85,15 @@ def _folder(*, title: str = "Helper", soul: dict[str, object] | None = None) -> 
 
 @dataclass
 class _Exports:
-    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does."""
+    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does.
+
+    ``later`` holds what other people save while a save runs, one draft per ``land_another_save``.
+    """
 
     folder: dict[str, bytes]
     missing: bool = False
+    later: list[dict[str, bytes]] = field(default_factory=list)
+    saves_seen: int = 0
     options: list[AppExportOptions] = field(default_factory=list)
 
     def export_app_package(
@@ -98,7 +104,18 @@ class _Exports:
             raise ConsoleAppNotFoundError()
         self.options.append(options)
         package = package_of_folder(self.folder).package
-        return RosterAgentPackageExport(archive=io.BytesIO(package), filename="support.ifpkg", size=len(package))
+        return RosterAgentPackageExport(
+            archive=io.BytesIO(package), filename="support.ifpkg", size=len(package), kept_token=self.token
+        )
+
+    @property
+    def token(self) -> str:
+        return f"draft-{self.saves_seen}"
+
+    def land_another_save(self) -> None:
+        self.saves_seen += 1
+        if self.later:
+            self.folder = self.later.pop(0)
 
 
 @dataclass
@@ -120,16 +137,24 @@ class _GraphCheck:
 
 @dataclass
 class _Saves:
-    """Records each package saved; answers with ``result``, after raising DraftChangedError ``conflicts`` times."""
+    """Records each package it was given; answers with ``result``.
+
+    For each of the first ``conflicts`` calls another save lands in ``app`` first, so the draft is no longer the one
+    the package was made from.
+    """
 
     result: PackageSave = field(default_factory=lambda: PackageSave(error=None, warnings=()))
     conflicts: int = 0
+    app: _Exports | None = None
     saved: list[bytes] = field(default_factory=list)
 
-    def save_app_package(self, context: RequestContext, app_id: str, package: bytes) -> PackageSave:
+    def save_app_package(self, context: RequestContext, app_id: str, package: bytes, *, kept_token: str) -> PackageSave:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
+        assert self.app is not None
         self.saved.append(package)
         if len(self.saved) <= self.conflicts:
+            self.app.land_another_save()
+        if kept_token != self.app.token:
             raise DraftChangedError()
         return self.result
 
@@ -166,10 +191,12 @@ def _service(
     saves: _Saves | None = None,
     tools: StepTools | None = None,
 ) -> AppPackageFolderService:
+    saves = saves or _Saves()
+    saves.app = exports
     return AppPackageFolderService(
         packages=exports,
         validator=AppPackageService(),
-        saves=saves or _Saves(),
+        saves=saves,
         graph=graph or _GraphCheck(),
         tools=tools or _Tools(),
         accounts=_Accounts(),
@@ -199,7 +226,7 @@ def test_export_keeps_roster_links_and_schedules_and_leaves_called_workflows_as_
     _service(exports).export_folder(_CONTEXT, _APP_ID)
 
     assert exports.options == [
-        AppExportOptions(format="ifpkg", preserve_agent_bindings=True, bundle_workflow_tools=False, keep_schedules=True)
+        AppExportOptions(format="ifpkg", preserve_agent_bindings=True, bundle_workflow_tools=False, for_editing=True)
     ]
 
 
@@ -502,6 +529,21 @@ def test_a_save_another_save_overtook_is_tried_again() -> None:
 
     assert result.saved is True
     assert len(saves.saved) == 3
+
+
+def test_a_save_another_save_overtook_keeps_what_the_other_one_changed() -> None:
+    theirs = _linked_app(filled=True)
+    moved = yaml.safe_load(theirs[APP_FILE])
+    moved["workflow"]["graph"]["nodes"][0]["position"] = {"x": 5.0, "y": 6.0}
+    exports = _Exports(folder=theirs, later=[{**theirs, APP_FILE: dump_yaml(moved)}])
+    saves = _Saves(conflicts=1)
+
+    result = _service(exports, saves=saves).import_folder(_CONTEXT, _APP_ID, _linked_app(filled=False, title="New"))
+
+    assert result.saved is True
+    first, second = (yaml.safe_load(folder_of_package(package)[APP_FILE]) for package in saves.saved)
+    places = [app["workflow"]["graph"]["nodes"][0]["position"] for app in (first, second)]
+    assert places == [{"x": 700.0, "y": 90.0}, {"x": 5.0, "y": 6.0}]
 
 
 def test_a_save_overtaken_every_time_gives_up() -> None:

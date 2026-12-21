@@ -218,11 +218,15 @@ class PreparedRosterAgentPackage(PreparedPackageArchive):
 
 @dataclass
 class RosterAgentPackageExport:
-    """Export artifact owning its archive until its consumer closes it."""
+    """Export artifact owning its archive until its consumer closes it.
+
+    ``kept_token`` is the ``kept_values_token`` of the draft in an App package exported for editing.
+    """
 
     archive: BinaryIO
     filename: str
     size: int
+    kept_token: str | None = None
 
     def close(self) -> None:
         self.archive.close()

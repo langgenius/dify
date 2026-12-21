@@ -62,6 +62,7 @@ from services.agent.package_store import PackageUploadFile
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.package_folder import APP_FILE, folder_of_package, package_of_folder
 from services.app_dsl_service import AppDslService, Import
+from services.app_in_place import kept_values_token
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
 from services.entities.dsl_entities import DRAFT_FOLLOW_UP_FAILED, ImportStatus, make_app_dsl
@@ -1689,12 +1690,15 @@ def _export_folder(session: Session, storage: _MemoryStorage, app_id: str) -> di
         may_bundle=_bundle_any_app,
         app_model=app,
         preserve_agent_bindings=True,
-        keep_schedules=True,
+        for_editing=True,
     ) as exported:
         return folder_of_package(exported.archive.read())
 
 
-def _save_in_place(session: Session, folder: Mapping[str, bytes], app_id: str) -> Import:
+def _save_in_place(
+    session: Session, folder: Mapping[str, bytes], app_id: str, *, kept_token: str | None = None
+) -> Import:
+    """Save ``folder`` over the draft ``kept_token`` names, or over the one saved now."""
     prepared = AppPackageService().read_package(
         io.BytesIO(package_of_folder(folder).package), accept_roster_references=True
     )
@@ -1707,7 +1711,7 @@ def _save_in_place(session: Session, folder: Mapping[str, bytes], app_id: str) -
             app_id=app_id,
             package=prepared,
             preserve_agent_bindings=True,
-            update_in_place=True,
+            kept_token=kept_token or kept_values_token(session, _draft(session, app_id)),
         )
     if result.status == ImportStatus.FAILED:
         session.rollback()
@@ -1837,6 +1841,42 @@ class TestInPlaceUpdateCases:
             {ref.name: ref.file_id for ref in [*soul.config_skills, *soul.config_files]} for soul in (old, new)
         )
         assert [name for name in old_ids if old_ids[name] != new_ids[name]] == ["research"]
+
+    @staticmethod
+    def test_a_save_over_another_draft_than_the_exported_one_is_refused_before_any_file_is_stored(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        exported_token = kept_values_token(sqlite_session, _draft(sqlite_session, app_id))
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+        folder["agents/inline-1/skills/research/scripts/run.py"] = b"print('changed')\n"
+        _draft(sqlite_session, app_id).environment_variables = [
+            SecretVariable(id=_SECRET_VARIABLE_ID, name="TOKEN", value="rotated")
+        ]
+        sqlite_session.commit()
+
+        with pytest.raises(DraftChangedError):
+            _save_in_place(sqlite_session, folder, app_id, kept_token=exported_token)
+        sqlite_session.rollback()
+
+        assert _connections(sqlite_session, app_id)["secret variable"] == "rotated"
+        assert storage.saved == []
+
+    @staticmethod
+    def test_an_app_exported_for_editing_names_the_draft_it_was_read_from(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        def exported_token(*, for_editing: bool) -> str | None:
+            with AppPackageService().export_app(
+                workspace_skills=_workspace_skills(sqlite_session, storage),
+                may_bundle=_bundle_any_app,
+                app_model=sqlite_session.get_one(App, app_id),
+                preserve_agent_bindings=True,
+                for_editing=for_editing,
+            ) as exported:
+                return exported.kept_token
+
+        assert exported_token(for_editing=True) == kept_values_token(sqlite_session, _draft(sqlite_session, app_id))
+        assert exported_token(for_editing=False) is None
 
     @staticmethod
     def test_a_save_refused_after_storing_files_leaves_no_blob_or_record_for_its_skill_or_icon(

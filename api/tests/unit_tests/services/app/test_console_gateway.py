@@ -1156,11 +1156,11 @@ def test_saving_a_package_imports_it_in_place_and_commits_only_a_save(
     with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:
         package = exported.archive.read()
 
-    result = _package_saves(sqlite_session_factory).save_app_package(context, app_id, package)
+    result = _package_saves(sqlite_session_factory).save_app_package(context, app_id, package, kept_token="t")
 
     assert result == expected
-    forwarded = [(call["app_id"], call["preserve_agent_bindings"], call["update_in_place"]) for call in calls]
-    assert forwarded == [(app_id, True, True)]
+    forwarded = [(call["app_id"], call["preserve_agent_bindings"], call["kept_token"]) for call in calls]
+    assert forwarded == [(app_id, True, "t")]
     assert [call["dsl"] for call in calls] == [dsl]
     with sqlite_session_factory() as session:
         assert session.scalar(select(App.name).where(App.id == app_id)) == (

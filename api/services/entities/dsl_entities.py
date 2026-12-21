@@ -66,11 +66,15 @@ class DraftGuardedImportParams(AppImportParams):
 
 @dataclass(frozen=True, slots=True)
 class AppDslExportData:
-    """Materialized export input; remote dependencies can be resolved after closing the read transaction."""
+    """Materialized export input; remote dependencies can be resolved after closing the read transaction.
+
+    ``kept_token`` is the ``kept_values_token`` of the draft that was read, only for an export made for editing.
+    """
 
     tenant_id: str
     data: dict[str, Any]
     dependency_identifiers: list[str]
+    kept_token: str | None = None
 
 
 class PendingImportOwner(BaseModel):

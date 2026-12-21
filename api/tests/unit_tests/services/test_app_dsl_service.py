@@ -1262,7 +1262,7 @@ def _export_nodes(
     nodes: list[dict[str, object]],
     *,
     include_secret: bool,
-    keep_schedules: bool = False,
+    for_editing: bool = False,
 ) -> list[dict[str, object]]:
     workflow = _workflow(graph={"nodes": nodes, "edges": []})
     monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
@@ -1273,7 +1273,7 @@ def _export_nodes(
         app_model=_app(mode=AppMode.WORKFLOW),
         include_secret=include_secret,
         session=session,
-        keep_schedules=keep_schedules,
+        for_editing=for_editing,
     )
     workflow_export = exported["workflow"]
     assert isinstance(workflow_export, dict)
@@ -1284,7 +1284,7 @@ def test_workflow_export_can_keep_schedule_settings(monkeypatch: pytest.MonkeyPa
     config = {"mode": "cron", "cron": "0 9 * * 1"}
     nodes: list[dict[str, object]] = [{"id": "schedule", "data": {"type": "trigger-schedule", "config": config}}]
 
-    (schedule,) = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, keep_schedules=True)
+    (schedule,) = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, for_editing=True)
 
     assert schedule["config"] == config
 
