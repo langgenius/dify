@@ -111,7 +111,7 @@ class WorkspaceInvitation:
     account_id: str
     email: str
     role: str
-    token: str
+    token: str | None
 
 
 @dataclass(frozen=True)

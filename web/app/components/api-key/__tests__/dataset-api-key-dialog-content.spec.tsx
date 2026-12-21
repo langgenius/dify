@@ -126,7 +126,9 @@ describe('DatasetApiKeyDialogContent', () => {
       await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
     )
     await user.click(await screen.findByText('appApi.apiKeyModal.scopeSpecificDatasets'))
-    await user.click(screen.getByRole('combobox', { name: 'appApi.apiKeyModal.addKnowledgeBase' }))
+    await user.click(
+      screen.getByRole('combobox', { name: 'appApi.apiKeyModal.selectedKnowledgeBases' }),
+    )
     // KnowledgeFS spaces are listed under their own heading and picked like any dataset.
     expect(
       await screen.findByRole('group', { name: 'appApi.apiKeyModal.pickerKnowledgeSpaces' }),
@@ -156,7 +158,9 @@ describe('DatasetApiKeyDialogContent', () => {
       await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
     )
     await user.click(await screen.findByText('appApi.apiKeyModal.scopeSpecificDatasets'))
-    await user.click(screen.getByRole('combobox', { name: 'appApi.apiKeyModal.addKnowledgeBase' }))
+    await user.click(
+      screen.getByRole('combobox', { name: 'appApi.apiKeyModal.selectedKnowledgeBases' }),
+    )
     expect(await screen.findByRole('option', { name: 'Space One' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Space Twenty-One' })).not.toBeInTheDocument()
 
@@ -190,7 +194,9 @@ describe('DatasetApiKeyDialogContent', () => {
       await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
     )
     await user.click(await screen.findByText('appApi.apiKeyModal.scopeSpecificDatasets'))
-    await user.click(screen.getByRole('combobox', { name: 'appApi.apiKeyModal.addKnowledgeBase' }))
+    await user.click(
+      screen.getByRole('combobox', { name: 'appApi.apiKeyModal.selectedKnowledgeBases' }),
+    )
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('appApi.apiKeyModal.loadKnowledgeSpacesError')

@@ -9,18 +9,16 @@ import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -48,8 +46,8 @@ const SECTION_TITLE_CLASS_NAME = 'text-[15px]/5 font-semibold text-text-primary'
 export function McpConnectorButton() {
   const { t } = useTranslation(['knowledgeSpace'])
   return (
-    <Drawer modal swipeDirection="right">
-      <DrawerTrigger
+    <Sheet>
+      <SheetTrigger
         render={
           <Button variant="ghost" size="sm" className="overflow-hidden text-text-tertiary">
             <span aria-hidden className="i-custom-vender-other-mcp size-3.5 shrink-0" />
@@ -57,23 +55,16 @@ export function McpConnectorButton() {
           </Button>
         }
       />
-      <McpConnectorDrawerContent />
-    </Drawer>
+      <McpConnectorSheetContent />
+    </Sheet>
   )
 }
 
-export function McpConnectorDrawerContent() {
+export function McpConnectorSheetContent() {
   return (
-    <DrawerPortal>
-      <DrawerBackdrop />
-      <DrawerViewport>
-        <DrawerPopup className="data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150">
-          <DrawerContent className="flex h-full flex-col gap-4 overflow-y-auto px-6 pt-5 pb-6">
-            <McpConnectorSession />
-          </DrawerContent>
-        </DrawerPopup>
-      </DrawerViewport>
-    </DrawerPortal>
+    <SheetContent className="w-150">
+      <McpConnectorSession />
+    </SheetContent>
   )
 }
 
@@ -102,71 +93,67 @@ function McpConnectorSession() {
 
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <DrawerTitle className="text-base/6 font-semibold text-text-primary">
-          {t(($) => $['agents.title'])}
-        </DrawerTitle>
-        <DrawerClose
-          render={
-            <IconButton variant="ghost" size="md" aria-label={tCommon(($) => $['operation.close'])}>
-              <span aria-hidden className="i-ri-close-line size-3.5" />
-            </IconButton>
-          }
-        />
-      </div>
-      {mine.isPending ? (
-        <p className={`${NOTICE_CLASS_NAME} bg-background-section text-text-tertiary`}>
-          {t(($) => $['agents.loading'])}
-        </p>
-      ) : mine.isError ? (
-        <div className="flex flex-col items-start gap-3">
-          <p role="alert" className="body-sm-regular text-text-destructive">
-            {t(($) => $['agents.loadFailed'])}
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['agents.title'])}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
+      </SheetHeader>
+      <SheetBody className="flex flex-col gap-4">
+        {mine.isPending ? (
+          <p className={`${NOTICE_CLASS_NAME} bg-background-section text-text-tertiary`}>
+            {t(($) => $['agents.loading'])}
           </p>
-          <Button onClick={() => void mine.refetch()}>
-            {tCommon(($) => $['operation.retry'])}
-          </Button>
-        </div>
-      ) : !mine.data.available ? (
-        <p className={`${NOTICE_CLASS_NAME} bg-background-section text-text-tertiary`}>
-          {t(($) => $['agents.unavailable'])}
-        </p>
-      ) : (
-        <>
-          {!mine.data.agent_access_enabled && (
-            <p
-              role="status"
-              className={`${NOTICE_CLASS_NAME} bg-state-warning-hover text-text-warning`}
-            >
-              {t(($) => $['agents.workspaceDisabled'])}
+        ) : mine.isError ? (
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert" className="body-sm-regular text-text-destructive">
+              {t(($) => $['agents.loadFailed'])}
             </p>
-          )}
-          <ConnectSection mcpUrl={mine.data.mcp_url} />
-          <Divider />
-          <section className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className={SECTION_TITLE_CLASS_NAME}>{t(($) => $['agents.connectionsTitle'])}</h3>
-              <Button
-                size="sm"
-                disabled={!mine.data.agent_access_enabled}
-                onClick={() => createTokenDialog.open(null)}
+            <Button onClick={() => void mine.refetch()}>
+              {tCommon(($) => $['operation.retry'])}
+            </Button>
+          </div>
+        ) : !mine.data.available ? (
+          <p className={`${NOTICE_CLASS_NAME} bg-background-section text-text-tertiary`}>
+            {t(($) => $['agents.unavailable'])}
+          </p>
+        ) : (
+          <>
+            {!mine.data.agent_access_enabled && (
+              <p
+                role="status"
+                className={`${NOTICE_CLASS_NAME} bg-state-warning-hover text-text-warning`}
               >
-                {t(($) => $['agents.createToken'])}
-              </Button>
-            </div>
-            <MyConnections
-              grants={mine.data.grants}
-              knowledgeBases={knowledgeBases.options}
-              onEdit={(grant) => editGrantDialog.openWithPayload(grant)}
+                {t(($) => $['agents.workspaceDisabled'])}
+              </p>
+            )}
+            <ConnectSection mcpUrl={mine.data.mcp_url} />
+            <Divider />
+            <section className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className={SECTION_TITLE_CLASS_NAME}>
+                  {t(($) => $['agents.connectionsTitle'])}
+                </h3>
+                <Button
+                  size="sm"
+                  disabled={!mine.data.agent_access_enabled}
+                  onClick={() => createTokenDialog.open(null)}
+                >
+                  {t(($) => $['agents.createToken'])}
+                </Button>
+              </div>
+              <MyConnections
+                grants={mine.data.grants}
+                knowledgeBases={knowledgeBases.options}
+                onEdit={(grant) => editGrantDialog.openWithPayload(grant)}
+                onRevoke={(grant) => revokeGrantDialog.openWithPayload(grant)}
+              />
+            </section>
+            <WorkspaceSection
+              ownGrantIds={new Set(mine.data.grants.map((grant) => grant.id))}
               onRevoke={(grant) => revokeGrantDialog.openWithPayload(grant)}
             />
-          </section>
-          <WorkspaceSection
-            ownGrantIds={new Set(mine.data.grants.map((grant) => grant.id))}
-            onRevoke={(grant) => revokeGrantDialog.openWithPayload(grant)}
-          />
-        </>
-      )}
+          </>
+        )}
+      </SheetBody>
       <Dialog handle={createTokenDialog}>
         <CreateTokenDialogContent
           knowledgeBases={pickerProps}

@@ -283,7 +283,10 @@ class ModelLoadBalancingService:
 
             if not inherit_config_exists:
                 # Initialize the inherit configuration
-                inherit_config = self._init_inherit_config(tenant_id, provider, model, model_type_enum, session=session)
+                # Saved under the name the query above reads, however short the caller's own name for the provider.
+                inherit_config = self._init_inherit_config(
+                    tenant_id, provider_configuration.provider.provider, model, model_type_enum, session=session
+                )
 
                 # prepend the inherit configuration
                 load_balancing_configs.insert(0, inherit_config)

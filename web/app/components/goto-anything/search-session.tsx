@@ -153,7 +153,7 @@ function ResultsViewport({
             'min-h-full w-full max-w-full',
             surface === 'dialog'
               ? 'pb-2'
-              : 'pb-[calc(--spacing(2)+env(safe-area-inset-bottom)+var(--drawer-keyboard-inset,0px))]',
+              : 'pb-[calc(--spacing(2)+var(--drawer-keyboard-inset,0px))]',
           )}
           style={{ minWidth: '100%' }}
         >
@@ -570,7 +570,10 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
         >
           <div className={cn('shrink-0', surface === 'drawer' && 'px-4 pt-2 pb-3')}>
             {surface === 'drawer' && (
-              <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-divider-deep" />
+              <div
+                aria-hidden
+                className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
+              />
             )}
             <AutocompleteInputGroup
               size="md"

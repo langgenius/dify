@@ -198,9 +198,10 @@ function RenameDatasetForm({
                 </span>
               </IconPickerTrigger>
               <Input
+                size="lg"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-9 grow"
+                className="grow"
                 placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
               />
             </div>
