@@ -144,7 +144,7 @@ def sync_creator_access_policy_member_bindings(
         resource_type=resource_type,
         resource_id=resource_id,
     )
-    if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET):
+    if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET, RBACResourceType.AGENT):
         policy_ids = sorted(
             {
                 binding.access_policy_id
@@ -171,13 +171,24 @@ def sync_creator_access_policy_member_bindings(
                     for policy_id in policy_ids
                 ],
             )
-        else:
+        elif resource_type == RBACResourceType.DATASET:
             RBACService.DatasetAccess.append_whitelist_members_batch(
                 tenant_id,
                 account_id,
                 [
                     AppendDatasetWhitelistMembersBatchItem(
                         dataset_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+        else:
+            RBACService.AgentAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendAgentWhitelistMembersBatchItem(
+                        agent_id=resource_id, account_ids=[account_id], policy_id=policy_id
                     )
                     for policy_id in policy_ids
                 ],

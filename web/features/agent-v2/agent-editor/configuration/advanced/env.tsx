@@ -1,12 +1,10 @@
 'use client'
 
-import type { InputProps } from '@langgenius/dify-ui/input'
 import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
@@ -151,7 +149,7 @@ function EnvEditorCell({
   return (
     <Cell
       scope={header ? 'col' : undefined}
-      className="h-7 min-w-0 border-e border-divider-subtle p-0 text-start align-middle font-normal last:border-e-0"
+      className="h-7 min-w-0 border-e border-divider-subtle p-0 text-start align-middle font-normal last:border-e-0 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid"
     >
       <div className={cn('flex h-full min-h-7 min-w-0 items-center', className)}>{children}</div>
     </Cell>
@@ -164,7 +162,8 @@ function EnvEditorInput({
   shouldFocus,
   value,
   onValueChange,
-}: Pick<InputProps, 'onValueChange'> & {
+}: {
+  onValueChange?: (value: string) => void
   'aria-label': string
   placeholder: string
   shouldFocus?: boolean
@@ -177,14 +176,15 @@ function EnvEditorInput({
   }, [shouldFocus])
 
   return (
-    <Input
+    <input
       ref={inputRef}
+      type="text"
       aria-label={ariaLabel}
       autoComplete="off"
-      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
+      className="h-full w-full min-w-0 bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
       placeholder={placeholder}
       value={value}
-      onValueChange={onValueChange}
+      onChange={(event) => onValueChange?.(event.target.value)}
     />
   )
 }
@@ -205,9 +205,9 @@ function EnvEditorRow({
   editable?: boolean
   isHighlighted?: boolean
   onDelete: () => void
-  onKeyChange?: InputProps['onValueChange']
+  onKeyChange?: (value: string) => void
   onScopeChange: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
-  onValueChange?: InputProps['onValueChange']
+  onValueChange?: (value: string) => void
   showScope?: boolean
 }) {
   const { t } = useTranslation(['agentV2'])
@@ -229,6 +229,7 @@ function EnvEditorRow({
       className={cn(
         'border-t border-divider-subtle',
         isHighlighted && 'bg-background-default-hover',
+        editable && 'hover:bg-state-base-hover',
       )}
     >
       <EnvEditorCell>

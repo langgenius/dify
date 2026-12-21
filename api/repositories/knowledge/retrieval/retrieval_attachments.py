@@ -99,7 +99,17 @@ def authorize_retrieval_records(
     dataset_ids: Sequence[str],
     session: Session,
 ) -> list[tuple[SegmentHit, tuple[AuthorizedAttachment, ...]]]:
-    """Lock complete owners in writer order and validate attachment-hit provenance."""
+    """Lock complete owners in writer order and validate attachment-hit provenance.
+
+    Preconditions: ``session`` is bound to a readable transaction and ``tenant_id`` identifies the
+    owning workspace.
+
+    Postconditions: acquires ``FOR SHARE`` locks across the owner chain (hinting
+    ``FORCE INDEX (PRIMARY)`` on MySQL for ``UploadFile`` rows in ascending ``id`` order so InnoDB
+    never traverses ``upload_file_owner_idx`` before the clustered index while keeping
+    ``tenant_id`` filtering in SQL) and returns only records and attachments owned by
+    ``tenant_id`` within ``dataset_ids``.
+    """
     requested_dataset_ids = frozenset(dataset_ids)
     candidate_segments = {
         record.segment.id: record.segment
@@ -279,11 +289,15 @@ def lock_retrieval_attachments(
         if valid_documents.get(segment.document_id) == segment.dataset_id
         and original[segment.id] == (segment.dataset_id, segment.document_id, segment.index_node_id)
     }
+    # Force PRIMARY on MySQL so InnoDB cannot scan upload_file_owner_idx before
+    # the clustered index and invert lock order against concurrent PK-first
+    # DELETEs during reclamation, while preserving SQL tenant_id filtering.
     uploads = (
         session.scalars(
             select(UploadFile)
-            .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(upload_ids))
-            .order_by(UploadFile.tenant_id, UploadFile.id)
+            .with_hint(UploadFile, "FORCE INDEX (PRIMARY)", dialect_name="mysql")
+            .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(sorted(upload_ids)))
+            .order_by(UploadFile.id)
             .with_for_update(read=True)
             .execution_options(populate_existing=True)
         ).all()

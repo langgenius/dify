@@ -3849,3 +3849,20 @@ forbidden_modules =
     services.knowledge_fs.service_api_authorization
     services.knowledge_fs.product_service
     services.knowledge_fs.space_tag_service
+
+[importlinter:contract:app-run-access-boundary]
+name = App access rules are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.app.run_access
+    services.app.webapp_access_settings
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    services.enterprise
+    sqlalchemy
+    werkzeug

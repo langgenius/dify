@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Якість",
   "retrievalTest.queryImages": "Зображення запиту",
   "retrievalTest.queryPlaceholder": "Введіть запит, щоб перевірити пошук…",
+  "retrievalTest.recordCount": "Знайдено фрагментів ({{count}})",
   "retrievalTest.recordSummary": "{{count}} фрагм. за {{duration}}",
   "retrievalTest.records": "Історія",
   "retrievalTest.removeImage": "Видалити {{name}}",

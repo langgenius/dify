@@ -13,7 +13,6 @@ import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
-import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
@@ -42,6 +41,7 @@ const api = vi.hoisted(() => ({
   exportDSL: vi.fn(),
   importDSL: vi.fn(),
   webhook: vi.fn(),
+  environmentVariables: vi.fn(),
   fetchDraft: vi.fn<typeof import('@/service/workflow').fetchAppWorkflowDraft>(),
   saveDraft:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.post>(),
@@ -74,7 +74,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.imports.byAppId.checkDependencies.get': async () => ({ leaked_dependencies: [] }),
       'apps.byAppId.export.get': api.exportDSL,
       'apps.byAppId.workflows.triggers.webhook.get': api.webhook,
-      'apps.byAppId.workflows.draft.environmentVariables.get': async () => ({ items: [] }),
+      'apps.byAppId.workflows.draft.environmentVariables.get': api.environmentVariables,
       'apps.byAppId.workflows.draft.conversationVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.publish.get': async () => createWorkflowResponseFixture(),
@@ -170,6 +170,7 @@ beforeEach(() => {
     }
   })
   api.fetchDraft.mockReset().mockResolvedValue(draft())
+  api.environmentVariables.mockReset().mockResolvedValue({ items: [] })
   api.exportDSL.mockReset().mockResolvedValue({ data: 'kind: app' })
   api.importDSL
     .mockReset()
@@ -785,12 +786,19 @@ it('dismisses onboarding without creating a start node', async () => {
 })
 
 it('keeps onboarding and import actions unavailable to a view-only user', async () => {
+  const user = userEvent.setup()
   await renderMain({
     collaboration: false,
     permission_keys: [AppACLPermission.ViewLayout],
-    initialStoreState: { showOnboarding: true, showImportDSLModal: true },
+    initialStoreState: { showOnboarding: true },
   })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  expect(screen.queryByRole('menuitem', { name: 'app.importApp' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
   expect(api.saveDraft).not.toHaveBeenCalled()
 })
 
@@ -902,7 +910,12 @@ it('generates webhook URLs only after saving the trigger chosen in onboarding', 
 it('backs up the current draft from the import dialog and closes it', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  await renderMain({ collaboration: false, initialStoreState: { showImportDSLModal: true } })
+  await renderMain({ collaboration: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   await user.click(
     within(dialog).getByRole('button', { name: /workflow.common.backupCurrentDraft/ }),
@@ -917,20 +930,15 @@ it('backs up the current draft from the import dialog and closes it', async () =
 it('exports secrets only after confirmation through the real export dialog', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  const { eventEmitter } = await renderMain({ collaboration: false })
-  act(() =>
-    eventEmitter.emit({
-      type: 'UNRELATED_EVENT',
-      payload: { data: [{ name: 'IGNORED', value: 'secret' }] },
-    }),
-  )
-  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-  act(() =>
-    eventEmitter.emit({
-      type: DSL_EXPORT_CHECK,
-      payload: { data: [{ name: 'API_KEY', value: 'masked' }] },
-    }),
-  )
+  api.environmentVariables.mockResolvedValue({
+    items: [{ id: 'env-1', name: 'API_KEY', value: 'masked', value_type: 'secret' }],
+  })
+  await renderMain({ collaboration: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('API_KEY')
   expect(api.exportDSL).not.toHaveBeenCalled()
@@ -1034,8 +1042,13 @@ it('imports a DSL file and replaces the graph through the real update event', as
   )
   const { store } = await renderMain({
     collaboration: false,
-    initialStoreState: { showImportDSLModal: true, syncWorkflowDraftIsEmpty: true },
+    initialStoreState: { syncWorkflowDraftIsEmpty: true },
   })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   // The native file picker is hidden behind the uploader's Browse action.
   const input = dialog.querySelector<HTMLInputElement>('input[type="file"]')!

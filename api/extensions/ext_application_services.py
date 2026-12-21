@@ -760,6 +760,7 @@ def build_application_services(
         agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
+        rbac_resources=rbac.queries,
         tracing_configs=tracing_configs,
     )
     tag_repository = TagRepository(session_factory=database_client)

@@ -6,6 +6,7 @@ description: A modal surface for a focused task that interrupts the page, with h
 import { DialogAsyncCloseDemo } from './demos/async-close'
 import { DialogDetachedTriggerDemo } from './demos/detached-trigger'
 import { DialogHeroDemo } from './demos/hero'
+import { DialogNestedDemo } from './demos/nested'
 import { DialogPayloadDemo } from './demos/payload'
 import { DialogScrollingBodyDemo } from './demos/scrolling-body'
 
@@ -92,6 +93,14 @@ Keep a dialog opened by a menu command or a distant trigger as a sibling and con
 
 <Demo preview={<DialogDetachedTriggerDemo />}>
   <include meta='title="detached-trigger.tsx"'>./demos/detached-trigger.tsx</include>
+</Demo>
+
+### Nested dialogs
+
+Render the nested root inside the parent's `DialogContent`. The two share one backdrop, and the parent steps back and dims while the nested dialog is open. `Escape` closes only the frontmost one. Here, a details dialog opens an [`AlertDialog`](/components/alert-dialog) to confirm a deletion.
+
+<Demo preview={<DialogNestedDemo />}>
+  <include meta='title="nested.tsx"'>./demos/nested.tsx</include>
 </Demo>
 
 ## Keyboard

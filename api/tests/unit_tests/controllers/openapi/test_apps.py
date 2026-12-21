@@ -13,20 +13,19 @@ from werkzeug.exceptions import NotFound, ServiceUnavailable
 
 from constants.oauth_bearer import SubjectType, TokenType
 from controllers.common.fields import SimpleResultResponse
+from controllers.openapi._errors import OpenApiError
 from controllers.openapi._models import (
     MAX_PAGE_LIMIT,
     AppDescribeResponse,
     AppListResponse,
-    PermittedExternalAppsListQuery,
-    PermittedExternalAppsListResponse,
 )
 from controllers.openapi._models import (
     AppDescribeQuery as _app_discovery_AppDescribeQuery,
 )
 from controllers.openapi.apps import AppDescribeApi, AppListApi, AppListQuery
 from controllers.openapi.apps import AppDescribeQuery as _app_describe_query_AppDescribeQuery
-from controllers.openapi.apps_permitted_external import PermittedExternalAppDescribeApi, PermittedExternalAppsListApi
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from libs.pagination import PaginatedResult
 from machinery.context import AppRequestContext, RequestContext
@@ -35,7 +34,12 @@ from models.model import AppMode
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.query_service import AppDescription, AppDiscoveryEntry, AppDiscoveryQuery, AppListLogin
 from services.entities.app_entities import AppListParams, AppSummary
-from services.errors.app import AppDiscoveryNotFoundError, PermittedAppsUnavailableError
+from services.errors.app import (
+    AppDeploymentCheckError,
+    AppDiscoveryNotFoundError,
+    AppStillDeployedError,
+    PermittedAppsUnavailableError,
+)
 from tests.helpers.unit.controllers.openapi._mode_constants import LISTABLE_MODES, NON_LISTABLE_MODES
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -97,12 +101,16 @@ class Endpoint[T](Protocol):
     __handler__: Callable[..., T]
 
 
-@pytest.mark.parametrize("api", [AppDescribeApi(), PermittedExternalAppDescribeApi()])
-def test_describe_passes_admitted_scope_and_projects_response(
+@pytest.mark.parametrize(
+    ("token_type", "reads_settings"),
+    [(TokenType.OAUTH_ACCOUNT, True), (TokenType.OAUTH_EXTERNAL_SSO, False), (TokenType.RESOURCE_ACCESS, False)],
+)
+def test_describe_projects_the_app_and_hints_settings_only_to_members(
     app: Flask,
     app_query_services: ControllerTestServices,
     monkeypatch: pytest.MonkeyPatch,
-    api: AppDescribeApi | PermittedExternalAppDescribeApi,
+    token_type: TokenType,
+    reads_settings: bool,
 ) -> None:
     context = AppRequestContext(tenant_id="workspace-id", app_id="app-id")
     calls: list[tuple[AppRequestContext, set[str] | None]] = []
@@ -114,10 +122,16 @@ def test_describe_passes_admitted_scope_and_projects_response(
         )
 
     monkeypatch.setattr(app_query_services.apps.discovery, "describe", describe)
-    with app.test_request_context():
-        result = cast(Endpoint[AppDescribeResponse], api.get).__handler__(
-            api, context, "app-id", query=_app_discovery_AppDescribeQuery.model_validate({"fields": "info"})
-        )
+    api = AppDescribeApi()
+    reset_token = set_auth_ctx(make_auth(token_type))
+    try:
+        with app.test_request_context():
+            result = cast(Endpoint[AppDescribeResponse], api.get).__handler__(
+                api, context, "app-id", query=_app_discovery_AppDescribeQuery.model_validate({"fields": "info"})
+            )
+    finally:
+        reset_auth_ctx(reset_token)
+    assert bool(result.hints) is reads_settings
     assert calls == [(context, {"info"})]
     assert result.info is not None
     assert result.info.id == "app-id"
@@ -125,37 +139,20 @@ def test_describe_passes_admitted_scope_and_projects_response(
     assert result.input_schema is None
 
 
-@pytest.mark.parametrize("api", [AppDescribeApi(), PermittedExternalAppDescribeApi()])
 def test_describe_translates_disappearing_app_to_404(
     app: Flask,
     app_query_services: ControllerTestServices,
     monkeypatch: pytest.MonkeyPatch,
-    api: AppDescribeApi | PermittedExternalAppDescribeApi,
 ) -> None:
     def missing(*_args: object) -> AppDescription:
         raise AppDiscoveryNotFoundError("app not found")
 
     monkeypatch.setattr(app_query_services.apps.discovery, "describe", missing)
     context = AppRequestContext(tenant_id="workspace-id", app_id="app-id")
+    api = AppDescribeApi()
     with app.test_request_context(), pytest.raises(NotFound, match="app not found"):
         cast(Endpoint[AppDescribeResponse], api.get).__handler__(
             api, context, "app-id", query=_app_discovery_AppDescribeQuery()
-        )
-
-
-def test_external_failure_is_translated_at_http_boundary(
-    app: Flask,
-    app_query_services: ControllerTestServices,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unavailable(*_args: object) -> None:
-        raise PermittedAppsUnavailableError("permitted_apps_unavailable")
-
-    monkeypatch.setattr(app_query_services.apps.discovery, "list_permitted_apps", unavailable)
-    api = PermittedExternalAppsListApi()
-    with app.test_request_context(), pytest.raises(ServiceUnavailable, match="permitted_apps_unavailable"):
-        cast(Endpoint[PermittedExternalAppsListResponse], api.get).__handler__(
-            api, query=PermittedExternalAppsListQuery()
         )
 
 
@@ -189,6 +186,28 @@ def test_delete_delegates_to_the_console_service(
 
     assert result == SimpleResultResponse(result="success")
     assert calls == [(ctx, app_id)]
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [(AppStillDeployedError(), 409, "app_in_use"), (AppDeploymentCheckError(), 503, "app_deploy_unavailable")],
+)
+def test_delete_refuses_an_app_that_may_still_be_deployed(
+    app: Flask,
+    app_query_services: ControllerTestServices,
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: Exception,
+    status: int,
+    code: str,
+) -> None:
+    def refuse(_ctx: RequestContext, _app_id: str) -> None:
+        raise refusal
+
+    monkeypatch.setattr(app_query_services.apps.console, "delete", refuse)
+    api = AppDescribeApi()
+    with app.test_request_context(), pytest.raises(OpenApiError) as refused:
+        _handler(api.delete)(api, _request_context(), str(uuid.uuid4()))
+    assert (refused.value.code, refused.value.error_code) == (status, code)
 
 
 def test_delete_translates_a_missing_app_to_404(
