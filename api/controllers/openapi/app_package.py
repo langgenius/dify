@@ -104,8 +104,9 @@ class AppPackageExportApi(Resource):
 class AppPackageCheckApi(Resource):
     """Check an edited app folder without saving it.
 
-    Errors are what saving would refuse: folder problems, invalid skills, graph errors. Warnings (missing
-    accounts or models) are what the release check refuses. ``changes`` lists what saving would change.
+    ``savable`` is false for what saving refuses: folder problems, invalid skills, a graph or step type the app
+    cannot hold. Other errors can be saved to the draft, as on the canvas, and the release check refuses them.
+    ``changes`` lists what saving would change.
     """
 
     @endpoint(
@@ -139,9 +140,10 @@ class AppPackageCheckApi(Resource):
 class AppPackageImportApi(Resource):
     """Save an edited app folder over the app's draft, in place.
 
-    Runs the same check first and saves only a folder without errors that changes something. Accounts, secrets,
-    schedules and each Agent's history are kept wherever the folder still shows what export gave. The last save
-    wins: edits made on the canvas since the folder was exported are overwritten, so export again before editing.
+    Runs the same check first and saves only a savable folder that changes something; other errors come back with
+    it. Accounts, secrets, schedules and each Agent's history are kept wherever the folder still shows what export
+    gave. The last save wins: edits made on the canvas since the folder was exported are overwritten, so export
+    again before editing.
     """
 
     @endpoint(

@@ -112,6 +112,7 @@ def test_check_hands_the_folder_to_the_service_and_answers_with_its_report(
     assert response.model_dump(mode="json") == {
         "hints": [],
         "valid": False,
+        "savable": False,
         "changes": [{"kind": "changed", "subject": "step Helper"}],
         "issues": [
             {
@@ -237,6 +238,7 @@ def test_import_hands_the_folder_to_the_service_and_answers_with_the_check_and_w
     assert response.model_dump(mode="json") == {
         "hints": [],
         "valid": True,
+        "savable": True,
         "saved": True,
         "changes": [{"kind": "changed", "subject": "step Helper"}],
         "issues": [

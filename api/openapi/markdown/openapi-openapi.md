@@ -3888,6 +3888,7 @@ mode is a closed enum of listable app types.
 | changes | [ [FolderChangeRow](#folderchangerow) ] | What saving the folder would change; empty when nothing | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | issues | [ [FolderIssueRow](#folderissuerow) ] |  | Yes |
+| savable | boolean | Import saves this folder. A draft may be saved with unfinished steps, as on the canvas; fix every error before publishing | Yes |
 | valid | boolean | No error-severity issues | Yes |
 
 #### AppPackageImportResponse
@@ -3897,7 +3898,8 @@ mode is a closed enum of listable app types.
 | changes | [ [FolderChangeRow](#folderchangerow) ] | What saving the folder would change; empty when nothing | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | issues | [ [FolderIssueRow](#folderissuerow) ] |  | Yes |
-| saved | boolean | The folder was saved over the draft. False when it has errors, changes nothing, or the save failed | Yes |
+| savable | boolean | Import saves this folder. A draft may be saved with unfinished steps, as on the canvas; fix every error before publishing | Yes |
+| saved | boolean | The folder was saved over the draft. False when it is not savable, changes nothing, or the save failed | Yes |
 | valid | boolean | No error-severity issues | Yes |
 
 #### AppSettingsInfo

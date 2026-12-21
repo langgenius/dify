@@ -829,6 +829,10 @@ class FolderIssueRow(BaseModel):
 
 class AppPackageCheckResponse(Hinted):
     valid: bool = Field(description="No error-severity issues")
+    savable: bool = Field(
+        description="Import saves this folder. A draft may be saved with unfinished steps, as on the canvas; "
+        "fix every error before publishing"
+    )
     changes: list[FolderChangeRow] = Field(description="What saving the folder would change; empty when nothing")
     issues: list[FolderIssueRow]
 
@@ -836,6 +840,7 @@ class AppPackageCheckResponse(Hinted):
     def of(cls, check: FolderCheck) -> AppPackageCheckResponse:
         return cls(
             valid=check.valid,
+            savable=check.savable,
             changes=[FolderChangeRow.of(change) for change in check.changes],
             issues=[FolderIssueRow.of(issue) for issue in check.issues],
         )
@@ -843,7 +848,8 @@ class AppPackageCheckResponse(Hinted):
 
 class AppPackageImportResponse(AppPackageCheckResponse):
     saved: bool = Field(
-        description="The folder was saved over the draft. False when it has errors, changes nothing, or the save failed"
+        description="The folder was saved over the draft. False when it is not savable, changes nothing, or the "
+        "save failed"
     )
 
     @classmethod

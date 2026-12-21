@@ -89,6 +89,10 @@ class FolderIssueCode(StrEnum):
         return member
 
 
+# The console saves a draft with any other graph problem and refuses it at publish.
+_GRAPH_CODES_STOPPING_A_SAVE: Final = frozenset({IssueCode.GRAPH_INVALID, IssueCode.MODE_INCOMPATIBLE})
+
+
 @dataclass(frozen=True)
 class FolderIssue:
     """One problem with an edited folder. ``path`` is the folder file it is about, absent for the whole package."""
@@ -102,6 +106,12 @@ class FolderIssue:
     @property
     def severity(self) -> IssueSeverity:
         return self.code.severity
+
+    @property
+    def stops_save(self) -> bool:
+        if isinstance(self.code, IssueCode):
+            return self.code in _GRAPH_CODES_STOPPING_A_SAVE
+        return self.severity is IssueSeverity.ERROR
 
     @classmethod
     def of_graph(cls, issue: GraphIssue) -> FolderIssue:
@@ -164,11 +174,16 @@ class FolderCheck:
     def valid(self) -> bool:
         return not any(issue.severity is IssueSeverity.ERROR for issue in self.issues)
 
+    @property
+    def savable(self) -> bool:
+        """Whether import saves the folder; an unfinished app is savable but not valid, as on the canvas."""
+        return not any(issue.stops_save for issue in self.issues)
+
 
 @dataclass(frozen=True)
 class FolderImport:
-    """The check of a sent folder and whether it was saved. A folder with errors or no changes is not saved;
-    ``check`` then also carries why a save failed or what the saved app still needs connected."""
+    """The check of a sent folder and whether it was saved. A folder that is not savable or has no changes is not
+    saved; ``check`` then also carries why a save failed or what the saved app still needs connected."""
 
     check: FolderCheck
     saved: bool
@@ -243,9 +258,9 @@ class AppPackageFolderService:
         return check
 
     def import_folder(self, context: RequestContext, app_id: str, folder: Folder) -> FolderImport:
-        """Check ``folder`` and, when it is valid and changes something, save it over the app's draft in place.
+        """Check ``folder`` and, when it is savable and changes something, save it over the app's draft in place.
 
-        Postconditions: nothing is written unless the check is valid and has changes. A save that fails, for
+        Postconditions: nothing is written unless the check is savable and has changes. A save that fails, for
         example on a skill the import cannot read, leaves the draft as it was and adds a ``save_failed`` error. A
         step after the save that fails, such as archiving Agents the draft no longer uses, keeps ``saved`` true and
         adds a ``save_unfinished`` warning.
@@ -253,7 +268,7 @@ class AppPackageFolderService:
         raises DraftChangedError. Raises what ``AppPackageExports`` and ``AppPackageSaves`` raise for the app.
         """
         check, packed = self._checked(context, app_id, folder)
-        if packed is None or not check.valid or not check.changes:
+        if packed is None or not check.savable or not check.changes:
             return FolderImport(check=check, saved=False)
         result = self._save(context, app_id, packed.package, attempts=_SAVE_ATTEMPTS)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]

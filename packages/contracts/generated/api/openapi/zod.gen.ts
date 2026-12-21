@@ -1132,6 +1132,7 @@ export const zAppPackageCheckResponse = z.object({
   changes: z.array(zFolderChangeRow),
   hints: z.array(zHint).optional(),
   issues: z.array(zFolderIssueRow),
+  savable: z.boolean(),
   valid: z.boolean(),
 })
 
@@ -1142,6 +1143,7 @@ export const zAppPackageImportResponse = z.object({
   changes: z.array(zFolderChangeRow),
   hints: z.array(zHint).optional(),
   issues: z.array(zFolderIssueRow),
+  savable: z.boolean(),
   saved: z.boolean(),
   valid: z.boolean(),
 })

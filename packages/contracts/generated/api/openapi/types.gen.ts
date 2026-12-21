@@ -337,6 +337,7 @@ export type AppPackageCheckResponse = {
   changes: Array<FolderChangeRow>
   hints?: Array<Hint>
   issues: Array<FolderIssueRow>
+  savable: boolean
   valid: boolean
 }
 
@@ -344,6 +345,7 @@ export type AppPackageImportResponse = {
   changes: Array<FolderChangeRow>
   hints?: Array<Hint>
   issues: Array<FolderIssueRow>
+  savable: boolean
   saved: boolean
   valid: boolean
 }

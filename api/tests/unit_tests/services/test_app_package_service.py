@@ -1882,6 +1882,40 @@ class TestInPlaceUpdateCases:
         assert sqlite_session.scalars(select(UploadFile.id).where(UploadFile.key.in_(storage.saved))).all() == []
 
     @staticmethod
+    def test_an_unfinished_app_saves_and_exports_as_it_is(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        connected = _connections(sqlite_session, app_id)
+        unfinished = [
+            {"id": "llm", "data": {"type": "llm", "title": "No model yet"}},
+            {
+                "id": "end",
+                "data": {
+                    "type": "end",
+                    "title": "Reads a missing step",
+                    "outputs": [{"variable": "answer", "value_selector": ["gone", "text"]}],
+                },
+            },
+        ]
+        to_a_missing_step = {"id": "llm-gone", "source": "llm", "target": "gone"}
+
+        def leave_unfinished(app: dict[str, object]) -> None:
+            workflow = app["workflow"]
+            assert isinstance(workflow, dict)
+            workflow["graph"]["nodes"].extend(unfinished)
+            workflow["graph"].setdefault("edges", []).append(to_a_missing_step)
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), leave_unfinished)
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, result.error
+        assert _connections(sqlite_session, app_id) == connected
+        graph = yaml.safe_load(_export_folder(sqlite_session, storage, app_id)[APP_FILE])["workflow"]["graph"]
+        assert [node for node in graph["nodes"] if node["id"] in {"llm", "end"}] == unfinished
+        assert to_a_missing_step in graph["edges"]
+
+    @staticmethod
     def test_archiving_that_fails_after_the_committed_draft_is_a_warning_and_the_edit_stays_saved(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:

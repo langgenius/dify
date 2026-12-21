@@ -358,12 +358,19 @@ def test_import_saves_a_valid_changed_folder_as_its_package() -> None:
         pytest.param({**_folder(title="Refund helper"), "notes.md": b"todo"}, None, id="folder problem"),
         pytest.param(
             _folder(title="Refund helper"),
-            _GraphCheck(issues=[GraphIssue(IssueCode.GRAPH_INVALID, "No start step")]),
-            id="graph error",
+            _GraphCheck(issues=[GraphIssue(IssueCode.GRAPH_INVALID, "graph.nodes must be a list")]),
+            id="not a graph",
+        ),
+        pytest.param(
+            _folder(title="Refund helper"),
+            _GraphCheck(issues=[GraphIssue(IssueCode.MODE_INCOMPATIBLE, "A workflow app can't hold an answer node")]),
+            id="step type the app cannot hold",
         ),
     ],
 )
-def test_import_saves_nothing_without_changes_or_with_errors(sent: dict[str, bytes], graph: _GraphCheck | None) -> None:
+def test_import_saves_nothing_without_changes_or_when_not_savable(
+    sent: dict[str, bytes], graph: _GraphCheck | None
+) -> None:
     saves = _Saves()
 
     result = _import(sent, saves, graph=graph)
@@ -372,13 +379,16 @@ def test_import_saves_nothing_without_changes_or_with_errors(sent: dict[str, byt
     assert saves.saved == []
 
 
-def test_a_warning_alone_does_not_stop_a_save() -> None:
+@pytest.mark.parametrize("code", sorted(set(IssueCode) - {IssueCode.GRAPH_INVALID, IssueCode.MODE_INCOMPATIBLE}))
+def test_an_unfinished_app_is_saved_and_its_problems_reported(code: IssueCode) -> None:
     saves = _Saves()
-    graph = _GraphCheck(issues=[GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, "No model account")])
+    graph = _GraphCheck(issues=[GraphIssue(code, "Unfinished", "llm")])
 
     result = _import(_folder(title="Refund helper"), saves, graph=graph)
 
     assert result.saved is True
+    assert [issue.code for issue in result.check.issues] == [code]
+    assert result.check.valid is (code.severity is IssueSeverity.WARNING)
 
 
 def test_a_failed_save_is_an_error_and_what_the_save_left_to_do_is_a_warning() -> None:
