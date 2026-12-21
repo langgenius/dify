@@ -65,13 +65,14 @@ it('skips invalid calls and discards malformed optional fields without losing th
         target_name: 42,
         target_icon: { icon_type: 'vector', icon: 'box' },
         input_gap: { ...gap, reason: 'unknown' },
+        status_message: { message: 'invalid' },
         output: '42 boxes',
       },
     ],
   })
   expect(calls).toHaveLength(1)
   expect(calls[0]).toMatchObject({ ...call, output: '42 boxes' })
-  for (const field of ['target_name', 'target_icon', 'input_gap'])
+  for (const field of ['target_name', 'target_icon', 'input_gap', 'status_message'])
     expect(calls[0]).not.toHaveProperty(field)
 })
 

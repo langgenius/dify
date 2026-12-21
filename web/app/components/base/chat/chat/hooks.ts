@@ -43,6 +43,7 @@ import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { TransferMethod } from '@/types/app'
 import { getThreadMessages } from '../utils'
 import { upsertWorkflowToolActivity } from '../workflow-agent-tool-activity'
+import { isPendingAgentCall, readHistoryAgentCalls, stoppedAgentCalls } from './agent-call-history'
 import {
   updateFilledHumanInputForm,
   updateHumanInputFormTimeout,
@@ -1405,6 +1406,14 @@ export const useChat = (
             }
 
             let completedWorkflowRunId = responseItem.workflow_run_id
+            const stoppedAgent =
+              options.isNewAgent &&
+              (hasStopRespondedRef.current || stopPendingRef.current === requestGeneration)
+            if (stoppedAgent && responseItem.agent_calls?.some(isPendingAgentCall)) {
+              updateChatTreeNode(responseItem.id, {
+                agent_calls: stoppedAgentCalls(responseItem.agent_calls),
+              })
+            }
 
             if (
               conversationIdRef.current &&
@@ -1434,10 +1443,26 @@ export const useChat = (
 
                 const data = getConversationMessagesData(conversationMessagesResponse)
                 newResponseItem = data.find((item) => item.id === responseItem.id)
+                if (options.isNewAgent) {
+                  const calls = readHistoryAgentCalls(newResponseItem)
+                  for (const call of calls) {
+                    const previous = responseItem.agent_calls?.find(
+                      (item) => item.call_id === call.call_id,
+                    )
+                    if (previous && !isPendingAgentCall(previous) && isPendingAgentCall(call))
+                      continue
+                    upsertAgentCall(responseItem, { ...previous, ...call })
+                  }
+                  if (stoppedAgent && calls.length) {
+                    updateChatTreeNode(responseItem.id, {
+                      agent_calls: stoppedAgentCalls(responseItem.agent_calls),
+                    })
+                  }
+                }
                 if (
-                  !options.isNewAgent ||
-                  !hasStopRespondedRef.current ||
-                  !hasPendingAgentHistory(newResponseItem, responseItem.agent_thoughts)
+                  !stoppedAgent ||
+                  (!hasPendingAgentHistory(newResponseItem, responseItem.agent_thoughts) &&
+                    !responseItem.agent_calls?.some(isPendingAgentCall))
                 )
                   break
                 if (attempt === 19) return notifyConversationComplete(completedWorkflowRunId)
@@ -1448,7 +1473,8 @@ export const useChat = (
 
               const historyAgentThoughts = getHistoryAgentThoughts(newResponseItem)
               const lastHistoryAgentThought = historyAgentThoughts.at(-1)
-              const historyAnswer = newResponseItem.answer || ''
+              const historyAnswer =
+                newResponseItem.answer || (stoppedAgent ? responseItem.content : '')
               const isUseAgentThought =
                 !options.isNewAgent && lastHistoryAgentThought?.thought === historyAnswer
               const messageLog = Array.isArray(newResponseItem.message)
@@ -1462,9 +1488,22 @@ export const useChat = (
                 content: isUseAgentThought ? '' : historyAnswer,
                 isError:
                   options.isNewAgent &&
-                  (newResponseItem.status === 'error' || (!!hasError && !newResponseItem.status)),
-                agent_thoughts: historyAgentThoughts,
-                agent_response_parts: undefined,
+                  (newResponseItem.status === 'error' ||
+                    (!!hasError && !stoppedAgent && !newResponseItem.status)),
+                agent_thoughts:
+                  stoppedAgent && !historyAgentThoughts.length
+                    ? responseItem.agent_thoughts
+                    : historyAgentThoughts,
+                agent_calls: responseItem.agent_calls,
+                agent_response_parts: stoppedAgent
+                  ? responseItem.agent_response_parts?.map((part) => {
+                      if (part.type !== 'thought') return part
+                      const thought = historyAgentThoughts.find(
+                        (item) => item.id === part.thought.id,
+                      )
+                      return thought ? { ...part, thought } : part
+                    })
+                  : undefined,
                 citation: newResponseItem.retriever_resources,
                 reasoningContent: newResponseItem.metadata?.reasoning,
                 reasoningFinished: true,

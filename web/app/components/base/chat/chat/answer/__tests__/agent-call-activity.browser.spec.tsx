@@ -25,12 +25,19 @@ const snapshot = {
 }
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
-it('keeps the called Agent across preview candidate changes', async () => {
+it('keeps the called Agent across preview candidate changes and a confirmed stop', async () => {
   const running = {
     ...snapshot,
     status: 'running',
     status_details: { lifecycle_status: 'running' },
     reply_state: 'pending',
+  } as const
+  const stopped = {
+    ...snapshot,
+    status: 'stopped',
+    status_details: { lifecycle_status: 'stopped' },
+    status_message: 'Stopped because the parent run ended.',
+    output: 'Stock counted so far',
   } as const
   const screen = await renderChatOwner(
     <AgentCallActivity
@@ -44,8 +51,11 @@ it('keeps the called Agent across preview candidate changes', async () => {
   await expect.element(trigger.getByText('Running')).toBeVisible()
   await expect.element(trigger.getByText('📦')).toBeVisible()
   await trigger.click()
-  await screen.rerender(<AgentCallActivity calls={[snapshot]} />)
+  await screen.rerender(<AgentCallActivity calls={[stopped]} />)
+  await expect.element(trigger.getByText('Stopped')).toBeVisible()
   await expect.element(trigger.getByText('📦')).toBeVisible()
+  await expect.element(page.getByText(stopped.status_message)).toBeVisible()
+  await expect.element(page.getByText(stopped.output)).toBeVisible()
 })
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible

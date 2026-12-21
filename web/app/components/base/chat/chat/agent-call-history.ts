@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import {
   zCallLogSummary,
   zConsoleCallLogDetail,
@@ -39,6 +40,7 @@ const historyCall = zCallLogSummary.extend({
     next_sequence: true,
     has_more: true,
   }).shape,
+  status_message: z.string().optional().catch(undefined),
   target_name: z.string().optional().catch(undefined),
   target_icon: targetIcon.optional().catch(undefined),
   input_gap: z
@@ -62,7 +64,7 @@ export function readHistoryAgentCalls(message: unknown) {
   return message.agent_calls.flatMap((value: unknown) => {
     const result = historyCall.safeParse(value)
     if (!result.success) return []
-    const { target_name, target_icon, input_gap, ...call } = result.data
+    const { target_name, target_icon, input_gap, status_message, ...call } = result.data
     const hasTarget = call.target_kind === 'dify' && call.status !== 'not_executed'
     // Only trust the server's per-call projection. Business output may contain identical JSON.
     const hasGap =
@@ -73,7 +75,20 @@ export function readHistoryAgentCalls(message: unknown) {
         ...(hasTarget && target_name && { target_name }),
         ...(hasTarget && target_icon && { target_icon }),
         ...(hasGap && input_gap && { input_gap }),
+        ...(status_message && { status_message }),
       },
     ]
   })
+}
+
+export function isPendingAgentCall(call: ConsoleCallLogDetail) {
+  const lifecycle = call.status_details.lifecycle_status
+  return lifecycle === 'queued' || lifecycle === 'dispatching' || lifecycle === 'running'
+}
+
+// This is a display fallback only. The recorded lifecycle and stop evidence remain untouched.
+export function stoppedAgentCalls(calls: ConsoleCallLogDetail[] | undefined) {
+  return calls?.map((call) =>
+    isPendingAgentCall(call) ? { ...call, status: 'stop_unconfirmed' as const } : call,
+  )
 }

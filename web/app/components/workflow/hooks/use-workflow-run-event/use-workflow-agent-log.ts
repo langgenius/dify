@@ -4,11 +4,13 @@ import type { AgentLogItem, AgentLogStreamData, NodeTracing } from '@/types/work
 import { zConsoleCallLogDetail } from '@dify/contracts/api/console/apps/zod.gen'
 import { produce } from 'immer'
 import { useCallback } from 'react'
+import { z } from 'zod'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 // Live files can lack viewer permissions. Keep the call and defer those files to the detail query.
 const liveCallSchema = zConsoleCallLogDetail.extend({
   files: zConsoleCallLogDetail.shape.files.catch(undefined),
+  status_message: z.string().nullish(),
 })
 
 const isEmoji = (value: unknown): value is Emoji =>

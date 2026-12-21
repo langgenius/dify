@@ -144,6 +144,10 @@ export function SubagentCallDetail({
 }) {
   const { t } = useTranslation(['agentV2', 'workflow', 'runLog'])
   const { status, status_details: statusDetails } = detail
+  const statusMessage =
+    'status_message' in detail && typeof detail.status_message === 'string'
+      ? detail.status_message.trim()
+      : undefined
   const messages = detail.messages ?? []
   const messageCount = detail.last_sequence ?? messages.length
   const files = detail.files ?? []
@@ -151,9 +155,15 @@ export function SubagentCallDetail({
 
   return (
     <div className="flex flex-col gap-1 px-1 pb-1">
+      {status !== 'succeeded' && status !== 'failed' && statusMessage && (
+        <StatusContainer status="stopped" announceChanges={false}>
+          {statusMessage}
+        </StatusContainer>
+      )}
       {status === 'failed' && (
         <StatusContainer status="failed" announceChanges={false}>
-          {detail.error_message?.trim() ||
+          {statusMessage ||
+            detail.error_message?.trim() ||
             (statusDetails.reason === 'native_agent_run_limit_exceeded'
               ? t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
               : t(($) => $['tracing.status.failed'], { ns: 'workflow' }))}

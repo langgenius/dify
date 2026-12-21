@@ -184,6 +184,11 @@ export function AgentCallExchange({
   messageSource?: AgentMessageSource
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
+  const statusMessage =
+    call.status === 'succeeded'
+      ? undefined
+      : readTextField(call, 'status_message')?.trim() ||
+        (call.status === 'failed' ? call.error_message : undefined)
   const gap =
     'input_gap' in call && call.input_gap && typeof call.input_gap === 'object'
       ? call.input_gap
@@ -194,8 +199,11 @@ export function AgentCallExchange({
   const messages = getExchangeMessages(call, output, gap)
   return (
     <div className="flex flex-col gap-1">
-      {call.status === 'failed' && !!call.error_message?.trim() && (
-        <ExchangeText text={call.error_message} className="text-text-destructive" />
+      {!!statusMessage && (
+        <ExchangeText
+          text={statusMessage}
+          className={call.status === 'failed' ? 'text-text-destructive' : undefined}
+        />
       )}
       {!!input?.trim() && (
         <ExchangeText
@@ -266,7 +274,7 @@ export function AgentCallActivity({
     running: runningLabel,
     succeeded: undefined,
   } satisfies Record<ConsoleCallLogDetail['status'], (() => string) | undefined>
-  const statusLabel = responding ? statusLabels[status]?.() : undefined
+  const statusLabel = !isRunning || responding ? statusLabels[status]?.() : undefined
 
   return (
     <Collapsible className="w-full items-start gap-1">

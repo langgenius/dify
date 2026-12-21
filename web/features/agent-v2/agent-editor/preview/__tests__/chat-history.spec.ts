@@ -108,6 +108,29 @@ describe('Agent preview call history', () => {
     })
   })
 
+  it('keeps a confirmed stop and partial output alongside malformed history entries', () => {
+    const stopped = {
+      ...call,
+      status: 'stopped',
+      status_details: { lifecycle_status: 'stopped' },
+      status_message: 'Stopped because the parent run ended.',
+      output: 'Partial result',
+    }
+    const recorded = {
+      ...message,
+      answer: 'Partial answer',
+      status: 'stopped',
+      agent_calls: [null, { ...stopped, private_trace: 'private' }, { ...call, status: 'invalid' }],
+    }
+    const answer = getFormattedAgentDebugChatTree([recorded])[0]?.children?.[0]
+    expect(answer).toMatchObject({
+      content: 'Partial answer',
+      isError: false,
+      agent_calls: [stopped],
+    })
+    expect(answer?.agent_calls?.[0]).not.toHaveProperty('private_trace')
+  })
+
   it.each([undefined, [], 'invalid', [null]])(
     'leaves no activity for missing or invalid calls (%j)',
     (agent_calls) => {

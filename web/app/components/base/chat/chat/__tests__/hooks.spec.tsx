@@ -2814,6 +2814,148 @@ describe('useChat', () => {
   })
 
   describe('handleStop and handleRestart', () => {
+    const activeCall = {
+      call_id: 'child',
+      target_id: 'target',
+      target_kind: 'dify',
+      created_at: '2026-12-10T00:00:00Z',
+      status: 'running',
+      status_details: { lifecycle_status: 'running' },
+      reply_state: 'pending',
+    } as const
+
+    function startAgentCall(onGetConversationMessages?: () => Promise<unknown>) {
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(
+          undefined,
+          undefined,
+          undefined,
+          vi.fn().mockResolvedValue(undefined),
+          undefined,
+          undefined,
+          undefined,
+          {
+            isNewAgent: true,
+          },
+        ),
+      )
+      act(() => {
+        void result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'Delegate' },
+          { onGetConversationMessages },
+        )
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      act(() => {
+        callbacks.onData('Partial answer', true, {
+          event: 'agent_message',
+          messageId: 'answer',
+          conversationId: 'conversation',
+        })
+        callbacks.onAgentCall({
+          task_id: 'task',
+          conversation_id: 'conversation',
+          message_id: 'answer',
+          data: {
+            ...activeCall,
+            messages: [
+              {
+                sequence: 1,
+                role: 'subagent',
+                type: 'progress',
+                payload: 'First update',
+                created_at: activeCall.created_at,
+              },
+            ],
+          },
+        })
+      })
+      return result
+    }
+
+    it('retains the streamed answer and exchanges while waiting for the recorded child outcome', async () => {
+      vi.useFakeTimers()
+      try {
+        const stopped = {
+          ...activeCall,
+          status: 'stopped',
+          status_details: { lifecycle_status: 'stopped' },
+          status_message: 'Stopped because the parent run ended.',
+          reply_state: 'no_reply',
+          messages: [
+            {
+              sequence: 2,
+              role: 'subagent',
+              type: 'progress',
+              payload: 'Last update',
+              created_at: activeCall.created_at,
+            },
+          ],
+        }
+        const failed = {
+          ...activeCall,
+          call_id: 'other',
+          status: 'failed',
+          status_details: { lifecycle_status: 'failed' },
+          status_message: 'The Agent execution failed.',
+          reply_state: 'no_reply',
+        }
+        const history = vi
+          .fn()
+          .mockResolvedValueOnce({ data: [{ id: 'answer', agent_calls: [activeCall, failed] }] })
+          .mockResolvedValue({ data: [{ id: 'answer', answer: '', agent_calls: [stopped] }] })
+        const result = startAgentCall(history)
+        let stop: Promise<unknown>
+        await act(async () => {
+          stop = result.current.handleStop()
+        })
+        expect(result.current.chatList.at(-1)?.agent_calls).toMatchObject([
+          { status: 'stop_unconfirmed', status_details: { lifecycle_status: 'running' } },
+          failed,
+        ])
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(500)
+          await stop!
+        })
+        expect(result.current.chatList.at(-1)).toMatchObject({
+          isError: false,
+          agent_response_parts: [
+            { type: 'message', content: 'Partial answer' },
+            { type: 'agent_call', callId: 'child' },
+            { type: 'agent_call', callId: 'other' },
+          ],
+          agent_calls: [
+            {
+              status: 'stopped',
+              status_message: stopped.status_message,
+              messages: [{ payload: 'First update' }, { payload: 'Last update' }],
+            },
+            failed,
+          ],
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(['missing', 'failed'])(
+      'leaves an active call unconfirmed when history is %s',
+      async (state) => {
+        const result = startAgentCall(
+          state === 'failed' ? vi.fn().mockRejectedValue(new Error('offline')) : undefined,
+        )
+        await act(async () => {
+          await result.current.handleStop()
+        })
+        expect(result.current.chatList.at(-1)?.agent_calls?.[0]).toMatchObject({
+          status: 'stop_unconfirmed',
+          status_details: { lifecycle_status: 'running' },
+          messages: [{ payload: 'First update' }],
+        })
+      },
+    )
+
     it('reloads authoritative Agent activity after stopping the live SSE consumer', async () => {
       const stopChat = vi.fn().mockResolvedValue(undefined)
       const toolActivity = {

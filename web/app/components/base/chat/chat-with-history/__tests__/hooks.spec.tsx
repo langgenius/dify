@@ -1781,6 +1781,7 @@ describe('useChatWithHistory', () => {
         target_icon: { icon_type: 'emoji', icon: '📦', icon_background: '#FFEDD5' },
         status: 'stopped',
         status_details: { lifecycle_status: 'stopped' },
+        status_message: 'Stopped because the parent run ended.',
         output: 'Partial result',
       }
       const gap = {

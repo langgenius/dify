@@ -161,7 +161,7 @@ An authorized reader SHALL receive a safe explanation of a known failure on the 
 
 ### Requirement: Explain individual calls in Thinking
 
-Console Preview and the published Web App SHALL show each direct call using the target information supplied for that call.
+Console Preview and the published Web App SHALL show each direct call using the target information supplied for that call. They SHALL keep unsuccessful outcomes and available explanations visible when the parent finishes, without labeling a successful call as a failure.
 
 #### Scenario: Keep the called Agent visible
 
