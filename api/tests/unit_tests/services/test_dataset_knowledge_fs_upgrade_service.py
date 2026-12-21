@@ -906,6 +906,7 @@ def test_upgrade_discovery_exposes_allowed_action(
     assert (response.job is None) is (job is None)
 
 
+# spec: knowledge-upgrade/key-reused-for-a-different-request
 def test_snapshot_is_immutable_after_the_legacy_dataset_changes(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

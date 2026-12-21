@@ -17,6 +17,7 @@ import libs.login as login_module
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from core.memory.token_buffer_memory import PreparedHistory
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
@@ -38,6 +39,7 @@ from services.message_suggested_questions_service import (
     MessageSuggestedQuestionsService,
 )
 from services.recommended_app_query_service import RecommendedAppQueryService
+from services.setup_service import SetupService
 from services.trial_app_access_service import TrialAppAccessService
 from tests.helpers.unit.services.tracing_ports import untraced_scopes
 
@@ -49,6 +51,7 @@ class _TrialAppServices:
 
 @dataclass(frozen=True)
 class _ApplicationServices:
+    setup: SetupService
     trial_apps: _TrialAppServices
     recommended_app_queries: RecommendedAppQueryService
     message_suggested_questions: MessageSuggestedQuestionsService[PreparedHistory]
@@ -98,6 +101,7 @@ def harness(
     _empty_model_provider_daemon: None,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
+    account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
 ) -> Iterator[_Harness]:
@@ -183,6 +187,7 @@ def harness(
         session_factory=read_factory, repository=MessageRepository(session_factory=read_factory)
     )
     services = _ApplicationServices(
+        setup=account_application_services.setup,
         trial_apps=_TrialAppServices(access=TrialAppAccessService(apps=trial_apps)),
         recommended_app_queries=features,
         message_suggested_questions=MessageSuggestedQuestionsService(

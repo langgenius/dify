@@ -726,7 +726,12 @@ class TestCreateSegmentToIndexTask:
             raise RedisConnectionError("Redis connection failed")
 
         with pytest.raises(RedisConnectionError, match="Redis connection failed"):
-            create_segment_to_index(segment.id, processor_factory=index.processor, delete_marker=fail_cache_cleanup)
+            create_segment_to_index(
+                segment.id,
+                processor_factory=index.processor,
+                delete_marker=fail_cache_cleanup,
+                embeddings=index.embeddings,
+            )
 
         # Assert: Verify indexing still completed successfully despite Redis failure
         db_session_with_containers.refresh(segment)

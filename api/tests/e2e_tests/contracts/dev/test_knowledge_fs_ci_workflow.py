@@ -83,6 +83,8 @@ def test_dify_gate_target_collection_includes_all_owned_integration_files(tmp_pa
     production = set((manifest / "production-files").read_bytes().decode().strip("\0").split("\0"))
     tests = set((manifest / "unit-test-files").read_bytes().decode().strip("\0").split("\0"))
     assert {
+        "api/services/knowledge/embedding/tidb.py",
+        "api/repositories/knowledge/embedding/tidb_binding_repository.py",
         "api/services/knowledge_fs/query_images.py",
         "api/services/knowledge_fs/service_query_image_upload.py",
         "api/controllers/service_api/knowledge_fs/resources.py",

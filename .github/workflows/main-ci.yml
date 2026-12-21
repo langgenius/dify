@@ -116,7 +116,7 @@ jobs:
               - 'web/**'
               # The request error codes spec reads its console messages from these sources.
               - 'api/controllers/console/wraps.py'
-              - 'api/services/knowledge_rate_limit_service.py'
+              - 'api/services/knowledge/admission/limits.py'
               - 'packages/**'
               - 'package.json'
               - 'pnpm-lock.yaml'

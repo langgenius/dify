@@ -42,8 +42,10 @@ jobs:
             knowledge-fs:
               - 'api/knowledge-fs-contract/**'
               - 'api/tests/e2e_tests/knowledge_fs_vector/**'
-              - 'api/services/tidb_binding_service.py'
+              - 'api/services/knowledge/embedding/tidb.py'
+              - 'api/repositories/knowledge/embedding/tidb_binding_repository.py'
               - 'api/tests/unit_tests/services/test_tidb_binding_service.py'
+              - 'api/tests/unit_tests/schedule/test_create_tidb_serverless_task.py'
               - 'api/providers/vdb/vdb-tidb-on-qdrant/**'
               - 'api/Dockerfile'
               - 'api/dev/generate_knowledge_fs_contract.py'
@@ -235,7 +237,8 @@ jobs:
             api/services/enterprise/rbac_service.py
             api/services/entities/agent_tool_inner.py
             api/services/vector_space_admission_service.py
-            api/services/tidb_binding_service.py
+            api/services/knowledge/embedding/tidb.py
+            api/repositories/knowledge/embedding/tidb_binding_repository.py
             api/providers/vdb/vdb-tidb-on-qdrant/src/dify_vdb_tidb_on_qdrant/tidb_service.py
             api/providers/vdb/vdb-tidb-on-qdrant/src/dify_vdb_tidb_on_qdrant/tidb_on_qdrant_vector.py
           )
@@ -289,6 +292,9 @@ jobs:
             api/tests/unit_tests/repositories/test_tool_file_repository.py
             api/tests/unit_tests/services/test_vector_space_admission_service.py
             api/tests/unit_tests/services/test_tidb_binding_service.py
+            api/tests/unit_tests/schedule/test_create_tidb_serverless_task.py
+            api/providers/vdb/vdb-tidb-on-qdrant/tests/unit_tests/src/dify_vdb_tidb_on_qdrant/test_tidb_service.py
+            api/providers/vdb/vdb-tidb-on-qdrant/tests/unit_tests/src/dify_vdb_tidb_on_qdrant/test_tidb_on_qdrant_vector.py
           )
           for path in "${test_touchpoints[@]}"; do
             add_test_target "$path"

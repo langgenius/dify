@@ -462,7 +462,7 @@ def test_dataset_id_reads_enforce_tenant_and_resolved_scope(sqlite_session: Sess
             True,
             {"all-team", "only-own", "only-other", "partial-member", "partial-hidden"},
         ),
-        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member"}),
+        ("actor-1", TenantAccountRole.DATASET_OPERATOR, False, {"partial-member", "only-other"}),
         (None, None, False, {"all-team"}),
     ],
 )
@@ -527,6 +527,9 @@ def test_non_rbac_explicit_and_ordinary_lists_share_dataset_visibility(
     sqlite_session.add_all(
         [
             *datasets,
+            DatasetPermission(tenant_id="tenant-1", dataset_id="only-other", account_id="actor-1"),
+            DatasetPermission(tenant_id="tenant-1", dataset_id="all-team", account_id="actor-1", has_permission=False),
+            DatasetPermission(tenant_id="tenant-2", dataset_id="partial-hidden", account_id="actor-1"),
             DatasetPermission(tenant_id="tenant-1", dataset_id="partial-member", account_id="actor-1"),
             DatasetPermission(tenant_id="tenant-1", dataset_id="partial-hidden", account_id="account-3"),
         ]

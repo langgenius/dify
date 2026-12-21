@@ -515,13 +515,8 @@ def _apply_account_visibility(
         active_dataset_grant(tenant_id), DatasetPermission.account_id == actor_id
     )
     if actor_role == TenantAccountRole.DATASET_OPERATOR:
-        return statement.where(
-            Dataset.id.in_(permitted_ids),
-            sa.or_(
-                Dataset.permission.in_([PermissionEnum.ALL_TEAM, PermissionEnum.PARTIAL_TEAM]),
-                Dataset.maintainer == actor_id,
-            ),
-        )
+        # The legacy operator list is scoped exclusively by explicit workspace grants.
+        return statement.where(Dataset.id.in_(permitted_ids))
     if actor_role == TenantAccountRole.OWNER and include_all:
         return statement
 

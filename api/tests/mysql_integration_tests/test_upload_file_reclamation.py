@@ -24,7 +24,7 @@ from repositories.knowledge.segments.dataset_docstore import DatasetDocumentStor
 from repositories.knowledge.upload_file_references import (
     get_referenced_upload_file_ids as get_knowledge_file_references,
 )
-from services.knowledge.entities.document import AttachmentDocument
+from services.knowledge.entities.document import AttachmentDocument, Document
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_upload_file
 
 
@@ -225,7 +225,7 @@ def test_app_icon_writer_fence_serializes_reclamation(mysql_session: Session) ->
 
 
 def test_dataset_docstore_attachment_writer_fence_serializes_reclamation(mysql_session: Session) -> None:
-    """The legacy index writer must fence cleanup until its binding commits."""
+    """The index writer must fence cleanup until its segment and attachment binding commit."""
 
     engine = mysql_session.get_bind().execution_options(isolation_level="REPEATABLE READ")
     assert isinstance(engine, Engine)
@@ -233,7 +233,6 @@ def test_dataset_docstore_attachment_writer_fence_serializes_reclamation(mysql_s
     tenant_id = str(uuid4())
     dataset_id = str(uuid4())
     document_id = str(uuid4())
-    segment_id = str(uuid4())
     upload = make_upload_file(
         tenant_id=tenant_id,
         key=f"dataset-attachments/{uuid4()}.png",
@@ -248,10 +247,16 @@ def test_dataset_docstore_attachment_writer_fence_serializes_reclamation(mysql_s
         dataset=make_dataset(dataset_id=dataset_id, tenant_id=tenant_id),
         user_id=str(uuid4()),
         document_id=document_id,
-    ).add_multimodel_documents_binding(
-        segment_id,
-        [AttachmentDocument(page_content="image", metadata={"doc_id": upload.id})],
+    ).add_documents(
         session=writer,
+        docs=[
+            Document(
+                page_content="segment",
+                metadata={"doc_id": str(uuid4()), "doc_hash": "segment-hash"},
+                attachments=[AttachmentDocument(page_content="image", metadata={"doc_id": upload.id})],
+            )
+        ],
+        token_counts=[1],
     )
 
     cleanup_reached_file_lock = Event()

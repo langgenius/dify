@@ -409,13 +409,14 @@ trace-tencent = ["dify-trace-tencent"]
 trace-weave = ["dify-trace-weave"]
 
 [tool.deptry]
+# The shared provider contracts are local even when the optional plugin packages are excluded.
+known_first_party = ["providers"]
 exclude = [
     "\\.venv",
     "^providers/",
     "^migrations/versions/",
     "^tests/",
     "^conftest\\.py$",
-    "^core/rag/datasource/vdb/vector_integration_test_support\\.py$",
     "^dev/",
 ]
 # DEP002 (unused dependencies) is intentionally disabled because dify-api declares

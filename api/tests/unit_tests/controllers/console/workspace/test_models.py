@@ -43,6 +43,7 @@ from core.entities.provider_entities import CustomConfiguration, CustomProviderC
 from core.provider_manager import ProviderManager
 from core.rbac import RBACPermission
 from extensions import ext_redis
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_key_provider import key_provider_manager
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -111,6 +112,7 @@ def _raise_on_lb_config_insert(engine: Engine) -> Generator[None]:
 @pytest.fixture
 def lb_fixture(
     sqlite_engine: Engine,
+    account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[_ModelLoadBalancingFixture]:
@@ -128,6 +130,7 @@ def lb_fixture(
     ):
         monkeypatch.setenv("OPENDAL_FS_ROOT", storage_path)
         test_app = Flask(__name__)
+        test_app.extensions["application_services"] = account_application_services
         test_app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
         db.init_app(test_app)
         storage.init_app(test_app)
