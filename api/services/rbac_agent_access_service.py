@@ -35,11 +35,11 @@ def initialize_agent_rbac_access(*, tenant_id: str, agent_id: str, creator_accou
                 agent_id,
                 rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=False),
             )
-            enterprise_rbac_service.RBACService.AccessPolicies.sync_creator_access_policy_member_bindings(
+            enterprise_rbac_service.sync_creator_access_policy_member_bindings(
                 tenant_id,
                 creator_account_id,
-                resource_type=rbac_contracts.RBACResourceType.AGENT,
-                resource_id=agent_id,
+                rbac_contracts.RBACResourceType.AGENT,
+                agent_id,
             )
     except Exception:
         logger.warning(

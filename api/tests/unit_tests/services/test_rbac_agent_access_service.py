@@ -40,6 +40,18 @@ def test_initialize_agent_rbac_access_skips_auto_include_when_disabled(
     rbac_domain: RBACDomain, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_overrides(RBAC_ENABLED=True, RBAC_AGENT_AUTO_INCLUDE_WORKSPACE_MEMBERS=False)
+    rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
+        "data": [
+            {
+                "id": "binding-1",
+                "tenant_id": "tenant-1",
+                "resource_type": "agent",
+                "resource_id": "agent-1",
+                "account_id": "account-1",
+                "access_policy_id": "policy-creator",
+            }
+        ]
+    }
     monkeypatch.setattr(
         rbac_agent_access_service.initialize_created_app_rbac_access_task, "delay", rbac_domain.tasks.delay
     )
@@ -49,12 +61,16 @@ def test_initialize_agent_rbac_access_skips_auto_include_when_disabled(
     )
 
     assert rbac_domain.tasks.queued == []
-    whitelist, creator = rbac_domain.transport.requests
+    whitelist, creator, append = rbac_domain.transport.requests
     assert whitelist.endpoint == "/rbac/agents/whitelist"
     assert whitelist.params == {"agent_id": "agent-1"}
     assert whitelist.json == {"automatic_include_workspace_members": False}
     assert creator.endpoint == "/rbac/access-policies/creator-member-bindings"
     assert creator.params == {"resource_type": "agent", "agent_id": "agent-1"}
+    assert append.endpoint == "/rbac/agents/whitelist/members/batch"
+    assert append.json == {
+        "data": [{"agent_id": "agent-1", "account_ids": ["account-1"], "policy_id": "policy-creator"}]
+    }
 
 
 def test_initialize_agent_rbac_access_noops_when_rbac_disabled(
