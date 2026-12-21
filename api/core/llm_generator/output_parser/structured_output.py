@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Generator, Mapping, Sequence
 from copy import deepcopy
 from enum import StrEnum
@@ -302,9 +303,68 @@ def _handle_prompt_based_schema(
     return updated_prompt
 
 
+def _strip_leading_reasoning(text: str) -> str:
+    """Return what follows the <think> blocks that open the response, or "" if one is left open.
+
+    Reasoning models emit their chain of thought in a <think> block that the provider concatenates
+    ahead of the answer. Only a leading prefix is dropped, so literal tags inside the answer stay.
+    """
+    answer_text = text.lstrip()
+    while answer_text.lower().startswith("<think"):
+        close_index = answer_text.lower().find("</think>")
+        if close_index < 0:
+            return ""
+        answer_text = answer_text[close_index + len("</think>") :].lstrip()
+    return answer_text
+
+
+def _ends_string_early(text: str) -> bool:
+    """Whether strict JSON parsing stops right after a closing quote.
+
+    That happens when a string value contains an unescaped quote: the string ends early and the rest
+    of it is read where a comma or closing bracket was expected.
+    """
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as error:
+        return error.msg.startswith("Expecting") and text[: error.pos].rstrip().endswith('"')
+    return False
+
+
+def _is_written_as_key(text: str, key: str) -> bool:
+    spellings = {key, json.dumps(key, ensure_ascii=False)[1:-1], json.dumps(key)[1:-1]}
+    return any(
+        re.search(f"{quote}{re.escape(spelling)}{quote}\\s*:", text) for spelling in spellings for quote in "\"'"
+    )
+
+
+def _find_keys_not_in_text(value: Any, text: str) -> list[str]:
+    missing: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not _is_written_as_key(text, str(key)):
+                missing.append(str(key))
+            missing.extend(_find_keys_not_in_text(item, text))
+    elif isinstance(value, list):
+        for item in value:
+            missing.extend(_find_keys_not_in_text(item, text))
+    return missing
+
+
 def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
     structured_output: Mapping[str, Any] = {}
     parsed: Mapping[str, Any] = {}
+    answer_text = _strip_leading_reasoning(result_text)
+    if answer_text and answer_text != result_text.lstrip():
+        # The response opens with a reasoning block. Parse the answer after it strictly first, so a
+        # valid answer never depends on json_repair.
+        try:
+            parsed = TypeAdapter(Mapping).validate_json(answer_text)
+        except ValidationError:
+            pass
+        else:
+            if isinstance(parsed, dict):
+                return parsed
     try:
         parsed = TypeAdapter(Mapping).validate_json(result_text)
         if not isinstance(parsed, dict):
@@ -314,20 +374,10 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
         # if the result_text is not a valid json, try to repair it
         temp_parsed = json_repair.loads(result_text)
         if isinstance(temp_parsed, list) and result_text.lstrip().lower().startswith("<think"):
-            # The response opens with a reasoning block and repaired into several objects.
-            # Reasoning models emit their chain of thought in a <think> block that the provider
-            # concatenates ahead of the answer, so a JSON object inside the reasoning becomes one
-            # of those candidates and the first one wins. Repair what follows the leading blocks
-            # instead, and keep that result only if it still yields candidates, so a truncated
-            # response behaves as it did before. This drops a prefix rather than substituting
-            # every <think> block, which would also empty literal tags inside the answer.
-            answer_text = result_text.lstrip()
-            while answer_text.lower().startswith("<think"):
-                close_index = answer_text.lower().find("</think>")
-                if close_index < 0:
-                    answer_text = ""
-                    break
-                answer_text = answer_text[close_index + len("</think>") :].lstrip()
+            # The response opens with a reasoning block and repaired into several objects, so a
+            # JSON object inside the reasoning became one of those candidates and the first one
+            # would win. Repair what follows the leading blocks instead, and keep that result only
+            # if it still yields candidates, so a truncated response behaves as it did before.
             if answer_text:
                 reparsed = json_repair.loads(answer_text)
                 if isinstance(reparsed, dict | list):
@@ -340,6 +390,19 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
                 temp_parsed = next((item for item in temp_parsed if isinstance(item, dict)), {})
             case _:
                 raise OutputParserError(f"Failed to parse structured output: {result_text}") from caught_error
+        # Check the answer itself: a leading reasoning block would stop strict parsing at its first character.
+        checked_text = answer_text or result_text
+        if _ends_string_early(checked_text):
+            # A string value holds an unescaped quote. json_repair then tends to split the string and
+            # turn the words before a colon into new keys, which later fail schema validation under
+            # a name the model never wrote. Report the output as invalid JSON instead.
+            invented_keys = _find_keys_not_in_text(temp_parsed, checked_text)
+            if invented_keys:
+                raise OutputParserError(
+                    "Failed to parse structured output: the model output is not valid JSON, likely because "
+                    f"of an unescaped quote inside a string, and repairing it would add keys the model did "
+                    f"not write ({', '.join(repr(key) for key in invented_keys)}): {result_text}"
+                ) from caught_error
         structured_output = cast(dict, temp_parsed)
     return structured_output
 

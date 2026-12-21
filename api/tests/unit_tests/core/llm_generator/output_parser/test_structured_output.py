@@ -341,6 +341,40 @@ class TestStructuredOutput:
         text = '{"content": "<think>quoted, not reasoning</think>"}\n{"extra": 1}'
         assert _parse_structured_output(text) == {"content": "<think>quoted, not reasoning</think>"}
 
+    def test_parse_structured_output_valid_answer_after_reasoning_block_skips_repair(self) -> None:
+        # Some providers open every response with an empty reasoning block, which must not send a valid
+        # answer through json_repair.
+        text = '<think>\n\n</think>{"content": "a \\"quoted\\" word"}'
+        with patch("json_repair.loads") as mock_repair:
+            assert _parse_structured_output(text) == {"content": 'a "quoted" word'}
+        mock_repair.assert_not_called()
+
+    @pytest.mark.parametrize("prefix", ["", "<think>\n\n</think>"])
+    def test_parse_structured_output_rejects_keys_invented_from_unescaped_quote(self, prefix: str) -> None:
+        text = prefix + (
+            '{"introduction": "Intro.", "main_content": "<p>Before continuing, "consider":</p>'
+            '<p>does X matter?</p><p>Task: do Y.</p>", "summary": "Summary."}'
+        )
+        with pytest.raises(OutputParserError) as excinfo:
+            _parse_structured_output(text)
+        message = str(excinfo.value)
+        assert "not valid JSON" in message
+        assert "'matter?</p><p>Task'" in message
+        assert text in message
+
+    def test_parse_structured_output_rejects_nested_key_invented_from_unescaped_quote(self) -> None:
+        text = '{"outer": {"note": "x "y" first, then: z"}, "b": 1}'
+        with pytest.raises(OutputParserError, match="not valid JSON"):
+            _parse_structured_output(text)
+
+    def test_parse_structured_output_repairs_unescaped_quote_without_new_keys(self) -> None:
+        text = '{"a": "Say "hi" now", "b": "x"}'
+        assert _parse_structured_output(text) == {"a": 'Say "hi" now', "b": "x"}
+
+    def test_parse_structured_output_repairs_missing_comma_between_members(self) -> None:
+        text = '{"a": "x" "b": 1}'
+        assert _parse_structured_output(text) == {"a": "x", "b": 1}
+
     def test_parse_structured_output_keeps_literal_think_tags_after_reasoning_block(self) -> None:
         text = '<think>reasoning without json</think>{"content": "<think>x</think>"}\n{"extra": 1}'
         assert _parse_structured_output(text) == {"content": "<think>x</think>"}
