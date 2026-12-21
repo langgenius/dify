@@ -26,7 +26,7 @@ export function ModelCredentialDialog() {
     >
       {({ payload }) => (
         <Suspense fallback={null}>
-          <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+          <DialogContent className="w-160">
             {payload && (
               <CredentialForm
                 key={session}

@@ -1,4 +1,5 @@
 import { zToolApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
@@ -11,7 +12,7 @@ import tools from '@/i18n/locales/en-US/tools.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import SettingBuiltInTool from '../setting-built-in-tool'
+import { SettingBuiltInToolContent } from '../setting-built-in-tool'
 
 vi.unmock('react-i18next')
 
@@ -86,18 +87,22 @@ async function setup({ long = false } = {}) {
   function Owner() {
     const [open, setOpen] = useState(true)
     return (
-      open && (
-        <SettingBuiltInTool
-          collection={collection}
-          toolName="search"
-          setting={{}}
-          onSave={onSave}
-          onHide={() => {
-            onHide()
-            setOpen(false)
-          }}
-        />
-      )
+      <Sheet
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen)
+          if (!nextOpen) onHide()
+        }}
+      >
+        <SheetContent className="w-105">
+          <SettingBuiltInToolContent
+            collection={collection}
+            toolName="search"
+            setting={{}}
+            onSave={onSave}
+          />
+        </SheetContent>
+      </Sheet>
     )
   }
   await render(

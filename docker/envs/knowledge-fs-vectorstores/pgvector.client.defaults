@@ -1,0 +1,16 @@
+# Keep the client credentials resolved by pgvector.defaults. Clear server aliases
+# only after Compose has applied their fallback values to the client settings.
+PGVECTOR_MAX_CONNECTION=${PGVECTOR_MAX_CONNECTION-5}
+PGVECTOR_SSLMODE=${PGVECTOR_SSLMODE-disable}
+PGVECTOR_POSTGRES_PASSWORD=
+PGVECTOR_POSTGRES_DB=
+PGVECTOR_PGUSER=
+PGVECTOR_PGDATA=
+PGVECTOR_PG_BIGM_VERSION=
+POSTGRES_PASSWORD=
+POSTGRES_USER=
+POSTGRES_DB=
+PGDATA=
+PGUSER=
+PG_BIGM=
+PG_BIGM_VERSION=

@@ -57,7 +57,7 @@ function ComplianceDocActionVisual({
     return (
       <span
         data-disabled={isPending || undefined}
-        className={buttonVariants({ size: 'small', className: 'shrink-0' })}
+        className={buttonVariants({ size: 'sm', className: 'shrink-0' })}
       >
         <span
           aria-hidden

@@ -11,71 +11,65 @@ import {
 } from '@langgenius/dify-ui/context-menu'
 import * as React from 'react'
 
-const blocks = [
-  { label: 'LLM', icon: 'i-ri-sparkling-line' },
-  { label: 'Knowledge retrieval', icon: 'i-ri-book-open-line' },
-  { label: 'Code', icon: 'i-ri-code-s-slash-line' },
-  { label: 'HTTP request', icon: 'i-ri-global-line' },
+const shapes = [
+  { label: 'Rectangle', icon: 'i-ri-rectangle-line' },
+  { label: 'Ellipse', icon: 'i-ri-circle-line' },
+  { label: 'Triangle', icon: 'i-ri-triangle-line' },
+  { label: 'Text', icon: 'i-ri-text' },
+]
+
+const notes = [
+  { label: 'Hiking day', className: '-rotate-3 bg-util-colors-yellow-yellow-100' },
+  { label: 'Cooking class', className: 'mt-2 rotate-2 bg-util-colors-pink-pink-100' },
+  { label: 'Board games', className: '-rotate-1 bg-util-colors-green-green-100' },
 ]
 
 export function ContextMenuCanvasDemo() {
-  const [showMinimap, setShowMinimap] = React.useState(true)
+  const [showGrid, setShowGrid] = React.useState(true)
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger className="flex h-52 w-full max-w-120 flex-col justify-between overflow-hidden rounded-xl border border-divider-subtle bg-background-body p-4 transition-colors select-none hover:border-divider-regular data-popup-open:border-divider-deep data-popup-open:bg-background-section">
-        <span className="truncate system-xs-medium text-text-tertiary">
-          Support triage workflow
+      <ContextMenuTrigger
+        data-grid={showGrid || undefined}
+        className="relative h-56 w-full max-w-120 overflow-hidden rounded-xl border border-divider-subtle bg-background-body bg-size-[16px_16px] transition-colors select-none hover:border-divider-regular data-grid:bg-[radial-gradient(var(--color-divider-deep)_1px,transparent_1px)] data-popup-open:border-divider-deep"
+      >
+        <div aria-hidden="true" className="flex flex-col items-center gap-4 pt-9">
+          <span className="system-xs-semibold text-text-secondary">Offsite ideas</span>
+          <div className="flex items-start gap-3">
+            {notes.map((note) => (
+              <span
+                key={note.label}
+                className={`flex size-22 items-end rounded-xs p-2 system-xs-medium text-text-primary shadow-sm ${note.className}`}
+              >
+                {note.label}
+              </span>
+            ))}
+          </div>
+        </div>
+        <span className="absolute start-4 bottom-3 system-xs-regular text-text-tertiary">
+          Right-click the board
         </span>
-        <div aria-hidden="true" className="flex items-center justify-center gap-2">
-          <div className="flex items-center gap-2 rounded-xl border border-components-card-border bg-components-card-bg px-3 py-2 shadow-xs">
-            <span className="flex size-5 items-center justify-center rounded-md bg-util-colors-blue-light-blue-light-500 text-text-primary-on-surface">
-              <span className="i-ri-home-5-line size-3" />
-            </span>
-            <span className="system-xs-semibold text-text-primary">Start</span>
-          </div>
-          <div className="h-px w-6 bg-divider-deep" />
-          <div className="flex items-center gap-2 rounded-xl border border-components-card-border bg-components-card-bg px-3 py-2 shadow-xs">
-            <span className="flex size-5 items-center justify-center rounded-md bg-util-colors-indigo-indigo-500 text-text-primary-on-surface">
-              <span className="i-ri-sparkling-line size-3" />
-            </span>
-            <span className="system-xs-semibold text-text-primary">LLM</span>
-          </div>
-        </div>
-        <div className="flex min-h-8 items-end justify-between gap-2">
-          <span className="system-xs-regular text-text-tertiary">Right-click the canvas</span>
-          {showMinimap && (
-            <div
-              aria-hidden="true"
-              className="flex h-8 w-16 items-center justify-center gap-1 rounded-md border border-divider-subtle bg-components-panel-bg px-2 shadow-xs"
-            >
-              <span className="h-2.5 w-4 rounded-xs bg-divider-deep" />
-              <span className="h-px w-1.5 bg-divider-regular" />
-              <span className="h-2.5 w-4 rounded-xs bg-text-accent/40" />
-            </div>
-          )}
-        </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">
         <ContextMenuSubmenu>
-          <ContextMenuSubmenuTrigger>Add block</ContextMenuSubmenuTrigger>
-          <ContextMenuContent className="w-48">
-            {blocks.map((block) => (
-              <ContextMenuItem key={block.label}>
+          <ContextMenuSubmenuTrigger>Add shape</ContextMenuSubmenuTrigger>
+          <ContextMenuContent className="w-40">
+            {shapes.map((shape) => (
+              <ContextMenuItem key={shape.label}>
                 <span
                   aria-hidden="true"
-                  className={`${block.icon} size-4 shrink-0 text-text-tertiary`}
+                  className={`${shape.icon} size-4 shrink-0 text-text-tertiary`}
                 />
-                {block.label}
+                {shape.label}
               </ContextMenuItem>
             ))}
           </ContextMenuContent>
         </ContextMenuSubmenu>
-        <ContextMenuItem>Add note</ContextMenuItem>
+        <ContextMenuItem>Add sticky note</ContextMenuItem>
         <ContextMenuItem disabled>Paste here</ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuCheckboxItem checked={showMinimap} onCheckedChange={setShowMinimap}>
-          Show minimap
+        <ContextMenuCheckboxItem checked={showGrid} onCheckedChange={setShowGrid}>
+          Show grid
           <ContextMenuCheckboxItemIndicator />
         </ContextMenuCheckboxItem>
       </ContextMenuContent>

@@ -1,15 +1,19 @@
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
-import type { ComboboxProps, ComboboxTriggerProps } from '@langgenius/dify-ui/combobox'
+import type {
+  SelectChangeEventDetails,
+  SelectProps,
+  SelectTriggerProps,
+} from '@langgenius/dify-ui/select'
 import type { TagComboboxItem } from './tag-option'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Combobox,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxTrigger,
-  createComboboxItems,
-} from '@langgenius/dify-ui/combobox'
+  Select,
+  SelectFilterProvider,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+} from '@langgenius/dify-ui/select'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -24,27 +28,19 @@ import { getTagManagePermissionKey } from './permissions'
 import { useApplyTagBindingsMutation } from './tag-bindings'
 import { isTagNameTooLong, MAX_TAG_NAME_LENGTH } from './tag-name-length'
 import { getTagNameValidationMessage } from './tag-name-validation'
-import { isCreateTagOption } from './tag-option'
+import { filterTagOption, isCreateTagOption, normalizeTagName } from './tag-option'
 import { TagSearchContent } from './tag-search-content'
 import { TagTriggerContent } from './tag-trigger-content'
 
 const EMPTY_TAGS: Tag[] = []
-const normalizeTagName = (name: string) => name.trim().toLocaleLowerCase()
-const TAG_COMBOBOX_FILTER: NonNullable<
-  ComboboxProps<TagComboboxItem['id'], true, TagComboboxItem>['filter']
-> = (tag, query) => normalizeTagName(tag.name).includes(normalizeTagName(query))
 
 type TagSelectorRootProps = Omit<
-  ComboboxProps<TagComboboxItem['id'], true, TagComboboxItem>,
+  SelectProps<TagComboboxItem['id'], true>,
   | 'items'
   | 'multiple'
   | 'value'
   | 'defaultValue'
   | 'onValueChange'
-  | 'inputValue'
-  | 'defaultInputValue'
-  | 'onInputValueChange'
-  | 'filter'
   | 'itemToStringLabel'
   | 'itemToStringValue'
   | 'isItemEqualToValue'
@@ -55,7 +51,7 @@ type TagSelectorRootProps = Omit<
   | 'children'
 >
 export type TagSelectorProps = TagSelectorRootProps &
-  Pick<ComboboxTriggerProps, 'className' | 'onClick'> & {
+  Pick<SelectTriggerProps, 'className' | 'onClick'> & {
     targetId: string
     contextLabel?: string
     type: TagType
@@ -199,12 +195,8 @@ export const TagSelector = ({
   ])
   const isTagCatalogEmpty = closingPopup?.isTagCatalogEmpty ?? (hasLoadedTags && items.length === 0)
   const tagItemById = useMemo(() => new Map(items.map((tag) => [tag.id, tag])), [items])
-  const tagItems = useMemo(
-    () =>
-      createComboboxItems(items, {
-        getValue: (tag) => tag.id,
-        getLabel: (tag) => tag.name,
-      }),
+  const selectItems = useMemo(
+    () => items.map((tag) => ({ value: tag.id, label: tag.name })),
     [items],
   )
 
@@ -308,13 +300,14 @@ export const TagSelector = ({
   )
 
   const handleValueChange = useCallback(
-    (nextTagIds: string[]) => {
+    (nextTagIds: string[], eventDetails: SelectChangeEventDetails) => {
       const createOptionId = nextTagIds.find((tagId) => {
         const tag = tagItemById.get(tagId)
         return tag ? isCreateTagOption(tag) : false
       })
       const createOption = createOptionId ? tagItemById.get(createOptionId) : undefined
       if (createOption && isCreateTagOption(createOption)) {
+        eventDetails.cancel()
         createNewTag(createOption.name)
         return
       }
@@ -325,76 +318,81 @@ export const TagSelector = ({
   )
 
   return (
-    <Combobox<TagComboboxItem['id'], true, TagComboboxItem>
-      {...rootProps}
-      open={open}
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen) return closeAndApply()
-        if (isSavingAgentTags) return details.cancel()
-        agentTagCreationRef.current = null
-        setDraftTagIds(selectedTagIds)
-        setCreatedAgentTags(EMPTY_TAGS)
-        setClosingPopup(null)
-        setOpen(true)
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) setClosingPopup(null)
-      }}
-      items={tagItems}
-      multiple
-      value={draftTagIds}
-      onValueChange={handleValueChange}
-      inputValue={closingPopup?.inputValue ?? inputValue}
-      onInputValueChange={(nextValue) => {
+    <SelectFilterProvider
+      filter={filterTagOption}
+      value={closingPopup?.inputValue ?? inputValue}
+      onValueChange={(nextValue) => {
         if (canManageTags && !nameTooLong && isTagNameTooLong(nextValue))
           toast.error(t(($) => $['tag.nameTooLong'], { max: MAX_TAG_NAME_LENGTH }))
         setInputValue(nextValue)
       }}
-      filter={TAG_COMBOBOX_FILTER}
     >
-      <ComboboxTrigger
-        disabled={!canChangeBindings}
-        aria-disabled={isSavingAgentTags || undefined}
-        aria-label={accessibleTriggerLabel}
-        className={cn(
-          'group/tag-area relative flex w-full min-w-0 items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
-          (!canChangeBindings || isSavingAgentTags) &&
-            'cursor-not-allowed opacity-50 hover:bg-transparent',
-          className,
-        )}
-        onClick={onClick}
+      <Select<TagComboboxItem['id'], true>
+        {...rootProps}
+        open={open}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen) return closeAndApply()
+          if (isSavingAgentTags) return details.cancel()
+          agentTagCreationRef.current = null
+          setDraftTagIds(selectedTagIds)
+          setCreatedAgentTags(EMPTY_TAGS)
+          setClosingPopup(null)
+          setOpen(true)
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setClosingPopup(null)
+        }}
+        items={selectItems}
+        multiple
+        value={draftTagIds}
+        onValueChange={handleValueChange}
       >
-        <TagTriggerContent
-          tags={tagNames}
-          emptyLabel={emptyTriggerLabel}
-          collapseOverflow={collapseOverflow}
-        />
-        {!collapseOverflow && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-e-0 top-0 h-full w-20 bg-tag-selector-mask-bg group-hover/tag-area:hidden group-focus-visible/tag-area:hidden group-data-popup-open/tag-area:hidden"
+        <SelectTrigger
+          disabled={!canChangeBindings}
+          aria-disabled={isSavingAgentTags || undefined}
+          aria-label={accessibleTriggerLabel}
+          className={cn(
+            'group/tag-area relative h-auto w-full min-w-0 justify-start gap-0.5 rounded-lg bg-transparent p-1 text-start transition-colors hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
+            (!canChangeBindings || isSavingAgentTags) &&
+              'cursor-not-allowed bg-transparent opacity-50 hover:bg-transparent focus-visible:bg-transparent data-disabled:bg-transparent data-disabled:hover:bg-transparent',
+            className,
+          )}
+          onClick={onClick}
+        >
+          <TagTriggerContent
+            tags={tagNames}
+            emptyLabel={emptyTriggerLabel}
+            collapseOverflow={collapseOverflow}
           />
-        )}
-      </ComboboxTrigger>
-      <ComboboxPortal>
-        <ComboboxPositioner>
-          <ComboboxPopup
-            onClick={(event) => event.stopPropagation()}
-            aria-label={accessibleTriggerLabel}
-            className="w-(--anchor-width) min-w-60 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-0 shadow-lg backdrop-blur-[5px]"
-          >
-            <TagSearchContent
-              type={type}
-              nameTooLong={nameTooLong}
-              isTagCatalogEmpty={isTagCatalogEmpty}
-              canBindOrUnbindTags={canBindOrUnbindTags}
-              requiresTargetEditPermission={requiresTargetEditPermission}
-              onOpenTagManagement={onOpenTagManagement}
-              onClose={closeAndApply}
+          {!collapseOverflow ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-e-0 top-0 h-full w-20 bg-tag-selector-mask-bg group-hover/tag-area:hidden group-focus-visible/tag-area:hidden group-data-popup-open/tag-area:hidden"
             />
-          </ComboboxPopup>
-        </ComboboxPositioner>
-      </ComboboxPortal>
-    </Combobox>
+          ) : null}
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup
+              onClick={(event) => event.stopPropagation()}
+              aria-label={accessibleTriggerLabel}
+              className="w-[min(max(var(--anchor-width),15rem),var(--available-width))]"
+            >
+              <TagSearchContent
+                type={type}
+                items={items}
+                listLabel={accessibleTriggerLabel}
+                nameTooLong={nameTooLong}
+                isTagCatalogEmpty={isTagCatalogEmpty}
+                canBindOrUnbindTags={canBindOrUnbindTags}
+                requiresTargetEditPermission={requiresTargetEditPermission}
+                onOpenTagManagement={onOpenTagManagement}
+                onClose={closeAndApply}
+              />
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }

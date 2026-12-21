@@ -171,16 +171,13 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const currentSingleRunScope = externalScope ?? null
   const [singleRunTabScope, setSingleRunTabScope] = useState<string | null>()
   const isRunAfterSingleRun = singleRunTabScope === currentSingleRunScope
-  const setIsRunAfterSingleRun = useCallback<Dispatch<SetStateAction<boolean>>>(
-    (action) => {
-      setSingleRunTabScope((previousScope) => {
-        const show =
-          typeof action === 'function' ? action(previousScope === currentSingleRunScope) : action
-        return show ? currentSingleRunScope : undefined
-      })
-    },
-    [currentSingleRunScope],
-  )
+  const setIsRunAfterSingleRun: Dispatch<SetStateAction<boolean>> = (action) => {
+    setSingleRunTabScope((previousScope) => {
+      const show =
+        typeof action === 'function' ? action(previousScope === currentSingleRunScope) : action
+      return show ? currentSingleRunScope : undefined
+    })
+  }
   const getCurrentData = () =>
     flowStore
       .getState()
@@ -215,7 +212,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   })
 
   const { warningNodes } = useWorkflowRunValidation()
-  const blockIfChecklistFailed = useCallback(() => {
+  const blockIfChecklistFailed = () => {
     const warningForNode = warningNodes.find((item) => item.id === id)
     if (!warningForNode) return false
 
@@ -224,7 +221,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     const message = warningForNode.errorMessages[0] || 'This node has unresolved checklist issues'
     toast.error(message)
     return true
-  }, [warningNodes, id])
+  }
 
   const {
     hideSingleRun,
@@ -335,10 +332,13 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     [queryClient, id, resource],
   )
 
-  const handleTabClicked = useCallback((type: TabType) => {
-    setSingleRunTabScope(undefined)
-    setTabType(type)
-  }, [])
+  const handleTabClicked = useCallback(
+    (type: TabType) => {
+      setSingleRunTabScope(undefined)
+      setTabType(type)
+    },
+    [setSingleRunTabScope],
+  )
 
   const hasDraftValue = ([nodeId, name, ...path]: ValueSelector) => {
     if (!nodeId || !name) return false

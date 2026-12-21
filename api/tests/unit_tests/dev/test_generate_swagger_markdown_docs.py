@@ -276,6 +276,52 @@ def test_patch_union_schema_markdown_preserves_nullable_enum_values(tmp_path: Pa
     assert '| task_id | string, <br>**Available values:** "home", "studio" | Task ID | No |' in patched
 
 
+def test_patch_enum_schema_markdown_lists_named_enum_values(tmp_path: Path) -> None:
+    module = _load_generate_swagger_markdown_docs_module()
+    spec_path = tmp_path / "openapi-openapi.json"
+    spec_path.write_text(
+        json.dumps(
+            {
+                "components": {
+                    "schemas": {
+                        "DeviceFlowError": {"enum": ["slow_down", "access_denied"], "type": "string"},
+                        "DeviceCodeRequest": {"properties": {"client_id": {"type": "string"}}},
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    markdown = """#### DeviceFlowError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DeviceFlowError | string | Device-flow error codes. |  |
+
+#### DeviceCodeRequest
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_id | string |  | Yes |
+"""
+
+    patched = module._patch_enum_schema_markdown(markdown, spec_path)
+
+    assert (
+        '| DeviceFlowError | string, <br>**Available values:** "slow_down", "access_denied" '
+        "| Device-flow error codes. |  |"
+    ) in patched
+    assert "| client_id | string |  | Yes |" in patched
+
+
+def test_patch_enum_schema_markdown_ignores_specs_without_schemas(tmp_path: Path) -> None:
+    module = _load_generate_swagger_markdown_docs_module()
+    spec_path = tmp_path / "openapi-openapi.json"
+    spec_path.write_text("{}", encoding="utf-8")
+
+    assert module._patch_enum_schema_markdown("unchanged", spec_path) == "unchanged"
+
+
 def test_patch_union_schema_markdown_fills_array_item_union_property(tmp_path: Path) -> None:
     module = _load_generate_swagger_markdown_docs_module()
     spec_path = tmp_path / "console-openapi.json"

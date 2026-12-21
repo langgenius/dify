@@ -198,7 +198,7 @@ def test_download_routes_refuse_callers_without_the_download_permission_before_a
         asked.append((tenant_id, account_id, scene, resource_type, resource_id))
         return False
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", check)
+    monkeypatch.setattr("services.rbac.resource_access.RBACService.CheckAccess.check", check)
 
     response = console.client.open(path, method=method, json=body)
 
@@ -228,7 +228,7 @@ def test_download_routes_behave_as_recorded_once_the_download_permission_allows(
         asked.append((tenant_id, account_id, scene, resource_type, resource_id))
         return True
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", check)
+    monkeypatch.setattr("services.rbac.resource_access.RBACService.CheckAccess.check", check)
     case = CASES[name]
     console.prepare(case)
 

@@ -52,6 +52,17 @@ const renderPage = ({
     }).queryKey,
     { data: [], has_more: false, limit: 20, page: 1, total: 0 },
   )
+  queryClient.setQueryData(consoleQuery.account.mcpServer.get.queryOptions().queryKey, {
+    mcp_enabled: false,
+    mcp_url: '',
+  })
+  queryClient.setQueryData(consoleQuery.account.mcpServer.connections.get.queryOptions().queryKey, {
+    data: [],
+    limit: 50,
+  })
+  queryClient.setQueryData(consoleQuery.workspaces.get.queryOptions().queryKey, {
+    workspaces: [],
+  })
   queryClient.setQueryData(
     consoleQuery.apps.get.queryOptions({
       input: { query: { page: 1, limit: 100, name: '' } },
