@@ -13,7 +13,6 @@ import type { Inputs } from '@/models/debug'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import {
   useCallback,
   useEffect,
@@ -30,6 +29,7 @@ import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import dynamic from '@/next/dynamic'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'

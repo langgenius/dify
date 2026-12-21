@@ -18,10 +18,6 @@ type TemplatesPageProps = {
   }>
 }
 
-// These values arrive from a public URL, so validate them against the
-// supported enums here at the route boundary. Unknown values fall back to the
-// defaults instead of reaching the Marketplace API, where e.g.
-// `sort_order=garbage` fails and would surface as a false "no templates" state.
 const TEMPLATE_SORT_FIELDS = new Set(['usage_count', 'created_at'])
 const TEMPLATE_SORT_ORDERS = new Set(['ASC', 'DESC'])
 
@@ -38,19 +34,7 @@ const parsePage = (value?: string) => {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
 }
 
-// Sync route: async pages under this client shell Flight-double-resolve.
-export default function TemplatesPage(props: TemplatesPageProps) {
-  return (
-    <div
-      id={MARKETPLACE_CONTAINER_ID}
-      className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default"
-    >
-      <TemplatesPageContent {...props} />
-    </div>
-  )
-}
-
-async function TemplatesPageContent({ params, searchParams }: TemplatesPageProps) {
+export default async function TemplatesPage({ params, searchParams }: TemplatesPageProps) {
   const [resolvedParams, resolvedSearchParams, locale] = await Promise.all([
     params,
     searchParams,
@@ -64,17 +48,22 @@ async function TemplatesPageContent({ params, searchParams }: TemplatesPageProps
   const { category, selection } = parseTemplatesRoute(resolvedParams.category)
 
   return (
-    <TemplateDetailRouteProvider initialSelection={selection}>
-      <EmbeddedTemplatesMarketplace
-        category={category}
-        languages={resolvedSearchParams.languages}
-        locale={locale}
-        page={parsePage(resolvedSearchParams.page)}
-        query={resolvedSearchParams.q ?? ''}
-        sortBy={parseSortBy(resolvedSearchParams.sort_by)}
-        sortOrder={parseSortOrder(resolvedSearchParams.sort_order)}
-        view={parseView(resolvedSearchParams.view)}
-      />
-    </TemplateDetailRouteProvider>
+    <div
+      id={MARKETPLACE_CONTAINER_ID}
+      className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default"
+    >
+      <TemplateDetailRouteProvider initialSelection={selection}>
+        <EmbeddedTemplatesMarketplace
+          category={category}
+          languages={resolvedSearchParams.languages}
+          locale={locale}
+          page={parsePage(resolvedSearchParams.page)}
+          query={resolvedSearchParams.q ?? ''}
+          sortBy={parseSortBy(resolvedSearchParams.sort_by)}
+          sortOrder={parseSortOrder(resolvedSearchParams.sort_order)}
+          view={parseView(resolvedSearchParams.view)}
+        />
+      </TemplateDetailRouteProvider>
+    </div>
   )
 }

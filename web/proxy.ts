@@ -1,10 +1,10 @@
-// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextRequest directly because @/next/server only re-exports connection.
-import type { NextRequest } from 'next/server'
+import type { ProxyRequestLike } from '@/features/app-access-error/document-response'
 import { Buffer } from 'node:buffer'
-// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextResponse directly because @/next/server only re-exports connection.
-import { NextResponse } from 'next/server'
 import { env } from '@/env'
-import { getWebAppDocumentResponse } from '@/features/app-access-error/document-response'
+import {
+  getWebAppDocumentResponse,
+  resolveRequestUrl,
+} from '@/features/app-access-error/document-response'
 import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
 import {
   canUseLogExportDownloadFrame,
@@ -43,7 +43,7 @@ const matchesPathSegment = (pathname: string, segments: string[]) =>
 export const canEmbedPath = (pathname: string) =>
   matchesPathSegment(pathname, EMBEDDABLE_PATH_SEGMENTS)
 
-const appendFrameAncestors = (response: NextResponse, frameOrigin: string) => {
+const appendFrameAncestors = (response: Response, frameOrigin: string) => {
   const existingCsp = response.headers.get('Content-Security-Policy')
   if (existingCsp?.includes('frame-ancestors')) return
   response.headers.set(
@@ -52,7 +52,7 @@ const appendFrameAncestors = (response: NextResponse, frameOrigin: string) => {
   )
 }
 
-const wrapResponseWithFrameProtection = (response: NextResponse, pathname: string) => {
+const wrapResponseWithFrameProtection = (response: Response, pathname: string) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
     matchesPathSegment(pathname, CONSENT_PAGE_PATHS) ||
@@ -65,8 +65,26 @@ const wrapResponseWithFrameProtection = (response: NextResponse, pathname: strin
 
   return response
 }
-export async function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl
+
+function createPassThroughResponse(requestHeaders: Headers): Response {
+  const responseHeaders = new Headers()
+  requestHeaders.forEach((value, key) => {
+    responseHeaders.set(`x-middleware-request-${key}`, value)
+  })
+  return new Response(null, { status: 200, headers: responseHeaders })
+}
+
+function stripConfiguredBasePath(pathname: string, basePath = env.NEXT_PUBLIC_BASE_PATH): string {
+  if (!basePath) return pathname
+  if (pathname === basePath) return '/'
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
+  return pathname
+}
+
+export async function proxy(request: ProxyRequestLike) {
+  const url = resolveRequestUrl(request)
+  const pathname = stripConfiguredBasePath(url.pathname)
+  const { search } = url
 
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set(CURRENT_PATHNAME_HEADER, pathname)
@@ -75,10 +93,10 @@ export async function proxy(request: NextRequest) {
   // The download route sets its own same-origin frame policy and signed storage origin.
   if (
     /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
-    request.nextUrl.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
+    url.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
     canUseLogExportDownloadFrame(request.headers)
   ) {
-    return NextResponse.next({ request: { headers: requestHeaders } })
+    return createPassThroughResponse(requestHeaders)
   }
 
   const isWhiteListEnabled =
@@ -86,11 +104,7 @@ export async function proxy(request: NextRequest) {
   if (!isWhiteListEnabled) {
     const response =
       (await getWebAppDocumentResponse(request, requestHeaders)) ??
-      NextResponse.next({
-        request: {
-          headers: requestHeaders,
-        },
-      })
+      createPassThroughResponse(requestHeaders)
     return wrapResponseWithFrameProtection(response, pathname)
   }
 
@@ -121,30 +135,16 @@ export async function proxy(request: NextRequest) {
     form-action 'self';
     upgrade-insecure-requests;
 `
-  // Replace newline characters and spaces
   const contentSecurityPolicyHeaderValue = cspHeader.replace(/\s{2,}/g, ' ').trim()
 
   requestHeaders.set('x-nonce', nonce)
-
   requestHeaders.set('Content-Security-Policy', contentSecurityPolicyHeaderValue)
 
   const response =
     (await getWebAppDocumentResponse(request, requestHeaders)) ??
-    NextResponse.next({
-      request: {
-        headers: requestHeaders,
-      },
-    })
+    createPassThroughResponse(requestHeaders)
 
   response.headers.set('Content-Security-Policy', contentSecurityPolicyHeaderValue)
 
   return wrapResponseWithFrameProtection(response, pathname)
-}
-
-export const config = {
-  matcher: [
-    {
-      source: '/((?!_next/static|favicon.ico).*)',
-    },
-  ],
 }

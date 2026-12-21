@@ -1,6 +1,6 @@
 import Main from '@/app/components/datasets/documents'
 
-export type IProps = {
+type IProps = {
   params: Promise<{ datasetId: string }>
 }
 

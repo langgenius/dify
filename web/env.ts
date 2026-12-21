@@ -1,5 +1,5 @@
 import type { CamelCase, Replace } from 'string-ts'
-import { createEnv } from '@t3-oss/env-nextjs'
+import { createEnv } from '@t3-oss/env-core'
 import { concat, kebabCase, length, slice } from 'string-ts'
 import * as z from 'zod'
 import { isClient, isServer } from './utils/client'
@@ -208,8 +208,25 @@ export const env = createEnv({
      */
     WORKFLOW_GENERATION_TIMEOUT_MS: coercedNumber.default(180000),
   },
+  clientPrefix: CLIENT_ENV_PREFIX,
+  isServer,
   client: clientSchema,
-  experimental__runtimeEnv: {
+  runtimeEnvStrict: {
+    CONSOLE_API_URL: isServer ? process.env.CONSOLE_API_URL : undefined,
+    SERVER_CONSOLE_API_URL: isServer ? process.env.SERVER_CONSOLE_API_URL : undefined,
+    INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: isServer
+      ? process.env.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
+      : undefined,
+    NEXT_TELEMETRY_DISABLED: isServer ? process.env.NEXT_TELEMETRY_DISABLED : undefined,
+    PORT: isServer ? process.env.PORT : undefined,
+    TEXT_GENERATION_TIMEOUT_MS: isServer ? process.env.TEXT_GENERATION_TIMEOUT_MS : undefined,
+    WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: isServer
+      ? process.env.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET
+      : undefined,
+    WEBAPP_ACCESS_PREFLIGHT_URL: isServer ? process.env.WEBAPP_ACCESS_PREFLIGHT_URL : undefined,
+    WORKFLOW_GENERATION_TIMEOUT_MS: isServer
+      ? process.env.WORKFLOW_GENERATION_TIMEOUT_MS
+      : undefined,
     NEXT_PUBLIC_ALLOW_EMBED: isServer
       ? process.env.NEXT_PUBLIC_ALLOW_EMBED
       : getRuntimeEnv('allowEmbed'),

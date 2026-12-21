@@ -1,6 +1,6 @@
 import Main from '@/app/components/explore/installed-app'
 
-export type IInstalledAppProps = {
+type IInstalledAppProps = {
   params?: Promise<{
     appId: string
   }>

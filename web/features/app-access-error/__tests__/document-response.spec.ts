@@ -1,5 +1,3 @@
-// oxlint-disable-next-line no-restricted-imports -- Exercise the real HTTP request/response boundary used by Proxy, not a mocked status wrapper.
-import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { proxy } from '@/proxy'
 import { APP_UNAVAILABLE_IP_HEADER } from '../document-constants'
@@ -16,7 +14,7 @@ vi.mock('@/env', () => ({ env: configuration }))
 
 const fetchMock = vi.fn<typeof fetch>()
 function request(path = '/chat/code', headers: Record<string, string> = {}) {
-  return new NextRequest(`https://apps.example${path}`, {
+  return new Request(`https://apps.example${path}`, {
     headers: {
       'X-Dify-Webapp-Client-Ip': '203.0.113.42',
       'X-Dify-Webapp-Proxy-Secret': 'unit-test-ingress-proof',
@@ -24,10 +22,11 @@ function request(path = '/chat/code', headers: Record<string, string> = {}) {
     },
   })
 }
-const gate = (incoming: NextRequest) =>
+const gate = (incoming: Request) =>
   getWebAppDocumentResponse(incoming, new Headers(incoming.headers))
 
 beforeEach(() => {
+  configuration.NEXT_PUBLIC_BASE_PATH = ''
   configuration.WEBAPP_ACCESS_PREFLIGHT_URL = 'http://gateway.internal:8080/api/webapp/access-mode'
   configuration.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET = 'unit-test-ingress-proof'
   fetchMock.mockReset()
@@ -145,31 +144,29 @@ describe('WebApp document admission', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('keeps the RSC cache-busting value while removing application query state', async () => {
+  it('removes application query state on rewrite to webapp-unavailable', async () => {
     fetchMock.mockResolvedValue(
       Response.json(
         { code: 'app_not_found', status: 404, message: 'App not found.' },
         { status: 404 },
       ),
     )
-    const result = await gate(request('/chat/code?_rsc=transport-value&client_ip=198.51.100.1'))
+    const result = await gate(request('/chat/code?client_ip=198.51.100.1'))
     expect(result?.status).toBe(404)
     expect(result?.headers.get('x-middleware-rewrite')).toBe(
-      'https://apps.example/webapp-unavailable?_rsc=transport-value',
+      'https://apps.example/webapp-unavailable',
     )
   })
 
-  it('keeps the configured Next basePath on the internal destination', async () => {
+  it('keeps the configured basePath on the internal destination', async () => {
+    configuration.NEXT_PUBLIC_BASE_PATH = '/dify'
     fetchMock.mockResolvedValue(
       Response.json(
         { code: 'app_not_found', status: 404, message: 'App not found.' },
         { status: 404 },
       ),
     )
-    const incoming = new NextRequest('https://apps.example/dify/chat/code', {
-      nextConfig: { basePath: '/dify' },
-      headers: request().headers,
-    })
+    const incoming = request('/dify/chat/code')
     const result = await gate(incoming)
     expect(result?.status).toBe(404)
     expect(result?.headers.get('x-middleware-rewrite')).toBe(

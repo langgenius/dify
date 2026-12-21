@@ -1,24 +1,12 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { render, screen } from '@testing-library/react'
-import { createElement } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { redirect } from '@/next/navigation'
 import TemplatesPage from '../page'
 
 type TemplatesPageProps = Parameters<typeof TemplatesPage>[0]
 
-const resolveTemplatesPage = async (props: TemplatesPageProps) => {
-  const tree = TemplatesPage(props) as ReactElement<{
-    children: ReactElement
-    className: string
-    id: string
-  }>
-  const child = tree.props.children
-  const content = await (
-    child.type as (props: typeof child.props) => Promise<ReactNode> | ReactNode
-  )(child.props)
-  return createElement(tree.type, tree.props, content)
-}
+const resolveTemplatesPage = async (props: TemplatesPageProps) => TemplatesPage(props)
 
 vi.mock('@/app/components/plugins/marketplace/templates/template-detail-route', () => ({
   TemplateDetailRouteProvider: ({

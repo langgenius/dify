@@ -1,22 +1,23 @@
-import type { Metadata, Viewport } from '@/next'
+import type { Metadata } from '@/next'
+import type { RouteHandle } from '@/next/navigation'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
-import { HydrationBoundary } from '@tanstack/react-query'
-import { dir } from 'i18next'
+import { useQuery } from '@tanstack/react-query'
 import { Provider as JotaiProvider } from 'jotai/react'
-import { NuqsAdapter } from 'nuqs/adapters/next/app'
+import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
+import { use, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Outlet, UNSAFE_DataRouterStateContext, useMatches } from 'react-router'
 import { IS_PROD } from '@/config'
-import { getDatasetMap } from '@/env'
 import AppAccessBoundary from '@/features/app-access-error/boundary'
-import { getAppAccessErrorDocument } from '@/features/app-access-error/document'
+import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
 import { SystemFeaturesBootstrapBoundary } from '@/features/system-features/bootstrap-boundary'
-import {
-  dehydrateSystemFeatures,
-  getOptionalSystemFeatures,
-} from '@/features/system-features/server'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ThemeProvider } from '@/features/theme/provider'
-import { getLocaleOnServer } from '@/i18n/server'
-import { headers } from '@/next/headers'
-import { getApplicationTitle } from '@/utils/document-title'
+import dynamic from '@/next/dynamic'
+import { useParams, usePathname, useSearchParams } from '@/next/navigation'
+import { isClient } from '@/utils/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
+import { formatDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
 import { CloudAnalytics } from './components/base/analytics-consent/cloud-analytics'
 import { AgentationLoader } from './components/devtools/agentation-loader'
@@ -27,81 +28,192 @@ import { HotkeysProvider } from './hotkeys-provider'
 import { AppToaster } from './notifications/app-toaster'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
-import '@/service/console/server'
+import { resolveRootMetadata } from './root-metadata'
 import './styles/globals.css'
 import './styles/markdown.css'
 
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-}
+const UnavailableWebAppDocument = dynamic(() => import('./webapp-unavailable/page'))
 
-export async function generateMetadata(): Promise<Metadata> {
-  if (getAppAccessErrorDocument(await headers()))
-    return { icons: { icon: `${basePath}/favicon.ico` } }
-  const systemFeatures = await getOptionalSystemFeatures()
-  const branding = systemFeatures?.branding
-  const applicationTitle = getApplicationTitle(branding)
-  const brandedFavicon = branding?.enabled ? branding.favicon : undefined
+function syncFaviconLinks(iconHref: string, includeAppleIcon: boolean) {
+  let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+  if (!iconLink) {
+    iconLink = document.createElement('link')
+    iconLink.rel = 'icon'
+    document.head.appendChild(iconLink)
+  }
+  if (iconLink.getAttribute('href') !== iconHref) iconLink.setAttribute('href', iconHref)
 
-  return {
-    title: {
-      default: applicationTitle,
-      template: `%s - ${applicationTitle}`,
-    },
-    icons: brandedFavicon
-      ? { icon: brandedFavicon, apple: brandedFavicon }
-      : { icon: `${basePath}/favicon.ico` },
+  const existingApple = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')
+  if (includeAppleIcon) {
+    const appleLink = existingApple ?? document.createElement('link')
+    appleLink.rel = 'apple-touch-icon'
+    if (appleLink.getAttribute('href') !== iconHref) appleLink.setAttribute('href', iconHref)
+    if (!existingApple) document.head.appendChild(appleLink)
+  } else if (existingApple) {
+    existingApple.remove()
   }
 }
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const datasetMap = getDatasetMap()
-  const requestHeaders = await headers()
-  const nonce = IS_PROD ? (requestHeaders.get('x-nonce') ?? undefined) : undefined
+function searchParamsToObject(
+  searchParams: URLSearchParams,
+): Record<string, string | string[] | undefined> {
+  const record: Record<string, string | string[] | undefined> = {}
+  for (const key of new Set(searchParams.keys())) {
+    const values = searchParams.getAll(key)
+    record[key] = values.length > 1 ? values : values[0]
+  }
+  return record
+}
 
-  const errorDocument = getAppAccessErrorDocument(requestHeaders)
-  const hotkeyPlatform = errorDocument ? null : getHotkeyPlatform(requestHeaders.get('user-agent'))
-  const [locale] = errorDocument
-    ? [errorDocument.locale]
-    : await Promise.all([getLocaleOnServer(), getOptionalSystemFeatures()])
-  const dehydratedState = errorDocument ? undefined : dehydrateSystemFeatures()
+function DataRouterTitleSync({ applicationTitle }: { applicationTitle: string }) {
+  const { i18n } = useTranslation([])
+  const language = i18n.language
+  const matches = useMatches()
+  const params = useParams()
+  const searchParams = useSearchParams()
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function resolveTitle() {
+      if (!language) return
+      let routeTitle: string | { absolute: string } | null = null
+      const searchRecord = searchParamsToObject(searchParams)
+
+      for (let idx = matches.length - 1; idx >= 0; idx -= 1) {
+        const handle = matches[idx]?.handle as RouteHandle | undefined
+        const mod = handle?.metadataModule
+        if (!mod) continue
+
+        let meta: Metadata | undefined
+        if (typeof mod.generateMetadata === 'function') {
+          meta = (await mod.generateMetadata({
+            params: Promise.resolve(params),
+            searchParams: Promise.resolve(searchRecord),
+          })) as Metadata | undefined
+        } else if (mod.metadata) {
+          meta = mod.metadata as Metadata
+        }
+
+        if (meta?.title) {
+          if (typeof meta.title === 'string') {
+            routeTitle = meta.title
+            break
+          }
+          if ('absolute' in meta.title) {
+            routeTitle = { absolute: meta.title.absolute }
+            break
+          }
+          if ('default' in meta.title) {
+            routeTitle = meta.title.default
+            break
+          }
+        }
+      }
+
+      if (cancelled) return
+      if (!routeTitle) {
+        if (!document.title || document.title === 'Dify') document.title = applicationTitle
+        return
+      }
+
+      if (typeof routeTitle === 'object' && 'absolute' in routeTitle) {
+        document.title = routeTitle.absolute
+      } else {
+        document.title = formatDocumentTitle(routeTitle, applicationTitle)
+      }
+    }
+
+    void resolveTitle()
+    return () => {
+      cancelled = true
+    }
+  }, [applicationTitle, language, matches, params, searchParams])
+
+  return null
+}
+
+function DocumentMetadataSync() {
+  const { data: systemFeatures } = useQuery({
+    ...systemFeaturesQueryOptions(),
+    enabled: isClient,
+  })
+  const dataRouterState = use(UNSAFE_DataRouterStateContext)
+  const rootMeta = resolveRootMetadata(systemFeatures)
+  const applicationTitle =
+    rootMeta.title && typeof rootMeta.title === 'object' && 'default' in rootMeta.title
+      ? rootMeta.title.default
+      : 'Dify'
+  const iconHref = rootMeta.icons?.icon ?? `${basePath}/favicon.ico`
+  const includeAppleIcon = Boolean(rootMeta.icons?.apple)
+
+  useEffect(() => {
+    syncFaviconLinks(iconHref, includeAppleIcon)
+  }, [iconHref, includeAppleIcon])
+
+  useEffect(() => {
+    if (!dataRouterState && (!document.title || document.title === 'Dify')) {
+      document.title = applicationTitle
+    }
+  }, [applicationTitle, dataRouterState])
+
+  if (!dataRouterState) return null
+  return <DataRouterTitleSync applicationTitle={applicationTitle} />
+}
+
+export default function RootLayout({
+  children,
+  userAgent,
+}: {
+  children?: React.ReactNode
+  userAgent?: string | null
+}) {
+  const pathname = usePathname()
+  const nonce = IS_PROD ? getRuntimeCspNonce() : undefined
+  const isServerFlaggedUnavailable =
+    typeof document !== 'undefined' && document.documentElement.dataset.appUnavailable === '1'
+  const isErrorDocument = pathname === APP_UNAVAILABLE_PATH || isServerFlaggedUnavailable
+  const hotkeyPlatform = isErrorDocument
+    ? null
+    : getHotkeyPlatform(
+        userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : null),
+      )
+  const content = isServerFlaggedUnavailable
+    ? (children ?? <UnavailableWebAppDocument />)
+    : (children ?? <Outlet />)
 
   return (
-    <html lang={locale} dir={dir(locale)} {...datasetMap} suppressHydrationWarning>
-      <head>{!errorDocument && <ReactScanLoader />}</head>
-      <body className="bg-background-body">
-        {!errorDocument && <CloudAnalytics />}
-        <div className="isolate">
-          <JotaiProvider>
-            <ThemeProvider nonce={nonce}>
-              <NuqsAdapter>
-                {errorDocument ? (
-                  children
-                ) : (
-                  <QueryStateProvider>
-                    <TanStackQueryProvider>
-                      <HydrationBoundary state={dehydratedState}>
-                        <I18nServerProvider>
-                          <AppToaster timeout={5000} limit={3} />
-                          <SystemFeaturesBootstrapBoundary>
-                            <HotkeysProvider platform={hotkeyPlatform}>
-                              <TooltipProvider>
-                                <AppAccessBoundary>{children}</AppAccessBoundary>
-                              </TooltipProvider>
-                            </HotkeysProvider>
-                          </SystemFeaturesBootstrapBoundary>
-                        </I18nServerProvider>
-                      </HydrationBoundary>
-                    </TanStackQueryProvider>
-                  </QueryStateProvider>
-                )}
-              </NuqsAdapter>
-            </ThemeProvider>
-          </JotaiProvider>
-          {!errorDocument && <AgentationLoader />}
-        </div>
-      </body>
-    </html>
+    <>
+      {!isErrorDocument && <ReactScanLoader />}
+      <div className="isolate">
+        <JotaiProvider>
+          <ThemeProvider nonce={nonce}>
+            <NuqsAdapter>
+              {isErrorDocument ? (
+                content
+              ) : (
+                <QueryStateProvider>
+                  <TanStackQueryProvider>
+                    <CloudAnalytics />
+                    <I18nServerProvider>
+                      <DocumentMetadataSync />
+                      <AppToaster timeout={5000} limit={3} />
+                      <SystemFeaturesBootstrapBoundary>
+                        <HotkeysProvider platform={hotkeyPlatform}>
+                          <TooltipProvider>
+                            <AppAccessBoundary>{content}</AppAccessBoundary>
+                          </TooltipProvider>
+                        </HotkeysProvider>
+                      </SystemFeaturesBootstrapBoundary>
+                    </I18nServerProvider>
+                  </TanStackQueryProvider>
+                </QueryStateProvider>
+              )}
+            </NuqsAdapter>
+          </ThemeProvider>
+        </JotaiProvider>
+        {!isErrorDocument && <AgentationLoader />}
+      </div>
+    </>
   )
 }

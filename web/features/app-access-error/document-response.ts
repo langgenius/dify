@@ -1,10 +1,6 @@
-// oxlint-disable-next-line no-restricted-imports -- Proxy is the pre-render HTTP boundary, which requires Next's response implementation.
-import type { NextRequest } from 'next/server'
 import { Buffer } from 'node:buffer'
 import { timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
-// oxlint-disable-next-line no-restricted-imports -- A rewrite with an explicit status must run before Next starts streaming the document.
-import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { isAccessMode } from '@/models/access-control'
 import { parseWebAppAddress } from '@/service/webapp-address'
@@ -14,7 +10,26 @@ const PROXY_SECRET_HEADER = 'x-dify-webapp-proxy-secret'
 const VERIFIED_IP_HEADER = 'x-dify-webapp-client-ip'
 const MAX_PREFLIGHT_BYTES = 8192
 
-function authenticatedProxyIp(request: NextRequest) {
+export type ProxyRequestLike = {
+  headers: Headers
+  url?: string
+  nextUrl?: URL
+}
+
+export function resolveRequestUrl(request: ProxyRequestLike): URL {
+  if (request.nextUrl) return new URL(request.nextUrl.href)
+  if (request.url) return new URL(request.url, 'http://localhost')
+  return new URL('http://localhost/')
+}
+
+function stripConfiguredBasePath(pathname: string, basePath = env.NEXT_PUBLIC_BASE_PATH): string {
+  if (!basePath) return pathname
+  if (pathname === basePath) return '/'
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
+  return pathname
+}
+
+function authenticatedProxyIp(request: ProxyRequestLike) {
   const expected = env.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET
   const supplied = request.headers.get(PROXY_SECRET_HEADER)
   const ip = request.headers.get(VERIFIED_IP_HEADER)
@@ -50,24 +65,26 @@ async function readPreflightPayload(response: Response): Promise<unknown> {
 
 /** A protocol failure is not evidence that an application does not exist. */
 function unavailable() {
-  return new NextResponse(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
 }
 
-function notFoundDocument(request: NextRequest, requestHeaders: Headers, ip?: string) {
-  const destination = request.nextUrl.clone()
-  destination.pathname = APP_UNAVAILABLE_PATH
+function notFoundDocument(requestUrl: URL, requestHeaders: Headers, ip?: string) {
+  const basePath = env.NEXT_PUBLIC_BASE_PATH || ''
+  const destination = new URL(requestUrl.href)
+  const hasLeadingBase =
+    basePath && (requestUrl.pathname === basePath || requestUrl.pathname.startsWith(`${basePath}/`))
+  destination.pathname = `${hasLeadingBase ? basePath : ''}${APP_UNAVAILABLE_PATH}`
   destination.search = ''
-  // Keep only Next's transport-owned cache-busting value for RSC navigation.
-  // Removing it causes Next's RSC validation to redirect before rendering.
-  const rsc = request.nextUrl.searchParams.get('_rsc')
-  if (rsc !== null) destination.searchParams.set('_rsc', rsc)
   requestHeaders.set('x-dify-pathname', APP_UNAVAILABLE_PATH)
   requestHeaders.set('x-dify-search', '')
   if (ip) requestHeaders.set(APP_UNAVAILABLE_IP_HEADER, ip)
-  return NextResponse.rewrite(destination, {
+
+  return new Response(null, {
     status: 404,
-    headers: { 'Cache-Control': 'no-store' },
-    request: { headers: requestHeaders },
+    headers: {
+      'Cache-Control': 'no-store',
+      'x-middleware-rewrite': destination.href,
+    },
   })
 }
 
@@ -76,14 +93,18 @@ function notFoundDocument(request: NextRequest, requestHeaders: Headers, ip?: st
  * the authorization owner; neither browser forwarding headers nor a direct
  * Core request can substitute for its decision.
  */
-export async function getWebAppDocumentResponse(request: NextRequest, requestHeaders: Headers) {
+export async function getWebAppDocumentResponse(
+  request: ProxyRequestLike,
+  requestHeaders: Headers,
+) {
   // These values must never survive from a browser request or reach page props.
   requestHeaders.delete(APP_UNAVAILABLE_IP_HEADER)
   requestHeaders.delete(PROXY_SECRET_HEADER)
   requestHeaders.delete(VERIFIED_IP_HEADER)
 
-  const { pathname } = request.nextUrl
-  if (pathname === APP_UNAVAILABLE_PATH) return notFoundDocument(request, requestHeaders)
+  const requestUrl = resolveRequestUrl(request)
+  const pathname = stripConfiguredBasePath(requestUrl.pathname)
+  if (pathname === APP_UNAVAILABLE_PATH) return notFoundDocument(requestUrl, requestHeaders)
 
   const address = parseWebAppAddress(pathname)
   if (!address || address.kind !== 'default' || !env.WEBAPP_ACCESS_PREFLIGHT_URL) return undefined
@@ -129,7 +150,7 @@ export async function getWebAppDocumentResponse(request: NextRequest, requestHea
       'message' in payload &&
       payload.message === 'App not found.'
     )
-      return notFoundDocument(request, requestHeaders, clientIp)
+      return notFoundDocument(requestUrl, requestHeaders, clientIp)
     return unavailable()
   } catch {
     // Do not log the URL, ingress proof, visitor IP, or upstream error body.

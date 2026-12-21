@@ -1,6 +1,6 @@
 import DatasetUpdateForm from '@/app/components/datasets/create'
 
-export type IProps = {
+type IProps = {
   params: Promise<{ datasetId: string }>
 }
 

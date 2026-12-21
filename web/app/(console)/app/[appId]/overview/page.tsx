@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import OverviewView from './view'
 
-export type IDevelopProps = {
+type IDevelopProps = {
   params: Promise<{ appId: string }>
 }
 

@@ -10,6 +10,10 @@ const config: KnipConfig = {
   workspaces: {
     web: {
       entry: [
+        'app/entry-client.tsx!',
+        'app/**/{page,layout}.tsx!',
+        'server/node.ts!',
+        'server/worker.ts!',
         'scripts/**/*.{js,ts,mjs}',
         'bin/**/*.{js,ts,mjs}',
         'tsslint.config.ts',

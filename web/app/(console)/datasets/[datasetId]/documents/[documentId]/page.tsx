@@ -1,6 +1,6 @@
 import MainDetail from '@/app/components/datasets/documents/detail'
 
-export type IDocumentDetailProps = {
+type IDocumentDetailProps = {
   params: Promise<{ datasetId: string; documentId: string }>
 }
 

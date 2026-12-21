@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { redirect } from '@/next/navigation'
-import { consoleClient } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 
-export default async function Layout({ children }: { children: ReactNode }) {
-  const features = await consoleClient.features.get()
+export default function Layout({ children }: { children: ReactNode }) {
+  const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
 
   if (!features.enable_knowledge_fs) redirect('/datasets')
 

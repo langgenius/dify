@@ -6,6 +6,7 @@ import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
 import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
+import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
@@ -25,7 +26,7 @@ const forceRerunTriggers = [
   '**/web/public/embed{,.min}.js',
   '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
-  '**/web/i18n/lib.{client,server}.ts',
+  '**/web/i18n/lib.client.ts',
   '**/web/app/route-metadata.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
   '**/api/controllers/console/wraps.py',
@@ -41,35 +42,32 @@ const forceRerunTriggers = [
 
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH?.replace(/\/$/, '') || ''
 
   return {
+    base: basePath ? `${basePath}/` : '/',
     build: {
+      outDir: 'dist/client',
       // Match package.json's browserslist; these targets support native top-level await.
       target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
     },
     plugins: lazyPlugins(async () => {
       const { default: react } = await import('@vitejs/plugin-react')
 
-      if (isTest) return [openapi(), nextStaticImageTestPlugin({ projectRoot }), react()]
+      if (isTest)
+        return [openapi(), nextStaticImageTestPlugin({ projectRoot, isTest: true }), react()]
 
-      const [{ default: tailwindcss }, { default: vinext }, { default: Inspect }] =
-        await Promise.all([
-          import('@tailwindcss/vite'),
-          import('vinext'),
-          import('vite-plugin-inspect'),
-        ])
+      const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
+        import('@tailwindcss/vite'),
+        import('vite-plugin-inspect'),
+      ])
 
       return [
         openapi(),
+        nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         i18nAnalysisPlugin({
           adapters: [
             { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-            {
-              module: 'i18n/lib.server.ts',
-              exportName: 'useTranslation',
-              namespaceArgument: 0,
-              implementationFunctions: ['getI18nConfig'],
-            },
             { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
             {
               module: 'app/route-metadata.ts',
@@ -82,7 +80,7 @@ export default defineConfig(({ mode }) => {
         Inspect(),
         tailwindcss(),
         react(),
-        vinext({ react: false }),
+        spaDevPlugin(projectRoot),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
       ]
     }),
@@ -90,7 +88,6 @@ export default defineConfig(({ mode }) => {
       tsconfigPaths: true,
       alias: { '~@': projectRoot },
     },
-    // vinext related config
     ...(!isTest
       ? {
           optimizeDeps: {
@@ -156,6 +153,11 @@ export default defineConfig(({ mode }) => {
             globals: true,
             setupFiles: ['./vitest.setup.ts'],
             exclude: [...configDefaults.exclude, browserTestPattern],
+            server: {
+              deps: {
+                inline: ['nuqs', 'react-router'],
+              },
+            },
           },
         },
         {
@@ -180,11 +182,8 @@ export default defineConfig(({ mode }) => {
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',
               'es-toolkit/function',
-              // Keep the router contexts shared with `next/navigation` for `test/next-navigation.tsx`.
-              'next/dist/shared/lib/app-router-context.shared-runtime',
-              'next/dist/shared/lib/hooks-client-context.shared-runtime',
-              'next/navigation',
-              'next/script',
+              'nuqs/adapters/react-router/v8',
+              'react-router',
               'react-textarea-autosize',
             ],
           },

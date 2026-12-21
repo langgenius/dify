@@ -1,6 +1,6 @@
 import Settings from '@/app/components/datasets/documents/detail/settings'
 
-export type IProps = {
+type IProps = {
   params: Promise<{ datasetId: string; documentId: string }>
 }
 

@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import AppAccessConfigPage from '@/app/components/app/access-config'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 
-export type AccessConfigPageProps = {
+type AccessConfigPageProps = {
   params: Promise<{ locale: Locale; appId: string }>
 }
 

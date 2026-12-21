@@ -15,19 +15,10 @@ type CreatorProfilePageProps = {
   searchParams: Promise<CreatorPageSearchParams>
 }
 
-// Sync route: async pages under this client shell Flight-double-resolve.
-export default function CreatorProfilePage(props: CreatorProfilePageProps) {
-  return (
-    <div
-      id="marketplace-container"
-      className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default"
-    >
-      <CreatorProfileContent {...props} />
-    </div>
-  )
-}
-
-async function CreatorProfileContent({ params, searchParams }: CreatorProfilePageProps) {
+export default async function CreatorProfilePage({
+  params,
+  searchParams,
+}: CreatorProfilePageProps) {
   const [{ uniqueHandle }, query, locale] = await Promise.all([
     params,
     searchParams,
@@ -44,8 +35,13 @@ async function CreatorProfileContent({ params, searchParams }: CreatorProfilePag
   if (!loadedProfile) notFound()
 
   return (
-    <MarketplaceInstallPermissionProvider>
-      <DifyCreatorProfile loadedProfile={loadedProfile} locale={locale} />
-    </MarketplaceInstallPermissionProvider>
+    <div
+      id="marketplace-container"
+      className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-default"
+    >
+      <MarketplaceInstallPermissionProvider>
+        <DifyCreatorProfile loadedProfile={loadedProfile} locale={locale} />
+      </MarketplaceInstallPermissionProvider>
+    </div>
   )
 }

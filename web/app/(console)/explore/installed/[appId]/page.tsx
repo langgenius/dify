@@ -1,7 +1,7 @@
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import { redirect } from '@/next/navigation'
 
-export type IInstalledAppProps = {
+type IInstalledAppProps = {
   params?: Promise<{
     appId: string
   }>
