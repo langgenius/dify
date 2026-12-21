@@ -3,6 +3,7 @@
 import pytest
 from click.testing import CliRunner
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from commands import storage
@@ -115,7 +116,7 @@ def test_migrate_oss_rolls_back_when_storage_type_update_fails(
             """
         )
 
-    with pytest.raises(Exception, match="forced update failure"):
+    with pytest.raises(IntegrityError, match="forced update failure"):
         storage._update_upload_file_storage_types(
             sessionmaker(bind=sqlite_engine),
             source_storage_type=StorageType.LOCAL,
