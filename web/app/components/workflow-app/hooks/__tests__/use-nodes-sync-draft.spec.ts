@@ -1026,14 +1026,14 @@ describe('useNodesSyncDraft', () => {
         error: draftNotSyncError,
         notRefresh: false,
         refreshes: 1,
-        expectedRefreshCalls: [[true]],
+        expectedRefreshCalls: [[true, { onlyAfterImport: false }]],
       },
       {
-        scenario: 'an out-of-date draft with refresh disabled',
+        scenario: 'an out-of-date draft that only an import may refresh',
         error: draftNotSyncError,
         notRefresh: true,
-        refreshes: 0,
-        expectedRefreshCalls: [],
+        refreshes: 1,
+        expectedRefreshCalls: [[true, { onlyAfterImport: true }]],
       },
       {
         scenario: 'another API error',

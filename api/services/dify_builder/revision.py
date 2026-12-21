@@ -11,6 +11,7 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.dify_builder.models import Graph
 from graphon.enums import BuiltinNodeTypes
 from runtime_contracts.builder.execution import canonical_digest
+from services.workflow.draft_replacement import REPLACEMENT_ID_KEY
 
 if TYPE_CHECKING:
     from models.workflow import Workflow
@@ -183,6 +184,7 @@ def normalize_execution_graph(graph: Graph) -> Graph:
     """Retain execution configuration while excluding known canvas presentation paths."""
     graph = dict(graph)
     graph.pop("viewport", None)
+    graph.pop(REPLACEMENT_ID_KEY, None)
     graph["nodes"] = [
         {
             **{key: value for key, value in node.items() if key not in _NODE_PRESENTATION_FIELDS},

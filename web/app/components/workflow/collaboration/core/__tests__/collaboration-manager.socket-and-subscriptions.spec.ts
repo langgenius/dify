@@ -781,6 +781,21 @@ it('gives a follower the import that the graph of the leader comes from', async 
   )
 })
 
+it('drops an edit of the old graph that arrives after an import', async () => {
+  const leader = await createSession({ nodes: [createNode('old')] })
+  const follower = await createSession({ role: 'follower' })
+  follower.receive('graph_update', leader.snapshot())
+  follower.manager.setNodes([createNode('old')], [createNode('old'), createNode('late')])
+  const late = follower.emit.mock.calls.filter(([event]) => event === 'graph_event').at(-1)![1]
+
+  leader.manager.replaceGraphFromCommittedDraft('app-1', [createNode('imported')], [], 'import-1')
+  leader.receive('graph_update', late)
+
+  expect(leader.manager.getNodes().map(({ id }) => id)).toEqual(['imported'])
+  follower.receive('graph_update', leader.snapshot())
+  expect(follower.manager.getNodes().map(({ id }) => id)).toEqual(['imported'])
+})
+
 it('has no shared graph to reload without a connection', async () => {
   const { manager, receive } = await createSession({ nodes: [createNode('old')] })
   receive('disconnect', 'transport close')

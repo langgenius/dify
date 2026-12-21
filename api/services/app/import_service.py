@@ -1,11 +1,13 @@
 """DSL import use cases shared by account and delegated enterprise callers."""
 
-from typing import Protocol
+from typing import Final, Protocol
 
 from machinery.context import RequestContext
 from services.app.editor_notices import EditorNotices
 from services.entities.account_entities import AccountSnapshot
-from services.entities.dsl_entities import AppImportParams, CheckDependenciesResult, Import
+from services.entities.dsl_entities import AppImportParams, CheckDependenciesResult, Import, ImportStatus
+
+_SAVED: Final = frozenset({ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS})
 
 
 class ImportAccounts(Protocol):
@@ -56,7 +58,7 @@ class AppImportService:
         return self._told(self._definitions.confirm_definition(context, import_id))
 
     def _told(self, result: Import) -> Import:
-        if result.app_id is not None:
+        if result.app_id is not None and result.status in _SAVED:
             self._open_editors.draft_imported(result.app_id)
         return result
 

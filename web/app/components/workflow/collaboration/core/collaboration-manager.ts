@@ -184,6 +184,9 @@ const toUint8Array = (value: unknown): Uint8Array | null => {
   return null
 }
 
+type GraphMapName = 'nodes' | 'edges'
+const DRAFT_MAP = 'draft'
+
 export class CollaborationManager {
   private crdtRuntime: CrdtRuntime | null = null
   private crdtRuntimePromise: Promise<CrdtRuntime> | null = null
@@ -192,8 +195,6 @@ export class CollaborationManager {
   private doc: LoroDoc | null = null
   private undoManager: UndoManager | null = null
   private provider: CRDTProvider | null = null
-  private nodesMap: LoroMap<Record<string, Value>> | null = null
-  private edgesMap: LoroMap<Record<string, Value>> | null = null
   private eventEmitter = new EventEmitter()
   private currentAppId: string | null = null
   private reactFlowStore: ReactFlowStore | null = null
@@ -654,8 +655,6 @@ export class CollaborationManager {
     this.provider?.destroy()
     this.undoManager = null
     this.doc = new LoroDoc()
-    this.nodesMap = this.doc.getMap('nodes') as LoroMap<Record<string, Value>>
-    this.edgesMap = this.doc.getMap('edges') as LoroMap<Record<string, Value>>
     this.crdtGeneration += 1
     this.pendingGraphImportEmit = false
     this.pendingGraphResyncBroadcast = false
@@ -850,8 +849,6 @@ export class CollaborationManager {
     this.undoManager = null
     this.doc = null
     this.provider = null
-    this.nodesMap = null
-    this.edgesMap = null
     this.currentAppId = null
     this.reactFlowStore = null
     this.getReplacementId = undefined
@@ -1471,9 +1468,19 @@ export class CollaborationManager {
     })
   }
 
+  private subscribeToGraph(
+    name: GraphMapName,
+    onChange: (event: LoroSubscribeEvent) => void,
+  ): void {
+    this.doc?.subscribe((event) => {
+      const names = [this.graphMapKey(name), DRAFT_MAP]
+      if (event.events.some(({ path }) => names.includes(String(path[0])))) onChange(event)
+    })
+  }
+
   private setupSubscriptions(): void {
     const generation = this.crdtGeneration
-    this.nodesMap?.subscribe((event: LoroSubscribeEvent) => {
+    this.subscribeToGraph('nodes', (event) => {
       if (generation !== this.crdtGeneration) return
 
       const reactFlowStore = this.reactFlowStore
@@ -1556,7 +1563,7 @@ export class CollaborationManager {
       })
     })
 
-    this.edgesMap?.subscribe((event: LoroSubscribeEvent) => {
+    this.subscribeToGraph('edges', (event) => {
       if (generation !== this.crdtGeneration) return
 
       const reactFlowStore = this.reactFlowStore
@@ -2198,15 +2205,34 @@ export class CollaborationManager {
     this.doc.commit()
   }
 
+  // Every import has its own maps, so an edit of the old graph that arrives late changes nothing.
+  private get nodesMap(): LoroMap<Record<string, Value>> | null {
+    return this.graphMap('nodes')
+  }
+
+  private get edgesMap(): LoroMap<Record<string, Value>> | null {
+    return this.graphMap('edges')
+  }
+
+  private graphMap(name: GraphMapName): LoroMap<Record<string, Value>> | null {
+    if (!this.doc) return null
+    return this.doc.getMap(this.graphMapKey(name)) as LoroMap<Record<string, Value>>
+  }
+
+  private graphMapKey(name: GraphMapName): string {
+    const replacementId = this.sharedReplacementId()
+    return replacementId ? `${name}:${replacementId}` : name
+  }
+
   // The shared graph carries the import it comes from, so that a page that takes the graph from
   // another page never holds it under a newer import's id.
   private shareReplacementId(replacementId: string | null): void {
     if (replacementId !== this.sharedReplacementId())
-      this.doc?.getMap('draft').set('replacementId', replacementId)
+      this.doc?.getMap(DRAFT_MAP).set('replacementId', replacementId)
   }
 
   private sharedReplacementId(): string | null {
-    const replacementId = this.doc?.getMap('draft').get('replacementId')
+    const replacementId = this.doc?.getMap(DRAFT_MAP).get('replacementId')
     return typeof replacementId === 'string' ? replacementId : null
   }
 

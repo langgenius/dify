@@ -124,7 +124,7 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
-from services.workflow.draft_replacement import without_replacement_id
+from services.workflow.draft_replacement import edited_graph, without_replacement_id
 from services.workflow.graph_check import refused_node_types
 from services.workflow.graph_diff import draft_token
 from services.workflow.http_keys import without_typed_key
@@ -663,8 +663,10 @@ class AppDslService:
                 preserve_agent_bindings=pending_data.preserve_agent_bindings,
             )
 
-            # Delete import info from Redis
-            redis_client.delete(redis_key)
+            self._follow_up(
+                lambda: redis_client.delete(redis_key),
+                failure="The draft was saved, but the confirmed import could not be cleared.",
+            )
 
             return Import(
                 id=import_id,
@@ -990,7 +992,7 @@ class AppDslService:
                 graph = workflow_data.get("graph", {})
                 if not isinstance(graph, dict):
                     raise ValueError("Workflow graph must be a mapping")
-                graph = graph.copy()
+                graph = without_replacement_id(graph)
                 if saved_app is None:
                     # The source canvas position should not determine the imported app's initial view.
                     graph.pop("viewport", None)
@@ -1055,7 +1057,7 @@ class AppDslService:
                                 account_id=account.id,
                             ),
                             tenant_id=app.tenant_id,
-                            portable_graph=graph,
+                            portable_graph=edited_graph(graph, saved=draft_workflow.graph_dict),
                             raw_packages=raw_agent_packages,
                             saved_agents=saved_app.saved_agents() if saved_app is not None else None,
                         )

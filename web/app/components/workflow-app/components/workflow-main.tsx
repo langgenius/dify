@@ -383,6 +383,12 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     const unsubscribe = collaborationManager.onWorkflowUpdate(async () => {
       try {
         const response = await fetchAppWorkflowDraft(appId)
+        const replacementId = response.graph?.replacement_id ?? null
+        const isReplaced = replacementId !== workflowStore.getState().draftReplacementId
+        if (isReplaced && collaborationManager.requireGraphReload()) {
+          handleWorkflowDataUpdate(response)
+          return
+        }
 
         if (response.hash)
           workflowStore.getState().setSyncWorkflowDraftHash(response.hash, response.graph)
@@ -394,7 +400,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         if (response.graph)
           handleUpdateWorkflowCanvas({
             ...getWorkflowDraftGraphForCanvas(response.graph),
-            replacementId: response.graph.replacement_id ?? null,
+            replacementId,
           })
       } catch (error) {
         console.error('Failed to fetch updated workflow:', error)

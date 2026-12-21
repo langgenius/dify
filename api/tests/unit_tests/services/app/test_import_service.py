@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+import pytest
+
 from machinery.context import RequestContext
 from services.app.import_service import AppImportService
 from services.entities.account_entities import AccountSnapshot
@@ -14,6 +16,7 @@ class _Imports:
     """An app that is imported at once, and a pending import that is confirmed later."""
 
     told: list[str] = field(default_factory=list)
+    status: ImportStatus = ImportStatus.COMPLETED
 
     def find_by_email(self, email: str) -> AccountSnapshot | None:
         raise AssertionError(email)
@@ -22,7 +25,7 @@ class _Imports:
         self, context: RequestContext, params: AppImportParams, *, preserve_agent_bindings: bool = False
     ) -> Import:
         assert self.told == [], "the pages are told after the save"
-        return Import(id="import-1", status=ImportStatus.COMPLETED, app_id=params.app_id)
+        return Import(id="import-1", status=self.status, app_id=params.app_id)
 
     def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
         return Import(id=import_id, status=ImportStatus.COMPLETED, app_id="app-2")
@@ -42,3 +45,12 @@ def test_open_pages_are_told_about_a_direct_and_a_confirmed_import() -> None:
     service.confirm_import(_CONTEXT, "import-2")
 
     assert imports.told == ["app-1", "app-2"]
+
+
+@pytest.mark.parametrize("status", [ImportStatus.PENDING, ImportStatus.FAILED])
+def test_open_pages_are_not_told_about_an_import_that_saved_nothing(status: ImportStatus) -> None:
+    imports = _Imports(status=status)
+
+    AppImportService(accounts=imports, definitions=imports, open_editors=imports).import_app(_CONTEXT, _PARAMS)
+
+    assert imports.told == []

@@ -301,7 +301,8 @@ class AppPackageFolderService:
             if attempts <= 1:
                 raise
             return self._import(context, app_id, folder, attempts=attempts - 1)
-        self._open_editors.draft_imported(app_id)
+        if result.error is None:
+            self._open_editors.draft_imported(app_id)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
         saved_check = replace(check, issues=[*check.issues, *failed, *result.warnings])
         return FolderImport(check=saved_check, saved=result.error is None)

@@ -1164,7 +1164,10 @@ class TestWorkflowServiceCases:
                 app_id=app.id,
                 type=WorkflowType.WORKFLOW,
                 version="2026-03-19T00:00:00",
-                graph=json.dumps(TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()),
+                graph=json.dumps(
+                    TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+                    | {"replacement_id": "published-import"}
+                ),
                 _features=json.dumps(legacy_features),
                 created_by=account.id,
                 _environment_variables=[],
@@ -1218,6 +1221,9 @@ class TestWorkflowServiceCases:
                 session=sqlite_session,
                 for_update=True,
             )
+            replacement_id = draft_workflow.graph_dict["replacement_id"]
+            assert replacement_id != "published-import"
+            assert draft_workflow.graph_dict == {**source_workflow.graph_dict, "replacement_id": replacement_id}
             retire_unowned.assert_called_once_with(
                 tenant_id=app.tenant_id,
                 agent_ids={"retired-agent"},

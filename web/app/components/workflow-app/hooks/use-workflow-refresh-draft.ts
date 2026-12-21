@@ -13,6 +13,7 @@ import { useWorkflowDraftGraphForCanvas } from './use-workflow-draft-graph-for-c
 type RefreshWorkflowDraftOptions = {
   shouldApply?: () => boolean
   preserveViewport?: boolean
+  onlyAfterImport?: boolean
 }
 
 export const useWorkflowRefreshDraft = () => {
@@ -40,7 +41,7 @@ export const useWorkflowRefreshDraft = () => {
         debouncedSyncWorkflowDraft,
       } = workflowStore.getState()
 
-      debouncedSyncWorkflowDraft?.cancel?.()
+      if (!options?.onlyAfterImport) debouncedSyncWorkflowDraft?.cancel?.()
 
       const wasLoaded = isWorkflowDataLoaded
       if (wasLoaded && !options?.shouldApply) setIsWorkflowDataLoaded(false)
@@ -53,7 +54,10 @@ export const useWorkflowRefreshDraft = () => {
           // The canvas may keep its drawing after a refused save, but not after an import.
           const replacementId = response.graph.replacement_id ?? null
           const isReplaced = replacementId !== workflowStore.getState().draftReplacementId
-          if (notUpdateCanvas && isReplaced && collaborationManager.requireGraphReload()) {
+          // `shouldApply` marks the reload that the shared graph asked for.
+          const isLoadedByLeader =
+            isReplaced && !options?.shouldApply && collaborationManager.requireGraphReload()
+          if (isLoadedByLeader || (options?.onlyAfterImport && !isReplaced)) {
             setIsWorkflowDataLoaded(true)
             return false
           }

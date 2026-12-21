@@ -1054,7 +1054,7 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
     app = _app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-    workflow = SimpleNamespace(id="workflow-1")
+    workflow = SimpleNamespace(id="workflow-1", graph_dict={"replacement_id": "import-1"})
     workflow_service = SimpleNamespace(
         get_draft_workflow=Mock(return_value=None),
         sync_draft_workflow=Mock(return_value=workflow),
@@ -1064,14 +1064,15 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
         "services.app_dsl_service.graph_without_package_bindings",
         lambda _graph: {"nodes": [], "edges": []},
     )
-    monkeypatch.setattr(
-        "services.app_dsl_service.import_workflow_agent_packages",
-        lambda **_kwargs: WorkflowAgentPackageImportResult(
-            graph={"nodes": [], "edges": []},
-            warnings=[],
-            retirement_candidates={"retired-agent"},
-        ),
-    )
+    written: list[object] = []
+
+    def import_packages(*, portable_graph: dict[str, object], **_kwargs: object) -> WorkflowAgentPackageImportResult:
+        written.append(portable_graph)
+        return WorkflowAgentPackageImportResult(
+            graph=portable_graph, warnings=[], retirement_candidates={"retired-agent"}
+        )
+
+    monkeypatch.setattr("services.app_dsl_service.import_workflow_agent_packages", import_packages)
     monkeypatch.setattr(
         "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync",
         Mock(),
@@ -1086,12 +1087,13 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
         app=app,
         data={
             "app": {"mode": AppMode.WORKFLOW.value},
-            "workflow": {"graph": {"nodes": [], "edges": []}},
+            "workflow": {"graph": {"nodes": [], "edges": [], "replacement_id": "sent"}},
             "agent_packages": {"package-1": {}},
         },
         account=Mock(id="account-1"),
     )
 
+    assert written == [{"nodes": [], "edges": [], "replacement_id": "import-1"}]
     retire_unowned.assert_called_once_with(
         tenant_id="tenant-1",
         agent_ids={"retired-agent"},

@@ -573,6 +573,21 @@ it('replaces the canvas from a workflow update and records its revision', async 
   expect(store.getState().syncWorkflowDraftIsEmpty).toBe(false)
 })
 
+it('has the shared graph loaded again when another person restored a version', async () => {
+  const reload = vi.spyOn(collaborationManager, 'requireGraphReload').mockReturnValue(true)
+  const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftHash: 'old-hash' } })
+  api.fetchDraft.mockResolvedValue(
+    draft({ hash: 'restored', graph: { nodes: [], edges: [], replacement_id: 'restore-1' } }),
+  )
+
+  await act(async () => {
+    await updateWorkflow()
+  })
+
+  expect(reload).toHaveBeenCalledOnce()
+  expect(store.getState().syncWorkflowDraftHash).toBe('old-hash')
+})
+
 it('records an empty committed graph received from another collaborator', async () => {
   const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: false } })
   api.fetchDraft.mockResolvedValue(

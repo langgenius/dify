@@ -25,6 +25,6 @@ class EditorNoticeGateway(EditorNotices):
         # On this message a page reads the draft again: the settings, and which import the graph comes from.
         notice = {"type": "vars_and_features_update", "userId": "", "data": {}, "timestamp": int(time.time())}
         try:
-            self._emit("collaboration_update", notice, room=app_id)
+            self._emit("collaboration_update", notice, room=app_id.lower())
         except Exception:
             logger.exception("The open editors were not told about an import: app_id=%s", app_id)

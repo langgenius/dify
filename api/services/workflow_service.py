@@ -712,6 +712,7 @@ class WorkflowService:
         previous_upload_file_payloads = (
             (draft_workflow.graph, draft_workflow._conversation_variables) if draft_workflow is not None else ()
         )
+        previous_graph = draft_workflow.graph_dict if draft_workflow is not None else {}
         draft_workflow, is_new_draft = apply_published_workflow_snapshot_to_draft(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
@@ -723,6 +724,8 @@ class WorkflowService:
 
         if is_new_draft:
             session.add(draft_workflow)
+        else:
+            draft_workflow.graph = json.dumps(imported_graph(source_workflow.graph_dict, saved=previous_graph))
 
         lock_new_workflow_upload_file_references(
             session,

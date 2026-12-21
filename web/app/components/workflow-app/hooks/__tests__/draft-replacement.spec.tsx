@@ -8,6 +8,7 @@ import { createFeaturesStore, FeaturesContext } from '@/app/components/base/feat
 import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
 import { createNode, createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import {
   useWorkflowHistory,
@@ -227,6 +228,18 @@ it('keeps the saves that waited behind the refused one off the import', async ()
   expect(savedNodeIds()).toEqual(['imported'])
 })
 
+it('shows an import also when the refused save asked for no refresh', async () => {
+  const { current, shownIds, draw } = openEditor()
+  server.import(graphOf('imported'))
+  await draw('mine')
+
+  await act(async () => {
+    await current().sync.doSyncWorkflowDraft(true)
+  })
+
+  await waitFor(() => expect(shownIds()).toEqual(['imported']))
+})
+
 it('undoes back to an import, not to the graph before it', async () => {
   const { shownIds, draw, save, rememberStep, undo } = openEditor()
   await draw('mine')
@@ -263,6 +276,25 @@ it('shows an import when the page is told to refresh only its stamp', async () =
   })
 
   await waitFor(() => expect(shownIds()).toEqual(['imported']))
+})
+
+it('has the shared graph loaded again when a restored version replaced it', async () => {
+  const reload = vi.spyOn(collaborationManager, 'requireGraphReload').mockReturnValue(true)
+  const { current, shownIds } = openEditor()
+  server.import(graphOf('restored'))
+
+  await act(async () => {
+    await current().refresh.handleRefreshWorkflowDraft()
+  })
+  expect(reload).toHaveBeenCalledOnce()
+  expect(shownIds()).toEqual(['first'])
+
+  await act(async () => {
+    await current().refresh.handleRefreshWorkflowDraft(false, { shouldApply: () => true })
+  })
+  expect(reload).toHaveBeenCalledOnce()
+  await waitFor(() => expect(shownIds()).toEqual(['restored']))
+  reload.mockRestore()
 })
 
 it('shows the import, not the backup, when a preview that covered it closes', async () => {

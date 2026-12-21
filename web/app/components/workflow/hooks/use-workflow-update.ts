@@ -26,7 +26,7 @@ export const useWorkflowUpdate = () => {
         payload: {
           nodes: initialNodes(nodes, edges),
           edges: initialEdges(edges, nodes),
-          ...(replacementId === undefined ? {} : { replacementId }),
+          ...(replacementId === undefined ? {} : { replacementId, viewport }),
           ...(features ? { features } : {}),
         },
       })
