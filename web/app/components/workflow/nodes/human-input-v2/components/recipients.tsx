@@ -30,7 +30,7 @@ import { createPreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { Fragment, useMemo, useRef, useState } from 'react'
@@ -120,7 +120,11 @@ const RecipientsContent = ({
   const contactIds = value.flatMap((recipient) =>
     recipient.type === 'contact' ? [recipient.contact_id] : [],
   )
-  const resolved = useQuery(getContactRecipientQueryOptions(workspaceId, contactIds))
+  const resolved = useQuery({
+    ...getContactRecipientQueryOptions(workspaceId, contactIds),
+    placeholderData: keepPreviousData,
+  })
+  const isLookupComplete = resolved.isSuccess && !resolved.isPlaceholderData
   const features = useQuery(
     consoleQuery.features.get.queryOptions({ select: selectIMCentrallyManaged, retry: false }),
   )
@@ -155,7 +159,7 @@ const RecipientsContent = ({
         case 'contact':
           return contactMap.has(recipient.contact_id)
             ? getContactLabel(contactMap.get(recipient.contact_id)!)
-            : resolved.isSuccess
+            : isLookupComplete
               ? t(($) => $['details.notFound'], { ns: 'contacts' })
               : t(
                   ($) =>
@@ -272,7 +276,7 @@ const RecipientsContent = ({
     search.isError,
     search.hasNextPage,
     resolved.data,
-    resolved.isSuccess,
+    isLookupComplete,
     resolved.isError,
     value,
     activeSource,
@@ -455,7 +459,7 @@ const RecipientsContent = ({
                         getRecipientCanonicalKey(other) === getRecipientCanonicalKey(recipient),
                     ) !== index ||
                     (recipient.type === 'contact' &&
-                      resolved.isSuccess &&
+                      isLookupComplete &&
                       !(resolved.data?.data ?? []).some(
                         (contact) => contact.id === recipient.contact_id,
                       ))
@@ -610,9 +614,15 @@ const RecipientsContent = ({
                         event.preventBaseUIHandler()
                         return
                       }
-                      if (event.key === 'Enter' && query.trim() && (!open || !highlighted)) {
+                      if (
+                        event.key === 'Enter' &&
+                        !(event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) &&
+                        query.trim() &&
+                        (!open || !highlighted)
+                      ) {
                         event.preventDefault()
                         if (!submitQuery()) event.preventBaseUIHandler()
+                        else if (!open) setQuery('')
                       }
                     }}
                   />

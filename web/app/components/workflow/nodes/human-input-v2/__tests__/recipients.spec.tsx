@@ -366,6 +366,75 @@ describe('recipient selection through generated queries', () => {
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
   })
 
+  it('closes the list and clears the text after choosing a variable during a search', async () => {
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await openPicker(user)
+    await user.type(field(), 'Evan')
+    await user.click(
+      screen.getByRole('button', {
+        name: 'workflow.nodes.humanInputV2.recipients.insertVariable',
+        hidden: true,
+      }),
+    )
+    const variable = await screen.findByRole('button', { name: 'Requester email' })
+    expect(screen.getByRole('listbox', { hidden: true })).toBeInTheDocument()
+    await user.click(variable)
+    expect(observe).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(screen.queryByRole('listbox', { hidden: true })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('combobox', { hidden: true })).toHaveValue('')
+  })
+
+  it('adds an autofilled email with Enter while the list is closed and clears the text', async () => {
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    const input = await screen.findByRole('combobox')
+    fireEvent.input(input, { target: { value: 'new@example.com' } })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(observe.mock.calls).toEqual([[[{ type: 'onetime_email', email: 'new@example.com' }]]])
+    await waitFor(() => expect(input).toHaveValue(''))
+  })
+
+  it.each(['Shift', 'Control', 'Alt', 'Meta'])('adds nothing on %s+Enter', async (modifier) => {
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await user.click(await screen.findByRole('combobox'))
+    await user.keyboard(`new@example.com{${modifier}>}{Enter}{/${modifier}}`)
+    expect(observe).not.toHaveBeenCalled()
+    expect(field()).toHaveValue('new@example.com')
+    await user.keyboard('{Enter}')
+    expect(observe).toHaveBeenCalledTimes(1)
+  })
+
+  it('still replaces a same-email contact while the lookup of another new contact is pending', async () => {
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    contactApi.options.mockResolvedValue({
+      data: [organizationContact, { ...contact, id: 'duplicate', name: 'Same email' }],
+      total: 2,
+      page: 1,
+      limit: 20,
+    })
+    renderContactOwner(
+      <Harness initial={[{ type: 'contact', contact_id: contact.id }]} observe={observe} />,
+    )
+    await screen.findByText(contact.name)
+    contactApi.batch.mockReturnValue(new Promise(() => {}))
+    await openPicker(user)
+    await user.click(await screen.findByRole('option', { name: /^Amanda Lin/ }))
+    expect(screen.getByText(contact.name)).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: /^Same email/ }))
+    expect(observe).toHaveBeenLastCalledWith([
+      { type: 'contact', contact_id: 'duplicate' },
+      { type: 'contact', contact_id: organizationContact.id },
+    ])
+  })
+
   it('remembers the source filter when the picker reopens', async () => {
     const user = userEvent.setup()
     renderContactOwner(<Harness />)
