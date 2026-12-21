@@ -37,7 +37,7 @@ const Header = ({
         isInPipeline={isInPipeline}
       />
       <SearchInput
-        className="h-8 w-50 shrink-0"
+        className="w-50 shrink-0"
         value={inputValue}
         onValueChange={onSearchValueChange}
         aria-label={searchLabel}

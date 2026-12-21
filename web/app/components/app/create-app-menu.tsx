@@ -44,7 +44,7 @@ export function CreateAppMenu({
           <Button
             data-step-by-step-tour-target={stepByStepTourTarget}
             variant="primary"
-            size="medium"
+            size="md"
             className="px-2 whitespace-nowrap shadow-xs shadow-shadow-shadow-3"
           >
             <span aria-hidden className="i-ri-add-line size-4 shrink-0" />

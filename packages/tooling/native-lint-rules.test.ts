@@ -3,8 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { lintConfig } from './lint.config.ts'
+
+// Each case starts several real Oxlint processes, which can exceed the default 5s on CI.
+vi.setConfig({ testTimeout: 15_000 })
 
 type Diagnostic = {
   code?: string
@@ -335,6 +338,57 @@ it('blocks React FC and FunctionComponent imports in web/ production and test fi
       ])
 
       expect(test.lint(allowedSource, file)).toEqual([])
+    }
+  } finally {
+    test.close()
+  }
+})
+
+it('restricts @langgenius/dify-ui/drawer imports in web/ while allowing sheet and dify-ui packages', () => {
+  const test = fixture()
+  try {
+    const drawerSource = [
+      "import type { DrawerProps } from '@langgenius/dify-ui/drawer'",
+      "import { Drawer } from '@langgenius/dify-ui/drawer'",
+      'export type Props = DrawerProps',
+      'export const Component = Drawer',
+    ].join('\n')
+
+    const sheetSource = [
+      "import type { SheetProps } from '@langgenius/dify-ui/sheet'",
+      "import { Sheet } from '@langgenius/dify-ui/sheet'",
+      'export type Props = SheetProps',
+      'export const Component = Sheet',
+    ].join('\n')
+
+    const expectedMessage =
+      'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.'
+
+    for (const file of [
+      'web/components/example.tsx',
+      'web/service/client.ts',
+      'web/features/theme/provider.tsx',
+      'web/components/example.spec.tsx',
+      'web/components/__tests__/example.test.tsx',
+    ]) {
+      const blocked = test.lint(drawerSource, file)
+      expect(
+        blocked
+          .map((d) => [d.code, d.labels[0]!.span.line, d.help] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-imports)', 1, expectedMessage],
+        ['eslint(no-restricted-imports)', 2, expectedMessage],
+      ])
+
+      expect(test.lint(sheetSource, file)).toEqual([])
+    }
+
+    for (const file of [
+      'packages/dify-ui/src/drawer/index.spec.tsx',
+      'packages/dify-ui-docs/src/examples/drawer.tsx',
+    ]) {
+      expect(test.lint(drawerSource, file)).toEqual([])
     }
   } finally {
     test.close()

@@ -2,11 +2,11 @@
 
 Two kinds of specification live here, in separate directories.
 
-| Directory                             | What it holds                                                                                                                                                                            | Shape of an entry                                                                               |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `specs/<capability>/spec.md`          | **Product design**: the behaviour the product promises today, one capability per folder                                                                                                  | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
-| `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check                          | One table row per gap: scenario, `untested` / `partial`, note                                   |
-| `architecture/<topic>.md`             | **Architecture and code rules for the whole repository**: constraints the team keeps, each distilled from a fix in the history or from a convention the repository documents or enforces | Rule → Why + Evidence (commits, convention source) → Test case                                  |
+| Directory                             | What it holds                                                                                                                                                                  | Shape of an entry                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `specs/<capability>/spec.md`          | **Product design**: the behaviour the product promises today, one capability per folder                                                                                        | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
+| `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check                | One table row per gap: scenario, `untested` / `partial`, note                                   |
+| `architecture/<topic>.md`             | **Backend and cross-service invariants**: durable constraints for `api/` and service boundaries (not a changelog, and not a mirror of `web/` or `packages/dify-ui/` contracts) | Rule → Why → Test case                                                                          |
 
 `changes/archive/` keeps the change folders that were archived before specs were edited in place.
 New changes do not add files under `changes/`.
@@ -21,12 +21,10 @@ Follow [`.agents/skills/dify-openspec/SKILL.md`](../.agents/skills/dify-openspec
 2. For a major feature, open a separate spec pull request for review first and keep it unmerged
    until the implementation is verified; the spec lands with the implementation. A small change
    carries its spec edit in the implementation pull request.
-3. The design section of the pull request description **cites the architecture rule IDs** the
-   change relies on (for example `DIFY-SEC-01`), and says so explicitly when it needs an
-   exception.
-4. A **bug fix** either adds an evidence line to the rule it broke or adds a new rule. A fix
-   that teaches nothing says why in its description.
-5. Before the implementation lands, every new or changed scenario is referenced by the test that
+3. When a backend or cross-service change relies on or deliberately bends an invariant in
+   `openspec/architecture/`, reference the rule ID (for example `DIFY-SEC-01`) in the pull
+   request description. Keep routine bug-fix notes in the pull request.
+4. Before the implementation lands, every new or changed scenario is referenced by the test that
    verifies it, or listed in `coverage-gaps.md` with a reason. A spec pull request that precedes
    its implementation lists its new scenarios as `untested`; the implementation removes those
    entries as it adds the tests. End-to-end tests live under `e2e/features/` and are added with
@@ -111,6 +109,9 @@ Product design, one folder each under `specs/`:
 
 ## Architecture and code rules
 
-The rules in [`architecture/README.md`](architecture/README.md) (IDs `DIFY-…`) apply to every
-change in the repository, not to one capability. The KnowledgeFS backend service keeps its own
-rule book in the knowledge-fs repository under `openspec/architecture/` (IDs `KFS-…`).
+[`architecture/README.md`](architecture/README.md) (IDs `DIFY-…`) documents durable backend
+(`api/`) and cross-service invariants. It is not a global PR changelog and does not govern
+`web/` or `packages/dify-ui/`, which own their contracts in `web/AGENTS.md`, `web/docs/`,
+`web/service/console/README.md`, `packages/dify-ui/AGENTS.md`, and `packages/dify-ui-docs/content/`.
+The KnowledgeFS backend service keeps its own rule book in the knowledge-fs repository under
+`openspec/architecture/` (IDs `KFS-…`).

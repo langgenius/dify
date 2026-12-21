@@ -611,6 +611,14 @@ class AgentSoulAppFeaturesConfig(AgentFlexibleConfig):
     sensitive_word_avoidance: AgentSensitiveWordAvoidanceFeatureConfig | None = None
     file_upload: AgentFileUploadFeatureConfig = Field(default_factory=AgentFileUploadFeatureConfig)
 
+    @field_validator("speech_to_text", "text_to_speech", mode="before")
+    @classmethod
+    def _read_speech_switch(cls, value: object) -> object:
+        """Disable malformed persisted speech flags before Pydantic can coerce them to true."""
+        if isinstance(value, dict) and "enabled" in value and not isinstance(value["enabled"], bool):
+            return {**value, "enabled": False}
+        return value
+
 
 class WorkflowPreviousNodeOutputRef(AgentFlexibleConfig):
     selector: list[JsonPrimitive] | None = None

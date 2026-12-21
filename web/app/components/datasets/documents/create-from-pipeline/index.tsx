@@ -4,12 +4,13 @@ import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -170,7 +171,6 @@ const CreateFormPipeline = () => {
     fileUploadConfig,
   })
 
-  // Plan upgrade modal
   const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Next step with batch upload check
@@ -324,15 +324,12 @@ const CreateFormPipeline = () => {
         />
       )}
 
-      {/* Plan Upgrade Modal */}
-      {isShowPlanUpgradeModal && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsShowPlanUpgradeModal(false)}
+      <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}
         />
-      )}
+      </Dialog>
     </div>
   )
 }

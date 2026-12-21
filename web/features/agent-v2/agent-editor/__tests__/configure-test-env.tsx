@@ -46,13 +46,16 @@ const api = vi.hoisted(() => ({
   track: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  dismiss: vi.fn(),
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ agentId: 'agent-1' }),
   usePathname: () => '/agents/agent-1/configure',
 }))
-vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
+vi.mock('@/app/notifications', () => ({
+  toast: { error: api.error, success: api.success, dismiss: api.dismiss },
+}))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')

@@ -144,13 +144,13 @@ function KnowledgePickerRow({
           <Button
             type="button"
             variant="secondary"
-            size="small"
+            size="sm"
             className="shrink-0"
             aria-labelledby={`${settingsId} ${nameId}`}
             onClick={onOpenSettings}
           >
             <span id={settingsId}>{tc(($) => $['operation.settings'])}</span>
-            {option.hasError && <StatusDot status="error" size="small" />}
+            {option.hasError && <StatusDot status="error" size="sm" />}
           </Button>
         )
       )}
@@ -203,7 +203,7 @@ function CatalogState({
       {query.isError && (
         <div role="alert" className="space-y-2 py-3 system-xs-regular text-text-destructive">
           <p>{errorLabel}</p>
-          <Button size="small" onClick={() => void query.refetch()} loading={query.isFetching}>
+          <Button size="sm" onClick={() => void query.refetch()} loading={query.isFetching}>
             {retryLabel}
           </Button>
         </div>
@@ -211,7 +211,7 @@ function CatalogState({
       {query.hasNextPage && !query.isPlaceholderData && (
         <div className="pt-2">
           <Button
-            size="small"
+            size="sm"
             className="w-full"
             onClick={() => void query.fetchNextPage()}
             loading={query.isFetchingNextPage}
