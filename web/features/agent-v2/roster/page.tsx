@@ -16,7 +16,6 @@ import { rosterTabQueryParsers } from './query-params'
 export default function RosterPage() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
   const docLink = useDocLink()
-  const externalDocLink = useDocLink({ product: 'self-host' })
   const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
   const type = tabQuery.agent_type
   const titleId = useId()
@@ -72,7 +71,7 @@ export default function RosterPage() {
           <a
             href={
               type === 'external'
-                ? externalDocLink('/use-dify/build/new-agent/external-agents#before-you-connect')
+                ? docLink('/use-dify/build/new-agent/external-agents#before-you-connect')
                 : docLink('/use-dify/build/new-agent/overview')
             }
             target="_blank"

@@ -1,6 +1,7 @@
 'use client'
 
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import {
   useInfiniteQuery,
@@ -14,7 +15,7 @@ import { useAtomValue } from 'jotai'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { toast } from '@/app/notifications'
@@ -30,7 +31,6 @@ import {
 } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
 import { useHooksStore } from '../../hooks-store/store'
-import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { useStore, useWorkflowStore } from '../../store/workflow'
@@ -51,16 +51,17 @@ const HISTORY_PER_PAGE = 10
 
 export type VersionHistoryPanelProps = {
   latestVersionId?: string
+  onExportDSL?: (workflowId: string) => void
 }
 
-export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProps) => {
+export const VersionHistoryPanel = ({ latestVersionId, onExportDSL }: VersionHistoryPanelProps) => {
   const [filterValue, setFilterValue] = useState<WorkflowVersionFilterOptions>(
     WorkflowVersionFilterOptions.all,
   )
   const [isOnlyShowNamedVersions, setIsOnlyShowNamedVersions] = useState(false)
   const [operatedItem, setOperatedItem] = useState<WorkflowVersionListItem>()
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
-  const [isRestorePlanUpgradeModalOpen, setIsRestorePlanUpgradeModalOpen] = useState(false)
+  const [restoreUpgradeDialog] = useState(() => createDialogHandle())
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -74,7 +75,6 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const workflowStore = useWorkflowStore()
   const { handleRestoreFromPublishedWorkflow, handleLoadBackupDraft } = useWorkflowRun()
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
-  const { handleExportDSL } = useDSL()
   const setShowWorkflowVersionHistoryPanel = useStore((s) => s.setShowWorkflowVersionHistoryPanel)
   const currentVersion = useStore((s) => s.currentVersion)
   const setCurrentVersion = useStore((s) => s.setCurrentVersion)
@@ -168,7 +168,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         case VersionHistoryContextMenuOptions.restore:
           if (isPlanUnavailable) return
           if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-            setIsRestorePlanUpgradeModalOpen(true)
+            restoreUpgradeDialog.open(null)
             break
           }
           setRestoreConfirmOpen(true)
@@ -188,15 +188,23 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         case VersionHistoryContextMenuOptions.exportDSL:
           if (isPlanUnavailable) return
           if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-            setIsRestorePlanUpgradeModalOpen(true)
+            restoreUpgradeDialog.open(null)
             break
           }
           if (!canImportExportDSL) return
-          handleExportDSL?.(false, item.id)
+          onExportDSL?.(item.id)
           break
       }
     },
-    [isPlanUnavailable, deploymentEdition, plan, canImportExportDSL, t, handleExportDSL],
+    [
+      isPlanUnavailable,
+      deploymentEdition,
+      plan,
+      restoreUpgradeDialog,
+      canImportExportDSL,
+      t,
+      onExportDSL,
+    ],
   )
 
   const handleCancel = useCallback((operation: VersionHistoryContextMenuOptions) => {
@@ -401,7 +409,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
                       latestVersionId={latestVersionId || ''}
                       onClick={handleVersionClick}
                       handleClickActionMenuItem={handleClickActionMenuItem.bind(null, item)}
-                      canImportExportDSL={canImportExportDSL}
+                      canImportExportDSL={canImportExportDSL && Boolean(onExportDSL)}
                       isLast={isLast}
                     />
                   )
@@ -451,14 +459,12 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           onRestore={handleRestore}
         />
       )}
-      {isRestorePlanUpgradeModalOpen && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
+      <Dialog handle={restoreUpgradeDialog}>
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
-      )}
+      </Dialog>
       {deleteConfirmOpen && (
         <DeleteConfirmModal
           isOpen={deleteConfirmOpen}

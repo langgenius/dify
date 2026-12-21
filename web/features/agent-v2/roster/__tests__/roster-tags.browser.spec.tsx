@@ -300,7 +300,7 @@ it('lets an Agent editor change bindings without permission to manage shared tag
     .element(page.getByRole('listitem', { name: 'Reviewer' }).getByRole('combobox'))
     .not.toBeInTheDocument()
   await page.getByRole('combobox', { name: 'Research: Analyst' }).click()
-  const search = page.getByRole('combobox', { name: 'common.tag.searchTags' })
+  const search = page.getByRole('searchbox', { name: 'common.tag.searchTags' })
   await expect.element(search).toHaveAttribute('placeholder', 'common.tag.searchTags')
   await search.fill('Planning')
   await expect.element(page.getByText('common.tag.noTag')).toBeVisible()
@@ -346,7 +346,7 @@ it('opens shared tag management while keeping bindings read-only on Agents witho
   await management.getByRole('button', { name: 'common.operation.close' }).click()
   await expect.element(management).not.toBeInTheDocument()
   await page.getByRole('combobox', { name: 'Research: Analyst' }).click()
-  await page.getByRole('combobox', { name: 'common.tag.selectorPlaceholder' }).fill('Planning')
+  await page.getByRole('searchbox', { name: 'common.tag.selectorPlaceholder' }).fill('Planning')
   await expect.element(page.getByRole('option', { name: /Planning/ })).toBeVisible()
   await page.getByRole('button', { name: 'common.tag.manageTags' }).click()
   await expect

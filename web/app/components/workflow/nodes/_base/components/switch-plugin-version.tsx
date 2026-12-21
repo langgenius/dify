@@ -240,7 +240,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       disabled={!canSwitchVersion}
                       focusableWhenDisabled
                       loading={loadingVersions}
@@ -248,7 +248,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
                     >
                       <StatusDot
                         status="error"
-                        size="small"
+                        size="sm"
                         className="absolute -inset-e-0.5 -top-0.5"
                       />
                       <span className="sr-only">

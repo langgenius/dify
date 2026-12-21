@@ -1,6 +1,7 @@
 import type {
   AvailableModelListResponse,
   DefaultModelResponse,
+  ModelProviderListResponse,
   ModelType,
   ParserPostDefault,
   ProviderModelWithStatusEntity,
@@ -43,7 +44,7 @@ const availableModel = (modelType: ModelType, model: string): ProviderModelWithS
 const createSeedApi = ({
   initialDefaults = [],
   models = [
-    availableModel('llm', 'gpt-5-nano'),
+    availableModel('llm', 'gpt-6-luna'),
     availableModel('speech2text', 'gpt-4o-mini-transcribe'),
   ],
   persist = true,
@@ -99,23 +100,57 @@ const createSeedApi = ({
         }
         return Response.json(response)
       }
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/console/api/workspaces/current/model-providers'
+      ) {
+        const response: ModelProviderListResponse = {
+          data: [
+            {
+              configurate_methods: ['predefined-model'],
+              custom_configuration: { status: 'no-configure' },
+              label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
+              preferred_provider_type: 'custom',
+              provider,
+              supported_model_types: ['llm', 'speech2text'],
+              system_configuration: { enabled: false },
+              tenant_id: tenantId,
+            },
+          ],
+        }
+        return Response.json(response)
+      }
+      if (
+        request.method === 'POST' &&
+        url.pathname ===
+          `/console/api/workspaces/current/model-providers/${encodeURIComponent(provider)}/credentials`
+      ) {
+        return Response.json({ result: 'success' }, { status: 201 })
+      }
+      if (
+        request.method === 'POST' &&
+        url.pathname ===
+          `/console/api/workspaces/current/model-providers/${encodeURIComponent(provider)}/preferred-provider-type`
+      ) {
+        return Response.json({ result: 'success' })
+      }
       throw new Error(`Unexpected seed request: ${request.method} ${url.pathname}`)
     },
   })
   const consoleClient = createORPCClient<ConsoleClient>(link)
-  const run = (profile = 'post-merge', dryRun = false) => {
-    const task = createAgentV2SeedTasks(profile).find(
-      (task) => task.id === 'workspace-default-models',
-    )
-    if (!task) throw new Error(`No workspace default model seed in ${profile}`)
+  const runTask = (taskId: string, profile = 'post-merge', dryRun = false) => {
+    const task = createAgentV2SeedTasks(profile).find((task) => task.id === taskId)
+    if (!task) throw new Error(`No ${taskId} seed in ${profile}`)
     return task.run({ consoleClient, dryRun, resources: new Map() })
   }
-  return { defaults, run, writes }
+  const run = (profile = 'post-merge', dryRun = false) =>
+    runTask('workspace-default-models', profile, dryRun)
+  return { defaults, run, runTask, writes }
 }
 
 describe('workspace default model seed', () => {
   beforeEach(() => {
-    vi.stubEnv('E2E_STABLE_MODEL_NAME', 'gpt-5-nano')
+    vi.stubEnv('E2E_STABLE_MODEL_NAME', 'gpt-6-luna')
     vi.stubEnv('E2E_STABLE_MODEL_PROVIDER', 'openai')
     vi.stubEnv('E2E_STABLE_MODEL_TYPE', 'llm')
     vi.stubEnv('E2E_SPEECH_TO_TEXT_MODEL_NAME', 'gpt-4o-mini-transcribe')
@@ -133,7 +168,7 @@ describe('workspace default model seed', () => {
 
       expect((await api.run(profile)).status).toBe('updated')
       expect(api.writes).toHaveLength(1)
-      expect(api.defaults.get('llm')?.model).toBe('gpt-5-nano')
+      expect(api.defaults.get('llm')?.model).toBe('gpt-6-luna')
       expect(api.defaults.get('speech2text')?.model).toBe('gpt-4o-mini-transcribe')
       expect(api.defaults.get('text-embedding')?.model).toBe('text-embedding-3-small')
       expect((await api.run(profile)).status).toBe('verified')
@@ -147,28 +182,54 @@ describe('workspace default model seed', () => {
         defaultModel('llm', 'old-chat-model'),
         defaultModel('speech2text', 'whisper-1'),
       ],
-      models: [availableModel('llm', 'gpt-5-nano')],
+      models: [availableModel('llm', 'gpt-6-luna')],
     })
 
     expect((await api.run('prepared')).status).toBe('updated')
-    expect(api.defaults.get('llm')?.model).toBe('gpt-5-nano')
+    expect(api.defaults.get('llm')?.model).toBe('gpt-6-luna')
     expect(api.defaults.get('speech2text')?.model).toBe('whisper-1')
+  })
+
+  it('defaults the stable chat model to gpt-6-luna when E2E_STABLE_MODEL_NAME is unset', async () => {
+    vi.stubEnv('E2E_STABLE_MODEL_NAME', '')
+    const api = createSeedApi({
+      models: [availableModel('llm', 'gpt-6-luna')],
+    })
+
+    expect((await api.run('prepared')).status).toBe('updated')
+    expect(api.defaults.get('llm')?.model).toBe('gpt-6-luna')
   })
 
   it('honors the configured stable model instead of assuming the first available model', async () => {
     vi.stubEnv('E2E_STABLE_MODEL_NAME', 'gpt-5.5')
     const api = createSeedApi({
-      models: [availableModel('llm', 'gpt-5-nano'), availableModel('llm', 'gpt-5.5')],
+      models: [availableModel('llm', 'gpt-6-luna'), availableModel('llm', 'gpt-5.5')],
     })
 
     expect((await api.run('prepared')).status).toBe('updated')
     expect(api.defaults.get('llm')?.model).toBe('gpt-5.5')
   })
 
+  it('reports available provider models when the configured stable model is missing after credential setup', async () => {
+    vi.stubEnv('E2E_STABLE_MODEL_NAME', 'gpt-5-nano')
+    vi.stubEnv('E2E_MODEL_PROVIDER_CREDENTIALS_JSON', JSON.stringify({ openai_api_key: 'sk-test' }))
+    const api = createSeedApi({
+      models: [availableModel('llm', 'gpt-6-luna'), availableModel('llm', 'gpt-5.5')],
+    })
+
+    expect(await api.runTask('stable-model')).toEqual(
+      expect.objectContaining({
+        reason:
+          'openai/gpt-5-nano is missing after credential setup. Available llm models for langgenius/openai/openai: gpt-6-luna, gpt-5.5.',
+        status: 'blocked',
+      }),
+    )
+  })
+
   it.each([undefined, 'no-configure'] as const)(
     'blocks missing or inactive speech models before writing any defaults (%s)',
     async (status) => {
-      const models = [availableModel('llm', 'gpt-5-nano')]
+      const models = [availableModel('llm', 'gpt-6-luna')]
       if (status)
         models.push({ ...availableModel('speech2text', 'gpt-4o-mini-transcribe'), status })
       const api = createSeedApi({ models })

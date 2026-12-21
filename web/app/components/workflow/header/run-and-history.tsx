@@ -21,7 +21,7 @@ const PreviewMode = memo(({ disabled }: { disabled: boolean }) => {
 
   const previewButton = (
     <Button
-      size="small"
+      size="sm"
       variant="ghost-accent"
       className="h-7 px-2.5 system-sm-medium select-none"
       disabled={disabled || showValidationHint}

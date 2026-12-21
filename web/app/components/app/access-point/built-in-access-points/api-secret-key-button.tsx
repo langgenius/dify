@@ -46,9 +46,7 @@ export function ApiSecretKeyButton({
       }}
     >
       <DialogTrigger
-        render={
-          <Button variant="secondary" size="medium" className="px-3" disabled={buttonDisabled} />
-        }
+        render={<Button variant="secondary" size="md" className="px-3" disabled={buttonDisabled} />}
       >
         <span aria-hidden className="i-ri-key-2-line size-4" />
         {t(($) => $['apiKeyModal.apiSecretKey'])}
