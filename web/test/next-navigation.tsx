@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Mock } from 'vite-plus/test'
 import type { AppRouterInstance } from '@/next/navigation-context'
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { vi } from 'vite-plus/test'
 import { ReadonlyURLSearchParams, TestNavigationContext } from '@/next/navigation-context'
@@ -60,23 +60,27 @@ export function createTestNavigation({
   segments: initialSegments = [],
 }: TestNavigationOptions = {}): TestNavigation {
   let current = new URL(initialUrl, ORIGIN)
+  let externalRevision = 0
   let snapshot = {
     pathname: current.pathname,
     search: current.search,
     searchParams: new ReadonlyURLSearchParams(current.search),
     params: initialParams,
     segments: initialSegments,
+    externalRevision,
   }
   const listeners = new Set<() => void>()
 
   const navigate: TestNavigation['navigate'] = (href, options) => {
     current = new URL(href, current)
+    externalRevision += 1
     snapshot = {
       pathname: current.pathname,
       search: current.search,
       searchParams: new ReadonlyURLSearchParams(current.search),
       params: options?.params ?? snapshot.params,
       segments: snapshot.segments,
+      externalRevision,
     }
     listeners.forEach((listener) => listener())
   }
@@ -108,16 +112,37 @@ export function createTestNavigation({
     const rrLocation = useLocation()
     const rrNavigate = useNavigate()
 
+    const syncedExternalRevisionRef = useRef(state.externalRevision)
+    const pendingRouterTargetRef = useRef<string | null>(null)
+
     // Keep MemoryRouter synchronized when `navigation.navigate(...)` or `router.push(...)` runs.
     useEffect(() => {
+      if (syncedExternalRevisionRef.current === state.externalRevision) return
+      syncedExternalRevisionRef.current = state.externalRevision
       const target = `${state.pathname}${state.search}`
       const actual = `${rrLocation.pathname}${rrLocation.search}`
-      if (target !== actual) void rrNavigate(target, { replace: true })
-    }, [rrLocation.pathname, rrLocation.search, rrNavigate, state.pathname, state.search])
+      if (target !== actual) {
+        pendingRouterTargetRef.current = target
+        void rrNavigate(target, { replace: true })
+      }
+    }, [
+      rrLocation.pathname,
+      rrLocation.search,
+      rrNavigate,
+      state.externalRevision,
+      state.pathname,
+      state.search,
+    ])
 
-    // Keep snapshot synchronized when `nuqs` updates MemoryRouter via `useNavigate`.
+    // Keep snapshot synchronized when `nuqs` or `<Link>` updates MemoryRouter via `useNavigate`.
     useEffect(() => {
       const actualUrl = `${rrLocation.pathname}${rrLocation.search}`
+      if (pendingRouterTargetRef.current !== null) {
+        if (actualUrl === pendingRouterTargetRef.current) {
+          pendingRouterTargetRef.current = null
+        }
+        return
+      }
       const expectedUrl = `${current.pathname}${current.search}`
       if (actualUrl !== expectedUrl) {
         current = new URL(actualUrl, ORIGIN)

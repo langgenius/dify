@@ -143,6 +143,11 @@ export function RootHydrateFallback() {
   return <div className="min-h-dvh flex-1 bg-background-body" />
 }
 
+export function ExploreAppsRedirect() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/', search: location.search, hash: location.hash }} replace />
+}
+
 function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {}) {
   const location = useLocation()
   const navigate = useNavigate()

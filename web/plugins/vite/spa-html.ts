@@ -37,7 +37,9 @@ export function spaDevPlugin(projectRoot: string): Plugin {
 
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url ?? '/'
-        const pathname = rawUrl.split('?')[0] ?? '/'
+        const queryIndex = rawUrl.indexOf('?')
+        const pathname = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)
+        const search = queryIndex === -1 ? '' : rawUrl.slice(queryIndex)
         const routePathname =
           configuredBasePath &&
           (pathname === configuredBasePath || pathname.startsWith(`${configuredBasePath}/`))
@@ -46,7 +48,7 @@ export function spaDevPlugin(projectRoot: string): Plugin {
 
         if (routePathname === '/explore/apps') {
           res.statusCode = 308
-          res.setHeader('Location', configuredBasePath || '/')
+          res.setHeader('Location', `${configuredBasePath || '/'}${search}`)
           res.end()
           return
         }

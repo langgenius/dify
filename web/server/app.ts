@@ -65,7 +65,10 @@ export function createWebServerApp({
     : ['/explore/apps']
 
   for (const path of exploreRedirectPaths) {
-    app.get(path, (c) => c.redirect(basePath || '/', 308))
+    app.get(path, (c) => {
+      const { search } = new URL(c.req.url)
+      return c.redirect(`${basePath || '/'}${search}`, 308)
+    })
   }
 
   // Server HTTP routes (`/auth/refresh`, `/log-exports/...`) with proxy security headers applied.

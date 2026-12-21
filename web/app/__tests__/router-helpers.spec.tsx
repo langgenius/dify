@@ -217,4 +217,33 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
       expect(mixedCaseMatches?.at(-1)?.route.path).toBe('*')
     }
   })
+
+  it('preserves query parameters and hash when redirecting /explore/apps to /', async () => {
+    const exploreMatches = matchRoutes(appRoutes, '/explore/apps')
+    const ExploreRedirectComponent = exploreMatches?.at(-1)?.route.Component
+    expect(ExploreRedirectComponent).toBeDefined()
+
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          element: <main>Home</main>,
+        },
+        {
+          path: '/explore/apps',
+          Component: ExploreRedirectComponent,
+        },
+      ],
+      { initialEntries: ['/explore/apps?pricing=open#plans'] },
+    )
+
+    render(<RouterProvider router={router} />)
+
+    await waitFor(() => {
+      expect(screen.getByRole('main')).toHaveTextContent('Home')
+    })
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toBe('?pricing=open')
+    expect(router.state.location.hash).toBe('#plans')
+  })
 })

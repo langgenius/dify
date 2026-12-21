@@ -1,5 +1,5 @@
 import type { RouteObject } from 'react-router'
-import { createBrowserRouter, Navigate } from 'react-router'
+import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
 import {
   AgentDetailSidebarSlot,
@@ -14,6 +14,7 @@ import {
   AppRouteErrorBoundary,
   ConsoleErrorBoundary,
   ConsoleRouteShell,
+  ExploreAppsRedirect,
   RootErrorBoundary,
   RootHydrateFallback,
 } from './router-helpers'
@@ -22,7 +23,7 @@ import { lazyLayout, lazyPage } from './router-lazy'
 const rootChildren: RouteObject[] = [
   {
     path: 'explore/apps',
-    element: <Navigate to="/" replace />,
+    Component: ExploreAppsRedirect,
   },
   {
     path: 'webapp-unavailable',

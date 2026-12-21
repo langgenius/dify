@@ -188,6 +188,13 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     const docRes = await worker.fetch(new Request('https://example.com/dify/apps'), workerEnv)
     expect(docRes.status).toBe(200)
     expect(await docRes.text()).toContain('data-base-path="/dify"')
+
+    const exploreRedirectRes = await worker.fetch(
+      new Request('https://example.com/dify/explore/apps?pricing=open'),
+      workerEnv,
+    )
+    expect(exploreRedirectRes.status).toBe(308)
+    expect(exploreRedirectRes.headers.get('location')).toBe('/dify?pricing=open')
   })
 
   it('injects verified visitor IP into 404 preflight error HTML documents', async () => {
