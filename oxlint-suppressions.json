@@ -2370,9 +2370,6 @@
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/configure.tsx": {
@@ -2869,7 +2866,7 @@
   },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 5
+      "count": 4
     }
   },
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
@@ -3095,11 +3092,6 @@
   },
   "web/app/components/rag-pipeline/components/chunk-card-list/index.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/export-confirm-modal.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3476,7 +3468,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/workflow-app/components/workflow-header/index.tsx": {

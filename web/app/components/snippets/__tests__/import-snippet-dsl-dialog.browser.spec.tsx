@@ -261,6 +261,7 @@ it('shows the HTTP confirm error while preserving the import for retry', async (
   const confirmation = page.getByRole('alertdialog', {
     name: 'snippet.dslVersionMismatchTitle',
   })
+  expect(document.querySelectorAll('[role="presentation"][data-open]')).toHaveLength(1)
   await expect
     .element(confirmation.getByRole('button', { name: 'common.operation.confirm' }))
     .toBeEnabled()

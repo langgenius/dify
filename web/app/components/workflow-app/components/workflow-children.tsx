@@ -67,7 +67,10 @@ const getTriggerPluginNodeData = (
 const WorkflowChildren = () => {
   const appId = useAtomValue(workflowAppIdentityAtom).appId
   const isChatflow = useAtomValue(isChatflowAtom)
-  const [exportSecretsDialog] = useState(() =>
+  const [backupDialog] = useState(() =>
+    createAlertDialogHandle<ExportSecretEnvironmentVariable[]>(),
+  )
+  const [exportDialog] = useState(() =>
     createAlertDialogHandle<ExportSecretEnvironmentVariable[]>(),
   )
   const showFeaturesPanel = useStore((s) => s.showFeaturesPanel)
@@ -87,9 +90,15 @@ const WorkflowChildren = () => {
   const { exportCheck, handleExportDSL, isExporting } = useDSL()
 
   useEventEmitterSubscription((event) => {
-    if (isExportSecretEnvironmentEvent(event))
-      exportSecretsDialog.openWithPayload(event.payload.data)
+    if (!isExportSecretEnvironmentEvent(event)) return
+    const dialog = showImportDSLModal ? backupDialog : exportDialog
+    dialog.openWithPayload(event.payload.data)
   })
+
+  const confirmExport = async (dialog: typeof exportDialog, includeSecret: boolean) => {
+    if (isExporting) return
+    if (await handleExportDSL?.(includeSecret)) dialog.close()
+  }
 
   const autoGenerateWebhookUrl = useAutoGenerateWebhookUrl()
 
@@ -191,11 +200,28 @@ const WorkflowChildren = () => {
           onOpenChange={(open) => setShowImportDSLModal(open)}
           onBackup={exportCheck!}
           onImport={handlePaneContextmenuCancel}
-        />
+        >
+          <AlertDialog
+            handle={backupDialog}
+            onOpenChange={(open, details) => {
+              if (!open && isExporting && details.reason !== 'imperative-action') details.cancel()
+            }}
+          >
+            {({ payload }) =>
+              payload && (
+                <ExportSecretsDialogContent
+                  envList={payload}
+                  isExporting={isExporting}
+                  onConfirm={(includeSecret) => void confirmExport(backupDialog, includeSecret)}
+                />
+              )
+            }
+          </AlertDialog>
+        </UpdateDSLModal>
       )}
       {canImportExportDSL && (
         <AlertDialog
-          handle={exportSecretsDialog}
+          handle={exportDialog}
           onOpenChange={(open, details) => {
             if (!open && isExporting && details.reason !== 'imperative-action') details.cancel()
           }}
@@ -205,10 +231,7 @@ const WorkflowChildren = () => {
               <ExportSecretsDialogContent
                 envList={payload}
                 isExporting={isExporting}
-                onConfirm={async (includeSecret) => {
-                  if (isExporting) return
-                  if (await handleExportDSL?.(includeSecret)) exportSecretsDialog.close()
-                }}
+                onConfirm={(includeSecret) => void confirmExport(exportDialog, includeSecret)}
               />
             )
           }
