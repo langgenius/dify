@@ -11,6 +11,7 @@ from typing import Final, Protocol
 
 from constants.oauth_bearer import SubjectType
 from enums import WebAppAccessMode
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 _OUTSIDE_SSO_MODES: Final = frozenset({WebAppAccessMode.PUBLIC, WebAppAccessMode.SSO_VERIFIED})
 
@@ -83,13 +84,17 @@ class AppRunAccessService:
         self.require_run(login, app)
 
     def _member_runs(self, login: AppLogin, app: AppTarget) -> None:
-        """A member who may test the app in the console may always run it, whoever its web access names."""
+        """A member who may test the app in the console runs it even when web access refuses or cannot answer."""
         if login.account_id is None:
             raise MemberAppAccessRefusedError
-        if self._console.may_test(login.account_id, app):
-            return
-        if not self._web.is_user_allowed(user_id=login.account_id, app_id=app.app_id):
-            raise MemberAppAccessRefusedError
+        refusal: Exception = MemberAppAccessRefusedError()
+        try:
+            if self._web.is_user_allowed(user_id=login.account_id, app_id=app.app_id):
+                return
+        except WebAppAccessUnavailableError as error:
+            refusal = error
+        if not self._console.may_test(login.account_id, app):
+            raise refusal
 
     def _outside_sso_uses(self, login: AppLogin, app: AppTarget) -> None:
         if self._web.get_configured_access_mode(app_id=app.app_id) not in _OUTSIDE_SSO_MODES:

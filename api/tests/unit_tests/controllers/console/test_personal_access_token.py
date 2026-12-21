@@ -1308,6 +1308,8 @@ def test_enterprise_app_access_is_rechecked_on_each_business_request(
     domain.transport.response = {"allowed": True}
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
     permission["allowed"] = "not-a-decision"
+    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
+    domain.transport.response = {"allowed": False}
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 503
 
 
