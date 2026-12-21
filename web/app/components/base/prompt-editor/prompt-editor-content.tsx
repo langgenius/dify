@@ -1,5 +1,5 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { EditorState } from 'lexical'
+import type { EditorState, LexicalEditor } from 'lexical'
 import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
@@ -101,7 +101,7 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
   onFocus?: () => void
   instanceId?: string
   floatingAnchorElem: HTMLDivElement | null
-  onEditorChange: (editorState: EditorState) => void
+  onEditorChange: (editorState: EditorState, editor: LexicalEditor) => void
 }
 
 const getShortcutPopupKey = (
@@ -291,7 +291,7 @@ const PromptEditorContent = ({
         </>
       )}
       {isSupportFileVar && <VariableValueBlock />}
-      <OnChangePlugin onChange={onEditorChange} />
+      <OnChangePlugin ignoreSelectionChange onChange={onEditorChange} />
       <OnBlurBlock onBlur={onBlur} onFocus={onFocus} />
       <UpdateBlock instanceId={instanceId} />
       <HistoryPlugin />

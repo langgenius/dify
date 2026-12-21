@@ -23,7 +23,7 @@ const SearchBox = ({ searchQuery, onChange }: SearchBoxProps) => {
         value={searchQuery}
         onValueChange={onChange}
       />
-      <InputGroupAddon className="ps-2 pe-0.5">
+      <InputGroupAddon>
         <span
           aria-hidden="true"
           className="i-ri-search-line size-4 text-components-input-text-placeholder"

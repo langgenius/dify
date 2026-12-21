@@ -188,7 +188,7 @@ export function KnowledgeUpgradeCard({
         <div className="absolute inset-x-0 bottom-0 flex h-14 items-end justify-end gap-1 bg-linear-to-b from-transparent to-components-card-bg p-2">
           {canRetry && (
             <Button
-              size="small"
+              size="sm"
               loading={retryMutation.isPending}
               onClick={() => retryMutation.mutate(jobInput)}
             >
@@ -197,7 +197,7 @@ export function KnowledgeUpgradeCard({
           )}
           <a
             href="mailto:support@dify.ai"
-            className={buttonVariants({ variant: 'secondary-accent', size: 'small' })}
+            className={buttonVariants({ variant: 'secondary-accent', size: 'sm' })}
           >
             {t(($) => $['upgrade.contactSupport'], { ns: 'knowledgeUpgrade' })}
           </a>

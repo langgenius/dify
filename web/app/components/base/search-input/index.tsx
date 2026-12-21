@@ -1,30 +1,28 @@
-import type { InputGroupInputProps } from '@langgenius/dify-ui/input-group'
+import type { InputGroupInputProps, InputGroupProps } from '@langgenius/dify-ui/input-group'
 import type { ComponentProps, Ref } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { useTranslation } from 'react-i18next'
 import { useSearchInput } from './use-search-input'
 
 type SearchInputClearProps = Pick<
   ComponentProps<'button'>,
-  'className' | 'onClick' | 'onMouseDown' | 'tabIndex'
+  'onClick' | 'onMouseDown' | 'tabIndex'
 > & {
   'aria-label': string
 }
 
-// Same look as dify-ui `ComboboxClear` and `MenuClear`; change all three together.
 // Spread `clearProps` from `useSearchInput` so the button stays out of the tab order and never
 // takes focus from the input.
-export function SearchInputClear({ className, ...props }: SearchInputClearProps) {
+export function SearchInputClear(props: SearchInputClearProps) {
   return (
-    <IconButton
-      size="sm"
-      className={cn('hover:bg-components-input-bg-hover', className)}
-      {...props}
-    >
+    <InputGroupButton {...props}>
       <span className="i-ri-close-line size-4" aria-hidden="true" />
-    </IconButton>
+    </InputGroupButton>
   )
 }
 
@@ -34,6 +32,7 @@ type SearchInputProps = {
   onValueChange: (value: string) => void
   placeholder?: string
   className?: string
+  size?: InputGroupProps['size']
 } & Pick<
   InputGroupInputProps,
   'aria-describedby' | 'aria-label' | 'autoFocus' | 'disabled' | 'name' | 'onKeyDown'
@@ -43,6 +42,7 @@ export function SearchInput({
   ref,
   placeholder,
   className,
+  size,
   value,
   onValueChange,
   name = 'query',
@@ -61,7 +61,7 @@ export function SearchInput({
   })
 
   return (
-    <InputGroup className={className}>
+    <InputGroup size={size} className={className}>
       <InputGroupInput
         {...inputProps}
         name={name}
@@ -77,14 +77,14 @@ export function SearchInput({
           onKeyDown?.(event)
         }}
       />
-      <InputGroupAddon className="ps-1.75 pe-1.25">
+      <InputGroupAddon>
         <span
           className="i-ri-search-line size-4 text-components-input-text-placeholder"
           aria-hidden="true"
         />
       </InputGroupAddon>
       {canClear && !disabled && (
-        <InputGroupAddon align="inline-end" className="ps-0.75 pe-1.25">
+        <InputGroupAddon align="inline-end">
           <SearchInputClear
             {...clearProps}
             aria-label={t(($) => $['operation.clear'], { ns: 'common' })}

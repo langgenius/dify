@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 import accountSettings from '@/i18n/locales/en-US/account-settings.json'
 import common from '@/i18n/locales/en-US/common.json'
 import dataset from '@/i18n/locales/en-US/dataset.json'
+import knowledgeSpace from '@/i18n/locales/en-US/knowledge-space.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
@@ -18,7 +19,7 @@ export async function renderWithTokenMessages(ui: ReactElement) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { accountSettings, common, dataset, navigation } },
+    resources: { 'en-US': { accountSettings, common, dataset, knowledgeSpace, navigation } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })

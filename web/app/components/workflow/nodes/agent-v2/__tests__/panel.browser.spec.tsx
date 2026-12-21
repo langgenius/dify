@@ -14,19 +14,53 @@ import {
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ExternalAgentTaskField } from '@/features/agent-v2/external-agent/workflow-preview/task-field'
 import { consoleQuery } from '@/service/console'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { AgentV2Panel } from '../panel'
 
+// boundary: preserve the locale's actual limit text while using translation keys for the existing editor scenarios.
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const { default: workflowAgent } = await import('@/i18n/locales/en-US/workflow-agent.json')
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
+  return {
+    ...actual,
+    ...createReactI18nextMock({
+      'workflowAgent.nodes.agent.task.textVariableCharacterLimit':
+        workflowAgent['nodes.agent.task.textVariableCharacterLimit'],
+    }),
+  }
+})
+
 const outputPrefix = 'workflowAgent.nodes.agent.outputVars'
 const report = { name: 'report', type: 'string' as const, required: false }
 const reportTask = `Generate ${getAgentOutputToken('report')}`
 
-async function setup(nodeData: Partial<AgentV2NodeType> = {}, canEdit = true) {
+async function setup(
+  nodeData: Partial<AgentV2NodeType> = {},
+  canEdit = true,
+  { external = false, limit }: { external?: boolean; limit?: number } = { limit: 4000 },
+) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper()
   onTestFinished(() => queryClient.clear())
+  const features = createFeaturesFixture(
+    limit === undefined ? {} : { workflow_agent_text_variable_character_limit: limit },
+  )
+  // A decoded response from an earlier server can omit the limit.
+  if (limit === undefined)
+    Reflect.deleteProperty(features, 'workflow_agent_text_variable_character_limit')
+  queryClient.setQueryData(consoleQuery.features.get.queryKey(), features)
+  if (external) {
+    queryClient.setQueryData(
+      consoleQuery.externalAgents.capabilities.get.queryKey(),
+      createExternalAgentCapabilities(),
+    )
+  }
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {
     builtInTools: [],
@@ -53,6 +87,17 @@ async function setup(nodeData: Partial<AgentV2NodeType> = {}, canEdit = true) {
   function Panel() {
     flow = useReactFlow<AgentV2NodeType>()
     const node = useNodes<AgentV2NodeType>().find((node) => node.id === 'agent-node')
+    if (external && node) {
+      return (
+        <ExternalAgentTaskField
+          id={node.id}
+          value=""
+          outputs={[]}
+          onChange={() => {}}
+          onOutputsChange={() => {}}
+        />
+      )
+    }
     return node ? (
       <AgentV2Panel
         id={node.id}
@@ -105,6 +150,30 @@ async function setup(nodeData: Partial<AgentV2NodeType> = {}, canEdit = true) {
     setCanEdit: (editable: boolean) => screen.rerender(workflow(createHooks(editable))),
   }
 }
+
+// spec: agent-v2-workflow-execution/show-the-agent-task-text-limit
+it('describes the native Agent task with the formatted workspace text limit', async () => {
+  const { screen, task } = await setup({}, true, { limit: 4321 })
+  const description =
+    'The agent receives up to 4,321 characters from each referenced text variable. Text you type or paste here is sent separately as task instructions.'
+
+  await expect.element(screen.getByText(description)).toBeVisible()
+  await expect.element(task).toHaveAccessibleDescription(description)
+})
+
+// spec: agent-v2-workflow-execution/omit-a-task-limit-when-unavailable
+it.each([
+  { external: false, limit: undefined },
+  { external: true, limit: 4321 },
+])('omits the task text limit for external=$external and limit=$limit', async (options) => {
+  const { screen, task } = await setup({}, true, options)
+
+  await expect.element(task).toBeVisible()
+  await expect.element(task).not.toHaveAccessibleDescription()
+  await expect
+    .element(screen.getByText(/characters from each referenced text variable/))
+    .not.toBeInTheDocument()
+})
 
 // spec: agent-v2-workflow-execution/correct-an-unsupported-task-reference
 it('keeps an existing task editable and clears its warning after correction', async () => {

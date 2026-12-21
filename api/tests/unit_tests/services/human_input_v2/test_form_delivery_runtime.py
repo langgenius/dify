@@ -320,9 +320,6 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
 def timeout_publications(context: Context, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
     from tasks import human_input_timeout_tasks
 
-    with context.sessions() as session:
-        engine = session.get_bind()
-    monkeypatch.setattr(type(human_input_timeout_tasks.db), "engine", property(lambda _: engine))
     monkeypatch.setattr("core.db.session_factory.session_factory.create_session", context.sessions)
     publications: list[dict[str, str]] = []
 
