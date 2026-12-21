@@ -75,7 +75,7 @@ class CheckAccess:
 
 
 @pytest.mark.parametrize("role", [*TenantAccountRole, None])
-def test_without_rbac_editors_test_and_every_member_views(
+def test_without_rbac_editors_test_and_manage_access_and_every_member_views(
     config_overrides: Callable[..., None], role: TenantAccountRole | None
 ) -> None:
     config_overrides(RBAC_ENABLED=False)
@@ -83,6 +83,8 @@ def test_without_rbac_editors_test_and_every_member_views(
     editors = {TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}
 
     assert permissions.may_test(ACCOUNT, APP) is (role in editors)
+    assert permissions.may_view_access_point(ACCOUNT, APP) is (role in editors)
+    assert permissions.may_manage_access_point(ACCOUNT, APP) is (role in editors)
     assert permissions.may_view(ACCOUNT, APP) is (role is not None)
 
 
@@ -95,6 +97,8 @@ def test_without_rbac_editors_test_and_every_member_views(
             [
                 (RBACPermission.APP_TEST_AND_RUN, RBACResourceScope.APP, "app-1"),
                 (RBACPermission.APP_VIEW_LAYOUT, RBACResourceScope.APP, "app-1"),
+                (RBACPermission.APP_ACCESS_POINT_VIEW, RBACResourceScope.APP, "app-1"),
+                (RBACPermission.APP_ACCESS_POINT_MANAGE, RBACResourceScope.APP, "app-1"),
             ],
         ),
         (
@@ -102,6 +106,8 @@ def test_without_rbac_editors_test_and_every_member_views(
             [
                 (RBACPermission.AGENT_TEST_AND_RUN, RBACResourceScope.AGENT, "agent-1"),
                 (RBACPermission.AGENT_PREVIEW, RBACResourceScope.AGENT, "agent-1"),
+                (RBACPermission.AGENT_ACCESS_POINT_VIEW, RBACResourceScope.AGENT, "agent-1"),
+                (RBACPermission.AGENT_ACCESS_POINT_MANAGE, RBACResourceScope.AGENT, "agent-1"),
             ],
         ),
     ],
@@ -121,6 +127,8 @@ def test_with_rbac_only_the_permission_answers_even_for_a_workspace_owner(
 
     assert permissions.may_test(ACCOUNT, APP) is allowed
     assert permissions.may_view(ACCOUNT, APP) is allowed
+    assert permissions.may_view_access_point(ACCOUNT, APP) is allowed
+    assert permissions.may_manage_access_point(ACCOUNT, APP) is allowed
     assert check.asked == expected
 
 

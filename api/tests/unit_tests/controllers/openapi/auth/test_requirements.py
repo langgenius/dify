@@ -1671,9 +1671,12 @@ _ACCOUNT_EDITOR_SETTINGS: dict[Case, Expect] = {**_ACCOUNT_EDITOR_APP, Case.APP_
 
 DENY_NEEDS_WEBAPP_EE = Expect(403, WebAppAccessRequiresEE.description)
 
-_WEBAPP_ACCESS_EDITOR: dict[Case, Expect] = {
-    **_ACCOUNT_EDITOR_SETTINGS,
+# The guards admit every member; WebAppAccessSettingsService refuses those without the permission.
+_WEBAPP_ACCESS_MEMBER: dict[Case, Expect] = {
+    **_ACCOUNT_READER_SETTINGS,
     Case.MEMBER: DENY_NEEDS_WEBAPP_EE,
+    Case.LOW_ROLE: DENY_NEEDS_WEBAPP_EE,
+    Case.RBAC_ON_DENIED: DENY_NEEDS_WEBAPP_EE,
     Case.APP_API_DISABLED: DENY_NEEDS_WEBAPP_EE,
     Case.FOREIGN_WORKSPACE_QUERY: DENY_NEEDS_WEBAPP_EE,
     Case.RBAC_ON_LOW_ROLE: DENY_NEEDS_WEBAPP_EE,
@@ -1766,7 +1769,7 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "webapp.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
     "webapp.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
     "webapp.reset": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "webapp_access.describe": dict(_WEBAPP_ACCESS_EDITOR),
+    "webapp_access.describe": dict(_WEBAPP_ACCESS_MEMBER),
     # Whoever may run an app may read it: outside Enterprise web access admits every member, RBAC answer or not.
     "apps.describe": {
         **_DUAL_SUBJECT_RUN,
@@ -2054,6 +2057,17 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
+def _webapp_access_req(modes: tuple[_auth_matrix_AppMode, ...], scope: Scope) -> tuple[Requirement, ...]:
+    """No permission guard: WebAppAccessSettingsService decides that, for the console too."""
+    return (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckAppMode(*modes),
+        CheckScope(scope),
+        CheckWebAppAuthEnterprise(),
+    )
+
+
 _RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
@@ -2319,16 +2333,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "webapp.reset": _settings_req(
         REGULAR_MODES, RBACPermission.APP_RELEASE_AND_VERSION, PlainApp(), Scope.WORKSPACE_WRITE, _OWNER_ADMIN
     ),
-    "webapp_access.describe": (
-        *_settings_req(REGULAR_MODES, RBACPermission.APP_ACCESS_POINT_VIEW, PlainApp(), Scope.APPS_READ, _EDITOR_UP),
-        CheckWebAppAuthEnterprise(),
-    ),
-    "webapp_access.set": (
-        *_settings_req(
-            REGULAR_MODES, RBACPermission.APP_ACCESS_POINT_MANAGE, PlainApp(), Scope.WORKSPACE_WRITE, _EDITOR_UP
-        ),
-        CheckWebAppAuthEnterprise(),
-    ),
+    "webapp_access.describe": _webapp_access_req(REGULAR_MODES, Scope.APPS_READ),
+    "webapp_access.set": _webapp_access_req(REGULAR_MODES, Scope.WORKSPACE_WRITE),
     "webapp.describe.advanced_chat": _settings_req(
         (_auth_matrix_AppMode.ADVANCED_CHAT,), RBACPermission.APP_VIEW_LAYOUT, PlainApp(), Scope.APPS_READ, None
     ),
@@ -2386,26 +2392,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         Scope.WORKSPACE_WRITE,
         _OWNER_ADMIN,
     ),
-    "webapp_access.describe.agent": (
-        *_settings_req(
-            (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_POINT_VIEW,
-            AgentBehindApp(),
-            Scope.APPS_READ,
-            _EDITOR_UP,
-        ),
-        CheckWebAppAuthEnterprise(),
-    ),
-    "webapp_access.set.agent": (
-        *_settings_req(
-            (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_POINT_MANAGE,
-            AgentBehindApp(),
-            Scope.WORKSPACE_WRITE,
-            _EDITOR_UP,
-        ),
-        CheckWebAppAuthEnterprise(),
-    ),
+    "webapp_access.describe.agent": _webapp_access_req((_auth_matrix_AppMode.AGENT,), Scope.APPS_READ),
+    "webapp_access.set.agent": _webapp_access_req((_auth_matrix_AppMode.AGENT,), Scope.WORKSPACE_WRITE),
     "app_run.stop": _RESOURCE_RUN,
     "app_run.stop.task": _RESOURCE_RUN,
     "files.upload": _REQ_FILES,

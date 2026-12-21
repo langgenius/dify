@@ -96,6 +96,7 @@ from controllers.console.app.completion import (
     ChatMessageApi,
 )
 from controllers.console.app.message import AgentChatMessageListApi
+from controllers.console.app.webapp_access import AppWebAppAccessApi, AppWebAppAccessSubjectsApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -313,6 +314,8 @@ def harness(
         api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
         api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
         api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
+        api.add_resource(AppWebAppAccessApi, "/apps/<uuid:app_id>/webapp-access")
+        api.add_resource(AppWebAppAccessSubjectsApi, "/apps/<uuid:app_id>/webapp-access/subjects")
         api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
         api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
         api.add_resource(AgentAppListApi, "/agent")

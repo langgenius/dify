@@ -1249,6 +1249,27 @@ export type WorkflowTriggerListResponse = {
   data: Array<WorkflowTriggerResponse>
 }
 
+export type WebAppAccessUpdatePayload = {
+  access_mode: WebAppAccessMode
+  group_ids?: Array<string>
+  member_ids?: Array<string>
+}
+
+export type WebappPublicAccessDisabledError = ErrorResponse & {
+  code: 'webapp_public_access_disabled'
+  status: 403
+}
+
+export type WebappAccessUnavailableError = ErrorResponse & {
+  code: 'webapp_access_unavailable'
+  status: 503
+}
+
+export type WebAppAllowedSubjectsResponse = {
+  groups: Array<WebAppAllowedGroupResponse>
+  members: Array<WebAppAllowedMemberResponse>
+}
+
 export type WorkflowAppLogPaginationResponse = {
   data: Array<WorkflowAppLogPartialResponse>
   has_more: boolean
@@ -2729,6 +2750,19 @@ export type TraceProviderSupportResponse = {
 }
 
 export type TraceSourceKind = 'message' | 'node' | 'workflow'
+
+export type WebAppAllowedGroupResponse = {
+  id: string
+  name: string
+  size: number
+}
+
+export type WebAppAllowedMemberResponse = {
+  avatar: string
+  email: string
+  id: string
+  name: string
+}
 
 export type WorkflowAppLogPartialResponse = {
   created_at?: number | null
@@ -8531,6 +8565,57 @@ export type GetAppsByAppIdTriggersResponses = {
 
 export type GetAppsByAppIdTriggersResponse =
   GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
+
+export type PutAppsByAppIdWebappAccessData = {
+  body: WebAppAccessUpdatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access'
+}
+
+export type PutAppsByAppIdWebappAccessErrors = {
+  403: WebappPublicAccessDisabledError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  503: WebappAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutAppsByAppIdWebappAccessError =
+  PutAppsByAppIdWebappAccessErrors[keyof PutAppsByAppIdWebappAccessErrors]
+
+export type PutAppsByAppIdWebappAccessResponses = {
+  200: SimpleResultResponse
+}
+
+export type PutAppsByAppIdWebappAccessResponse =
+  PutAppsByAppIdWebappAccessResponses[keyof PutAppsByAppIdWebappAccessResponses]
+
+export type GetAppsByAppIdWebappAccessSubjectsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access/subjects'
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsErrors = {
+  404: AppNotFoundError | ErrorResponse
+  503: WebappAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsError =
+  GetAppsByAppIdWebappAccessSubjectsErrors[keyof GetAppsByAppIdWebappAccessSubjectsErrors]
+
+export type GetAppsByAppIdWebappAccessSubjectsResponses = {
+  200: WebAppAllowedSubjectsResponse
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsResponse =
+  GetAppsByAppIdWebappAccessSubjectsResponses[keyof GetAppsByAppIdWebappAccessSubjectsResponses]
 
 export type GetAppsByAppIdWorkflowAppLogsData = {
   body?: never

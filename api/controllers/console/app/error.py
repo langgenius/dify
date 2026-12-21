@@ -324,3 +324,15 @@ class AppDeployUnavailableError(BaseHTTPException):
     error_code = "app_deploy_unavailable"
     description = "Cannot verify the deployment status of this resource right now. Please try again later."
     code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
+class WebAppAccessUnavailableHTTPError(BaseHTTPException):
+    error_code = "webapp_access_unavailable"
+    description = "The app access service is unavailable. Please try again later."
+    code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
+class WebAppPublicAccessDisabledHTTPError(BaseHTTPException):
+    error_code = "webapp_public_access_disabled"
+    description = "Public web app access is disabled on this server."
+    code = HTTPStatus.FORBIDDEN

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 
 import httpx
@@ -347,7 +348,14 @@ class EnterpriseService:
             return ret
 
         @classmethod
-        def update_app_access_mode(cls, app_id: str, access_mode: str):
+        def get_app_allowed_subjects(cls, app_id: str) -> object:
+            return EnterpriseRequest.send_request("GET", "/webapp/subjects", params={"appId": app_id})
+
+        @classmethod
+        def update_app_access_mode(
+            cls, app_id: str, access_mode: str, *, group_ids: Sequence[str] = (), member_ids: Sequence[str] = ()
+        ):
+            """Save the mode; for private apps also replace the groups and members let in."""
             if not app_id:
                 raise ValueError("app_id must be provided.")
             allowed = {
@@ -359,7 +367,13 @@ class EnterpriseService:
             if access_mode not in allowed:
                 raise ValueError(f"access_mode must be one of: {', '.join(m.value for m in allowed)}")
 
-            data = {"appId": app_id, "accessMode": access_mode}
+            subjects = [
+                *({"subjectId": group_id, "subjectType": "group"} for group_id in group_ids),
+                *({"subjectId": member_id, "subjectType": "account"} for member_id in member_ids),
+            ]
+            data: dict[str, object] = {"appId": app_id, "accessMode": access_mode}
+            if subjects:
+                data["subjects"] = subjects
 
             response = EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
 
