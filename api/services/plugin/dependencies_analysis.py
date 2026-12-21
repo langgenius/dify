@@ -17,10 +17,14 @@ from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
+from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from models.provider_ids import GenericProviderID, ModelProviderID, ToolProviderID
 
 # Compile regex pattern for version extraction at module level for better performance
 _VERSION_REGEX = re.compile(r":(?P<version>[0-9]+(?:\.[0-9]+){2}(?:[+-][0-9A-Za-z.-]+)?)(?:@|$)")
+
+# Other provider types reference workspace records by id, so they never map to a plugin.
+PLUGIN_TOOL_PROVIDER_TYPES = frozenset({ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN})
 
 
 class MissingProviderError(ValueError):
@@ -88,6 +92,20 @@ class DependenciesAnalysisService:
                 with contextlib.suppress(ValueError, NotFound):
                     dependencies.append(cls.analyze_tool_provider_reference(provider))
         return dependencies
+
+    @classmethod
+    def extract_node_dependencies(cls, node_data: Mapping[str, Any]) -> list[str]:
+        """The plugins one workflow step needs, raising what ``extract_model_node_dependencies`` raises.
+
+        An LLM step is taken by the model it names itself, also when an environment variable chooses another.
+        """
+        external = cls.extract_external_node_dependencies(node_data)
+        if node_data.get("type") != BuiltinNodeTypes.TOOL:
+            return [*external, *cls.extract_model_node_dependencies(node_data)]
+        tool = ToolNodeData.model_validate(node_data)
+        if tool.provider_type not in PLUGIN_TOOL_PROVIDER_TYPES:
+            return external
+        return [*external, node_data.get("plugin_id") or cls.analyze_tool_provider_reference(tool.provider_id)]
 
     @classmethod
     def extract_model_node_dependencies(cls, node_data: Mapping[str, Any]) -> list[str]:

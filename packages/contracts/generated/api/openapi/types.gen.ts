@@ -1433,6 +1433,12 @@ export type ModelListResponse = {
   total: number
 }
 
+export type ModelPrice = {
+  currency: string
+  input: number
+  output: number | null
+}
+
 export type ModelProviderDetailResponse = {
   active_credential: CredentialRef | null
   configured: boolean
@@ -1465,11 +1471,13 @@ export type ModelRefQuery = {
 }
 
 export type ModelRow = {
+  context_size?: number | null
   features: Array<string>
   label: string | null
   model: string
   model_type: string
   node_model?: LlmModelBlock | null
+  price?: ModelPrice | null
   provider: string
   provider_label: string | null
   status: string

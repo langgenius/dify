@@ -43,7 +43,6 @@ from extensions.storage.storage_type import StorageType
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig
-from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from libs.datetime_utils import naive_utc_now
 from libs.url_utils import github_blob_to_raw_url
 from machinery.context import RequestContext
@@ -118,7 +117,7 @@ from services.icon_configuration import (
     is_valid_image_icon,
 )
 from services.knowledge_fs.knowledge_retrieval_v2.validation import missing_control_space_ids
-from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.plugin.dependencies_analysis import PLUGIN_TOOL_PROVIDER_TYPES, DependenciesAnalysisService
 from services.workflow.agent_package_export import export_workflow_agent_packages
 from services.workflow.agent_package_import import (
     graph_without_package_bindings,
@@ -137,8 +136,6 @@ IMPORT_INFO_REDIS_KEY_PREFIX = "app_import_info:"
 CHECK_DEPENDENCIES_REDIS_KEY_PREFIX = "app_check_dependencies:"
 IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = CURRENT_APP_DSL_VERSION
-# Other provider types reference workspace records by id, so they never map to a plugin.
-PLUGIN_TOOL_PROVIDER_TYPES = frozenset({ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN})
 
 
 def _dataset_ids(node_data: Mapping[str, Any]) -> list[str]:
@@ -1520,20 +1517,7 @@ class AppDslService:
         dependencies = []
         for node in graph.get("nodes", []):
             try:
-                node_data = node.get("data", {})
-                dependencies.extend(DependenciesAnalysisService.extract_external_node_dependencies(node_data))
-                typ = node_data.get("type")
-                match typ:
-                    case BuiltinNodeTypes.TOOL:
-                        tool_entity = ToolNodeData.model_validate(node["data"])
-                        if tool_entity.provider_type not in PLUGIN_TOOL_PROVIDER_TYPES:
-                            continue
-                        dependencies.append(
-                            node_data.get("plugin_id")
-                            or DependenciesAnalysisService.analyze_tool_provider_reference(tool_entity.provider_id),
-                        )
-                    case _:
-                        dependencies.extend(DependenciesAnalysisService.extract_model_node_dependencies(node_data))
+                dependencies.extend(DependenciesAnalysisService.extract_node_dependencies(node.get("data", {})))
             except Exception as e:
                 logger.exception("Error extracting node dependency", exc_info=e)
 

@@ -1823,6 +1823,17 @@ export const zMemberRoleUpdatePayload = z.object({
 export const zModelConfigFrom = z.enum(['custom-model', 'predefined-model'])
 
 /**
+ * ModelPrice
+ *
+ * What the provider's plugin declares, brought to one unit so models can be compared.
+ */
+export const zModelPrice = z.object({
+  currency: z.string(),
+  input: z.number(),
+  output: z.number().nullable(),
+})
+
+/**
  * ModelProviderDetailResponse
  */
 export const zModelProviderDetailResponse = z.object({
@@ -1853,11 +1864,13 @@ export const zModelProviderRow = z.object({
  * ModelRow
  */
 export const zModelRow = z.object({
+  context_size: z.int().nullish(),
   features: z.array(z.string()),
   label: z.string().nullable(),
   model: z.string(),
   model_type: z.string(),
   node_model: zLlmModelBlock.nullish(),
+  price: zModelPrice.nullish(),
   provider: z.string(),
   provider_label: z.string().nullable(),
   status: z.string(),

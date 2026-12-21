@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
@@ -38,7 +39,7 @@ from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly, create_model_type_instance
 from extensions.ext_database import db
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
+from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType, PriceConfig
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
     CredentialFormSchema,
@@ -98,6 +99,9 @@ def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderC
         )
 
 
+_PRICE = PriceConfig(input=Decimal("0.0025"), output=Decimal("0.01"), unit=Decimal("0.001"), currency="USD")
+
+
 def _build_ai_model(name: str, *, model_type: ModelType = ModelType.LLM) -> AIModelEntity:
     return AIModelEntity(
         model=name,
@@ -105,6 +109,7 @@ def _build_ai_model(name: str, *, model_type: ModelType = ModelType.LLM) -> AIMo
         model_type=model_type,
         fetch_from=FetchFrom.PREDEFINED_MODEL,
         model_properties={},
+        pricing=_PRICE,
     )
 
 
@@ -631,7 +636,7 @@ class TestEntitiesProviderConfigurationCases:
                 model="target-model",
             )
 
-        assert [model.model for model in models] == ["target-model"]
+        assert [(model.model, model.pricing) for model in models] == [("target-model", _PRICE)]
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -762,6 +767,7 @@ class TestEntitiesProviderConfigurationCases:
         assert status_map["custom-model"] == ModelStatus.CREDENTIAL_REMOVED
         assert invalid_lb_map["base-model"] is True
         assert invalid_lb_map["custom-model"] is True
+        assert [model.pricing for model in models] == [_PRICE, _PRICE]
 
     @staticmethod
     def test_get_custom_provider_models_filters_requested_base_model() -> None:

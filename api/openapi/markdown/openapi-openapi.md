@@ -5258,6 +5258,16 @@ Which credential table a model's load-balancing entries point at, as the console
 | page | integer |  | Yes |
 | total | integer |  | Yes |
 
+#### ModelPrice
+
+What the provider's plugin declares, brought to one unit so models can be compared.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| currency | string |  | Yes |
+| input | number | Per million input tokens | Yes |
+| output | number | Per million output tokens; null when the plugin declares none | Yes |
+
 #### ModelProviderDetailResponse
 
 | Name | Type | Description | Required |
@@ -5303,11 +5313,13 @@ The model a credential or settings op addresses, as query parameters.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| context_size | integer | The most tokens it reads at once; null when not declared | No |
 | features | [ string ] |  | Yes |
 | label | string |  | Yes |
 | model | string |  | Yes |
 | model_type | string |  | Yes |
 | node_model | [LlmModelBlock](#llmmodelblock) | LLM rows: paste as the node's model | No |
+| price | [ModelPrice](#modelprice) | List price from the provider's plugin; null when not declared | No |
 | provider | string |  | Yes |
 | provider_label | string |  | Yes |
 | status | string | active means usable now; anything else needs the provider set up | Yes |

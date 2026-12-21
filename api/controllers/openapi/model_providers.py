@@ -33,6 +33,7 @@ from controllers.openapi._models import (
     ModelCredentialUpdatePayload,
     ModelListQuery,
     ModelListResponse,
+    ModelPrice,
     ModelProviderDetailResponse,
     ModelRef,
     ModelRefQuery,
@@ -203,6 +204,8 @@ def model_rows(models: Iterable[ModelWithProviderEntity], *, words: str, languag
             label=localized(m.label, language),
             status=str(m.status),
             features=[str(f) for f in m.features or []],
+            context_size=m.model_properties.get(ModelPropertyKey.CONTEXT_SIZE),
+            price=ModelPrice.of(m.pricing) if m.pricing else None,
             node_model=LlmModelBlock(provider=m.provider.provider, name=m.model, mode=str(mode))
             if m.model_type == ModelType.LLM and (mode := m.model_properties.get(ModelPropertyKey.MODE))
             else None,

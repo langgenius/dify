@@ -37,7 +37,7 @@ from core.workflow.nodes.human_input.entities import FormInputConfig, UserAction
 from enums import DeploymentEdition, WebAppAccessMode
 from fields.workflow_run_fields import WorkflowRunPaginationResponse
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
-from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.model_entities import ModelType, PriceConfig
 from graphon.nodes.tool.entities import ToolInputType
 from graphon.variables import SegmentType
 from libs.datetime_utils import to_utc_iso
@@ -1474,6 +1474,26 @@ class LlmModelBlock(BaseModel):
     completion_params: dict[str, Any] = Field(default_factory=dict)
 
 
+_PRICED_UNITS: Final = 1_000_000
+
+
+class ModelPrice(BaseModel):
+    """What the provider's plugin declares, brought to one unit so models can be compared."""
+
+    input: float = Field(description="Per million input tokens")
+    output: float | None = Field(description="Per million output tokens; null when the plugin declares none")
+    currency: str
+
+    @classmethod
+    def of(cls, declared: PriceConfig) -> ModelPrice:
+        per_million = declared.unit * _PRICED_UNITS
+        return cls(
+            input=float(declared.input * per_million),
+            output=None if declared.output is None else float(declared.output * per_million),
+            currency=declared.currency,
+        )
+
+
 class ModelRow(BaseModel):
     provider: str
     provider_label: str | None
@@ -1482,6 +1502,8 @@ class ModelRow(BaseModel):
     label: str | None
     status: str = Field(description="active means usable now; anything else needs the provider set up")
     features: list[str]
+    context_size: int | None = Field(None, description="The most tokens it reads at once; null when not declared")
+    price: ModelPrice | None = Field(None, description="List price from the provider's plugin; null when not declared")
     node_model: LlmModelBlock | None = Field(None, description="LLM rows: paste as the node's model")
 
 

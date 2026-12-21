@@ -1932,6 +1932,7 @@ class ProviderConfiguration(BaseModel):
                     fetch_from=schema.fetch_from,
                     model_properties=schema.model_properties,
                     deprecated=schema.deprecated,
+                    pricing=schema.pricing,
                     provider=SimpleModelProviderEntity(self.provider),
                     status=status,
                 )
@@ -2037,6 +2038,7 @@ class ProviderConfiguration(BaseModel):
                         fetch_from=m.fetch_from,
                         model_properties=m.model_properties,
                         deprecated=m.deprecated,
+                        pricing=m.pricing,
                         provider=SimpleModelProviderEntity(self.provider),
                         status=status,
                         load_balancing_enabled=load_balancing_enabled,
@@ -2098,6 +2100,7 @@ class ProviderConfiguration(BaseModel):
                     fetch_from=FetchFrom.CUSTOMIZABLE_MODEL,
                     model_properties=custom_model_schema.model_properties,
                     deprecated=custom_model_schema.deprecated,
+                    pricing=custom_model_schema.pricing,
                     provider=SimpleModelProviderEntity(self.provider),
                     status=status,
                     load_balancing_enabled=load_balancing_enabled,
