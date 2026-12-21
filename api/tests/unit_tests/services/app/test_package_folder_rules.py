@@ -2,8 +2,10 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 from machinery.context import RequestContext
+from models.model import AppMode
 from services.app.package_folder_issues import FolderIssueCode
 from services.app.package_folder_rules import StepAccount, rule_issues
+from services.workflow.graph_check import inspect_graph
 from services.workflow.kept_values import step_identity
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
@@ -39,7 +41,9 @@ def _found(
     sent: Mapping[str, object], *, shown: Mapping[str, object] | None = None, lookups: _Lookups | None = None
 ) -> list[tuple[str, str | None]]:
     found = lookups or _Lookups()
-    issues = rule_issues(_CONTEXT, "app-1", sent=sent, shown=shown or {}, accounts=found, knowledge_bases=found)
+    graph = inspect_graph(sent, mode=AppMode.WORKFLOW).view
+    assert graph is not None
+    issues = rule_issues(_CONTEXT, "app-1", graph=graph, shown=shown or {}, accounts=found, knowledge_bases=found)
     assert not any(issue.stops_save for issue in issues)
     return [(issue.code, issue.node_id) for issue in issues]
 
@@ -154,5 +158,8 @@ def test_a_removed_step_takes_its_account_with_it_silently() -> None:
     assert _found(_graph(_step("start", "start")), shown=_with_tool("search"), lookups=lookups) == []
 
 
-def test_a_malformed_graph_is_left_to_the_graph_check() -> None:
-    assert _found({"nodes": [{"id": "a"}]}) == []
+def test_a_step_that_cannot_be_read_is_present_but_not_looked_into() -> None:
+    code = _step("run", {"type": "code", "outputs": 1})
+    end = _step("end", {"type": "end", "outputs": [{"variable": "x", "value_selector": ["run", "answer"]}]})
+
+    assert _found(_graph(_step("start", "start"), code, end, links=(("start", "run"), ("run", "end")))) == []

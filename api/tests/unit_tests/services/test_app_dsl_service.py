@@ -1332,6 +1332,21 @@ def test_workflow_export_hides_workspace_values_golden(
     assert AppDslService.decrypt_dataset_id(exported_dataset_id, "33333333-3333-3333-3333-333333333333") == _DATASET_ID
 
 
+@pytest.mark.parametrize("value", [None, 1, True, "x", [], [1], ["x"], {}, {"tools": 1}, {"tools": {"value": [1]}}])
+def test_a_draft_saved_with_unfinished_settings_exports_again(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, value: object
+) -> None:
+    nodes: list[dict[str, object]] = [
+        {"id": "agent", "data": {"type": "agent", "agent_parameters": value}},
+        {"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": value}},
+    ]
+
+    agent, kb = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False)
+
+    assert agent["agent_parameters"] == value
+    assert isinstance(kb["dataset_ids"], list)
+
+
 def test_workflow_export_keeps_plain_dataset_ids_when_encryption_is_off_golden(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:

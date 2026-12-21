@@ -1,11 +1,12 @@
 import pytest
 
-from services.workflow.graph_check import read_graph
+from models.model import AppMode
+from services.workflow.graph_check import inspect_graph
 from services.workflow.step_reads import step_reads
 
 
 def _reads(data: dict[str, object]) -> list[tuple[str, str]]:
-    graph = read_graph({"nodes": [{"id": "step", "data": {"title": "Step", **data}}]})
+    graph = inspect_graph({"nodes": [{"id": "step", "data": {"title": "Step", **data}}]}, mode=AppMode.WORKFLOW).view
     assert graph is not None
     return step_reads(graph.nodes["step"])
 

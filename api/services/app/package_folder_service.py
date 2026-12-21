@@ -40,12 +40,13 @@ from services.app.package_folder import (
     zip_folder,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.app.package_folder_rules import KnowledgeBases, StepAccounts, rule_issues
+from services.app.package_folder_rules import KnowledgeBases, StepAccounts, rule_issues, unreadable_parts
 from services.app_package_service import PackageValidation
 from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
+from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.dsl_import import DslNotCheckableError
-from services.workflow.graph_check import GraphIssue, IssueSeverity
+from services.workflow.graph_check import GraphReport, IssueSeverity
 from services.workflow.graph_completion import ToolDefaultsOf
 
 _FOLDER_EXTENSION = ".zip"
@@ -94,7 +95,7 @@ class AppPackageSaves(Protocol):
 
 
 class GraphCheck(Protocol):
-    def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
+    def inspect(self, context: RequestContext, yaml_content: str, app_id: str | None) -> GraphReport:
         """Every graph issue in an App DSL, checked against the app's mode; raises DslNotCheckableError."""
         ...
 
@@ -271,11 +272,13 @@ class AppPackageFolderService:
             return FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems]), None
         current = folder_of_package(current_package, like=sent_app)
         issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
-        try:
-            folder = complete_folder(folder, current, tool_defaults=self._tools.defaults_of(context))
-        except StepToolsUnavailableError:
-            issues.append(_TOOL_DEFAULTS_UNKNOWN)
-            folder = complete_folder(folder, current)
+        unreadable = unreadable_parts(folder_graph(folder))
+        if not unreadable:
+            try:
+                folder = complete_folder(folder, current, tool_defaults=self._tools.defaults_of(context))
+            except StepToolsUnavailableError:
+                issues.append(_TOOL_DEFAULTS_UNKNOWN)
+                folder = complete_folder(folder, current)
         packed: PackedFolder | None
         try:
             packed = package_of_folder(folder)
@@ -286,16 +289,9 @@ class AppPackageFolderService:
         else:
             issues.extend(self._package_issues(packed))
             compared = folder_of_package(packed.package, like=sent_app)
-        issues.extend(self._graph_issues(context, app_id, folder[APP_FILE]))
         issues.extend(
-            rule_issues(
-                context,
-                app_id,
-                sent=folder_graph(folder),
-                shown=folder_graph(current),
-                accounts=self._accounts,
-                knowledge_bases=self._knowledge_bases,
-            )
+            [FolderIssue.of_graph(issue) for issue in unreadable]
+            or self._graph_issues(context, app_id, sent=folder, current=current)
         )
         return FolderCheck(changes=folder_changes(current, compared), issues=issues), packed
 
@@ -312,9 +308,28 @@ class AppPackageFolderService:
             ),
         ]
 
-    def _graph_issues(self, context: RequestContext, app_id: str, app_yaml: bytes) -> list[FolderIssue]:
+    def _graph_issues(
+        self, context: RequestContext, app_id: str, *, sent: Folder, current: Folder
+    ) -> list[FolderIssue]:
+        """What the graph check, the draft's own rules and the folder rules find in a readable, completed graph."""
         try:
-            issues = self._graph.check(context, app_yaml.decode("utf-8"), app_id)
+            report = self._graph.inspect(context, sent[APP_FILE].decode("utf-8"), app_id)
         except (DslNotCheckableError, UnicodeDecodeError) as error:
             return [FolderIssue(FolderIssueCode.APP_UNREADABLE, str(error), APP_FILE)]
-        return [FolderIssue.of_graph(issue) for issue in issues]
+        rules = (
+            []
+            if report.view is None
+            else rule_issues(
+                context,
+                app_id,
+                graph=report.view,
+                shown=folder_graph(current),
+                accounts=self._accounts,
+                knowledge_bases=self._knowledge_bases,
+            )
+        )
+        return [
+            *(FolderIssue.of_graph(issue) for issue in report.issues),
+            *(FolderIssue.of_draft(issue) for issue in draft_structure_issues(folder_graph(sent))),
+            *rules,
+        ]

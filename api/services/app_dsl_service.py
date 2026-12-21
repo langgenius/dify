@@ -125,6 +125,7 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
+from services.workflow.graph_check import refused_node_types
 from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
@@ -137,6 +138,20 @@ IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = CURRENT_APP_DSL_VERSION
 # Other provider types reference workspace records by id, so they never map to a plugin.
 PLUGIN_TOOL_PROVIDER_TYPES = frozenset({ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN})
+
+
+def _dataset_ids(node_data: Mapping[str, Any]) -> list[str]:
+    """The knowledge bases a retrieval step names; an unfinished step may hold anything there."""
+    dataset_ids = node_data.get("dataset_ids")
+    return [item for item in dataset_ids if isinstance(item, str)] if isinstance(dataset_ids, list) else []
+
+
+def _agent_strategy_tools(node_data: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The tools a strategy Agent step is given; an unfinished step may hold anything there."""
+    parameters = node_data.get("agent_parameters")
+    tools = parameters.get("tools") if isinstance(parameters, Mapping) else None
+    value = tools.get("value") if isinstance(tools, Mapping) else None
+    return [tool for tool in value if isinstance(tool, dict)] if isinstance(value, list) else []
 
 
 def initialize_imported_app_creator_access(result: Import, *, tenant_id: str, account_id: str) -> None:
@@ -770,11 +785,7 @@ class AppDslService:
         }:
             raise ValueError("Only workflow or advanced chat DSLs can overwrite workflow Apps")
         # Package uploads cannot run the editor's YAML node checks before import.
-        invalid_types = (
-            {BuiltinNodeTypes.END, "trigger-webhook", "trigger-schedule", "trigger-plugin"}
-            if app.mode == AppMode.ADVANCED_CHAT
-            else {BuiltinNodeTypes.ANSWER}
-        )
+        invalid_types = refused_node_types(AppMode(app.mode))
         nodes = data.get("workflow", {}).get("graph", {}).get("nodes", [])
         if any(node.get("data", {}).get("type") in invalid_types for node in nodes):
             raise ValueError("Workflow contains node types incompatible with the target App")
@@ -987,10 +998,9 @@ class AppDslService:
                 graph = self._import_external_graph(graph, tenant_id=target_tenant_id, account_id=account.id)
                 for node in graph.get("nodes", []):
                     if node.get("data", {}).get("type", "") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-                        dataset_ids = node["data"].get("dataset_ids", [])
                         node["data"]["dataset_ids"] = [
                             decrypted_id
-                            for dataset_id in dataset_ids
+                            for dataset_id in _dataset_ids(node["data"])
                             if (
                                 decrypted_id := self.decrypt_dataset_id(
                                     encrypted_data=dataset_id, tenant_id=app.tenant_id
@@ -1380,10 +1390,9 @@ class AppDslService:
                 continue
             data_type = node_data.get("type", "")
             if data_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-                dataset_ids = node_data.get("dataset_ids", [])
                 node_data["dataset_ids"] = [
                     cls.encrypt_dataset_id(dataset_id=dataset_id, tenant_id=app_model.tenant_id)
-                    for dataset_id in dataset_ids
+                    for dataset_id in _dataset_ids(node_data)
                 ]
             # filter credential id from tool node
             if not include_secret and data_type == BuiltinNodeTypes.TOOL:
@@ -1391,7 +1400,7 @@ class AppDslService:
                 node_data.pop("test_credential_id", None)
             # filter credential id from agent node
             if not include_secret and data_type == BuiltinNodeTypes.AGENT:
-                for tool in node_data.get("agent_parameters", {}).get("tools", {}).get("value", []):
+                for tool in _agent_strategy_tools(node_data):
                     tool.pop("credential_id", None)
             if data_type == TRIGGER_SCHEDULE_NODE_TYPE and not keep_schedules:
                 # override the config with the default config

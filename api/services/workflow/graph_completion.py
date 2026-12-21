@@ -20,8 +20,8 @@ from typing import Any, Final
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, TRIGGER_WEBHOOK_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
-from graphon.graph.scoping import resolve_container_id
-from services.workflow.graph_check import CONTAINER_NODE_TYPES, is_canvas_note, shape_issues
+from services.workflow.containers import CONTAINER_NODE_TYPES, container_owners
+from services.workflow.graph_check import is_canvas_note, shape_issues
 from services.workflow.node_defaults import complete_new_node_data, fill_node_data
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
 
@@ -95,7 +95,7 @@ def complete_graph(
     if shape_issues(graph):
         return graph
     saved = {node["id"]: node for node in shown.get("nodes") or []}
-    owners, saved_owners = _owners(graph["nodes"]), _owners(list(saved.values()))
+    owners, saved_owners = container_owners(graph["nodes"]), container_owners(saved.values())
     nodes = [
         _known_node(node, saved.get(node["id"]), moved=owners.get(node["id"]) != saved_owners.get(node["id"]))
         for node in graph["nodes"]
@@ -132,20 +132,6 @@ def _known_node(node: _Node, saved: Mapping[str, Any] | None, *, moved: bool) ->
     return {**kept, **node, "data": {**settings, **node["data"]}}
 
 
-def _owners(nodes: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """The container each inner step runs in, read as the engine reads it; a step it cannot read has none."""
-    by_id = {node["id"]: node for node in nodes}
-    owners: dict[str, str] = {}
-    for node in nodes:
-        try:
-            owner = resolve_container_id(node, nodes_by_id=by_id)
-        except (TypeError, ValueError):
-            owner = ""
-        if owner in by_id and _type_of(by_id[owner]) in CONTAINER_NODE_TYPES:
-            owners[node["id"]] = owner
-    return owners
-
-
 def _completed_node(
     node: _Node,
     saved: Mapping[str, Any] | None,
@@ -175,7 +161,7 @@ def _with_tool_defaults(data: dict[str, Any], defaults: ToolDefaults) -> dict[st
     """Add each input the step leaves out that its tool has a default for; a run would pass the tool nothing."""
     filled: dict[str, Any] = {}
     for place, values in defaults.items():
-        written = data.get(place) or {}
+        written = data.get(place, {})
         if isinstance(written, Mapping):
             filled[place] = {
                 **{name: {"type": "constant", "value": value} for name, value in values.items()},

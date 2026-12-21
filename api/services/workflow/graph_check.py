@@ -21,6 +21,7 @@ from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
 from graphon.variables import VariableBase
 from models import AppMode
+from services.workflow.containers import CONTAINER_NODE_TYPES, container_owners
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
@@ -30,7 +31,6 @@ logger = logging.getLogger(__name__)
 
 GRAPH_MODES: Final = frozenset({AppMode.WORKFLOW, AppMode.ADVANCED_CHAT})
 MESSAGE_MODES: Final = frozenset({AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION})
-CONTAINER_NODE_TYPES: Final = frozenset({BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP})
 _CANVAS_NOTE_TYPE: Final = "custom-note"
 
 
@@ -120,11 +120,27 @@ class GraphNode:
     def type(self) -> str:
         return str(self.data.get("type", ""))
 
+    @property
+    def readable(self) -> bool:
+        """Whether the settings have the shape the step's own model asks for, so they can be looked into."""
+        return not self.issues
+
 
 @dataclass(frozen=True)
 class GraphView:
+    """``owners`` names the container each inner step runs in."""
+
     nodes: Mapping[str, GraphNode]
     edges: Sequence[Mapping[str, Any]]
+    owners: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class GraphReport:
+    """What checking a graph found; ``view`` is the graph as the checks read it, absent when it is malformed."""
+
+    issues: list[GraphIssue]
+    view: GraphView | None = None
 
 
 def _data_loc(node_id: str, *path: str | int) -> tuple[str | int, ...]:
@@ -287,46 +303,53 @@ _CHECKS: Final[tuple[Callable[[GraphView], Iterable[GraphIssue]], ...]] = (
 )
 
 
-def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
-    """The shape every later check reads: a list of nodes, each a mapping with a string id and mapping data,
-    and a list of edge mappings."""
-    nodes = graph.get("nodes")
-    if not isinstance(nodes, list):
-        return [GraphIssue(IssueCode.GRAPH_INVALID, "graph.nodes must be a list", None, ("nodes",))]
-    issues: list[GraphIssue] = []
+def _malformed(message: str, *loc: str | int, node_id: str | None = None) -> GraphIssue:
+    return GraphIssue(IssueCode.GRAPH_INVALID, message, node_id, loc)
+
+
+def _node_shape_issues(nodes: Sequence[object]) -> Iterable[GraphIssue]:
     seen_ids: set[str] = set()
     for index, node in enumerate(nodes):
         node_id = node.get("id") if isinstance(node, Mapping) else None
         if not isinstance(node, Mapping):
-            issues.append(GraphIssue(IssueCode.GRAPH_INVALID, "A node must be a mapping", None, ("nodes", index)))
+            yield _malformed("A node must be a mapping", "nodes", index)
         elif not isinstance(node_id, str) or not node_id:
-            issues.append(GraphIssue(IssueCode.GRAPH_INVALID, "A node needs a string id", None, ("nodes", index, "id")))
+            yield _malformed("A node needs a string id", "nodes", index, "id")
         elif node_id in seen_ids:
-            issues.append(
-                GraphIssue(
-                    IssueCode.GRAPH_INVALID,
-                    f"Node id {node_id!r} is used by more than one node; node ids must be unique",
-                    node_id,
-                    ("nodes", index, "id"),
-                )
+            yield _malformed(
+                f"Node id {node_id!r} is used by more than one node; node ids must be unique",
+                "nodes",
+                index,
+                "id",
+                node_id=node_id,
             )
         elif not isinstance(node.get("data"), Mapping):
-            issues.append(
-                GraphIssue(IssueCode.GRAPH_INVALID, "The node data must be a mapping", node_id, _data_loc(node_id))
-            )
-        if isinstance(node_id, str) and node_id:
+            yield _malformed("The node data must be a mapping", *_data_loc(node_id), node_id=node_id)
+        elif not isinstance(node.get("parentId"), str | None):
+            yield _malformed("parentId must be a string", "nodes", node_id, "parentId", node_id=node_id)
+        if isinstance(node_id, str):
             seen_ids.add(node_id)
-    edges = graph.get("edges")
-    if edges is None:
-        return issues
-    if not isinstance(edges, list):
-        return [*issues, GraphIssue(IssueCode.GRAPH_INVALID, "graph.edges must be a list", None, ("edges",))]
-    issues.extend(
-        GraphIssue(IssueCode.GRAPH_INVALID, "An edge must be a mapping", None, ("edges", index))
-        for index, edge in enumerate(edges)
-        if not isinstance(edge, Mapping)
-    )
-    return issues
+
+
+def _edge_shape_issues(edges: Sequence[object]) -> Iterable[GraphIssue]:
+    for index, edge in enumerate(edges):
+        if not isinstance(edge, Mapping):
+            yield _malformed("An edge must be a mapping", "edges", index)
+        else:
+            for key in ("id", "source", "target"):
+                if not isinstance(edge.get(key), str | None):
+                    yield _malformed(f"The edge {key} must be a string", "edges", index, key)
+
+
+def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
+    """The shape every later check reads: a list of nodes, each a mapping with a string id and mapping data, a list
+    of edge mappings, and strings wherever a node or an edge names another one."""
+    nodes, edges = graph.get("nodes"), graph.get("edges")
+    if not isinstance(nodes, list):
+        return [_malformed("graph.nodes must be a list", "nodes")]
+    if not isinstance(edges, list | None):
+        return [*_node_shape_issues(nodes), _malformed("graph.edges must be a list", "edges")]
+    return [*_node_shape_issues(nodes), *_edge_shape_issues(edges or [])]
 
 
 def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[str, Any]]]:
@@ -334,13 +357,9 @@ def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[
     view = GraphView(
         nodes={node_id: _read_node(node_id, raw) for node_id, raw in raw_nodes.items()},
         edges=graph.get("edges") or [],
+        owners=container_owners(raw_nodes.values()),
     )
     return view, raw_nodes
-
-
-def read_graph(graph: Mapping[str, Any]) -> GraphView | None:
-    """The graph as the checks read it; None when it is malformed, which ``check_graph`` reports."""
-    return None if shape_issues(graph) else _read_graph(graph)[0]
 
 
 def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[GraphIssue]:
@@ -368,10 +387,11 @@ def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, An
     return [issue for issue in issues if key(issue) not in known]
 
 
-def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> list[GraphIssue]:
+def inspect_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> GraphReport:
+    """Every issue in ``graph``, with the graph as it was read for checks of the caller's own."""
     malformed = shape_issues(graph)
     if malformed:
-        return malformed
+        return GraphReport(malformed)
     view, raw_nodes = _read_graph(graph)
     issues = list(_mode_issues(view, mode))
     issues.extend(issue for check in _CHECKS for issue in check(view))
@@ -386,4 +406,8 @@ def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceC
             problem = resources(raw)
             if problem:
                 issues.append(GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, problem, node_id, ("nodes", node_id)))
-    return issues
+    return GraphReport(issues, view)
+
+
+def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> list[GraphIssue]:
+    return inspect_graph(graph, mode=mode, resources=resources).issues

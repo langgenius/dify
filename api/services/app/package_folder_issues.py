@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Final
 
 from services.app.package_folder import APP_FILE, FolderProblem
+from services.workflow.draft_structure import DraftStructureIssue
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
 
 
@@ -23,6 +24,7 @@ class FolderIssueCode(StrEnum):
     PACKAGE_INVALID = ("package_invalid", IssueSeverity.ERROR, True)
     SKILL_INVALID = ("skill_invalid", IssueSeverity.ERROR, True)
     APP_UNREADABLE = ("app_unreadable", IssueSeverity.ERROR, True)
+    DRAFT_REFUSED = ("draft_refused", IssueSeverity.ERROR, True)
     SAVE_FAILED = ("save_failed", IssueSeverity.ERROR, True)
     OUTPUT_MISSING = ("output_missing", IssueSeverity.ERROR, False)
     KNOWLEDGE_BASE_UNUSABLE = ("knowledge_base_unusable", IssueSeverity.ERROR, False)
@@ -68,6 +70,11 @@ class FolderIssue:
     @classmethod
     def of_graph(cls, issue: GraphIssue) -> FolderIssue:
         return cls(code=issue.code, message=issue.message, path=APP_FILE, node_id=issue.node_id, loc=issue.loc)
+
+    @classmethod
+    def of_draft(cls, issue: DraftStructureIssue) -> FolderIssue:
+        loc = () if issue.node_id is None else ("nodes", issue.node_id, "data", *issue.path)
+        return cls(FolderIssueCode.DRAFT_REFUSED, issue.message, APP_FILE, issue.node_id, loc)
 
     @classmethod
     def of_problem(cls, problem: FolderProblem) -> FolderIssue:

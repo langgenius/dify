@@ -26,9 +26,11 @@ from services.errors.app import DraftChangedError
 from services.workflow.graph_check import (
     GRAPH_MODES,
     GraphIssue,
+    GraphReport,
     IssueSeverity,
     ResourceCheck,
     check_graph,
+    inspect_graph,
 )
 from services.workflow.node_defaults import fill_graph
 
@@ -129,7 +131,11 @@ class DslImportService:
         return self._store.load_target(context, app_id) if app_id else None
 
     def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
-        """Every issue, errors and credential warnings alike.
+        """Every issue ``inspect`` finds; raises what it raises."""
+        return self.inspect(context, yaml_content, app_id).issues
+
+    def inspect(self, context: RequestContext, yaml_content: str, app_id: str | None) -> GraphReport:
+        """Every issue, errors and credential warnings alike, and the graph as the checks read it.
 
         Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment
         variable, ConsoleAppNotFoundError for an `app_id` outside the workspace.
@@ -139,7 +145,7 @@ class DslImportService:
         mode = _graph_mode(data, self._target(context, app_id))
         environment = _environment(workflow)
         with self._store.credential_check(context.active_workspace_id, environment) as resources:
-            return check_graph(_graph(workflow), mode=mode, resources=resources)
+            return inspect_graph(_graph(workflow), mode=mode, resources=resources)
 
     def prepare(
         self, context: RequestContext, *, mode: ImportMode, source: str, app_id: str | None, draft_hash: str | None

@@ -80,8 +80,9 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
+from services.workflow.containers import CONTAINER_NODE_TYPES
 from services.workflow.dsl_import import stored_secret_ids
-from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
+from services.workflow.graph_check import GRAPH_MODES
 from services.workflow.graph_diff import draft_token
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,

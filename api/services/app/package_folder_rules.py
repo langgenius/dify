@@ -10,11 +10,15 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
+from pydantic import ValidationError
+
 from graphon.enums import BuiltinNodeTypes
 from machinery.context import RequestContext
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.app.package_folder import APP_FILE
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.workflow.graph_check import CONTAINER_NODE_TYPES, GraphNode, GraphView, read_graph
+from services.workflow.containers import CONTAINER_NODE_TYPES
+from services.workflow.graph_check import GraphIssue, GraphNode, GraphView, IssueCode, shape_issues
 from services.workflow.kept_values import step_identity
 from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from, successors_of
 from services.workflow.step_outputs import lacks_output
@@ -48,7 +52,6 @@ class KnowledgeBases(Protocol):
 @dataclass(frozen=True)
 class _Edit:
     graph: GraphView
-    owners: Mapping[str, str]
     shown_ids: Collection[str]
     accounts: Mapping[str, StepAccount]
     usable_knowledge: Collection[str]
@@ -73,7 +76,7 @@ def _unreachable_steps(edit: _Edit) -> Iterable[FolderIssue]:
     reached = reached_from(entries, successors_of([*edit.graph.edges, *into_containers]))
     for node_id in nodes:
         # Steps inside a container nothing reaches are cut off with it, so only the container is reported.
-        if node_id not in reached and edit.owners.get(node_id, node_id) in {node_id, *reached}:
+        if node_id not in reached and edit.graph.owners.get(node_id, node_id) in {node_id, *reached}:
             yield _issue(
                 FolderIssueCode.STEP_UNREACHABLE,
                 f"No connection leads to step {node_id!r}, so it never runs",
@@ -81,13 +84,18 @@ def _unreachable_steps(edit: _Edit) -> Iterable[FolderIssue]:
             )
 
 
+def _readable(graph: GraphView) -> list[GraphNode]:
+    """The steps a rule may look into; the graph check already reports the others."""
+    return [node for node in graph.nodes.values() if node.readable]
+
+
 def _missing_outputs(edit: _Edit) -> Iterable[FolderIssue]:
-    for node in edit.graph.nodes.values():
+    for node in _readable(edit.graph):
         # The graph check already reports these when the step they name is gone.
         listed = {selector[0] for selector in node.references.values() if selector}
         for source_id, name in step_reads(node):
             source = edit.graph.nodes.get(source_id)
-            fine = source_id in listed if source is None else not lacks_output(source.data, name)
+            fine = source_id in listed if source is None else not source.readable or not lacks_output(source.data, name)
             if fine:
                 continue
             reason = "is not in the app" if source is None else "has no such output"
@@ -107,7 +115,7 @@ def _knowledge_references(node: GraphNode) -> list[tuple[int, str]]:
 
 
 def _unusable_knowledge(edit: _Edit) -> Iterable[FolderIssue]:
-    for node in edit.graph.nodes.values():
+    for node in _readable(edit.graph):
         for index, reference in _knowledge_references(node):
             if reference not in edit.usable_knowledge:
                 yield _issue(
@@ -157,26 +165,44 @@ _RULES: Final[tuple[Callable[[_Edit], Iterable[FolderIssue]], ...]] = (
 )
 
 
+def unreadable_parts(graph: Mapping[str, Any]) -> list[GraphIssue]:
+    """The parts of an edited graph no later step can read: completing it, checking it or exporting it again.
+
+    Postcondition: once empty, the graph can be saved and exported, however unfinished its steps are.
+    """
+    malformed = shape_issues(graph)
+    if malformed:
+        return malformed
+    try:
+        parse_agent_node_graph({**graph, "edges": graph.get("edges") or []})
+    except ValidationError as error:
+        problems = error.errors(include_url=False, include_input=False, include_context=False)
+        return [_unreadable_part(graph, problem["loc"], problem["msg"]) for problem in problems]
+    return []
+
+
+def _unreadable_part(graph: Mapping[str, Any], loc: tuple[str | int, ...], message: str) -> GraphIssue:
+    section, index, *path = loc
+    node_id = graph["nodes"][index]["id"] if section == "nodes" else None
+    place = ".".join(str(part) for part in path)
+    return GraphIssue(
+        IssueCode.GRAPH_INVALID, f"{place}: {message}", node_id, (section, index if node_id is None else node_id, *path)
+    )
+
+
 def rule_issues(
     context: RequestContext,
     app_id: str,
     *,
-    sent: Mapping[str, Any],
+    graph: GraphView,
     shown: Mapping[str, Any],
     accounts: StepAccounts,
     knowledge_bases: KnowledgeBases,
 ) -> list[FolderIssue]:
-    """What every rule finds in the completed graph ``sent``, given the graph ``shown`` it was edited from.
-
-    Postcondition: empty for a malformed graph, which the graph check reports.
-    """
-    graph = read_graph(sent)
-    if graph is None:
-        return []
-    references = {reference for node in graph.nodes.values() for _, reference in _knowledge_references(node)}
+    """What every rule finds in the completed ``graph``, given the graph ``shown`` it was edited from."""
+    references = {reference for node in _readable(graph) for _, reference in _knowledge_references(node)}
     edit = _Edit(
         graph=graph,
-        owners={str(node["id"]): node["parentId"] for node in sent["nodes"] if node.get("parentId")},
         shown_ids={str(node["id"]) for node in shown.get("nodes") or []},
         accounts=accounts.step_accounts(context, app_id),
         usable_knowledge=knowledge_bases.usable(context, references) if references else (),

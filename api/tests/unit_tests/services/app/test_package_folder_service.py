@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from machinery.context import RequestContext
+from models.model import AppMode
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.package_folder import (
@@ -35,7 +36,7 @@ from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
-from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
+from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
 from services.workflow.graph_completion import ToolDefaultsOf
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
@@ -108,12 +109,13 @@ class _GraphCheck:
     unreadable: str | None = None
     checked: list[str] = field(default_factory=list)
 
-    def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
+    def inspect(self, context: RequestContext, yaml_content: str, app_id: str | None) -> GraphReport:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
         self.checked.append(yaml_content)
         if self.unreadable is not None:
             raise DslNotCheckableError(self.unreadable)
-        return self.issues
+        graph = yaml.safe_load(yaml_content)["workflow"]["graph"]
+        return GraphReport(self.issues, inspect_graph(graph, mode=AppMode.WORKFLOW).view)
 
 
 @dataclass
@@ -580,3 +582,107 @@ def test_an_outage_goes_unnoticed_when_no_tool_step_changed() -> None:
     check = _service(_Exports(folder=_folder()), tools=_ToolsDown()).check_folder(_CONTEXT, _APP_ID, _folder())
 
     assert FolderIssueCode.TOOL_DEFAULTS_UNKNOWN not in {issue.code for issue in check.issues}
+
+
+def _with_step(step: dict[str, object], *edges: dict[str, object]) -> dict[str, bytes]:
+    app = yaml.safe_load(_app_yaml())
+    app["workflow"]["graph"]["nodes"].append(step)
+    app["workflow"]["graph"]["edges"].extend(edges)
+    return {**_folder(), APP_FILE: dump_yaml(app)}
+
+
+def _answer(**data: object) -> dict[str, object]:
+    return {"id": "new", "data": {"type": "template-transform", "title": "New", **data}}
+
+
+@pytest.mark.parametrize(
+    ("sent", "place"),
+    [
+        pytest.param(_with_step(_answer(type=42)), ("nodes", "new", "data", "type"), id="step type"),
+        pytest.param(_with_step(_answer(version=1)), ("nodes", "new", "data", "version"), id="step version"),
+        pytest.param(
+            _with_step(_answer(type="agent", version="2", agent_node_kind=["x"])),
+            ("nodes", "new", "data", "agent_node_kind"),
+            id="agent kind",
+        ),
+        pytest.param(_with_step({**_answer(), "parentId": []}), ("nodes", "new", "parentId"), id="container"),
+        pytest.param(_with_step(_answer(), {"source": ["start"], "target": "new"}), ("edges", 1, "source"), id="from"),
+        pytest.param(_with_step(_answer(), {"source": "start", "target": 4}), ("edges", 1, "target"), id="to"),
+        pytest.param(
+            _with_step(_answer(), {"id": [1], "source": "start", "target": "new"}), ("edges", 1, "id"), id="edge id"
+        ),
+    ],
+)
+def test_a_part_no_later_step_could_read_stops_the_save_and_names_its_place(
+    sent: dict[str, bytes], place: tuple[str | int, ...]
+) -> None:
+    saves = _Saves()
+
+    result = _import(sent, saves)
+
+    assert [(issue.code, issue.loc) for issue in result.check.issues] == [(IssueCode.GRAPH_INVALID, place)]
+    assert (result.saved, saves.saved) == (False, [])
+
+
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [
+        pytest.param(
+            {"id": "hook", "data": {"type": "trigger-webhook", "title": "Hook"}},
+            "Start node and trigger nodes cannot coexist in the same workflow",
+            id="start and trigger",
+        ),
+        pytest.param(
+            {"id": "hook", "data": {"type": "tool", "title": "Find", "credential_source": "other"}},
+            "Node hook (credential_source): ",
+            id="tool sign-in",
+        ),
+    ],
+)
+def test_a_draft_dify_does_not_store_is_not_saved(step: dict[str, object], message: str) -> None:
+    saves = _Saves()
+
+    result = _import(_with_step(step), saves)
+
+    [refused] = [issue for issue in result.check.issues if issue.code == FolderIssueCode.DRAFT_REFUSED]
+    assert refused.message.startswith(message)
+    assert (result.saved, saves.saved) == (False, [])
+
+
+_ODD_VALUES: tuple[object, ...] = (None, 1, True, "x", [], [1], [["s"]], {}, {"value": [1]})
+
+
+@pytest.mark.parametrize("value", _ODD_VALUES, ids=repr)
+@pytest.mark.parametrize(
+    ("step_type", "setting"),
+    [
+        ("variable-aggregator", "variables"),
+        ("variable-aggregator", "advanced_settings"),
+        ("code", "outputs"),
+        ("start", "variables"),
+        ("llm", "structured_output"),
+        ("tool", "provider_type"),
+        ("tool", "tool_configurations"),
+        ("tool", "output_schema"),
+        ("knowledge-retrieval", "dataset_ids"),
+        ("loop", "start_node_id"),
+        ("loop", "loop_variables"),
+        ("agent", "agent_parameters"),
+    ],
+)
+def test_an_odd_setting_never_breaks_the_check(step_type: str, setting: str, value: object) -> None:
+    step: dict[str, object] = {
+        "id": "new",
+        "data": {"type": step_type, "title": "New", "structured_output_enabled": True, setting: value},
+    }
+    reader: dict[str, object] = {
+        "id": "end",
+        "data": {"type": "end", "title": "End", "outputs": [{"variable": "x", "value_selector": ["new", "a", "b"]}]},
+    }
+    app = yaml.safe_load(_with_step(step, {"source": "start", "target": "new"})[APP_FILE])
+    app["workflow"]["graph"]["nodes"].append(reader)
+
+    result = _check({**_folder(), APP_FILE: dump_yaml(app)})
+
+    assert FolderChange(ChangeKind.ADDED, "step New") in result.changes
+    assert result.savable

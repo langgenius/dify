@@ -243,7 +243,10 @@ def test_a_tool_input_left_out_gets_the_tools_default_and_a_written_one_stays() 
 
     assert _data(completed, "new")["tool_parameters"] == {"limit": {"type": "constant", "value": 5}}
     assert _data(completed, "new")["tool_configurations"] == {**written, "raw": {"type": "constant", "value": False}}
-    assert _data(completed, "broken")["tool_parameters"] == "x"
+    assert (_data(completed, "broken")["tool_parameters"], _data(completed, "broken")["tool_configurations"]) == (
+        "x",
+        None,
+    )
     assert _by_id(completed)["old"] == old
     assert asked == ["new", "broken"]
 
@@ -268,6 +271,8 @@ def test_a_malformed_graph_comes_back_as_sent() -> None:
         {"nodes": [1]},
         {"nodes": [{"id": "a"}]},
         _graph([_step("a"), _step("a")]),
+        _graph([_step("a", parentId=[])]),
+        _graph([_step("a")], _link("a", "a", id=[1])),
     ]
     for sent in malformed:
         assert complete_graph(sent, shown=_graph([_saved("a", 80.0)])) == sent

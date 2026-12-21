@@ -141,6 +141,7 @@ from services.file_adapters import build_file_service
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_creation_lock import lock_draft_creation
+from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
@@ -2329,41 +2330,9 @@ class WorkflowService:
         return new_app
 
     def validate_graph_structure(self, graph: Mapping[str, Any]):
-        """
-        Validate workflow graph structure.
-
-        This performs a lightweight validation on the graph, checking for structural
-        inconsistencies such as the coexistence of start and trigger nodes.
-        """
-        node_configs = graph.get("nodes", [])
-        node_configs = cast(list[dict[str, Any]], node_configs)
-
-        # is empty graph
-        if not node_configs:
-            return
-
-        node_types: set[NodeType] = set()
-        for node in node_configs:
-            node_type = node.get("data", {}).get("type")
-            if node_type:
-                node_types.add(node_type)
-
-        # start node and trigger node cannot coexist
-        if BuiltinNodeTypes.START in node_types:
-            if any(is_trigger_node_type(nt) for nt in node_types):
-                raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
-
-        for node in node_configs:
-            node_data = node.get("data", {})
-            node_type = node_data.get("type")
-
-            if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data)
-
-        if issues := check_tool_credentials(graph, complete=False):
-            issue = issues[0]
-            location = ".".join(str(part) for part in issue.path)
-            raise ValueError(f"Node {issue.node_id} ({location}): {issue.message}")
+        """Raise ValueError with the first reason Dify does not store ``graph`` as a draft."""
+        for issue in draft_structure_issues(graph):
+            raise ValueError(issue.message)
 
     def validate_features_structure(self, app_model: App, features: dict[str, Any]):
         match app_model.mode:
@@ -2377,23 +2346,6 @@ class WorkflowService:
                 )
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
-
-    def _validate_human_input_node_data(self, node_data: dict[str, Any]) -> None:
-        """
-        Validate HumanInput node data format.
-
-        Args:
-            node_data: The node data dictionary
-
-        Raises:
-            ValueError: If the node data format is invalid
-        """
-        from core.workflow.nodes.human_input.entities import HumanInputNodeData
-
-        try:
-            HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_data))
-        except Exception as e:
-            raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)
