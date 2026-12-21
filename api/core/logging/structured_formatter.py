@@ -5,9 +5,8 @@ import traceback
 from datetime import UTC, datetime
 from typing import Any, NotRequired, TypedDict, override
 
-import msgspec
-
 from configs import dify_config
+from libs import json_codec
 
 
 class IdentityDict(TypedDict, total=False):
@@ -61,7 +60,7 @@ class StructuredJSONFormatter(logging.Formatter):
     @override
     def format(self, record: logging.LogRecord) -> str:
         log_dict = self._build_log_dict(record)
-        return msgspec.json.encode(log_dict, enc_hook=str).decode()
+        return json_codec.dumps(log_dict, default=str).decode()
 
     def _build_log_dict(self, record: logging.LogRecord) -> LogDict:
         # Core fields

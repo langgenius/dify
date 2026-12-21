@@ -75,7 +75,6 @@ dependencies = [
     "google-cloud-aiplatform>=2.7.0,<3.0.0",
     "httpx[socks]==0.28.1",
     "markdown-it-py>=4.0.0,<5.0.0",
-    "msgspec>=0.23.0,<0.24",
     "msrest>=0.7.1,<1.0.0",
     "opendal==0.46.0",
     "opentelemetry-distro==0.66b2",

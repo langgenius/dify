@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 
 import pytest
@@ -17,6 +18,14 @@ def test_response_preserves_large_integers_and_compact_utf8() -> None:
     response = app.test_client().get("/")
     assert response.mimetype == "application/json"
     assert response.get_data(as_text=True) == '{"msg":"你好","id":1267650600228229401496703205376,"cost":"1.20"}'
+
+
+@pytest.mark.parametrize("identifier", [7, 2**100])
+def test_response_keeps_naive_utc_format_with_large_integers(identifier: int) -> None:
+    app = Flask(__name__)
+    provider = ApiJSONProvider(app)
+    encoded = provider.dumps({"id": identifier, "created_at": datetime(2026, 1, 1)})
+    assert provider.loads(encoded) == {"id": identifier, "created_at": "2026-01-01T00:00:00+00:00"}
 
 
 def test_response_html_and_unsupported_objects() -> None:
