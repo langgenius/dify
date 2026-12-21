@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import os
 from typing import TypedDict, override
+from urllib.parse import urlsplit
 
 import pandas as pd
 from openpyxl import load_workbook
@@ -99,7 +100,8 @@ class ExcelExtractor(BaseExtractor):
                                     target = getattr(cell.hyperlink, "target", None)
                                     if target:
                                         display_value = value if value is not None and str(value).strip() else target
-                                        value = f"[{display_value}]({target})"
+                                        hyperlink_target = self._build_hyperlink_target(cell.hyperlink, target)
+                                        value = f"[{display_value}]({hyperlink_target})"
                                 cell_row = getattr(cell, "row", None)
                                 cell_column = getattr(cell, "column", None)
                                 image_links = (
@@ -146,6 +148,19 @@ class ExcelExtractor(BaseExtractor):
             raise ValueError(f"Unsupported file extension: {file_extension}")
 
         return documents
+
+    @staticmethod
+    def _build_hyperlink_target(hyperlink, target: str) -> str:
+        """Preserve a separate XLSX hyperlink location on HTTP(S) targets.
+
+        A hyperlink location is appended when the target has no fragment. Existing target
+        fragments and non-HTTP(S) targets retain their original value.
+        """
+        location = getattr(hyperlink, "location", None)
+        parsed_target = urlsplit(target)
+        if location and parsed_target.scheme.lower() in {"http", "https"} and "#" not in target:
+            return f"{target}#{str(location).lstrip('#')}"
+        return target
 
     def _extract_images_from_sheet(
         self, sheet_name: str, sheet, valid_columns: set[int], min_row: int
