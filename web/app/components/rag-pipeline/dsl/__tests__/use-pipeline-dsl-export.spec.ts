@@ -1,10 +1,10 @@
-import { act, waitFor } from '@testing-library/react'
+import { act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { createHttpError } from '@/service/http-error'
+import { createDeferred } from '@/test/deferred'
 import { createRagPipelineSliceSlice } from '../../store'
-import { useDSLByCanEdit } from '../use-DSL'
+import { usePipelineDslExport } from '../use-pipeline-dsl-export'
 
 const toastMocks = vi.hoisted(() => ({
   call: vi.fn(),
@@ -13,6 +13,7 @@ const toastMocks = vi.hoisted(() => ({
   promise: vi.fn(),
 }))
 
+// boundary: toast notifications are a global side-effect sink asserted directly by this hook contract.
 vi.mock('@/app/notifications', () => ({
   toast: Object.assign(toastMocks.call, {
     success: vi.fn((message: string, options?: Record<string, unknown>) =>
@@ -32,18 +33,11 @@ vi.mock('@/app/notifications', () => ({
     promise: toastMocks.promise,
   }),
 }))
-const mockEventEmitter = { emit: vi.fn() }
-vi.mock('@/context/event-emitter', () => ({
-  useEventEmitterContextContext: () => ({ eventEmitter: mockEventEmitter }),
-}))
 
 const mockDoSyncWorkflowDraft = vi.fn()
-vi.mock('../use-nodes-sync-draft', () => ({
-  useNodesSyncDraftByCanEdit: () => ({ doSyncWorkflowDraft: mockDoSyncWorkflowDraft }),
-}))
-
 const mockExportPipelineConfig = vi.fn()
 const mockFetchWorkflowDraft = vi.fn()
+// boundary: console transport for pipeline draft lookup and YAML export.
 vi.mock('@/service/console', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/console')>()),
   consoleClient: {
@@ -61,18 +55,19 @@ vi.mock('@/service/console', async (importOriginal) => ({
 }))
 
 const mockDownloadBlob = vi.fn()
+// boundary: browser download API is observed without triggering real file downloads.
 vi.mock('@/utils/download', () => ({
   downloadBlob: (...args: unknown[]) => mockDownloadBlob(...args),
 }))
 
-const renderDSL = (canEdit: boolean) =>
-  renderWorkflowCanvasHook(() => useDSLByCanEdit(canEdit), {
+const renderDSL = () =>
+  renderWorkflowCanvasHook(() => usePipelineDslExport(mockDoSyncWorkflowDraft), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
     injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     initialStoreState: { knowledgeName: 'Test Knowledge Base' },
   })
 
-describe('useDSLByCanEdit', () => {
+describe('usePipelineDslExport', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockDoSyncWorkflowDraft.mockResolvedValue(undefined)
@@ -85,9 +80,9 @@ describe('useDSLByCanEdit', () => {
       callback.onError()
       return null
     })
-    const { result } = renderDSL(true)
+    const { result } = renderDSL()
     await act(async () => {
-      expect(await result.current.handleExportDSL()).toBe(false)
+      expect(await result.current.exportDSL()).toBe(false)
     })
     expect(mockExportPipelineConfig).not.toHaveBeenCalled()
     expect(mockDownloadBlob).not.toHaveBeenCalled()
@@ -105,9 +100,9 @@ describe('useDSLByCanEdit', () => {
       )
       return null
     })
-    const { result } = renderDSL(true)
+    const { result } = renderDSL()
     await act(async () => {
-      expect(await result.current.handleExportDSL()).toBe(false)
+      expect(await result.current.exportDSL()).toBe(false)
     })
     expect(toastMocks.call).toHaveBeenCalledExactlyOnceWith({
       type: 'error',
@@ -117,21 +112,21 @@ describe('useDSLByCanEdit', () => {
 
   it('allows export when draft synchronization is skipped for read-only access', async () => {
     mockDoSyncWorkflowDraft.mockResolvedValue(null)
-    const { result } = renderDSL(false)
+    const { result } = renderDSL()
     await act(async () => {
-      expect(await result.current.handleExportDSL()).toBe(true)
+      expect(await result.current.exportDSL()).toBe(true)
     })
     expect(mockDownloadBlob).toHaveBeenCalledTimes(1)
   })
 
-  describe('handleExportDSL', () => {
+  describe('exportDSL', () => {
     it.each([false, true])(
       'exports YAML with include secrets=%s and the pipeline filename',
       async (include) => {
-        const { result } = renderDSL(true)
+        const { result } = renderDSL()
 
         await act(async () => {
-          expect(await result.current.handleExportDSL(include)).toBe(true)
+          expect(await result.current.exportDSL(include)).toBe(true)
         })
 
         expect(mockExportPipelineConfig).toHaveBeenCalledExactlyOnceWith({
@@ -148,20 +143,18 @@ describe('useDSLByCanEdit', () => {
       },
     )
 
-    it('should handle export error', async () => {
+    it('handles export error', async () => {
       mockExportPipelineConfig.mockRejectedValue(new Error('Export failed'))
 
-      const { result } = renderDSL(true)
+      const { result } = renderDSL()
 
       await act(async () => {
-        expect(await result.current.handleExportDSL()).toBe(false)
+        expect(await result.current.exportDSL()).toBe(false)
       })
 
-      await waitFor(() => {
-        expect(toastMocks.call).toHaveBeenCalledWith({
-          type: 'error',
-          message: 'app.exportFailed',
-        })
+      expect(toastMocks.call).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'app.exportFailed',
       })
     })
 
@@ -172,10 +165,10 @@ describe('useDSLByCanEdit', () => {
           message: 'Server says why',
         }),
       )
-      const { result } = renderDSL(true)
+      const { result } = renderDSL()
 
       await act(async () => {
-        expect(await result.current.handleExportDSL()).toBe(false)
+        expect(await result.current.exportDSL()).toBe(false)
       })
 
       expect(toastMocks.call).toHaveBeenCalledWith({
@@ -183,29 +176,57 @@ describe('useDSLByCanEdit', () => {
         message: 'requestErrors.code.invalid_input',
       })
     })
-  })
 
-  describe('exportCheck', () => {
-    it('should call handleExportDSL directly when no secret variables', async () => {
-      mockFetchWorkflowDraft.mockResolvedValue({ environment_variables: [] })
+    it('ignores repeated exportDSL attempts while synchronization and download are in flight', async () => {
+      const sync = createDeferred<void>()
+      const deferred = createDeferred<{ data: string }>()
+      mockDoSyncWorkflowDraft.mockReturnValue(sync.promise)
+      mockExportPipelineConfig.mockReturnValue(deferred.promise)
 
-      const { result } = renderDSL(true)
+      const { result } = renderDSL()
+      let firstExport!: Promise<boolean>
+
+      act(() => {
+        firstExport = result.current.exportDSL()
+      })
+      expect(mockDoSyncWorkflowDraft).toHaveBeenCalledTimes(1)
 
       await act(async () => {
-        await result.current.exportCheck()
+        expect(await result.current.exportDSL()).toBe(false)
+        expect(await result.current.exportDraft()).toEqual({ status: 'failed' })
+      })
+      expect(mockFetchWorkflowDraft).not.toHaveBeenCalled()
+
+      await act(async () => {
+        sync.resolve()
+      })
+      expect(mockExportPipelineConfig).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        deferred.resolve({ data: 'yaml-content' })
+        expect(await firstExport).toBe(true)
+      })
+    })
+  })
+
+  describe('exportDraft', () => {
+    it('exports directly when no secret variables exist', async () => {
+      mockFetchWorkflowDraft.mockResolvedValue({ environment_variables: [] })
+
+      const { result } = renderDSL()
+
+      await act(async () => {
+        expect(await result.current.exportDraft()).toEqual({ status: 'exported' })
       })
 
-      await waitFor(() => {
-        expect(mockFetchWorkflowDraft).toHaveBeenCalledWith({
-          params: { pipeline_id: 'test-pipeline-id' },
-        })
-        expect(mockDoSyncWorkflowDraft).toHaveBeenCalled()
+      expect(mockFetchWorkflowDraft).toHaveBeenCalledWith({
+        params: { pipeline_id: 'test-pipeline-id' },
       })
+      expect(mockDoSyncWorkflowDraft).toHaveBeenCalled()
       expect(mockDownloadBlob).toHaveBeenCalledOnce()
-      expect(mockEventEmitter.emit).not.toHaveBeenCalled()
     })
 
-    it('should emit event when secret variables exist', async () => {
+    it('returns confirmation-required when secret variables exist', async () => {
       const secretVars = [{ value_type: 'secret', name: 'API_KEY', value: 'masked' }]
       mockFetchWorkflowDraft.mockResolvedValue({
         environment_variables: [
@@ -214,38 +235,31 @@ describe('useDSLByCanEdit', () => {
         ],
       })
 
-      const { result } = renderDSL(true)
+      const { result } = renderDSL()
 
       await act(async () => {
-        await result.current.exportCheck()
-      })
-
-      await waitFor(() => {
-        expect(mockEventEmitter.emit).toHaveBeenCalledWith({
-          type: DSL_EXPORT_CHECK,
-          payload: {
-            data: secretVars,
-          },
+        expect(await result.current.exportDraft()).toEqual({
+          status: 'confirmation-required',
+          secretEnvList: secretVars,
         })
       })
+
       expect(mockDownloadBlob).not.toHaveBeenCalled()
       expect(mockExportPipelineConfig).not.toHaveBeenCalled()
     })
 
-    it('should handle export check error', async () => {
+    it('handles export check error', async () => {
       mockFetchWorkflowDraft.mockRejectedValue(new Error('Fetch failed'))
 
-      const { result } = renderDSL(true)
+      const { result } = renderDSL()
 
       await act(async () => {
-        await result.current.exportCheck()
+        expect(await result.current.exportDraft()).toEqual({ status: 'failed' })
       })
 
-      await waitFor(() => {
-        expect(toastMocks.call).toHaveBeenCalledWith({
-          type: 'error',
-          message: 'app.exportFailed',
-        })
+      expect(toastMocks.call).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'app.exportFailed',
       })
     })
 
@@ -256,16 +270,43 @@ describe('useDSLByCanEdit', () => {
           message: 'Server says why',
         }),
       )
-      const { result } = renderDSL(true)
+      const { result } = renderDSL()
 
       await act(async () => {
-        await result.current.exportCheck()
+        expect(await result.current.exportDraft()).toEqual({ status: 'failed' })
       })
 
       expect(toastMocks.call).toHaveBeenCalledWith({
         type: 'error',
         message: 'requestErrors.code.invalid_input',
       })
+    })
+
+    it('ignores repeated exportDraft attempts while checking and cancels on unmount', async () => {
+      const draftDeferred = createDeferred<{ environment_variables: unknown[] }>()
+      mockFetchWorkflowDraft.mockReturnValue(draftDeferred.promise)
+
+      const { result, unmount } = renderDSL()
+      let firstCheck!: ReturnType<typeof result.current.exportDraft>
+
+      act(() => {
+        firstCheck = result.current.exportDraft()
+      })
+
+      await act(async () => {
+        expect(await result.current.exportDraft()).toEqual({ status: 'failed' })
+        expect(await result.current.exportDSL()).toBe(false)
+      })
+      expect(mockFetchWorkflowDraft).toHaveBeenCalledTimes(1)
+
+      unmount()
+      await act(async () => {
+        draftDeferred.resolve({ environment_variables: [] })
+        expect(await firstCheck).toEqual({ status: 'cancelled' })
+      })
+      expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(mockExportPipelineConfig).not.toHaveBeenCalled()
+      expect(toastMocks.call).not.toHaveBeenCalled()
     })
   })
 })

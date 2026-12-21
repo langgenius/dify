@@ -1,5 +1,6 @@
 'use client'
-import type { ExportSecretEnvironmentVariable } from '@/app/components/workflow/export-secret-env-event'
+
+import type { WorkflowEnvironmentVariableResponse } from '@dify/contracts/api/console/rag/types.gen'
 import {
   AlertDialogBody,
   AlertDialogCancelButton,
@@ -15,7 +16,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type PipelineExportConfirmContentProps = {
-  envList: ExportSecretEnvironmentVariable[]
+  envList: Pick<WorkflowEnvironmentVariableResponse, 'name' | 'value'>[]
   onConfirm: (includeSecret: boolean) => void
   isExporting: boolean
 }

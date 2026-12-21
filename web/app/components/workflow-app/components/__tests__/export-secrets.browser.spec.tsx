@@ -100,9 +100,15 @@ async function renderWorkflow({ importing }: { importing: boolean }) {
       queryClient,
       resource: { kind: 'app', appId: TEST_APP_ID, mode: 'workflow', collaborationEnabled: false },
       injectWorkflowStoreSliceFn: createWorkflowSlice as InjectWorkflowStoreSliceFn,
-      initialStoreState: { isWorkflowDataLoaded: true, showImportDSLModal: importing },
+      initialStoreState: { isWorkflowDataLoaded: true },
     },
   )
+  if (importing) {
+    await page
+      .elementLocator(document.querySelector('.react-flow__pane')!)
+      .click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'app.importApp' }).click()
+  }
   return { downloads: captureDownloads() }
 }
 
@@ -160,6 +166,22 @@ it('confirms the backup of a draft with secrets inside the import dialog and kee
   expect(downloads).toHaveLength(1)
   await expect.element(importDialog()).toBeVisible()
   await expect.element(importDialog().getByText('updated.yml')).toBeVisible()
+})
+
+it('confirms the backup on its own when the import dialog closes during the secret check', async () => {
+  const { downloads } = await renderWorkflow({ importing: true })
+  await expect.element(importDialog()).toBeVisible()
+  const pending = hold(fake.console.apps.byAppId.workflows.draft.environmentVariables.get)
+  await backupButton().click()
+  await pending.arrived
+  await userEvent.keyboard('{Escape}')
+  await expect.element(importDialog()).not.toBeInTheDocument()
+
+  pending.release()
+  await expect.element(confirmation()).toBeVisible()
+  await confirmation().getByRole('button', { name: 'app.exportApp' }).click()
+  await expect.element(confirmation()).not.toBeInTheDocument()
+  expect(downloads).toHaveLength(1)
 })
 
 it('downloads a backup without confirmation when the draft has no secrets', async () => {

@@ -17,9 +17,8 @@ export const HooksStoreContextProvider = ({
     availableNodesMetaData,
     fileSettings,
     accessControl,
-    exportCheck,
-    handleExportDSL,
-    isExporting = false,
+    doSyncWorkflowDraft,
+    syncWorkflowDraftWhenPageClose,
   } = restProps
 
   const syncStoreProps = useEffectEvent(() => {
@@ -34,18 +33,16 @@ export const HooksStoreContextProvider = ({
     store.getState().refreshAll({
       ...(availableNodesMetaData && { availableNodesMetaData }),
       ...(accessControl && { accessControl }),
-      ...(exportCheck && { exportCheck }),
-      ...(handleExportDSL && { handleExportDSL }),
-      isExporting,
+      ...(doSyncWorkflowDraft && { doSyncWorkflowDraft }),
+      ...(syncWorkflowDraftWhenPageClose && { syncWorkflowDraftWhenPageClose }),
       fileSettings,
     })
   }, [
     availableNodesMetaData,
     fileSettings,
     accessControl,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
+    doSyncWorkflowDraft,
+    syncWorkflowDraftWhenPageClose,
     store,
   ])
 
