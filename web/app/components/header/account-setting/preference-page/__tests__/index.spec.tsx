@@ -85,15 +85,16 @@ const getTimezoneOption = (value: string) => {
   return option
 }
 
-const mockProfileFailure = async (message: string) => {
+const mockProfileFailure = async (message: string, until?: Promise<void>) => {
   const { request } = await vi.importActual<typeof import('@/service/base')>('@/service/base')
   mockRequest.mockImplementationOnce(request)
-  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-    new Response(JSON.stringify({ message, code: 'invalid_param' }), {
+  vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+    await until
+    return new Response(JSON.stringify({ message, code: 'invalid_param' }), {
       status: 400,
       headers: { 'content-type': 'application/json' },
-    }),
-  )
+    })
+  })
 }
 
 beforeEach(() => {
@@ -339,13 +340,19 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() => expect(trigger).toHaveTextContent(midwayTimezone.name))
   }, 15000)
 
-  it('should show one cache-level error and preserve the saved timezone on failure', async () => {
+  it('should show the selected timezone while saving and restore the saved one on failure', async () => {
     const midwayTimezone = getTimezoneOption('Pacific/Midway')
-    await mockProfileFailure('Timezone failed')
+    const save = createDeferred<void>()
+    await mockProfileFailure('Timezone failed', save.promise)
 
     renderPage()
 
     await selectOption('common.language.timezone', midwayTimezone.name)
+
+    expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).toHaveTextContent(
+      midwayTimezone.name,
+    )
+    await act(async () => save.resolve())
 
     expect(await screen.findAllByText('Timezone failed')).toHaveLength(1)
     await waitFor(() =>
