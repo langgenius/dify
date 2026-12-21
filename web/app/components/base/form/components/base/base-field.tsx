@@ -5,7 +5,12 @@ import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
@@ -339,8 +344,11 @@ const BaseField = ({
                   )}
                 >
                   <InputGroupInput {...textInputProps} />
-                  <InputGroupAddon align="inline-end" className="pe-0.5">
-                    <CopyFeedback content={stringValue ?? ''} className="hover:bg-transparent" />
+                  <InputGroupAddon align="inline-end">
+                    <CopyFeedback
+                      content={stringValue ?? ''}
+                      render={(props) => <InputGroupButton {...props} />}
+                    />
                   </InputGroupAddon>
                 </InputGroup>
               ) : (

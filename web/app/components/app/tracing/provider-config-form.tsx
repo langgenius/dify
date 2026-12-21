@@ -172,7 +172,7 @@ export function ProviderConfigForm({
                 <AlertDialogTrigger render={<Button tone="destructive" disabled={pending} />}>
                   {t(($) => $['operation.remove'], { ns: 'common' })}
                 </AlertDialogTrigger>
-                <AlertDialogContent backdropProps={{ forceRender: true }}>
+                <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>
                       {t(($) => $['tracing.configProvider.removeConfirmTitle'], {

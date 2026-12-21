@@ -95,7 +95,7 @@ const render = createNuqsTestRenderer((ui: ReactElement) => {
   seedModelProviderQueries(queryClient)
   return renderWithConsoleQuery(ui, {
     queryClient,
-    features: {},
+    features: { plugin_github_install_enabled: true },
     systemFeatures: { enable_marketplace: true, rbac_enabled: true },
     workspacePermissionKeys: ['plugin.install', 'plugin.delete'],
   })

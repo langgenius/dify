@@ -1,25 +1,11 @@
 'use client'
 
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import {
-  AlertDialog,
-  AlertDialogBody,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
-import { Button } from '@langgenius/dify-ui/button'
-import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useMutation } from '@tanstack/react-query'
+import { useId, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CardStatus } from '@/app/components/base/card-status'
 import { toast } from '@/app/notifications'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -30,7 +16,6 @@ import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { fetchSkillArchiveBlob } from '../client'
 import { getSkillErrorCode } from '../error'
-import { SkillReferencesList, SkillReferencesListSkeleton } from '../references'
 import { SkillCardTags } from './skill-card-tags'
 
 function SkillIcon() {
@@ -41,176 +26,27 @@ function SkillIcon() {
   )
 }
 
-function DeleteSkillDialog({
-  open,
-  skill,
-  onOpenChange,
-}: {
-  open: boolean
-  skill: SkillResponse
-  onOpenChange: (open: boolean) => void
-}) {
-  const { t } = useTranslation(['skill'])
-  const { t: tCommon } = useTranslation(['common'])
-  const [confirmDeleteInput, setConfirmDeleteInput] = useState('')
-  const deleteMutation = useMutation(
-    consoleQuery.workspaces.current.skills.bySkillId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const referencesQuery = useQuery({
-    ...consoleQuery.workspaces.current.skills.bySkillId.references.get.queryOptions({
-      input: {
-        params: {
-          skill_id: skill.id,
-        },
-      },
-      enabled: open,
-    }),
-    refetchOnMount: 'always',
-  })
-  const references = referencesQuery.data?.data ?? []
-  const referenceCount = Math.max(skill.reference_count ?? 0, references.length)
-  const isDeleteUnavailable =
-    (open && (referencesQuery.isFetching || !referencesQuery.isSuccess)) ||
-    (referenceCount > 0 && confirmDeleteInput !== skill.display_name)
-  const description =
-    referenceCount > 0
-      ? t(($) => $['skillManagement.deleteDialog.referencedDescription'], { count: referenceCount })
-      : t(($) => $['skillManagement.deleteDialog.description'])
-
-  const handleDelete = () => {
-    if (deleteMutation.isPending || isDeleteUnavailable) return
-
-    deleteMutation.mutate(
-      {
-        params: {
-          skill_id: skill.id,
-        },
-        body: {
-          confirmation_name: referenceCount > 0 ? skill.display_name : skill.name,
-        },
-      },
-      {
-        onSuccess: () => {
-          onOpenChange(false)
-        },
-        onError: (error) => {
-          toast.error(getErrorMessage(error) ?? t(($) => $['skillManagement.deleteFailed']))
-        },
-      },
-    )
-  }
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setConfirmDeleteInput('')
-        onOpenChange(nextOpen)
-      }}
-    >
-      <AlertDialogContent>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault()
-            handleDelete()
-          }}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['skillManagement.deleteDialog.title'], { name: skill.display_name })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>{description}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {referenceCount > 0 && (
-            <AlertDialogBody className="flex flex-col gap-2">
-              {referencesQuery.isPending ? (
-                <SkillReferencesListSkeleton compact />
-              ) : (
-                <SkillReferencesList
-                  compact
-                  maxHeight="max-h-[240px]"
-                  references={references}
-                  testId="skill-delete-reference-list"
-                  visibleLimit={5}
-                />
-              )}
-              <Field name="confirm-skill-name">
-                <FieldLabel>
-                  <Trans
-                    i18nKey={($) => $['skillManagement.deleteDialog.confirmInputLabel']}
-                    ns="skill"
-                    values={{ skillName: skill.display_name }}
-                    components={{
-                      skillName: (
-                        <span className="system-sm-semibold text-text-primary" translate="no" />
-                      ),
-                    }}
-                  />
-                </FieldLabel>
-                <InputGroup>
-                  <InputGroupInput
-                    type="text"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={t(
-                      ($) => $['skillManagement.deleteDialog.confirmInputPlaceholder'],
-                    )}
-                    value={confirmDeleteInput}
-                    onValueChange={setConfirmDeleteInput}
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <Button
-                      variant="tertiary"
-                      size="small"
-                      onClick={() => setConfirmDeleteInput(skill.display_name)}
-                    >
-                      {tCommon(($) => $['operation.fill'])}
-                    </Button>
-                  </InputGroupAddon>
-                </InputGroup>
-              </Field>
-            </AlertDialogBody>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={deleteMutation.isPending}>
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              loading={deleteMutation.isPending}
-              disabled={isDeleteUnavailable}
-              type="submit"
-            >
-              {tCommon(($) => $['operation.delete'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
-  )
-}
-
 export function SkillCard({
   canDelete,
   canEdit,
   skill,
+  onDelete,
   onOpenTagManagement,
 }: {
   canDelete: boolean
   canEdit: boolean
   skill: SkillResponse
+  onDelete: (item: HTMLLIElement | null) => void
   onOpenTagManagement: () => void
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const router = useRouter()
+  const cardRef = useRef<HTMLLIElement>(null)
   const nameId = useId()
   const descriptionId = useId()
   const draftStatusId = useId()
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const duplicateMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
       meta: { errorToast: false },
@@ -265,6 +101,7 @@ export function SkillCard({
 
   return (
     <li
+      ref={cardRef}
       aria-labelledby={nameId}
       className="group relative isolate col-span-1 h-42 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid motion-reduce:transition-none [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]"
     >
@@ -355,7 +192,7 @@ export function SkillCard({
                   <MenuItem
                     variant="destructive"
                     className="gap-2"
-                    onClick={() => setIsDeleteOpen(true)}
+                    onClick={() => onDelete(cardRef.current)}
                   >
                     <span aria-hidden className="i-ri-delete-bin-line size-4 shrink-0" />
                     <span>{tCommon(($) => $['operation.delete'])}</span>
@@ -375,7 +212,6 @@ export function SkillCard({
           />
         </div>
       </div>
-      <DeleteSkillDialog skill={skill} open={isDeleteOpen} onOpenChange={setIsDeleteOpen} />
     </li>
   )
 }

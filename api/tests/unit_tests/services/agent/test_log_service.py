@@ -16,7 +16,11 @@ from sqlalchemy.pool import QueuePool
 
 from core.db import session_factory
 from core.tools.entities.tool_entities import ApiProviderSchemaType
-from extensions.application_services.agent import build_agent_app_repository, build_agent_app_services
+from extensions.application_services.agent import (
+    build_agent_app_repository,
+    build_agent_app_services,
+    build_workspace_skill_reader,
+)
 from graphon.file import FileTransferMethod, FileType
 from machinery.context import RequestContext
 from models.account import Account
@@ -203,6 +207,7 @@ def store(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> Iterator[
     from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
     service = build_agent_app_services(
+        workspace_skills=build_workspace_skill_reader(database_client=sessions),
         app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         config_files=FileGrantRepository(session_factory=sessions),
         database_client=sessions,

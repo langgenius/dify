@@ -106,7 +106,7 @@ const WorkflowToolAction = ({
             <div className="flex items-center gap-1 py-1">
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 disabled={disabled}
                 focusableWhenDisabled={hasDisabledReason}
                 aria-describedby={disabledReason ? disabledReasonId : undefined}

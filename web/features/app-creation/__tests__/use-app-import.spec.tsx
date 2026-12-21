@@ -135,20 +135,30 @@ describe('useAppImport', () => {
       description: null,
     }
     const onPending = vi.fn()
-    const { result } = renderImport()
-    expect(result.current.versionConfirm.open).toBe(false)
+    const user = userEvent.setup()
 
-    await act(async () => {
-      await result.current.startImport(payload, { onPending })
-    })
+    function ImportPendingHarness() {
+      const appImport = useAppImport()
+      return (
+        <>
+          <button type="button" onClick={() => void appImport.startImport(payload, { onPending })}>
+            Import
+          </button>
+          <DSLConfirmModal {...appImport.versionConfirm} />
+        </>
+      )
+    }
+
+    renderWithConsoleQuery(<ImportPendingHarness />, consoleOptions)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Import' }))
 
     expect(mockImportDSL).toHaveBeenCalledWith({ body: payload })
     expect(onPending).toHaveBeenCalledOnce()
-    expect(result.current.versionConfirm.open).toBe(true)
-    expect(result.current.versionConfirm.versions).toEqual({
-      importedVersion: '0.2.0',
-      systemVersion: '0.1.0',
-    })
+    const confirmation = await screen.findByRole('alertdialog')
+    expect(within(confirmation).getByText('0.2.0')).toBeInTheDocument()
+    expect(within(confirmation).getByText('0.1.0')).toBeInTheDocument()
   })
 
   it('uploads an ifpkg file and sends any other file as DSL text', async () => {
@@ -440,22 +450,19 @@ describe('useAppImport', () => {
       mockImportDSLConfirm.mockResolvedValue(
         createImport({ id: 'import-1', status: DSLImportStatus.FAILED, error: importError }),
       )
-      const { result } = renderImport()
+      const user = userEvent.setup()
+      renderImportWithConfirm({})
 
-      await act(async () => {
-        await result.current.startImport({
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: 'app: demo',
-        })
-      })
-      await act(async () => {
-        await result.current.versionConfirm.onConfirm()
-      })
+      await user.click(screen.getByRole('button', { name: 'Import' }))
+      const confirmation = await screen.findByRole('alertdialog')
+      await user.click(within(confirmation).getByRole('button', { name: 'app.newApp.Confirm' }))
 
-      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
-        description: importError,
-      })
-      expect(result.current.versionConfirm.open).toBe(true)
+      await waitFor(() =>
+        expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
+          description: importError,
+        }),
+      )
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     },
   )
 
@@ -466,22 +473,19 @@ describe('useAppImport', () => {
         Response.json({ error: 'Import confirmation expired' }, { status: 400 }),
       ),
     )
-    const { result } = renderImport()
+    const user = userEvent.setup()
+    renderImportWithConfirm({})
 
-    await act(async () => {
-      await result.current.startImport({
-        mode: DSLImportMode.YAML_CONTENT,
-        yaml_content: 'app: demo',
-      })
-    })
-    await act(async () => {
-      await result.current.versionConfirm.onConfirm()
-    })
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    const confirmation = await screen.findByRole('alertdialog')
+    await user.click(within(confirmation).getByRole('button', { name: 'app.newApp.Confirm' }))
 
-    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
-      description: 'Import confirmation expired',
-    })
-    expect(result.current.versionConfirm.confirmLoading).toBe(false)
-    expect(result.current.versionConfirm.open).toBe(true)
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
+        description: 'Import confirmation expired',
+      }),
+    )
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(within(confirmation).getByRole('button', { name: 'app.newApp.Confirm' })).toBeEnabled()
   })
 })

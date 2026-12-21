@@ -102,7 +102,7 @@ export function AgentMonitoringChart({
       <div className="px-6 pb-4">
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           aria-controls={tableId}
           aria-expanded={isDataVisible}
           onClick={() => setIsDataVisible((value) => !value)}
