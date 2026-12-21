@@ -12,7 +12,7 @@ from werkzeug.exceptions import BadRequest, UnprocessableEntity
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import RBACPermission
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import CredentialInvalid, CredentialNotFound, ModelNotFound, ProviderNotFound
@@ -45,7 +45,13 @@ from controllers.openapi._models import (
 )
 from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
+from controllers.openapi.auth.requirements import (
+    ADMIN_ROLES,
+    WORKSPACE_READ_GUARDS,
+    CheckRBACPermission,
+    CheckWorkspaceRole,
+    workspace_write_guards,
+)
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomModelConfiguration
@@ -64,6 +70,12 @@ _CREATE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_CREATE, roles=
 _MANAGE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_MANAGE, roles=ADMIN_ROLES)
 _USE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_USE, roles=ADMIN_ROLES)
 _MODEL_CONFIG: Final = workspace_write_guards(RBACPermission.PLUGIN_MODEL_CONFIG, roles=ADMIN_ROLES)
+
+_MODEL_CONFIG_READ: Final = (
+    *WORKSPACE_READ_GUARDS,
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace())),
+    CheckWorkspaceRole(ADMIN_ROLES),
+)
 
 _PROVIDER_EXAMPLE: Final = "langgenius/openai/openai"
 _OLLAMA_EXAMPLE: Final = "langgenius/ollama/ollama"
@@ -792,7 +804,7 @@ class ModelSettingsApi(Resource):
                 },
             ),
         ),
-        requirements=WORKSPACE_READ_GUARDS,
+        requirements=_MODEL_CONFIG_READ,
         query=ModelSettingsQuery,
         returns=(HTTPStatus.OK, ModelSettingsResponse, "Model settings"),
     )
