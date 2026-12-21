@@ -1,5 +1,6 @@
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
+import { errorMessage } from '@/errors/message'
 
 export type Release = Readonly<{ version: string; sha256: string }>
 
@@ -99,7 +100,10 @@ export async function runUpgrade(
     try {
       await deps.probe(staged.file, deps.signal)
     } catch (cause) {
-      throw integrity(`the downloaded difyctl ${release.version} did not start`, cause)
+      throw integrity(
+        `the downloaded difyctl ${release.version} did not start: ${errorMessage(cause)}`,
+        cause,
+      )
     } finally {
       // The last point Ctrl-C can stop at: a swap that has begun always finishes.
       deps.signal.throwIfAborted()

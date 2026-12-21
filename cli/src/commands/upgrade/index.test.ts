@@ -38,6 +38,19 @@ vi.mock('@/version/info', async (importOriginal) => ({
   versionInfo: info,
 }))
 
+const disk = vi.hoisted(() => ({ rmFails: false }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+  return {
+    ...real,
+    rm: async (...args: Parameters<typeof real.rm>) => {
+      if (disk.rmFails) throw busy()
+      return real.rm(...args)
+    },
+  }
+})
+
 const NEW_BUILD = 'difyctl 1.21.0'
 const DEAD_PID = 2 ** 31 - 1 // above every system's highest pid
 // What an upgrade killed mid-download leaves on this platform.
@@ -62,13 +75,18 @@ function errorCode(err: string): string {
   return JSON.parse(err.slice(err.indexOf('{'))).error.code
 }
 
-async function run(argv: readonly string[], opts: { env?: boolean; leftover?: boolean } = {}) {
+async function run(
+  argv: readonly string[],
+  opts: { env?: boolean; leftover?: boolean; rmFails?: boolean } = {},
+) {
   w = await testContext({ login: false, env: opts.env })
   fake.execPath = join(w.dir, 'difyctl')
   await writeFile(fake.execPath, 'difyctl 1.20.0')
   await chmod(fake.execPath, 0o755)
   if (opts.leftover === true) await writeFile(join(w.dir, LEFTOVER), 'old')
+  disk.rmFails = opts.rmFails === true
   const code = await main(argv, w.overrides)
+  disk.rmFails = false
   const out = w.io.outBuf()
   return { code, body: out === '' ? undefined : JSON.parse(out), err: w.io.errBuf() }
 }
@@ -135,6 +153,21 @@ it('starts the new binary without a Dify server, token, the real config dir or i
   expect(probeEnv[ENV.Token]).toBeUndefined()
   expect(probeEnv[ENV.ConfigDir]).not.toBe(w.dir)
   expect(probeEnv[NO_NOTICE_ENV]).toBeTruthy()
+})
+
+it('installs even when none of its temp files can be removed', async () => {
+  const { code, body } = await run(['upgrade'], { leftover: true, rmFails: true })
+  expect(code).toBe(0)
+  expect(body).toMatchObject({ updated: true })
+  expect(await readFile(fake.execPath, 'utf8')).toBe(NEW_BUILD)
+})
+
+it('reports why an upgrade failed, not the staged file it cannot remove', async () => {
+  fake.probeFails = true
+  const { code, err } = await run(['upgrade'], { rmFails: true })
+  expect(code).toBe(1)
+  expect(errorCode(err)).toBe('upgrade_integrity')
+  expect(err).toContain('did not start: exit 1')
 })
 
 it('refuses a build run from source', async () => {

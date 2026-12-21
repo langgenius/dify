@@ -24,6 +24,19 @@ vi.mock('@/sys', async (importOriginal) => ({
   platform: () => sys.platform,
 }))
 
+const disk = vi.hoisted(() => ({ rmFails: false }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+  return {
+    ...real,
+    rm: async (...args: Parameters<typeof real.rm>) => {
+      if (disk.rmFails) throw busy()
+      return real.rm(...args)
+    },
+  }
+})
+
 const isWindows = process.platform === 'win32'
 const NEW_BYTES = 'new build'
 
@@ -48,6 +61,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  disk.rmFails = false
   await chmod(dir, 0o755)
   await rm(dir, { recursive: true, force: true })
 })
@@ -102,6 +116,14 @@ describe('stage', () => {
     })
     await expect(installer(target).stage(broken)).rejects.toThrow('connection reset')
     expect(await readdir(dir)).toEqual([isWindows ? 'difyctl.exe' : 'difyctl'])
+  })
+
+  it('reports the broken download, not the partial file it cannot remove', async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.error(new Error('connection reset')),
+    })
+    disk.rmFails = true
+    await expect(installer(target).stage(broken)).rejects.toThrow('connection reset')
   })
 })
 

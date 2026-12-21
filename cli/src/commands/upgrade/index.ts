@@ -46,7 +46,8 @@ async function probe(file: string, signal: AbortSignal): Promise<void> {
   try {
     await runFile(file, ['version'], { env: probeEnv, timeoutMs: PROBE_TIMEOUT_MS, signal })
   } finally {
-    await rm(configDir, { recursive: true, force: true })
+    // A temp folder Windows still holds says nothing about the build.
+    await rm(configDir, { recursive: true, force: true }).catch(() => {})
   }
 }
 

@@ -88,7 +88,7 @@ GET <base>/releases/download/<v>/difyctl-v<v>-<target>[.exe]
 
 ### Requirement: Change nothing unless the new build is whole and starts
 
-The CLI SHALL leave the installed binary untouched on any failure before the swap, SHALL remove any staged file it did not install, SHALL install nothing after Ctrl-C unless the swap has already begun, and SHALL refuse what it cannot do before downloading.
+The CLI SHALL leave the installed binary untouched on any failure before the swap, SHALL remove any staged file it did not install or leave one the system still holds to a later install, SHALL never let a file it cannot remove fail an upgrade or replace the error of one, SHALL install nothing after Ctrl-C unless the swap has already begun, and SHALL refuse what it cannot do before downloading.
 
 #### Scenario: Checksum mismatch
 

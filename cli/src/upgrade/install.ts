@@ -5,6 +5,7 @@ import { open, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
+import { errorMessage } from '@/errors/message'
 import { isRunning, pid, platform } from '@/sys'
 
 const STAGE_PREFIX = '.difyctl.upgrade.'
@@ -61,8 +62,13 @@ async function openStaged(file: string, mode: number): Promise<FileHandle> {
   }
 }
 
-// Best effort: a file whose upgrade still runs, or that cannot be removed yet, stays
-// for a later install.
+// Best effort: Windows can hold a file a moment longer. What stays goes with a later
+// install's sweep, so it never replaces this run's own result or error.
+async function discard(file: string): Promise<void> {
+  await rm(file, { force: true }).catch(() => {})
+}
+
+// A file whose upgrade still runs is left to that upgrade.
 async function sweep(dir: string, leftover: RegExp): Promise<void> {
   const names = await readdir(dir).catch(() => [])
   await Promise.all(
@@ -71,7 +77,7 @@ async function sweep(dir: string, leftover: RegExp): Promise<void> {
         const owner = leftover.exec(name)?.[1]
         return owner !== undefined && !isRunning(Number(owner))
       })
-      .map((name) => rm(join(dir, name), { force: true }).catch(() => {})),
+      .map((name) => discard(join(dir, name))),
   )
 }
 
@@ -93,7 +99,7 @@ export function installer(target: string): Installer {
         await handle.chmod(mode)
       } catch (err) {
         await handle.close()
-        await rm(file, { force: true })
+        await discard(file)
         throw err
       }
       await handle.close()
@@ -105,12 +111,12 @@ export function installer(target: string): Installer {
       } catch (cause) {
         throw new BaseError({
           code: ErrorCode.UpgradeUnavailable,
-          message: `cannot replace ${target}`,
+          message: `cannot replace ${target}: ${errorMessage(cause)}`,
           hint: NOT_WRITABLE_HINT,
           cause,
         })
       }
     },
-    discard: (file) => rm(file, { force: true }),
+    discard,
   }
 }
