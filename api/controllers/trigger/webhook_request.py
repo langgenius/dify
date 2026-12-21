@@ -7,7 +7,7 @@ import mimetypes
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
-import orjson
+import msgspec
 from flask import Request
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -211,11 +211,10 @@ class WebhookRequestParser:
             return {}, {}
 
         try:
-            body = orjson.loads(raw_body)
-        except orjson.JSONDecodeError as exc:
+            body = msgspec.json.decode(raw_body)
+        except (ValueError, RecursionError) as exc:
             logger.warning("Failed to parse JSON body: %s", exc)
-            message = f"{exc.msg}: line {exc.lineno} column {exc.colno} (char {exc.pos})"
-            raise WebhookRequestValidationError(f"Invalid JSON body: {message}") from exc
+            raise WebhookRequestValidationError(f"Invalid JSON body: {exc}") from exc
         return body, {}
 
     def _extract_form_body(self) -> tuple[dict[str, Any], dict[str, Any]]:

@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
-import orjson
+import msgspec
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -34,18 +34,12 @@ def _decode_sets(values: dict[str, Any]) -> dict[str, Any]:
     return {key: set(value) if isinstance(value, list) else value for key, value in values.items()}
 
 
-def _encode_sets(value: object) -> list[object]:
-    if isinstance(value, set):
-        return list(value)
-    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
-
-
 def _decode_table(payload: str | bytes, *, decode_sets: bool) -> dict[str, Any]:
     """Decode valid stored JSON into a table; preserve posting lists when requested.
 
     Invalid JSON raises a decoder error and leaves the stored payload unchanged.
     """
-    return json.loads(payload, object_hook=_decode_sets) if decode_sets else orjson.loads(payload)
+    return json.loads(payload, object_hook=_decode_sets) if decode_sets else msgspec.json.decode(payload)
 
 
 def load_keyword_table(
@@ -137,9 +131,8 @@ def lock_keyword_table_state(
 def save_keyword_table(
     *, storage: _KeywordStorage, tenant_id: str, dataset_id: str, storage_type: str, table: dict[str, set[str]]
 ) -> str:
-    data = orjson.dumps(
+    data = msgspec.json.encode(
         {"__type__": "keyword_table", "__data__": {"index_id": dataset_id, "summary": None, "table": table}},
-        default=_encode_sets,
     )
     if storage_type != "database":
         file_key = keyword_file_key(tenant_id, dataset_id)

@@ -14,7 +14,7 @@ from typing import Any, cast
 from urllib.parse import quote
 
 import boto3
-import orjson
+import msgspec
 from boto3.exceptions import S3UploadFailedError
 from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
@@ -326,7 +326,7 @@ class ArchiveStorage:
         lines = []
         for record in records:
             serialized = ArchiveStorage._serialize_record(record)
-            lines.append(orjson.dumps(serialized))
+            lines.append(msgspec.json.encode(serialized))
 
         jsonl_content = b"\n".join(lines)
         if jsonl_content:
@@ -349,7 +349,7 @@ class ArchiveStorage:
 
         for line in data.splitlines():
             if line:
-                records.append(orjson.loads(line))
+                records.append(msgspec.json.decode(line))
 
         return records
 
