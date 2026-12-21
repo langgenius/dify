@@ -17,6 +17,7 @@ import { createAgentFixture } from '@/test/fixtures/agent'
 import { createData, createPanelEnvironment } from './panel-test-env'
 
 const api = vi.hoisted(() => ({
+  loadRoster: vi.fn(),
   loadComposer: vi.fn(),
   references: vi.fn(),
   candidates: vi.fn(),
@@ -26,6 +27,7 @@ const api = vi.hoisted(() => ({
   saveComposer: vi.fn(),
   saveToRoster: vi.fn(),
 }))
+// boundary: keep real Agent queries and mutations while controlling Console responses.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -34,7 +36,8 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'agent.byAgentId.difyctlPat.get': () => ({ enabled: false }),
+      'agent.byAgentId.get': api.loadRoster,
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'externalAgents.capabilities.get': () => createExternalAgentCapabilities(),
       'externalAgents.get': () => ({
         items: [createExternalAgentAsset()],
@@ -174,6 +177,7 @@ beforeEach(() => {
       skills: [],
     },
   })
+  api.loadRoster.mockReset()
   api.loadComposer.mockReset().mockResolvedValue(createComposer())
   api.copyApp.mockReset().mockResolvedValue(createComposer())
   api.copySnippet.mockReset().mockResolvedValue(createComposer())
@@ -217,6 +221,46 @@ beforeEach(() => {
 })
 
 describe('Agent panel bindings', () => {
+  it('keeps the task editable and lets the user replace an unavailable roster agent', async () => {
+    const user = userEvent.setup()
+    api.loadRoster.mockRejectedValue(createHttpError(new Response(null, { status: 404 })))
+    const env = environment({
+      data: createData({
+        agent_binding: { binding_type: 'roster_agent', agent_id: 'unavailable-agent' },
+        agent_task: 'Review tender',
+      }),
+    })
+    env.render()
+    expect(await screen.findByRole('alert')).toHaveTextContent(`${rosterPrefix}.unavailable`)
+    const task = screen.getByRole('textbox', { name: 'workflowAgent.nodes.agent.task.label' })
+    expect(task).toHaveTextContent('Review tender')
+    expect(task).toHaveAttribute('contenteditable', 'true')
+    await user.click(screen.getByRole('button', { name: `${rosterPrefix}.change` }))
+    await user.click(await screen.findByRole('button', { name: /Mara/ }))
+    await waitFor(() =>
+      expect(env.getNodeData()).toMatchObject({
+        agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-2' },
+        agent_task: 'Review tender',
+      }),
+    )
+    expect(screen.queryByText(`${rosterPrefix}.unavailable`)).not.toBeInTheDocument()
+  })
+
+  it('distinguishes a failed roster lookup and restores the same binding on retry', async () => {
+    const user = userEvent.setup()
+    const binding = { binding_type: 'roster_agent' as const, agent_id: 'recovering-agent' }
+    api.loadRoster.mockRejectedValue(createHttpError(new Response(null, { status: 503 })))
+    const env = environment({ data: createData({ agent_binding: binding }) })
+    env.render()
+    expect(await screen.findByRole('alert')).toHaveTextContent(`${rosterPrefix}.loadFailed`)
+    api.loadRoster.mockResolvedValue(createAgentFixture({ id: binding.agent_id, name: 'Iris' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(await screen.findByText('Iris')).toBeVisible()
+    expect(trigger()).toBeEnabled()
+    expect(screen.queryByText(`${rosterPrefix}.loadFailed`)).not.toBeInTheDocument()
+    expect(env.getNodeData().agent_binding).toEqual(binding)
+  })
+
   // spec: agent-v2-authoring/inspect-a-linked-agent
   it('opens the published roster configuration read-only and links to its owning console', async () => {
     api.loadComposer.mockResolvedValue(published)
@@ -707,6 +751,7 @@ describe('Agent panel bindings', () => {
       consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'saved-agent' } } }),
       createAgentFixture({ id: 'saved-agent', name: 'Saved Agent' }),
     )
+    api.loadRoster.mockResolvedValue(createAgentFixture({ id: 'saved-agent', name: 'Saved Agent' }))
     env.queryClient.setQueryData(
       consoleQuery.agent.byAgentId.composer.get.queryKey({
         input: { params: { agent_id: 'saved-agent' } },

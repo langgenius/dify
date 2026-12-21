@@ -45,6 +45,7 @@ import { SaveInlineAgentToRosterDialog } from './components/save-inline-agent-to
 import {
   useAgentRosterDetail,
   useCreateInlineAgentBinding,
+  useRosterAgentError,
   useWorkflowInlineAgentDetail,
 } from './hooks'
 import {
@@ -140,7 +141,13 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const canSaveInlineToRoster =
     !nodesReadOnly && isInlineAgentReady && !!inlineAgent && !!inlineAgentResource
   const inlineComposerStateForPanel = inlineAgentQuery.data
-  const rosterAgent = rosterAgentQuery.data
+  const rosterError = useRosterAgentError(rosterAgentQuery.error)
+  const rosterAgent = rosterError ? undefined : rosterAgentQuery.data
+  const failedDetailQuery = isInlineAgentLoadError
+    ? inlineAgentQuery
+    : rosterError
+      ? rosterAgentQuery
+      : undefined
   const inlineAgentName =
     inlineAgent?.name || t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
   const isRosterDetailOpen = isRosterAgentPanelOpen && !isInlineAgent && !!rosterAgent
@@ -598,19 +605,24 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           canOpenPanel={
             !isInlineAgentWaitingForCreation && !(nodesReadOnly && isInlineAgentPending)
           }
-          errorMessage={
+          error={
             isInlineAgentLoadError
-              ? t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' })
-              : undefined
+              ? {
+                  kind: 'loadFailed',
+                  message: t(($) => $['roster.nodeSelector.createInlineFailed'], {
+                    ns: 'agentRoster',
+                  }),
+                }
+              : rosterError
           }
           isInlineSetup={isInlineAgentCreated || isInlineAgentPending}
           isLoading={isInlineAgentLoading}
           isPending={isAgentBindingPending}
-          isRetrying={isInlineAgentLoadError && inlineAgentQuery.isFetching}
+          isRetrying={failedDetailQuery?.isFetching}
           panelHandle={isInlineAgent ? inlineConfigureDialogHandle : rosterDetailDialogHandle}
           onChange={handleRosterChange}
           onSelectExternal={resource.kind === 'app' ? handleExternalChange : undefined}
-          onRetry={isInlineAgentLoadError ? () => void inlineAgentQuery.refetch() : undefined}
+          onRetry={failedDetailQuery ? () => void failedDetailQuery.refetch() : undefined}
           onStartFromScratch={canStartFromScratch ? handleStartFromScratch : undefined}
         />
         <div

@@ -1,12 +1,14 @@
 import type { NodeProps } from '../../types'
-import type { AgentV2NodeType } from './types'
+import type { AgentDetailError, AgentV2NodeType } from './types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
-import { useAgentRosterDetail, useWorkflowInlineAgentDetail } from './hooks'
+import { useAgentRosterDetail, useRosterAgentError, useWorkflowInlineAgentDetail } from './hooks'
 import { hasInlineAgentBinding, hasValidRosterAgentBinding } from './types'
 
 function AgentNodeAvatar({
@@ -38,20 +40,22 @@ function AgentNodeModel({
   data,
   agent,
   isLoading,
+  error,
 }: {
   data: AgentV2NodeType
   agent?: ReturnType<typeof useAgentRosterDetail>['data']
   isLoading: boolean
+  error?: AgentDetailError
 }) {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
   const isInlineAgent = hasInlineAgentBinding(data)
+  const isUnavailable = error?.kind === 'unavailable'
   const name = isInlineAgent
     ? t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
     : agent?.name
   const role = isInlineAgent
     ? t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' })
     : ''
-  const showPlaceholder = isLoading || (!isInlineAgent && !agent)
 
   return (
     <div className="flex flex-col gap-0.5 py-1">
@@ -59,26 +63,44 @@ function AgentNodeModel({
         {t(($) => $['nodes.agent.roster.label'], { ns: 'workflow' })}
       </div>
       <div className="px-2.5">
-        <div className="flex min-w-0 items-center gap-1 rounded-lg bg-workflow-block-parma-bg p-1">
-          {showPlaceholder ? (
-            <AgentNodeAvatarPlaceholder />
-          ) : (
-            <AgentNodeAvatar agent={agent} isInlineAgent={isInlineAgent} />
-          )}
-          <div className="flex min-w-0 flex-1 flex-col justify-center">
-            {showPlaceholder ? (
-              <div aria-hidden className="flex flex-col gap-1.5 py-0.5">
-                <span className="h-2 w-20 rounded-xs bg-text-quaternary/20" />
-                <span className="h-2 w-14 rounded-xs bg-text-quaternary/15" />
-              </div>
+        {error ? (
+          <div
+            role="status"
+            className={cn(
+              'flex min-w-0 items-center gap-1 px-2 py-1 system-xs-medium wrap-anywhere',
+              isUnavailable
+                ? 'rounded-md border-[0.5px] border-state-warning-active bg-state-warning-hover text-text-warning'
+                : 'min-h-10 rounded-lg bg-workflow-block-parma-bg text-text-destructive',
+            )}
+          >
+            {isUnavailable ? (
+              <StatusDot status="warning" size="sm" />
+            ) : (
+              <span aria-hidden className="i-ri-error-warning-line size-4 shrink-0" />
+            )}
+            {error.message}
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-1 rounded-lg bg-workflow-block-parma-bg p-1">
+            {isLoading ? (
+              <>
+                <AgentNodeAvatarPlaceholder />
+                <div aria-hidden className="flex flex-col gap-1.5 py-0.5">
+                  <span className="h-2 w-20 rounded-xs bg-text-quaternary/20" />
+                  <span className="h-2 w-14 rounded-xs bg-text-quaternary/15" />
+                </div>
+              </>
             ) : (
               <>
-                <div className="truncate system-xs-regular text-text-secondary">{name}</div>
-                <div className="truncate system-2xs-regular text-text-tertiary">{role}</div>
+                <AgentNodeAvatar agent={agent} isInlineAgent={isInlineAgent} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate system-xs-regular text-text-secondary">{name}</div>
+                  <div className="truncate system-2xs-regular text-text-tertiary">{role}</div>
+                </div>
               </>
             )}
           </div>
-        </div>
+        )}
       </div>
     </div>
   )
@@ -98,6 +120,7 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
   const inlineAgentId =
     data.agent_binding?.binding_type === 'inline_agent' ? data.agent_binding.agent_id : undefined
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
+  const rosterError = useRosterAgentError(rosterAgentQuery.error)
   const inlineAgentQuery = useWorkflowInlineAgentDetail(id, inlineAgentId)
   const isInlineAgentDetailLoading = isInlineAgent && !!inlineAgentId && inlineAgentQuery.isPending
 
@@ -107,7 +130,8 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
         <AgentNodeModel
           data={data}
           agent={rosterAgentQuery.data}
-          isLoading={isInlineAgentDetailLoading}
+          error={hasValidAgent ? rosterError : undefined}
+          isLoading={hasValidAgent ? rosterAgentQuery.isPending : isInlineAgentDetailLoading}
         />
         {data.agent_output_routes?.enabled && (
           <div className="px-3 pb-2">
