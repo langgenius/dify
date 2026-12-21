@@ -86,6 +86,24 @@ it('keeps invalid destinations as readable text and isolates external navigation
     .toHaveAttribute('rel', 'noopener noreferrer')
 })
 
+it('renders malformed abbr and file-preview destinations without throwing', async () => {
+  const screen = await render(
+    <div>
+      <Link
+        node={{ properties: { href: 'abbr:%E0%A4%A' }, children: [{ value: 'Broken action' }] }}
+      />
+      <Link node={{ properties: { href: 'http://[/files/123/file-preview' } }}>
+        Malformed preview
+      </Link>
+    </div>,
+  )
+
+  await expect.element(screen.getByText('Broken action')).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: 'Malformed preview' }))
+    .toHaveAttribute('href', 'http://[/files/123/file-preview')
+})
+
 it('adds attachment mode once while preserving file-preview URL shape', async () => {
   const screen = await render(
     <div>
