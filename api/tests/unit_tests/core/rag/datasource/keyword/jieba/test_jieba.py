@@ -1,8 +1,10 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from json import JSONDecodeError
 from threading import Event, Lock, Thread
 
+import msgspec
 import pytest
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.engine import Engine
@@ -361,7 +363,7 @@ def test_keyword_decoder_handles_missing_and_invalid_payloads(storage_type: str,
         is None
     )
     storage.files["keyword_files/tenant-1/dataset-1.txt"] = b"invalid json"
-    with pytest.raises(ValueError, match="[Ee]xpecting|unexpected"):
+    with pytest.raises((JSONDecodeError, msgspec.DecodeError)):
         load_keyword_table(
             storage=storage,
             tenant_id="tenant-1",
