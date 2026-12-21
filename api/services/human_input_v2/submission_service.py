@@ -910,12 +910,7 @@ class HumanInputSubmissionService:
                 run = repository.get_workflow_run_by_id_for_update(
                     session, tenant_id=form.tenant_id, app_id=form.app_id, run_id=form.workflow_run_id
                 )
-                should_resume = (
-                    run is not None
-                    and run.status == WorkflowExecutionStatus.PAUSED
-                    and app_availability_status_in_session(session, tenant_id=str(form.tenant_id), app_id=form.app_id)
-                    == "available"
-                )
+                should_resume = run is not None and run.status == WorkflowExecutionStatus.PAUSED
         # A callback redelivery can also repair card publication after resume.
         self._enqueue_card_updates(form)
         if should_resume:

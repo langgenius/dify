@@ -45,8 +45,7 @@ from models.account import Account
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
-from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.app.availability import app_allows_use, app_availability_status_in_session
+from repositories.app.availability import app_allows_use
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
@@ -661,51 +660,6 @@ def _reconcile_trigger_result(
         raise WorkflowTriggerPublicationError(f"Cannot publish workflow result: {workflow_run_id}") from error
 
 
-def _fail_paused_workflow_run(
-    *,
-    workflow_run_repo: APIWorkflowRunRepository,
-    session_factory: sessionmaker[Session],
-    workflow_run: WorkflowRun,
-    pause_entity,
-    generate_entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity,
-    user: Account | EndUser | None,
-    error: str,
-) -> None:
-    """Atomically fail a paused workflow run, publish its terminal stream event, and clean up pause state.
-
-    Preconditions: ``workflow_run`` and ``pause_entity`` belong to a pending resumption task.
-    Postconditions: transitions the run to ``FAILED`` at most once, publishes a terminal finish
-    event when ``user`` is present, reconciles any trigger log, and removes the pause entity so
-    redelivery or later App restoration cannot resume the run.
-    """
-    failed_run = workflow_run_repo.fail_workflow_pause(
-        tenant_id=workflow_run.tenant_id,
-        app_id=workflow_run.app_id,
-        workflow_run_id=workflow_run.id,
-        pause_id=pause_entity.id,
-        error=error,
-    )
-    if failed_run is None:
-        return
-    if user is not None:
-        response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-            task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
-        )
-        app_mode = (
-            AppMode.ADVANCED_CHAT if isinstance(generate_entity, AdvancedChatAppGenerateEntity) else AppMode.WORKFLOW
-        )
-        topic = MessageBasedAppGenerator.get_response_topic(app_mode, workflow_run.id)
-        topic.publish(response.model_dump_json().encode())
-    try:
-        _reconcile_trigger_result(session_factory, workflow_run.id, retry_on_error=False)
-    except Exception:
-        logger.exception("Failed to reconcile trigger result for failed workflow run %s", workflow_run.id)
-    try:
-        workflow_run_repo.delete_workflow_pause(pause_entity)
-    except Exception:
-        logger.exception("Failed to clean rejected workflow pause %s", pause_entity.id)
-
-
 def _resume_app_execution(
     payload: dict[str, Any],
     *,
@@ -741,7 +695,6 @@ def _resume_app_execution(
 
     conversation = None
     message = None
-    app_disabled = False
     with Session(db.engine, expire_on_commit=False) as session:
         workflow_run = session.get(WorkflowRun, workflow_run_id)
         if workflow_run is None:
@@ -754,24 +707,18 @@ def _resume_app_execution(
             return
 
         app_model = session.get(App, workflow_run.app_id)
-        app_status = app_availability_status_in_session(
-            session,
-            tenant_id=workflow_run.tenant_id,
-            app_id=workflow_run.app_id,
-        )
-        user = _resolve_user_for_run(session, workflow_run)
-        if app_status == "disabled":
-            # Explicitly fail the paused run after the read session closes so an accepted
-            # submission is neither silently left paused nor auto-resumed upon restoration.
-            logger.info("App %s disabled during resume; failing paused run %s", workflow_run.app_id, workflow_run_id)
-            app_disabled = True
-        elif app_model is None or app_model.tenant_id != workflow_run.tenant_id or app_status != "available":
+        if app_model is None or app_model.tenant_id != workflow_run.tenant_id:
             logger.info("App %s unavailable during resume", workflow_run.app_id)
             return
-        elif user is None:
+
+        # Quota disablement is enforced before Human Input submission enters a terminal state;
+        # once accepted, async resumption continues even if the App is disabled before delivery.
+        user = _resolve_user_for_run(session, workflow_run)
+        if user is None:
             logger.warning("User %s not found for workflow run %s", workflow_run.created_by, workflow_run_id)
             return
-        elif isinstance(generate_entity, AdvancedChatAppGenerateEntity):
+
+        if isinstance(generate_entity, AdvancedChatAppGenerateEntity):
             if generate_entity.conversation_id is None:
                 logger.warning("Conversation id missing in resumption context for workflow run %s", workflow_run_id)
                 return
@@ -803,21 +750,6 @@ def _resume_app_execution(
             type(generate_entity),
         )
         return
-
-    if app_disabled:
-        _fail_paused_workflow_run(
-            workflow_run_repo=workflow_run_repo,
-            session_factory=session_factory,
-            workflow_run=workflow_run,
-            pause_entity=pause_entity,
-            generate_entity=generate_entity,
-            user=user,
-            error="App unavailable",
-        )
-        return
-
-    assert app_model is not None
-    assert user is not None
 
     if (
         generate_entity.connection_context is not None
@@ -857,15 +789,28 @@ def _resume_app_execution(
                 repository=EndUserConnectionRepository(session_factory=session_factory),
             )
         except (ConnectionError, ServiceApiEndUserAuthError) as exc:
-            _fail_paused_workflow_run(
-                workflow_run_repo=workflow_run_repo,
-                session_factory=session_factory,
-                workflow_run=workflow_run,
-                pause_entity=pause_entity,
-                generate_entity=generate_entity,
-                user=user,
+            failed_run = workflow_run_repo.fail_workflow_pause(
+                tenant_id=workflow_run.tenant_id,
+                app_id=workflow_run.app_id,
+                workflow_run_id=workflow_run_id,
+                pause_id=pause_entity.id,
                 error=str(exc),
             )
+            if failed_run is not None:
+                response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+                    task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
+                )
+                app_mode = (
+                    AppMode.ADVANCED_CHAT
+                    if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
+                    else AppMode.WORKFLOW
+                )
+                topic = MessageBasedAppGenerator.get_response_topic(app_mode, workflow_run_id)
+                topic.publish(response.model_dump_json().encode())
+                try:
+                    workflow_run_repo.delete_workflow_pause(pause_entity)
+                except Exception:
+                    logger.exception("Failed to clean rejected workflow pause %s", pause_entity.id)
             return
     # TODO: Remove legacy task recovery 30 days after the last legacy writer is retired.
     task_id = workflow_run.task_id
