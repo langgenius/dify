@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -23,6 +24,8 @@ from .external_agents import ExternalAgentsConfig
 from .hosted_service import HostedServiceConfig
 
 logger = logging.getLogger(__name__)
+
+_COOKIE_NAME_TOKEN_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]*$")
 
 DEFAULT_OAUTH_TTL_DAYS: Final = 14
 MIN_OAUTH_TTL_DAYS: Final = 1
@@ -672,6 +675,18 @@ class HttpConfig(BaseSettings):
         description="Explicit cookie domain for console/service cookies when sharing across subdomains",
         default="",
     )
+
+    COOKIE_NAME_PREFIX: str = Field(
+        description="Prefix for auth cookie names, allowing deployments sharing a hostname to keep separate cookies",
+        default="",
+    )
+
+    @field_validator("COOKIE_NAME_PREFIX")
+    @classmethod
+    def validate_cookie_name_prefix(cls, value: str) -> str:
+        if not _COOKIE_NAME_TOKEN_PATTERN.fullmatch(value):
+            raise ValueError("COOKIE_NAME_PREFIX must contain only RFC 6265 token characters")
+        return value
 
     API_COMPRESSION_ENABLED: bool = Field(
         description="Enable or disable gzip compression for HTTP responses",
