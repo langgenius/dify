@@ -78,6 +78,7 @@ export const useWorkflowInit = () => {
   )
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
   const setSyncWorkflowDraftHash = useStore((s) => s.setSyncWorkflowDraftHash)
+  const setDraftReplacementId = useStore((s) => s.setDraftReplacementId)
   const [data, setData] = useState<FetchWorkflowDraftResponse>()
   const [isLoading, setIsLoading] = useState(true)
 
@@ -122,6 +123,7 @@ export const useWorkflowInit = () => {
         isWorkflowDataLoaded: true,
       })
       setSyncWorkflowDraftHash(initialData.hash, res.graph)
+      setDraftReplacementId(res.replacement_id ?? null)
       setIsLoading(false)
     } catch (error: unknown) {
       const draftMissing =

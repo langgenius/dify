@@ -111,6 +111,20 @@ it('persists a feature toggle through the workflow API and closes the panel', as
   expect(store.getState().showFeaturesPanel).toBe(false)
 })
 
+it('puts the saved settings back when a change is refused', async () => {
+  const user = userEvent.setup()
+  mockUpdateFeatures.mockRejectedValue(new Error('refused'))
+  renderFeatures()
+  const toggle = await screen.findByRole('switch', {
+    name: 'appDebug.feature.suggestedQuestionsAfterAnswer.title',
+  })
+
+  await user.click(toggle)
+
+  await waitFor(() => expect(mockUpdateFeatures).toHaveBeenCalled())
+  await waitFor(() => expect(toggle).not.toBeChecked())
+})
+
 it('omits chat-only feature controls for a workflow app', () => {
   renderFeatures('workflow')
   expect(screen.getByRole('dialog', { name: 'workflow.common.features' })).toBeInTheDocument()

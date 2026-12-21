@@ -1,4 +1,5 @@
 import type { WorkflowDataUpdater } from '../types'
+import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { useCallback } from 'react'
 import { useReactFlow } from 'reactflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -14,15 +15,17 @@ export const useWorkflowUpdate = () => {
     (
       payload: Omit<WorkflowDataUpdater, 'viewport'> & {
         viewport?: WorkflowDataUpdater['viewport']
+        features?: FetchWorkflowDraftResponse['features']
       },
     ) => {
-      const { nodes, edges, viewport } = payload
+      const { nodes, edges, viewport, features } = payload
 
       eventEmitter?.emit({
         type: WORKFLOW_DATA_UPDATE,
         payload: {
           nodes: initialNodes(nodes, edges),
           edges: initialEdges(edges, nodes),
+          ...(features ? { features } : {}),
         },
       })
 

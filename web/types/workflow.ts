@@ -152,6 +152,7 @@ export type FetchWorkflowDraftResponse = {
     email: string
   }
   hash: string
+  replacement_id?: string | null
   updated_at: number
   updated_by: {
     id: string

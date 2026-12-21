@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef } from 'react'
+import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -30,6 +31,8 @@ export const useWorkflowRefreshDraft = () => {
 
       const {
         setSyncWorkflowDraftHash,
+        draftReplacementId: canvasReplacementId,
+        setDraftReplacementId,
         setIsSyncingWorkflowDraft,
         setEnvironmentVariables,
         setEnvSecrets,
@@ -49,14 +52,25 @@ export const useWorkflowRefreshDraft = () => {
         .then((response) => {
           if (options?.shouldApply && !options.shouldApply()) return false
 
+          // After an import the canvas may not keep its graph: the next save would undo the import.
+          const replacementId = response.replacement_id ?? null
+          const isReplaced = replacementId !== canvasReplacementId
+          if (notUpdateCanvas && isReplaced && collaborationManager.requireGraphReload()) {
+            setIsWorkflowDataLoaded(true)
+            return false
+          }
+
           // Ensure we have a valid workflow structure with viewport
-          if (!notUpdateCanvas) {
+          if (!notUpdateCanvas || isReplaced) {
             const graph = getWorkflowDraftGraphForCanvas(response.graph)
-            handleUpdateWorkflowCanvas(
-              options?.preserveViewport ? { ...graph, viewport: undefined } : graph,
-            )
+            handleUpdateWorkflowCanvas({
+              ...graph,
+              ...(options?.preserveViewport ? { viewport: undefined } : {}),
+              ...(isReplaced ? { features: response.features } : {}),
+            })
           }
           setSyncWorkflowDraftHash(response.hash, response.graph)
+          setDraftReplacementId(replacementId)
           setEnvSecrets(
             (response.environment_variables || [])
               .filter((env) => env.value_type === 'secret')

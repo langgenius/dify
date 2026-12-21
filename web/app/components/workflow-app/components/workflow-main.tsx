@@ -374,6 +374,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
         if (response.hash)
           workflowStore.getState().setSyncWorkflowDraftHash(response.hash, response.graph)
+        workflowStore.getState().setDraftReplacementId(response.replacement_id ?? null)
 
         // Handle features, variables etc.
         handleWorkflowDataUpdate(response)
@@ -395,6 +396,18 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     isCollaborationEnabled,
     workflowStore,
   ])
+
+  useEffect(() => {
+    if (!appId || !isCollaborationEnabled) return
+
+    return collaborationManager.onDraftReplaced((replacementId) => {
+      const { draftReplacementId, setDraftReplacementId } = workflowStore.getState()
+      if (replacementId === draftReplacementId) return
+
+      // Saves that were queued for the old graph carry the old id and are dropped.
+      if (collaborationManager.requireGraphReload()) setDraftReplacementId(replacementId)
+    })
+  }, [appId, isCollaborationEnabled, workflowStore])
 
   // The server directs this request to the selected saver. Do not gate it on the
   // local leader flag because the preceding status event may still be in flight.

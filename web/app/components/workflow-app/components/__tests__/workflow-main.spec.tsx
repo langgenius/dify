@@ -424,6 +424,50 @@ function reloadGraph() {
   return Promise.all([...events.reload].map(async (handler) => handler(graphRequest)))
 }
 
+it('loads an imported graph once, and ignores news of the import it already shows', async () => {
+  const transport = useRealCollaborationTransport()
+  for (const name of [
+    'onGraphReloadRequired',
+    'isGraphReloadCurrent',
+    'replaceGraphFromReactFlow',
+    'retryGraphReload',
+  ] as const)
+    vi.mocked(collaborationManager[name]).mockRestore()
+  const { store } = await renderMain()
+  await waitFor(() => expect(socketIo).toHaveBeenCalled())
+  await act(async () => {
+    transport.receive('connect')
+    transport.receive('status', { isLeader: true })
+    transport.acknowledge('user_connect', { msg: 'connected' })
+  })
+  await waitFor(() => expect(collaborationManager.canPersistLocalGraph()).toBe(true))
+  api.fetchDraft.mockClear()
+  const imported = [
+    createStartNode({ id: 'imported', data: { title: 'Imported entry', variables: [] } }),
+  ]
+  api.fetchDraft.mockResolvedValue(
+    draft({
+      hash: 'imported-hash',
+      replacement_id: 'import-1',
+      graph: { nodes: imported, edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+    }),
+  )
+
+  await act(async () => transport.update('draft_replaced', { replacementId: 'import-1' }))
+  await waitFor(() => expect(collaborationManager.canPersistLocalGraph()).toBe(true))
+
+  expect(collaborationManager.getNodes().map(({ id }) => id)).toEqual(['imported'])
+  expect(store.getState()).toMatchObject({
+    draftReplacementId: 'import-1',
+    syncWorkflowDraftHash: 'imported-hash',
+  })
+  const reload = vi.fn()
+  collaborationManager.onGraphReloadRequired(reload)
+  await act(async () => transport.update('draft_replaced', { replacementId: 'import-1' }))
+  expect(reload).not.toHaveBeenCalled()
+  expect(collaborationManager.canPersistLocalGraph()).toBe(true)
+})
+
 it('does not connect collaboration for a view-only app', async () => {
   await renderMain({ permission_keys: [AppACLPermission.ViewLayout] })
   expect(collaborationManager.connect).not.toHaveBeenCalled()

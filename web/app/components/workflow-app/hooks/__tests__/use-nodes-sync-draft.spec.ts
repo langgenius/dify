@@ -213,9 +213,6 @@ describe('useNodesSyncDraft', () => {
 
       expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
       expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
-        draftRequest(expect.not.objectContaining({ _is_collaborative: expect.anything() })),
-      )
-      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
         draftRequest(
           expect.objectContaining({
             features: expect.anything(),
@@ -1014,7 +1011,7 @@ describe('useNodesSyncDraft', () => {
       expect(mockCollaborationRequestWorkflowSync).not.toHaveBeenCalled()
       expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
         expect.objectContaining({
-          params: expect.objectContaining({ force: true, _is_collaborative: true }),
+          params: expect.objectContaining({ force: true }),
         }),
       )
     })

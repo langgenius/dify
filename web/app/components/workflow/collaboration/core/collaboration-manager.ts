@@ -995,6 +995,7 @@ export class CollaborationManager {
     this.awaitingSnapshotImport = false
     this.reconnectedWithFreshDoc = false
     this.graphReloadRequired = false
+    this.clearUndoStack()
     this.emitGraphReadyState()
     if (shouldBroadcastSnapshot) this.broadcastCurrentGraph()
     return true
@@ -1009,6 +1010,29 @@ export class CollaborationManager {
     this.syncEdges(this.getEdges(), edges)
     this.doc.commit()
     this.clearUndoStack()
+    return true
+  }
+
+  /**
+   * The saved draft was replaced from outside. The shared graph must not be saved again until it
+   * holds the new one: the leader loads it, the others follow the leader.
+   * Returns false when there is no shared graph.
+   */
+  requireGraphReload(): boolean {
+    if (!this.doc || !this.hasJoinedRoom || !this.isConnected()) return false
+
+    this.crdtTrusted = false
+    this.clearInitialSyncRetry()
+    this.clearUndoStack()
+    if (this.isLeader) {
+      this.graphReloadRequired = true
+      this.emitGraphReloadRequired()
+    } else {
+      this.awaitingSnapshotImport = true
+      this.pendingInitialSync = true
+      this.requestInitialSyncIfNeeded()
+    }
+    this.emitGraphReadyState()
     return true
   }
 
@@ -1199,6 +1223,10 @@ export class CollaborationManager {
 
   onAppPublishUpdate(callback: (update: CollaborationUpdate) => void): () => void {
     return this.eventEmitter.on('appPublishUpdate', callback)
+  }
+
+  onDraftReplaced(callback: (replacementId: string) => void): () => void {
+    return this.eventEmitter.on('draftReplaced', callback)
   }
 
   onAppMetaUpdate(callback: (update: CollaborationUpdate) => void): () => void {
@@ -1890,6 +1918,10 @@ export class CollaborationManager {
           this.eventEmitter.emit('appPublishUpdate', update)
         } else if (update.type === 'workflow_update') {
           this.eventEmitter.emit('workflowUpdate', update.data)
+        } else if (update.type === 'draft_replaced') {
+          if (typeof update.data.replacementId === 'string')
+            this.eventEmitter.emit('draftReplaced', update.data.replacementId)
+          this.eventEmitter.emit('varsAndFeaturesUpdate', update)
         } else if (update.type === 'comments_update') {
           this.eventEmitter.emit('commentsUpdate', update.data)
         } else if (update.type === 'node_panel_presence') {

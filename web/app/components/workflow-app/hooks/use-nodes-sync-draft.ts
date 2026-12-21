@@ -91,8 +91,12 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         .map((node) => node.id),
     )
     const [x, y, zoom] = transform
-    const { conversationVariables, syncWorkflowDraftHash, isWorkflowDataLoaded } =
-      workflowStore.getState()
+    const {
+      conversationVariables,
+      syncWorkflowDraftHash,
+      isWorkflowDataLoaded,
+      draftReplacementId,
+    } = workflowStore.getState()
 
     if (!appId || shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
@@ -134,6 +138,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
     return {
       appId,
+      draftReplacementId,
       params: {
         graph: {
           nodes: normalizeWorkflowNodes(producedNodes, appMode),
@@ -147,10 +152,9 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         features: featuresPayload,
         conversation_variables: conversationVariables,
         hash: syncWorkflowDraftHash,
-        ...(isCollaborationEnabled ? { _is_collaborative: true } : {}),
       },
     }
-  }, [store, featuresStore, workflowStore, isCollaborationEnabled, appMode, appId])
+  }, [store, featuresStore, workflowStore, appMode, appId])
 
   const syncWorkflowDraftWhenPageClose = useCallback(() => {
     if (getNodesReadOnly()) return
@@ -195,6 +199,12 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         return null
       }
 
+      // The canvas took an imported graph while this save waited its turn.
+      if (baseParams.draftReplacementId !== workflowStore.getState().draftReplacementId) {
+        callback?.onSettled?.()
+        return null
+      }
+
       const emptyGraph = isEmptyGraph(baseParams.params.graph)
       const canSaveEmptyGraph = () => {
         const currentParams = getPostParams()
@@ -225,6 +235,12 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           // A caller that passes `onError` presents the failure; an autosave has no other owner.
           if (error && !callback?.onError) reportRequestError(error)
           callback?.onError?.(error ?? undefined)
+          callback?.onSettled?.()
+          return null
+        }
+
+        if ((draft.replacement_id ?? null) !== baseParams.draftReplacementId) {
+          void handleRefreshWorkflowDraft(true)
           callback?.onSettled?.()
           return null
         }
