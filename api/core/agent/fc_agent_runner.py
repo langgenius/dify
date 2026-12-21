@@ -238,16 +238,16 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             if assistant_message.content == []:
                 assistant_message = assistant_message.model_copy(update={"content": ""})
             response = assistant_message.get_text_content()
-            tool_calls = self.extract_blocking_tool_calls(result) or []
+            tool_calls = self._extract_blocking_tool_calls_with_errors(result)
             function_call_state = bool(tool_calls)
             tool_call_names = ";".join(tool_call[1] for tool_call in tool_calls)
-            inputs_by_name = {name: args for _, name, args in tool_calls}
+            inputs_by_name = {name: args for _, name, args, _ in tool_calls}
             ordered_calls: list[AgentToolCall] | None = None
             if len(inputs_by_name) != len(tool_calls):
                 # Tool.invoke can merge runtime parameters into args in place. Snapshot only the model input.
                 ordered_calls = [
                     AgentToolCall(tool_call_id=call_id, tool_name=name, input=deepcopy(args), output=None, meta={})
-                    for call_id, name, args in tool_calls
+                    for call_id, name, args, _ in tool_calls
                 ]
             self._current_thoughts.append(assistant_message)
 
@@ -277,10 +277,18 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             # call tools
             outputs_by_name = {}
             meta_by_name = {}
-            for index, (tool_call_id, tool_call_name, tool_call_args) in enumerate(tool_calls):
+            for index, (tool_call_id, tool_call_name, tool_call_args, parse_error) in enumerate(tool_calls):
                 tool_instance = tool_instances.get(tool_call_name)
                 if not tool_instance:
                     tool_invoke_response = f"there is not a tool named {tool_call_name}"
+                    tool_invoke_meta = ToolInvokeMeta.error_instance(tool_invoke_response)
+                elif parse_error is not None or not isinstance(tool_call_args, dict):
+                    error_detail = (
+                        parse_error
+                        if parse_error is not None
+                        else f"invalid tool arguments: expected a JSON object, got {type(tool_call_args).__name__}"
+                    )
+                    tool_invoke_response = f"failed to parse arguments for tool {tool_call_name}: {error_detail}"
                     tool_invoke_meta = ToolInvokeMeta.error_instance(tool_invoke_response)
                 else:
                     # invoke tool
@@ -380,6 +388,38 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             PublishFrom.APPLICATION_MANAGER,
         )
 
+    @staticmethod
+    def _parse_tool_call_arguments(raw_arguments: str) -> tuple[Any, str | None]:
+        stripped = raw_arguments.strip()
+        if not stripped:
+            return {}, None
+
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            return {}, f"invalid tool arguments JSON: {exc.msg}"
+        except RecursionError:
+            return {}, "invalid tool arguments JSON: nesting too deep"
+
+        if not isinstance(parsed, dict):
+            return parsed, f"invalid tool arguments: expected a JSON object, got {type(parsed).__name__}"
+
+        return parsed, None
+
+    def _extract_blocking_tool_calls_with_errors(self, llm_result: LLMResult) -> list[tuple[str, str, Any, str | None]]:
+        tool_calls: list[tuple[str, str, Any, str | None]] = []
+        for prompt_message in llm_result.message.tool_calls:
+            args, parse_error = self._parse_tool_call_arguments(prompt_message.function.arguments)
+            tool_calls.append(
+                (
+                    prompt_message.id,
+                    prompt_message.function.name,
+                    args,
+                    parse_error,
+                )
+            )
+        return tool_calls
+
     def extract_blocking_tool_calls(self, llm_result: LLMResult) -> list[tuple[str, str, dict[str, Any]]]:
         """
         Extract blocking tool calls from llm result
@@ -387,21 +427,10 @@ class FunctionCallAgentRunner(BaseAgentRunner):
         Returns:
             List[Tuple[str, str, Dict[str, Any]]]: [(tool_call_id, tool_call_name, tool_call_args)]
         """
-        tool_calls = []
-        for prompt_message in llm_result.message.tool_calls:
-            args = {}
-            if prompt_message.function.arguments != "":
-                args = json.loads(prompt_message.function.arguments)
-
-            tool_calls.append(
-                (
-                    prompt_message.id,
-                    prompt_message.function.name,
-                    args,
-                )
-            )
-
-        return tool_calls
+        return [
+            (tool_call_id, tool_call_name, args if isinstance(args, dict) else {})
+            for tool_call_id, tool_call_name, args, _ in self._extract_blocking_tool_calls_with_errors(llm_result)
+        ]
 
     def _init_system_message(self, prompt_template: str, prompt_messages: list[PromptMessage]) -> list[PromptMessage]:
         """

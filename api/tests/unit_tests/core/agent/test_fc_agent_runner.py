@@ -302,6 +302,31 @@ class TestExtractToolCalls:
 
         assert calls == [("2", "block", {"x": 2})]
 
+    @pytest.mark.parametrize("raw_arguments", ["   ", "\n\t", "{truncated", "[1, 2]", "null"])
+    def test_extract_blocking_tool_calls_tolerates_whitespace_and_invalid_arguments(
+        self, real_runner: FunctionCallAgentRunner, raw_arguments: str
+    ) -> None:
+        result = LLMResult(
+            model="m",
+            prompt_messages=[],
+            usage=LLMUsage.empty_usage(),
+            message=AssistantPromptMessage(tool_calls=[_tool_call("1", "block", raw_arguments)]),
+        )
+        calls = real_runner.extract_blocking_tool_calls(result)
+
+        assert calls == [("1", "block", {})]
+
+    def test_parse_tool_call_arguments_handles_deep_nesting(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _raise_recursion_error(_raw: str) -> object:
+            raise RecursionError("maximum recursion depth exceeded")
+
+        monkeypatch.setattr("core.agent.fc_agent_runner.json.loads", _raise_recursion_error)
+
+        args, parse_error = FunctionCallAgentRunner._parse_tool_call_arguments("{}")
+
+        assert args == {}
+        assert parse_error == "invalid tool arguments JSON: nesting too deep"
+
 
 # ==============================
 # System Message Initialization
@@ -932,6 +957,183 @@ class TestRunMethod:
             and call.args[1] == PublishFrom.APPLICATION_MANAGER
             for call in runner.queue_manager.publish.call_args_list
         )
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    def test_run_returns_error_observation_on_malformed_tool_arguments_json(
+        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        message = real_runner.message
+        tool = make_runtime_tool(base_params=[], runtime_params=[])
+        requests: list[list[PromptMessage]] = []
+        invoked: list[dict[str, object]] = []
+        replies = iter(
+            [
+                AssistantPromptMessage(content="", tool_calls=[_tool_call("call-1", "search", "{truncated")]),
+                AssistantPromptMessage(content="fixed"),
+            ]
+        )
+
+        def invoke_model(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            requests.append(deepcopy(prompt_messages))
+            yield _chunk(next(replies))
+
+        def invoke_tool(
+            *, tool_parameters: dict[str, object], **_kwargs: object
+        ) -> tuple[str, list[str], ToolInvokeMeta]:
+            invoked.append(tool_parameters)
+            return "unused", [], ToolInvokeMeta.empty()
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+        monkeypatch.setattr(real_runner, "_init_prompt_tools", lambda: ({"search": tool}, []))
+        monkeypatch.setattr(ToolEngine, "agent_invoke", invoke_tool)
+
+        outputs = list(real_runner.run(sqlite_session, message, "query"))
+
+        assert invoked == []
+        assert len(requests) == 2
+        tool_messages = [item for item in requests[1] if isinstance(item, ToolPromptMessage)]
+        assert len(tool_messages) == 1
+        assert tool_messages[0].tool_call_id == "call-1"
+        assert tool_messages[0].name == "search"
+        assert isinstance(tool_messages[0].content, str)
+        assert "failed to parse arguments for tool search" in tool_messages[0].content
+        assert "invalid tool arguments JSON" in tool_messages[0].content
+
+        thought, final = message.agent_thoughts_with_session(session=sqlite_session)
+        assert thought.tool_outputs_dict == {"search": tool_messages[0].content}
+        assert "failed to parse arguments for tool search" in thought.tool_meta["search"]["error"]
+        assert final.answer == "fixed"
+        assert outputs[-1].delta.message.content == "fixed"
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    @pytest.mark.parametrize(
+        ("raw_arguments", "expected_type", "expected_input"),
+        [
+            ("null", "NoneType", None),
+            ("[1, 2]", "list", [1, 2]),
+            ('"text"', "str", "text"),
+            ("123", "int", 123),
+            ("true", "bool", True),
+        ],
+    )
+    def test_run_returns_error_observation_on_non_object_tool_arguments(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        raw_arguments: str,
+        expected_type: str,
+        expected_input: JsonValue,
+    ) -> None:
+        message = real_runner.message
+        tool = make_runtime_tool(base_params=[], runtime_params=[])
+        requests: list[list[PromptMessage]] = []
+        invoked: list[dict[str, object]] = []
+        replies = iter(
+            [
+                AssistantPromptMessage(content="", tool_calls=[_tool_call("call-1", "search", raw_arguments)]),
+                AssistantPromptMessage(content="done"),
+            ]
+        )
+
+        def invoke_model(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            requests.append(deepcopy(prompt_messages))
+            yield _chunk(next(replies))
+
+        def invoke_tool(
+            *, tool_parameters: dict[str, object], **_kwargs: object
+        ) -> tuple[str, list[str], ToolInvokeMeta]:
+            invoked.append(tool_parameters)
+            return "unused", [], ToolInvokeMeta.empty()
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+        monkeypatch.setattr(real_runner, "_init_prompt_tools", lambda: ({"search": tool}, []))
+        monkeypatch.setattr(ToolEngine, "agent_invoke", invoke_tool)
+
+        list(real_runner.run(sqlite_session, message, "query"))
+
+        expected_error = (
+            f"failed to parse arguments for tool search: invalid tool arguments: "
+            f"expected a JSON object, got {expected_type}"
+        )
+        assert invoked == []
+        assert len(requests) == 2
+        tool_messages = [item for item in requests[1] if isinstance(item, ToolPromptMessage)]
+        assert tool_messages == [ToolPromptMessage(content=expected_error, tool_call_id="call-1", name="search")]
+
+        thought, final = message.agent_thoughts_with_session(session=sqlite_session)
+        assert thought.tool_inputs_dict == {"search": expected_input}
+        assert thought.tool_outputs_dict == {"search": expected_error}
+        assert thought.tool_meta["search"] == ToolInvokeMeta.error_instance(expected_error).to_dict()
+        assert final.answer == "done"
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    def test_run_mixed_valid_and_invalid_tool_calls_preserves_all_tool_call_ids(
+        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        message = real_runner.message
+        tool = make_runtime_tool(base_params=[], runtime_params=[])
+        requests: list[list[PromptMessage]] = []
+        invoked: list[dict[str, object]] = []
+        calls = [
+            _tool_call("call-1", "search", '{"q": "ok"}'),
+            _tool_call("call-2", "search", "{bad"),
+            _tool_call("call-3", "search", "[1, 2]"),
+        ]
+        replies = iter(
+            [
+                AssistantPromptMessage(content="", tool_calls=calls),
+                AssistantPromptMessage(content="all handled"),
+            ]
+        )
+
+        def invoke_model(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            requests.append(deepcopy(prompt_messages))
+            yield _chunk(next(replies))
+
+        def invoke_tool(
+            *, tool_parameters: dict[str, object], **_kwargs: object
+        ) -> tuple[str, list[str], ToolInvokeMeta]:
+            invoked.append(deepcopy(tool_parameters))
+            return "ok result", [], ToolInvokeMeta(time_cost=0.5, tool_config={})
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+        monkeypatch.setattr(real_runner, "_init_prompt_tools", lambda: ({"search": tool}, []))
+        monkeypatch.setattr(ToolEngine, "agent_invoke", invoke_tool)
+
+        list(real_runner.run(sqlite_session, message, "query"))
+
+        assert invoked == [{"q": "ok"}]
+        assert len(requests) == 2
+        tool_messages = [item for item in requests[1] if isinstance(item, ToolPromptMessage)]
+        assert [item.tool_call_id for item in tool_messages] == ["call-1", "call-2", "call-3"]
+        assert tool_messages[0].content == "ok result"
+        assert isinstance(tool_messages[1].content, str)
+        assert "invalid tool arguments JSON" in tool_messages[1].content
+        assert tool_messages[2].content == (
+            "failed to parse arguments for tool search: invalid tool arguments: expected a JSON object, got list"
+        )
+
+        thought, final = message.agent_thoughts_with_session(session=sqlite_session)
+        records = thought.ordered_tool_calls
+        assert records is not None
+        assert [record["tool_call_id"] for record in records] == ["call-1", "call-2", "call-3"]
+        assert [record["input"] for record in records] == [{"q": "ok"}, {}, [1, 2]]
+        assert [record["output"] for record in records] == [
+            "ok result",
+            tool_messages[1].content,
+            tool_messages[2].content,
+        ]
+        assert records[0]["meta"] == ToolInvokeMeta(time_cost=0.5, tool_config={}).to_dict()
+        assert records[1]["meta"] == ToolInvokeMeta.error_instance(tool_messages[1].content).to_dict()
+        assert records[2]["meta"] == ToolInvokeMeta.error_instance(tool_messages[2].content).to_dict()
+        assert final.answer == "all handled"
 
     def test_run_max_iteration_error(self, runner: _RunnerUnderTest) -> None:
         assert runner.app_config.agent is not None
