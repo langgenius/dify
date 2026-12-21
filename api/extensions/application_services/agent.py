@@ -72,11 +72,12 @@ from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
-    inherit_agent_webapp_access,
     notify_agent_app_updated,
     notify_app_created,
     notify_app_deleted,
+    require_undeployed_app,
 )
+from services.app.initial_access import start_like_source
 from services.app_generate_service import AppGenerateService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
@@ -225,7 +226,9 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
-    deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
+    deletion_service = AgentAppDeletionService(
+        store=apps, require_undeployed=require_undeployed_app, notify_deleted=notify_app_deleted
+    )
     detail = AgentAppDetailService(
         store=apps,
         presentation=AgentAppDetailPresentationGateway(members=rbac_members),
@@ -247,7 +250,7 @@ def build_agent_app_services(
             ),
             notify_created=notify_app_created,
             detail=detail,
-            inherit_webapp_access=inherit_agent_webapp_access,
+            inherit_webapp_access=start_like_source,
         ),
         features=AgentAppFeatureConfigService(features=apps, validator=AgentAppFeatureValidator()),
         runtime=AgentConsoleRuntime(

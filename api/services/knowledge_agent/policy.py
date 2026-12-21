@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from services.authorization_server.contracts import AccessError, access_unavailable
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeAgentSpacePort
+from services.knowledge_agent.errors import AgentAccessDisabledError, KnowledgeBasesBlockedError
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 
 # The space port checks at most this many ids per call; longer lists are checked in batches.
@@ -57,7 +58,20 @@ class KnowledgeAgentAccessPolicy:
     def require_workspace_enabled(self, tenant_id: str) -> None:
         """Refuse to create a connection in a workspace whose admins turned agents off."""
         if not self.workspace_enabled(tenant_id):
-            raise AccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
+            raise AgentAccessDisabledError()
+
+    def require_open_to_agents(self, *, tenant_id: str, account_id: str, control_space_id: str) -> None:
+        """Refuse an agent acting as the member while the workspace or this knowledge base has agents turned off.
+
+        A blocked base the member cannot read is not refused here, so the refusal never reveals that it exists; the
+        read itself answers that it was not found.
+        """
+        self.require_workspace_enabled(tenant_id)
+        asked = [control_space_id]
+        if not self._spaces.blocked(tenant_id=tenant_id, control_space_ids=asked):
+            return
+        if self._spaces.readable(tenant_id=tenant_id, account_id=account_id, control_space_ids=asked):
+            raise KnowledgeBasesBlockedError({"knowledge_base_ids": asked})
 
     def blocked_knowledge_bases(self, *, tenant_id: str, account_id: str) -> list[str]:
         """Knowledge bases the member can read whose managers turned personal agents off, sorted.
@@ -98,12 +112,7 @@ class KnowledgeAgentAccessPolicy:
         blocked = self._spaces.blocked(tenant_id=tenant_id, control_space_ids=ids)
         blocked_ids = [item for item in ids if item in blocked]
         if blocked_ids:
-            raise AccessError(
-                422,
-                "knowledge_base_agent_access_blocked",
-                "Agent access is turned off for some knowledge bases",
-                {"knowledge_base_ids": blocked_ids},
-            )
+            raise KnowledgeBasesBlockedError({"knowledge_base_ids": blocked_ids})
         return ids
 
     def knowledge_bases_for(

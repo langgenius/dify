@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
-from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import uuid4
@@ -143,7 +142,7 @@ from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGat
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
-from services.enterprise.enterprise_service import EnterpriseService
+from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError, EnterpriseServiceError
 from services.file_service import FileService
 from services.file_transfer import (
@@ -1796,7 +1795,7 @@ def test_build_application_services_adapts_enterprise_webapp_access_mode(
         patch("extensions.ext_application_services.SystemFeatureService.is_webapp_auth_enabled", return_value=True),
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-            return_value=SimpleNamespace(access_mode="private_all"),
+            return_value=WebAppSettings(accessMode="private_all"),
         ) as get_access_mode,
     ):
         services = ext_application_services.build_application_services(
@@ -1906,7 +1905,7 @@ def test_build_application_services_wires_webapp_permission(
         ) as enabled,
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-            return_value=SimpleNamespace(access_mode="private"),
+            return_value=WebAppSettings(accessMode="private"),
         ) as get_access_mode,
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp",
@@ -2419,7 +2418,6 @@ def test_account_passport_exchange_is_controlled_by_configuration_in_every_editi
 ) -> None:
     from libs.passport import PassportService
     from models.model import AppModelConfig, EndUser
-    from services.enterprise.enterprise_service import WebAppSettings
     from services.web_passport_service import WebPassportAccountExchangeDisabledError
     from tests.helpers.unit.config_override import apply_config_overrides
 

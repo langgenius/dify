@@ -330,11 +330,7 @@ def _harness(*, settings: FakeSettings | None = None) -> Harness:
     token = IssuedOAuthToken(
         token="secret-token",
         expires_at="2030-01-01T00:00:00+00:00",
-        rotation=OAuthDeviceTokenRotation(
-            token_id="token-1",
-            replaced_token_id=None,
-            replaced_token_hash=None,
-        ),
+        rotation=OAuthDeviceTokenRotation(token_id="token-1", replaced=None),
     )
     tokens = FakeTokens(account_token=token, external_token=token)
     external_assertion = ExternalSubjectAssertion(
@@ -1026,9 +1022,7 @@ def test_approval_context_requires_verified_grant() -> None:
 @pytest.mark.parametrize("token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO], ids=lambda t: t.value)
 def test_the_issuer_follows_the_subject_binding(token_type: TokenType) -> None:
     tokens = create_autospec(OAuthDeviceTokenPersistence, instance=True)
-    tokens.rotate_token.return_value = OAuthDeviceTokenRotation(
-        token_id="token-1", replaced_token_id=None, replaced_token_hash=None
-    )
+    tokens.rotate_token.return_value = OAuthDeviceTokenRotation(token_id="token-1", replaced=None)
     ttl_policy = create_autospec(OAuthDeviceTokenTTLPolicy, instance=True)
     ttl_policy.ttl_days.return_value = 1
     gateway = OAuthDeviceTokenIssuanceGateway(tokens=tokens, ttl_policy=ttl_policy)

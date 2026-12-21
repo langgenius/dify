@@ -113,8 +113,9 @@ workspace filter. This handler is read-only and does not change membership.
 ### [DELETE] /apps/{app_id}
 **Delete the app**
 
-Answers 404 when the app does not exist in the workspace and 403 when the
-caller is not allowed to delete it.
+Answers 404 when the app does not exist in the workspace, 403 when the
+caller is not allowed to delete it, and 409 while it is deployed to an
+environment (Enterprise).
 
 #### Parameters
 
@@ -1484,40 +1485,6 @@ when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skil
 | 400 | Authorization pending, polling too fast, expired, or denied | **application/json**: [DeviceFlowErrorResponse](#deviceflowerrorresponse)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
-### [GET] /permitted-external-apps
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query | Only list apps of this type | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
-| name | query |  | No | string |
-| page | query |  | No | integer, <br>**Default:** 1 |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Permitted external apps list | **application/json**: [PermittedExternalAppsListResponse](#permittedexternalappslistresponse)<br> |
-| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
-### [GET] /permitted-external-apps/{app_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| fields | query |  | No | string |
-| app_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Permitted external app description | **application/json**: [AppDescribeResponse](#appdescriberesponse)<br> |
-| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
 ### [POST] /transfers
 **Precondition: an admitted caller**
 
@@ -2140,7 +2107,7 @@ An unknown `model_type` answers 422.
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:cat
 **Read Agent Knowledge Base entry content (cat)**
 
-Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2160,7 +2127,7 @@ Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content
 | 200 | Agent Knowledge Base entry content | **application/json**: [KnowledgeFSEntryReadContentResponse](#knowledgefsentryreadcontentresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2171,7 +2138,7 @@ Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content
 ### [POST] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:diff
 **Compare two Agent Knowledge Base entries (diff)**
 
-Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2193,7 +2160,7 @@ Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is u
 | 200 | Agent Knowledge Base entry comparison | **application/json**: [KnowledgeFSEntryComparisonResponse](#knowledgefsentrycomparisonresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2204,7 +2171,7 @@ Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is u
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:find
 **Find Agent Knowledge Base entries (find)**
 
-Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2228,7 +2195,7 @@ Searches entries beneath path by name, resource type, or an exact metadata key/v
 | 200 | Agent Knowledge Base entry search results | **application/json**: [KnowledgeFSEntryListResponse](#knowledgefsentrylistresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2239,7 +2206,7 @@ Searches entries beneath path by name, resource type, or an exact metadata key/v
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:grep
 **Search Agent Knowledge Base content (grep)**
 
-Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2261,7 +2228,7 @@ Searches readable content beneath path, equivalent to difyctl fs grep. Matches f
 | 200 | Agent Knowledge Base content matches | **application/json**: [KnowledgeFSEntryContentSearchResponse](#knowledgefsentrycontentsearchresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2272,7 +2239,7 @@ Searches readable content beneath path, equivalent to difyctl fs grep. Matches f
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:ls
 **List an Agent Knowledge Base directory (ls)**
 
-Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2292,7 +2259,7 @@ Lists direct child entries under path, equivalent to difyctl fs ls. Results use 
 | 200 | Agent Knowledge Base entry page | **application/json**: [KnowledgeFSEntryListResponse](#knowledgefsentrylistresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2303,7 +2270,7 @@ Lists direct child entries under path, equivalent to difyctl fs ls. Results use 
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:stat
 **Inspect an Agent Knowledge Base entry (stat)**
 
-Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2321,7 +2288,7 @@ Returns stable metadata for one entry selected by canonical virtual path without
 | 200 | Agent Knowledge Base entry metadata | **application/json**: [KnowledgeFSEntryMetadataResponse](#knowledgefsentrymetadataresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2332,7 +2299,7 @@ Returns stable metadata for one entry selected by canonical virtual path without
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:tree
 **Traverse an Agent Knowledge Base directory (tree)**
 
-Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers turned agent access off answers 403. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2353,7 +2320,7 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | 200 | Agent Knowledge Base entry tree | **application/json**: [KnowledgeFSEntryTreeResponse](#knowledgefsentrytreeresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
 | 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
-| 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
+| 403 | Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
 | 413 | Request exceeds an Agent Knowledge Base operational bound | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2456,8 +2423,11 @@ when `provider_id` names no provider.
 
 The request's URL is validated against the server before anything is
 stored; the provider keeps its existing identity-forwarding mode.
+A header sent back masked keeps its saved value, unless the URL
+changes: then every header must be entered again.
 Answers 404 when `provider_id` names no provider and 400 for an
-invalid URL or conflicting name, identifier, or server URL.
+invalid URL, a masked header sent with a new URL, or a conflicting
+name, identifier, or server URL.
 
 #### Parameters
 
@@ -4875,7 +4845,7 @@ An MCP provider with every secret field already masked by the service.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | email | string |  | Yes |
-| invite_url | string |  | Yes |
+| invite_url | string | Null when the account joined at once and needs no link | Yes |
 | member_id | string |  | Yes |
 | result | string, <br>**Default:** success |  | No |
 | role | string |  | Yes |
@@ -5140,28 +5110,6 @@ Form input definition.
 | default | [StringSource](#stringsource) | Raw default-value configuration for the paragraph input. Runtime-resolved values are exposed in the surrounding `resolved_default_values` mapping. | No |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
-
-#### PermittedExternalAppsListQuery
-
-Strict (extra='forbid').
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 20 |  | No |
-| mode | [SupportedAppType](#supportedapptype) | Only list apps of this type | No |
-| name | string |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-
-#### PermittedExternalAppsListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AppListRow](#applistrow) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
 
 #### PluginCategory
 

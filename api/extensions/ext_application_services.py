@@ -537,6 +537,18 @@ class ApplicationServices:
     external_agents: ExternalAgentServices
 
 
+def build_webapp_access(
+    *, webapp_access_repository: WebAppAccessQueryRepository, webapp_auth_enabled: bool
+) -> WebAppAccessQueryService:
+    return WebAppAccessQueryService(
+        access=webapp_access_repository,
+        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
+        webapp_auth_enabled=webapp_auth_enabled,
+        get_access_modes=_batch_get_enterprise_webapp_access_modes,
+        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
+    )
+
+
 def _build_oauth_server_service(
     *,
     database_client: sessionmaker[Session],
@@ -663,12 +675,8 @@ def build_application_services(
     )
     webapp_auth_enabled = SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition)
     webapp_access_repository = WebAppAccessQueryRepository(session_factory=database_client)
-    webapp_access = WebAppAccessQueryService(
-        access=webapp_access_repository,
-        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
-        webapp_auth_enabled=webapp_auth_enabled,
-        get_access_modes=_batch_get_enterprise_webapp_access_modes,
-        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
+    webapp_access = build_webapp_access(
+        webapp_access_repository=webapp_access_repository, webapp_auth_enabled=webapp_auth_enabled
     )
     app_preview_repository = AppPreviewQueryRepository(session_factory=database_client)
     feature_gateway = FeatureServiceGateway()
@@ -737,7 +745,9 @@ def build_application_services(
         agent_packages=agent_package_exporter,
         agent_repository=agent_app_repository,
         repository=console_apps,
+        webapp_access=webapp_access,
         rbac_members=rbac.members,
+        rbac_resources=rbac.queries,
         tracing_configs=tracing_configs,
     )
     tag_repository = TagRepository(session_factory=database_client)

@@ -519,6 +519,8 @@ name/pagination filters; the response contains detached Agent tags.
 | 204 | Agent app deleted successfully |  |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AppInUseError](#appinuseerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [AppDeployUnavailableError](#appdeployunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}
@@ -2444,6 +2446,8 @@ Delete application
 | ---- | ----------- | ------ |
 | 204 | App deleted successfully |  |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AppInUseError](#appinuseerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [AppDeployUnavailableError](#appdeployunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}
@@ -4786,6 +4790,49 @@ Create a new tracing configuration for an application
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [WorkflowTriggerListResponse](#workflowtriggerlistresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [PUT] /apps/{app_id}/webapp-access
+Set who may open an app's web app
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WebAppAccessUpdatePayload](#webappaccessupdatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Web app access updated | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [WebappPublicAccessDisabledError](#webapppublicaccessdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [WebappAccessUnavailableError](#webappaccessunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/webapp-access/subjects
+List the groups and members a private web app lets in
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Allowed groups and members | **application/json**: [WebAppAllowedSubjectsResponse](#webappallowedsubjectsresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [WebappAccessUnavailableError](#webappaccessunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs
@@ -25220,6 +25267,14 @@ This class is used to store the schema information of an api based tool.
 | ---- | ---- | ----------- | -------- |
 | dataset | [AppDatasetSelectionPayload](#appdatasetselectionpayload) |  | Yes |
 
+#### AppDeployUnavailableError
+
+Cannot verify the deployment status of this resource right now. Please try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppDeployUnavailableError |  | Cannot verify the deployment status of this resource right now. Please try again later. |  |
+
 #### AppDetail
 
 | Name | Type | Description | Required |
@@ -25539,6 +25594,14 @@ The imported app is not one the app list filtered by list_mode shows.
 | imported_dsl_version | string |  | No |
 | status | [ImportStatus](#importstatus) |  | Yes |
 | warnings | [ [DslImportWarning](#dslimportwarning) ] |  | No |
+
+#### AppInUseError
+
+The app is deployed, or being deployed, to one or more environments. Undeploy it from every environment before deleting the app.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppInUseError |  | The app is deployed, or being deployed, to one or more environments. Undeploy it from every environment before deleting the app. |  |
 
 #### AppInputFieldPayload
 
@@ -44593,6 +44656,14 @@ The app access service is unavailable. Try again later.
 | ---- | ---- | ----------- | -------- |
 | WebAppAccessUnavailableError |  | The app access service is unavailable. Try again later. |  |
 
+#### WebAppAccessUpdatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| access_mode | [WebAppAccessMode](#webappaccessmode) |  | Yes |
+| group_ids | [ string ] | Groups let in when access_mode is private | No |
+| member_ids | [ string ] | Members let in when access_mode is private | No |
+
 #### WebAppAccountSessionQuery
 
 | Name | Type | Description | Required |
@@ -44609,6 +44680,30 @@ The app access service is unavailable. Try again later.
 | logged_in | boolean |  | Yes |
 | login_code | string | One-use portal code to exchange on the Webapp API using the matching PKCE verifier. | No |
 | redirect_url | string |  | Yes |
+
+#### WebAppAllowedGroupResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| size | integer |  | Yes |
+
+#### WebAppAllowedMemberResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| avatar | string |  | Yes |
+| email | string |  | Yes |
+| id | string |  | Yes |
+| name | string |  | Yes |
+
+#### WebAppAllowedSubjectsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| groups | [ [WebAppAllowedGroupResponse](#webappallowedgroupresponse) ] |  | Yes |
+| members | [ [WebAppAllowedMemberResponse](#webappallowedmemberresponse) ] |  | Yes |
 
 #### WebAppAuthModel
 
@@ -44650,6 +44745,22 @@ Web App login is temporarily unavailable. Please retry.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | WebLoginUnavailableError |  | Web App login is temporarily unavailable. Please retry. |  |
+
+#### WebappAccessUnavailableError
+
+The app access service is unavailable. Please try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebappAccessUnavailableError |  | The app access service is unavailable. Please try again later. |  |
+
+#### WebappPublicAccessDisabledError
+
+Public web app access is disabled on this server.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebappPublicAccessDisabledError |  | Public web app access is disabled on this server. |  |
 
 #### WebhookTriggerNotFoundError
 

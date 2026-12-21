@@ -19,6 +19,7 @@ from services.file_service import UploadFileCreator
 from services.knowledge_agent import fetch_client_metadata
 from services.knowledge_agent.components import KnowledgeAgentComponents, build_knowledge_agent_components
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from services.knowledge_fs.agent_access.contracts import AgentConnections, AgentConsent
@@ -90,6 +91,7 @@ from services.knowledge_fs_capability import create_configured_knowledge_fs_capa
 class KnowledgeFSServices:
     agent_connections: AgentConnections
     agent_consent: AgentConsent
+    agent_policy: KnowledgeAgentAccessPolicy
     app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
     document_detail: DocumentDetailService
@@ -142,6 +144,7 @@ def build_knowledge_fs_services(
             )
         ),
         agent_consent=KnowledgeAgentConsent(server=agent_components.authorization),
+        agent_policy=agent_components.policy,
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)

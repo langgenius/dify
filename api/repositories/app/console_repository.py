@@ -168,6 +168,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    def require_app(self, *, workspace_id: str, app_id: str) -> None:
+        """Raise ConsoleAppNotFoundError unless the workspace has this app and the console shows it."""
+        with self._session_factory() as session:
+            if find_console_app(session, workspace_id=workspace_id, app_id=app_id) is None:
+                raise ConsoleAppNotFoundError("App not found.")
+
     @override
     def require_draft_owner(self, *, workspace_id: str, owner_id: str) -> None:
         """Require a chatflow or workflow app inside the workspace."""
