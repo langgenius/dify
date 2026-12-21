@@ -208,15 +208,17 @@ def test_vector_io_releases_transactions_and_preserves_chunk_structure(
     def external_call(*_args: object, **_kwargs: object) -> None:
         assert not active_transactions, "Index I/O must not hold a database transaction"
 
-    vector_backend = MagicMock(initial_index_struct=None)
-    vector_backend.create.side_effect = external_call
-    vector_backend.create_multimodal.side_effect = external_call
+    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector") as vector_factory:
+        vector_backend = vector_factory.return_value
+        vector_backend.initial_index_struct = None
+        vector_backend.create.side_effect = external_call
+        vector_backend.create_multimodal.side_effect = external_call
 
-    def vector_factory(*_args: object, **_kwargs: object) -> MagicMock:
-        external_call()
-        return vector_backend
+        def open_vector(*_args: object, **_kwargs: object) -> MagicMock:
+            external_call()
+            return vector_backend
 
-    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", side_effect=vector_factory):
+        vector_factory.side_effect = open_vector
         DocumentIndexingService(
             documents=documents,
             segments=segments,
@@ -539,15 +541,19 @@ def test_hash_groups_share_one_immutable_target_before_completion(
     calls: list[tuple[IndexDataset, list[str]]] = []
     main_thread = threading.get_ident()
 
-    def vector(dataset: IndexDataset, *, vector_type: str) -> MagicMock:
-        assert threading.get_ident() != main_thread
-        assert isinstance(dataset, IndexDataset)
-        assert vector_type == "qdrant"
-        result = MagicMock(initial_index_struct=None)
-        result.create.side_effect = lambda group: calls.append((dataset, [chunk.page_content for chunk in group]))
-        return result
+    class RecordingVector:
+        initial_index_struct: str | None = None
 
-    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", side_effect=vector):
+        def __init__(self, dataset: IndexDataset, *, vector_type: str) -> None:
+            assert threading.get_ident() != main_thread
+            assert isinstance(dataset, IndexDataset)
+            assert vector_type == "qdrant"
+            self.dataset = dataset
+
+        def create(self, group: list[IndexDocument]) -> None:
+            calls.append((self.dataset, [chunk.page_content for chunk in group]))
+
+    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", RecordingVector):
         adapter.load(job, chunks)
 
     assert sum(group.count("same") for _, group in calls) == 2
@@ -630,8 +636,9 @@ def test_full_indexing_commits_phases_through_real_repositories(
         patch(f"{MODULE}.ModelManager.for_tenant"),
         patch(f"{MODULE}.calculate_segment_token_counts", return_value=[19]),
         patch(f"{CLEANUP_MODULE}.Jieba"),
-        patch(f"{MODULE}.Vector", return_value=MagicMock(initial_index_struct=None)),
+        patch(f"{MODULE}.Vector") as vector,
     ):
+        vector.return_value.initial_index_struct = None
         processor = factory.return_value.init_index_processor.return_value
         processor.transform.return_value = [chunk]
         DocumentIndexingService(

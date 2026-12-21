@@ -1,9 +1,8 @@
 """Adapters for existing ORM-based summary callers and indexing infrastructure."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import cast
 
 from configs import dify_config
 from core.app.apps.exc import ModerationInvocationError
@@ -19,7 +18,6 @@ from models.dataset import Dataset, DocumentSegment, DocumentSegmentSummary
 from models.dataset import Document as DatasetDocument
 from services.knowledge.embedding.vector import Vector
 from services.knowledge.entities.document import Document
-from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.resource_scope import DatasetRef, SegmentRef
 from services.knowledge.summaries.application import SummaryIndexService, SummaryPersistence
 from services.knowledge.summaries.contracts import (
@@ -62,7 +60,7 @@ class SummaryIndexAdapter:
                 self.generate_summaries_for_document(
                     dataset=config,
                     document=document,
-                    summary_index_setting=cast(SummaryIndexSettingDict, config.summary_index_setting),
+                    summary_index_setting=config.summary_index_setting,
                     segment_ids=segment_ids or None,
                 )
             )
@@ -87,7 +85,7 @@ class SummaryIndexAdapter:
         config, _ = target
         if config.indexing_technique != IndexTechniqueType.HIGH_QUALITY:
             return 0
-        setting = cast(SummaryIndexSettingDict, config.summary_index_setting or {})
+        setting = config.summary_index_setting or {}
         if not vectors_only and not setting.get("enable"):
             return 0
         dataset = config
@@ -141,7 +139,7 @@ class SummaryIndexAdapter:
         self,
         segment: DocumentSegment | SummarySegment,
         dataset: Dataset | SummaryDataset,
-        summary_index_setting: SummaryIndexSettingDict,
+        summary_index_setting: Mapping[str, object],
     ) -> tuple[str, LLMUsage]:
         from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
 
@@ -204,7 +202,7 @@ class SummaryIndexAdapter:
         self,
         segment: DocumentSegment | SummarySegment,
         dataset: Dataset | SummaryDataset,
-        summary_index_setting: SummaryIndexSettingDict,
+        summary_index_setting: Mapping[str, object],
         *,
         expected: SummarySnapshot | None = None,
         enable_on_success: bool = False,
@@ -236,7 +234,7 @@ class SummaryIndexAdapter:
         self,
         dataset: Dataset | SummaryDataset,
         document: SummaryDocument | DatasetDocument,
-        summary_index_setting: SummaryIndexSettingDict,
+        summary_index_setting: Mapping[str, object],
         segment_ids: list[str] | None = None,
     ) -> list[SummaryVectorResult]:
         if (

@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Sequence
-from typing import Protocol, cast
+from typing import Protocol
 from uuid import uuid4
 
 from core.credit_usage import CreditUsageCreatedBy
@@ -14,7 +14,6 @@ from libs.datetime_utils import naive_utc_now
 from models.enums import SegmentType
 from services.knowledge.embedding.vector import Vector
 from services.knowledge.entities.document import Document
-from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.processing import Rule
 from services.knowledge.entities.resource_scope import DocumentRef, SegmentRef
 from services.knowledge.entities.segments import ChildChunkRecord
@@ -420,7 +419,7 @@ class SegmentIndexingGateway:
                 self._summaries.generate_and_vectorize_summary(
                     snapshot.segment,
                     snapshot.dataset,
-                    cast(SummaryIndexSettingDict, setting),
+                    setting,
                     expected=previous,
                     enable_on_success=True,
                 )

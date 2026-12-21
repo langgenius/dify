@@ -26,7 +26,6 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpacePermissionStatus,
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
-    KnowledgeFSDeleteCommandPayload,
     KnowledgeFSExternalAccessPolicy,
     KnowledgeFSLifecycleOperation,
     KnowledgeFSLifecycleOutbox,
@@ -240,8 +239,7 @@ def test_single_and_workspace_deletion_use_the_same_durable_entrypoint(sqlite_se
     command_row = sqlite_session.get_one(KnowledgeFSLifecycleOutbox, single.outbox_id)
     assert command_row.expected_control_space_version == 1
     assert command_row.operation is KnowledgeFSLifecycleOperation.DELETE
-    delete_payload = cast(KnowledgeFSDeleteCommandPayload, command_row.command_payload)
-    assert delete_payload["knowledge_space_id"] == "space-1"
+    assert command_row.command_payload.get("knowledge_space_id") == "space-1"
     assert {command.control_space_id for command in workspace_commands} == {first.id, second.id}
     for command in workspace_commands:
         assert command.outbox_id is not None

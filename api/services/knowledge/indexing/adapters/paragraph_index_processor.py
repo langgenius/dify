@@ -386,7 +386,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
     def generate_summary_from_inputs(
         tenant_id: str,
         text: str,
-        summary_index_setting: SummaryIndexSettingDict | None,
+        summary_index_setting: Mapping[str, object] | None,
         *,
         document_language: str | None,
         image_loader: Callable[[], list[File]],
@@ -406,12 +406,17 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         model_provider_name = summary_index_setting.get("model_provider_name")
         summary_prompt = summary_index_setting.get("summary_prompt")
 
-        if not model_name or not model_provider_name:
+        if (
+            not isinstance(model_name, str)
+            or not model_name
+            or not isinstance(model_provider_name, str)
+            or not model_provider_name
+        ):
             raise ValueError("model_name and model_provider_name are required in summary_index_setting")
 
         # Import default summary prompt
         is_default_prompt = False
-        if not summary_prompt:
+        if not isinstance(summary_prompt, str) or not summary_prompt:
             summary_prompt = DEFAULT_GENERATOR_SUMMARY_PROMPT
             is_default_prompt = True
 

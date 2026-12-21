@@ -1,8 +1,8 @@
 import json
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
+from unittest.mock import create_autospec
 
 import pytest
 from sqlalchemy import event, select
@@ -29,28 +29,12 @@ from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import IndexingDocument
 from services.knowledge.indexing.errors import DocumentIsDeletedPausedError
 from services.knowledge.segments import indexing as segment_indexing
+from services.knowledge.segments.adapters import RedisSegmentClient
 from services.knowledge.segments.application import SegmentListFilter
 from tests.unit_tests.repositories.knowledge.test_dataset_read_repository import _queries, _upload
 from tests.unit_tests.repositories.knowledge.test_document_repository import _dataset, _document
 
 IndexingRows = tuple[SQLAlchemySegmentRepository, IndexingDocument, list[IndexDocument]]
-
-
-class _IndexRedisStub:
-    def get(self, name: str | bytes) -> None:
-        del name
-
-    def set(self, name: str | bytes, value: object, *, nx: bool = False, ex: int | None = None) -> bool:
-        del name, value, nx, ex
-        return True
-
-    def setex(self, name: str, time: int, value: object) -> bool:
-        del name, time, value
-        return True
-
-    def lock(self, name: str, timeout: int) -> nullcontext[None]:
-        del name, timeout
-        return nullcontext()
 
 
 class _VectorProbe:
@@ -389,7 +373,7 @@ def test_attachment_gateway_does_not_publish_valid_subset_when_another_requested
     gateway = segment_indexing.SegmentIndexingGateway(
         segments=segments,
         uploads=UploadFileRepository(session_factory=sqlite_session_factory),
-        redis=_IndexRedisStub(),
+        redis=create_autospec(RedisSegmentClient, instance=True, spec_set=True),
         summaries=build_summary_index_adapter(sqlite_session_factory),
         delete_task=lambda *_args: None,
         enable_task=lambda *_args: None,

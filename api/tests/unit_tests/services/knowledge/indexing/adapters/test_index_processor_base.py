@@ -32,6 +32,7 @@ from services.knowledge.indexing.adapters.index_processor_base import (
     PipelineSegments,
     PreviewFiles,
 )
+from services.knowledge.indexing.contracts import IndexDataset
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_document
 
@@ -135,14 +136,14 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
     @override
     def load(
         self,
-        dataset: Dataset,
+        dataset: Dataset | IndexDataset,
         documents: list[Document],
         multimodal_documents: list[AttachmentDocument] | None = None,
         with_keywords: bool = True,
         *,
         maintenance: IndexMaintenance,
         upload_file_keys: dict[str, str] | None = None,
-    ) -> None:
+    ) -> str | None:
         return BaseIndexProcessor.load(
             self,
             dataset=dataset,
@@ -156,7 +157,7 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
     @override
     def _clean(
         self,
-        dataset: Dataset,
+        dataset: Dataset | IndexDataset,
         node_ids: list[str] | None,
         with_keywords: bool = True,
         *,

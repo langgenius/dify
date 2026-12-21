@@ -2,7 +2,8 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from enum import StrEnum
+from typing import Protocol
 from uuid import UUID
 
 from enums.creator import CreatorUserRole
@@ -36,7 +37,9 @@ class KnowledgeFSQueryImagePreview:
     preview_url: str
 
 
-type QueryImageKind = Literal["upload_file", "tool_file"]
+class QueryImageKind(StrEnum):
+    UPLOAD_FILE = "upload_file"
+    TOOL_FILE = "tool_file"
 
 
 @dataclass(frozen=True, slots=True)

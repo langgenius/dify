@@ -299,7 +299,7 @@ def test_get_vector_factory_supported(
     class_name: str,
 ) -> None:
     pytest.importorskip(module_path)
-    result_cls = vector_factory_module.Vector.get_vector_factory(getattr(VectorType, vector_type))
+    result_cls = vector_factory_module.Vector.get_vector_factory(VectorType[vector_type])
 
     assert result_cls.__module__ == module_path
     assert result_cls.__name__ == class_name

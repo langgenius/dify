@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import cast
+from unittest.mock import create_autospec
 
 import pytest
 from pydantic import ValidationError
@@ -13,7 +13,6 @@ from repositories.data_source.credential_repository import SQLAlchemyDatasourceC
 from repositories.knowledge_fs.access import SQLKnowledgeFSWorkspaceMemberPort
 from repositories.knowledge_fs.control_space_commands import SQLAlchemyControlSpaceCommands
 from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
-from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.initial_source_import import InitialSourceImportService
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlImportPayload,
@@ -254,7 +253,7 @@ def _imports(
             session.commit()
     db = session_factory.get_session_maker()
     return InitialSourceImportService(
-        load_facade=lambda: cast(KnowledgeFSDataFacade, facade),
+        load_facade=create_autospec(RecordingKnowledgeFSFacade, return_value=facade),
         account=SQLAlchemyAccountRepository(db).get,
         credentials=SQLAlchemyDatasourceCredentialRepository(session_factory=db),
         space=SQLAlchemyControlSpaceCommands(

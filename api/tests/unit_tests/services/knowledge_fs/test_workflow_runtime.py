@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import cast
+from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask
@@ -58,11 +59,7 @@ def test_application_registers_lazy_workflow_runtime_dependencies(
 ) -> None:
     app = Flask(__name__)
     runtime = _FakeRuntime()
-    calls: list[None] = []
-
-    def resolve_runtime() -> runtime_module.KnowledgeFSRuntime:
-        calls.append(None)
-        return cast(runtime_module.KnowledgeFSRuntime, runtime)
+    resolve_runtime = create_autospec(application_service_graph.knowledge_fs.load_runtime, return_value=runtime)
 
     services = replace(
         application_service_graph,
@@ -71,12 +68,12 @@ def test_application_registers_lazy_workflow_runtime_dependencies(
     monkeypatch.setattr(ext_application_services, "build_application_services", lambda **_kwargs: services)
 
     ext_application_services.init_app(app)
-    assert calls == []
+    resolve_runtime.assert_not_called()
 
     with app.app_context():
         ports = build_knowledge_fs_node_dependencies()
 
-    assert calls == []
+    resolve_runtime.assert_not_called()
     capabilities = ports["capability_service"]
     assert isinstance(capabilities, workflow_runtime._LazyWorkflowCapabilities)
     assert ports["binding_service"] is capabilities
@@ -110,7 +107,7 @@ def test_application_registers_lazy_workflow_runtime_dependencies(
     assert runtime.app_bindings.calls["upsert_for_app"] == [
         {"tenant_id": "tenant", "actor_account_id": "actor", "control_space_id": "space", "payload": binding_payload}
     ]
-    assert len(calls) == 3
+    assert resolve_runtime.call_count == 3
     assert ports["query_image_issuer"] == services.knowledge_fs.image_reader.issue
     assert ports["failed_retrieval_dispatcher"] is workflow_runtime.enqueue_workflow_failed_retrieval_capture
 

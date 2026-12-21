@@ -91,13 +91,13 @@ class QueryImageReader:
 
         file_kind: QueryImageKind
         if file.transfer_method is FileTransferMethod.TOOL_FILE:
-            file_kind = "tool_file"
+            file_kind = QueryImageKind.TOOL_FILE
         elif file.transfer_method in {
             FileTransferMethod.LOCAL_FILE,
             FileTransferMethod.DATASOURCE_FILE,
             FileTransferMethod.REMOTE_URL,
         }:
-            file_kind = "upload_file"
+            file_kind = QueryImageKind.UPLOAD_FILE
         else:
             raise KnowledgeFSQueryImageError(
                 "QUERY_IMAGE_REFERENCE_UNSUPPORTED", "Workflow query image transfer method is not supported"
@@ -243,14 +243,11 @@ def _decode_workflow_query_image_grant(
         grant = _WorkflowQueryImageGrant(
             expires_at=int(raw["exp"]),
             file_id=str(raw["fileId"]),
-            file_kind=raw["fileKind"],
+            file_kind=QueryImageKind(raw["fileKind"]),
             subject_id=str(raw["subjectId"]),
             tenant_id=str(raw["tenantId"]),
         )
-        if raw.get("v") != _WORKFLOW_QUERY_IMAGE_GRANT_VERSION or grant.file_kind not in {
-            "tool_file",
-            "upload_file",
-        }:
+        if raw.get("v") != _WORKFLOW_QUERY_IMAGE_GRANT_VERSION:
             raise ValueError("unsupported grant")
     except (KeyError, TypeError, ValueError) as exc:
         raise KnowledgeFSQueryImageError("QUERY_IMAGE_GRANT_INVALID", "Workflow query image grant is invalid") from exc

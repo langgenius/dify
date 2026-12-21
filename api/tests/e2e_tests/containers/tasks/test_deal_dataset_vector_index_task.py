@@ -69,20 +69,9 @@ class TestDealDatasetVectorIndexTask:
             }
 
     @pytest.fixture
-    def mock_index_processor(self) -> Mock:
-        """Mock IndexProcessor for testing."""
-        mock_processor = Mock()
-        mock_processor.clean = Mock()
-        mock_processor.load = Mock(return_value=None)
-        return mock_processor
-
-    @pytest.fixture
-    def mock_index_processor_factory(self, mock_index_processor: Mock) -> Iterator[Mock]:
-        """Mock IndexProcessorFactory for testing."""
+    def mock_index_processor_factory(self) -> Iterator[Mock]:
         with patch("services.knowledge.indexing.adapters.index_processor.IndexProcessorFactory") as mock_factory:
-            mock_instance = Mock()
-            mock_instance.init_index_processor.return_value = mock_index_processor
-            mock_factory.return_value = mock_instance
+            mock_factory.return_value.init_index_processor.return_value.load.return_value = None
             yield mock_factory
 
     @pytest.fixture

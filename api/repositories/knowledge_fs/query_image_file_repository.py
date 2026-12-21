@@ -78,7 +78,7 @@ class SQLAlchemyQueryImageFileRepository:
         self, tenant_id: str, file_id: str, kind: QueryImageKind, *, access: FileAccessControllerProtocol | None
     ) -> QueryImageFile:
         with self._session_maker() as session:
-            if kind == "tool_file":
+            if kind == QueryImageKind.TOOL_FILE:
                 tools = sa.select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id)
                 if access is not None:
                     tools = access.apply_tool_file_filters(tools)

@@ -380,6 +380,7 @@ def test_hologres_factory_uses_existing_or_generated_collection(
     assert generated_config.host == "127.0.0.1"
     assert generated_config.database == "dify"
     assert generated_config.access_key_id == "ak"
+    assert dataset_without_index.index_struct is not None
     assert json.loads(dataset_without_index.index_struct) == {
         "type": hologres_module.VectorType.HOLOGRES,
         "vector_store": {"class_prefix": "generated_collection"},

@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Iterator
 from unittest.mock import Mock, patch
 
 import pytest
@@ -32,21 +33,21 @@ from services.vector_space_admission_service import VectorSpaceAdmissionService
 
 
 @pytest.fixture
-def admission() -> Mock:
-    return Mock(spec=VectorSpaceAdmissionService)
+def admission() -> Iterator[Mock]:
+    with patch.object(VectorSpaceAdmissionService, "ensure_pipeline_can_be_indexed", autospec=True) as check:
+        yield check
 
 
 @pytest.fixture
 def processor(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
-    admission: Mock,
 ) -> IndexProcessor:
     monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
     return IndexProcessor(
         documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
         segments=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
-        admission=admission,
+        admission=VectorSpaceAdmissionService(),
         uploads=UploadFileRepository(session_factory=sqlite_session_factory),
     )
 
@@ -232,8 +233,8 @@ class TestIndexProcessor:
             dataset_id=dataset.id, document_id=document.id, original_document_id="", chunks=chunks, batch="batch-1"
         )
         assert published == chunks
-        admission.ensure_pipeline_can_be_indexed.assert_called_once()
-        arguments = admission.ensure_pipeline_can_be_indexed.call_args.kwargs
+        admission.assert_called_once()
+        arguments = admission.call_args.kwargs
         assert arguments["dataset"].id == dataset.id
         assert arguments["document_id"] == document.id
         assert arguments["chunks"] is chunks
@@ -297,7 +298,7 @@ class TestIndexProcessor:
                 batch="batch-1",
             )
         backend.assert_called_once()
-        admission.ensure_pipeline_can_be_indexed.assert_not_called()
+        admission.assert_not_called()
 
     def test_index_and_clean_scopes_replacement_queries_to_dataset_owner(
         self, sqlite_session: Session, processor: IndexProcessor, admission: Mock
@@ -368,7 +369,7 @@ class TestIndexProcessor:
         assert delete_entries.call_args.kwargs["vector_node_ids"] == ["node-1"]
         index_backend.index.assert_called_once()
         assert index_backend.index.call_args.args[1].id == document.id
-        admission.ensure_pipeline_can_be_indexed.assert_not_called()
+        admission.assert_not_called()
 
     def test_get_preview_output_scopes_document_to_dataset_owner(
         self, sqlite_session: Session, processor: IndexProcessor
