@@ -17,7 +17,7 @@ import { CredentialTypeEnum } from '../types'
 type ItemProps = {
   credential: Credential
   onDelete?: (id: string) => void
-  onEdit?: (id: string, values: Record<string, unknown>) => void
+  onEdit?: (values: Record<string, unknown>) => void
   onSetDefault?: (id: string) => void
   onRename?: (payload: { credential_id: string; name: string }) => void
   disableRename?: boolean
@@ -227,7 +227,7 @@ const Item = ({
                       disabled={disabled || !canManageCredential}
                       onClick={(e) => {
                         e.stopPropagation()
-                        onEdit?.(credential.id, {
+                        onEdit?.({
                           ...credential.credentials,
                           __name__: credential.name,
                           __credential_id__: credential.id,
