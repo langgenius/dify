@@ -10,6 +10,7 @@ import {
   readFile,
   rm,
   stat,
+  unlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,7 @@ vi.mock('@/sys', async (importOriginal) => ({
   platform: () => sys.platform,
 }))
 
-const disk = vi.hoisted(() => ({ rmFails: false }))
+const disk = vi.hoisted(() => ({ rmFails: false, held: '', renamed: [] as string[] }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
@@ -33,6 +34,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     rm: async (...args: Parameters<typeof real.rm>) => {
       if (disk.rmFails) throw busy()
       return real.rm(...args)
+    },
+    rename: async (...args: Parameters<typeof real.rename>) => {
+      const from = String(args[0])
+      disk.renamed.push(from)
+      if (from === disk.held && disk.renamed.filter((name) => name === from).length < 3)
+        throw busy()
+      return real.rename(...args)
     },
   }
 })
@@ -61,7 +69,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  disk.rmFails = false
+  Object.assign(disk, { rmFails: false, held: '', renamed: [] })
   await chmod(dir, 0o755)
   await rm(dir, { recursive: true, force: true })
 })
@@ -172,13 +180,40 @@ describe('the Windows swap', () => {
     expect(await readFile(join(dir, old[0] as string), 'utf8')).toBe('old build')
   })
 
-  it('puts the old binary back when the second rename fails', async () => {
+  it('waits for a new exe another program holds, with the old one in place', async () => {
+    const install = installer(target)
+    const staged = await install.stage(streamOf(NEW_BYTES))
+    disk.held = staged.file
+    await install.commit(staged.file)
+    const aside = disk.renamed[2]
+    const refused = [target, staged.file, aside]
+    expect(aside).toContain('.difyctl.old.')
+    expect(disk.renamed).toEqual([...refused, ...refused, target, staged.file])
+    expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
+  })
+
+  it('names the cause and puts the old binary back when the second rename fails', async () => {
     await expect(installer(target).commit(join(dir, 'missing.exe'))).rejects.toMatchObject({
       code: ErrorCode.UpgradeUnavailable,
+      message: expect.stringContaining('ENOENT'),
     })
     expect(await readFile(target, 'utf8')).toBe('old build')
     expect(await readdir(dir)).toHaveLength(1)
   })
+})
+
+// libuv's UV_FS_O_EXLOCK: open without sharing, as a program that blocks deletion does.
+const OPEN_UNSHARED = 0x10000000
+
+it.runIf(isWindows)('swaps once a real unshared handle on the new exe closes', async () => {
+  const install = installer(target)
+  const staged = await install.stage(streamOf(NEW_BYTES))
+  const holder = await open(staged.file, OPEN_UNSHARED)
+  const released = new Promise((resolve) => setTimeout(resolve, 500)).then(() => holder.close())
+  await expect(unlink(staged.file)).rejects.toMatchObject({ code: 'EBUSY' })
+  await install.commit(staged.file)
+  await released
+  expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
 })
 
 it.runIf(isWindows)('swaps the exe while a copy of it is running', async () => {

@@ -3,6 +3,7 @@ import type { Installer } from './upgrade'
 import { createHash } from 'node:crypto'
 import { open, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
@@ -26,21 +27,42 @@ const posixSwap: Swap = {
   commit: (staged, target) => rename(staged, target),
 }
 
+const HELD_CODES: readonly string[] = ['EBUSY', 'EPERM', 'EACCES']
+const HELD_WAIT_MS = 5_000
+const HELD_POLL_MS = 100
+
+// Windows refuses to rename a file while another program, such as a virus scanner
+// looking at a new .exe, holds it without sharing deletion; that ends in moments.
+async function onceFree(swapFiles: () => Promise<void>): Promise<void> {
+  const deadline = Date.now() + HELD_WAIT_MS
+  for (;;) {
+    try {
+      return await swapFiles()
+    } catch (err) {
+      const held = HELD_CODES.includes((err as NodeJS.ErrnoException).code ?? '')
+      if (!held || Date.now() >= deadline) throw err
+    }
+    await sleep(HELD_POLL_MS)
+  }
+}
+
 // A running .exe cannot be replaced, but it can be renamed aside; the old copy is
-// removed by a later install, once nothing runs it.
+// removed by a later install, once nothing runs it. Each try that fails puts it back
+// before the next, so `target` is never missing during the wait.
 const windowsSwap: Swap = {
   suffix: '.exe',
   leftover: /^\.difyctl\.(?:upgrade|old)\.(\d+)\.exe$/,
-  commit: async (staged, target) => {
-    const old = join(dirname(target), `${OLD_PREFIX}${pid()}.exe`)
-    await rename(target, old)
-    try {
-      await rename(staged, target)
-    } catch (err) {
-      await rename(old, target)
-      throw err
-    }
-  },
+  commit: (staged, target) =>
+    onceFree(async () => {
+      const old = join(dirname(target), `${OLD_PREFIX}${pid()}.exe`)
+      await rename(target, old)
+      try {
+        await rename(staged, target)
+      } catch (err) {
+        await rename(old, target)
+        throw err
+      }
+    }),
 }
 
 const SWAPS: Partial<Record<NodeJS.Platform, Swap>> = { win32: windowsSwap }
