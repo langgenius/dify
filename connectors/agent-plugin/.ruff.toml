@@ -1,0 +1,3 @@
+# Repository-wide formatting runs from api/, but the plugin supports Python 3.8.
+target-version = "py38"
+line-length = 120

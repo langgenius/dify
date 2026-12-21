@@ -46,14 +46,11 @@ class SetModelKey(unittest.TestCase):
             shown_before_prompt.append(buf.getvalue())
             return "sk-fixture"
 
-        with (
-            patch.object(sys, "argv", ["set_model_key.py", *argv]),
-            patch.object(sys.stdin, "isatty", return_value=True),
-            patch.object(set_model_key.getpass, "getpass", side_effect=prompt),
-            patch.object(set_model_key.difyctl_setup, "find", return_value=(INSTALLED, False)),
-            patch.object(set_model_key.subprocess, "run", return_value=done) as run,
-            contextlib.redirect_stdout(buf),
-        ):
+        with patch.object(sys, "argv", ["set_model_key.py", *argv]), patch.object(
+            sys.stdin, "isatty", return_value=True
+        ), patch.object(set_model_key.getpass, "getpass", side_effect=prompt), patch.object(
+            set_model_key.difyctl_setup, "find", return_value=(INSTALLED, False)
+        ), patch.object(set_model_key.subprocess, "run", return_value=done) as run, contextlib.redirect_stdout(buf):
             set_model_key.main()
         return run, shown_before_prompt
 
@@ -68,11 +65,9 @@ class SetModelKey(unittest.TestCase):
         self.assertIn(WORKSPACE, shown[0])
 
     def test_workspace_is_required(self):
-        with (
-            patch.object(sys, "argv", ["set_model_key.py", "--provider", "p", "--secret", "k"]),
-            patch.object(set_model_key.getpass, "getpass") as prompt,
-            contextlib.redirect_stderr(io.StringIO()),
-        ):
+        with patch.object(sys, "argv", ["set_model_key.py", "--provider", "p", "--secret", "k"]), patch.object(
+            set_model_key.getpass, "getpass"
+        ) as prompt, contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as stop:
                 set_model_key.main()
         self.assertEqual(stop.exception.code, 2)
@@ -81,11 +76,9 @@ class SetModelKey(unittest.TestCase):
 
 class ModelStatus(unittest.TestCase):
     def models(self, *responses):
-        with (
-            patch.object(sys, "argv", ["model_status.py"]),
-            patch.object(model_status.difyctl_setup, "find", return_value=(INSTALLED, False)),
-            patch.object(model_status, "query", side_effect=responses) as query,
-        ):
+        with patch.object(sys, "argv", ["model_status.py"]), patch.object(
+            model_status.difyctl_setup, "find", return_value=(INSTALLED, False)
+        ), patch.object(model_status, "query", side_effect=responses) as query:
             return json.loads(run_main(model_status.main)), query
 
     def test_finds_difyctl_installed_outside_path(self):
@@ -104,11 +97,9 @@ class Detect(unittest.TestCase):
             return openapi if dify_server.OPENAPI_PATH in url else console
 
         buf = io.StringIO()
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch.object(dify_server, "probe", side_effect=probe),
-            contextlib.redirect_stdout(buf),
-        ):
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            dify_server, "probe", side_effect=probe
+        ), contextlib.redirect_stdout(buf):
             try:
                 dify_server.cmd_detect(Mock(server="http://localhost"))
             except SystemExit:

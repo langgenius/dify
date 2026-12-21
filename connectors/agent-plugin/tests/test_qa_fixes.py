@@ -44,9 +44,8 @@ class QaFixes(unittest.TestCase):
                 models={},
                 workspace=None,
             )
-            with (
-                patch.object(doctor, "query", return_value=({"data": found}, None)) as query,
-                patch.object(doctor, "py", return_value=({"complete": True, "active_count": 1}, None)),
+            with patch.object(doctor, "query", return_value=({"data": found}, None)) as query, patch.object(
+                doctor, "py", return_value=({"complete": True, "active_count": 1}, None)
             ):
                 doctor.check_workspace(report, "difyctl", None, None)
             self.assertEqual(query.call_args[0][0][1], "get")

@@ -216,12 +216,9 @@ def target():
 def fetch(url, dest, progress=True):
     """Download url to dest. Falls back to curl when Python has no CA certificates (python.org builds on macOS)."""
     try:
-        with (
-            urllib.request.urlopen(
-                urllib.request.Request(url, headers={"User-Agent": "dify-claude-plugin"}), timeout=60
-            ) as r,
-            open(dest, "wb") as f,
-        ):
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers={"User-Agent": "dify-claude-plugin"}), timeout=60
+        ) as r, open(dest, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             done, step = 0, 0
             while True:

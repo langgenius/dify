@@ -64,9 +64,8 @@ class Environments(unittest.TestCase):
 
     def test_valid_env_does_not_inherit_saved_account(self):
         self.report["detect"]["env_token"] = True
-        with (
-            patch.object(doctor, "query", return_value=({"id": "A", "name": "team"}, None)),
-            patch.object(doctor, "py", return_value=({"complete": True, "active_count": 2}, None)),
+        with patch.object(doctor, "query", return_value=({"id": "A", "name": "team"}, None)), patch.object(
+            doctor, "py", return_value=({"complete": True, "active_count": 2}, None)
         ):
             self.check()
         self.assertEqual(self.report["account"], "DIFY_TOKEN")
@@ -75,9 +74,8 @@ class Environments(unittest.TestCase):
 
     def test_host_fallback_and_partial_results(self):
         self.login = {"host": CLOUD + "/", "email": "test@example.org"}
-        with (
-            patch.object(doctor, "query", return_value=({"id": "A"}, None)),
-            patch.object(doctor, "py", return_value=({"complete": False, "active_count": 0}, None)),
+        with patch.object(doctor, "query", return_value=({"id": "A"}, None)), patch.object(
+            doctor, "py", return_value=({"complete": False, "active_count": 0}, None)
         ):
             self.check()
         self.assertTrue(self.report["signed_in"])
@@ -106,9 +104,8 @@ class Environments(unittest.TestCase):
                 self.assertEqual(cli_result.query([]), (None, "auth_expired (HTTP 401)"))
 
     def models(self, *responses):
-        with (
-            patch.object(sys, "argv", ["model_status.py", "--difyctl", "fake"]),
-            patch.object(model_status, "query", side_effect=responses),
+        with patch.object(sys, "argv", ["model_status.py", "--difyctl", "fake"]), patch.object(
+            model_status, "query", side_effect=responses
         ):
             return capture(model_status.main)
 
