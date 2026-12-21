@@ -8,22 +8,22 @@ Connect your Dify workspace (Dify Cloud or self-hosted), describe the app you ne
 
 ## What you get
 
-| Component                     | What it does                                                                                                                                                                                      | Works on                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `/dify:setup`                 | Installs the tested `difyctl`, checks your server, signs you in with a browser approval, selects a workspace.                                                                                     | Cloud, self-hosted 1.20+, or 1.19 with `OPENAPI_ENABLED=true`                 |
-| `/dify:new-app <description>` | Description to tested, published app with no trip to the console: spec, build, import, draft tests, then publish, web link on your yes. Without a sign-in, a checked `app.yml` to import by hand. | Same as setup; the `app.yml` works anywhere                                   |
-| `/dify:connect-app`           | Turns a published Dify app into a tool Claude Code can call, through the app's built-in MCP server.                                                                                               | Any Dify, including Cloud                                                     |
-| `/dify:logout`                | Signs out of Dify after saying what it affects (the difyctl in your terminal too) and getting your yes.                                                                                           | Any Dify, including Cloud                                                     |
-| `/dify:doctor`                | One health report: difyctl, server, sign-in, workspace, models, and what to fix. Changes nothing, except finishing a sign-in you already approved.                                                | Any Dify, including Cloud                                                     |
-| `difyctl` skill               | Dify's official agent skill for the `difyctl` CLI: every operation the server publishes.                                                                                                          | Cloud, self-hosted 1.20+ (on by default), or 1.19 with `OPENAPI_ENABLED=true` |
+| Component                     | What it does                                                                                                                                       | Works on                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `/dify:setup`                 | Installs the tested `difyctl`, checks your server, signs you in with a browser approval, selects a workspace.                                      | Cloud, self-hosted 1.20+, or 1.19 with `OPENAPI_ENABLED=true`                 |
+| `/dify:new-app <description>` | Description to tested, published app with no trip to the console: spec, build, import, draft tests, then publish, web link on your yes.            | Same as setup                                                                 |
+| `/dify:connect-app`           | Turns a published Dify app into a tool Claude Code can call, through the app's built-in MCP server.                                                | Any Dify, including Cloud                                                     |
+| `/dify:logout`                | Signs out of Dify after saying what it affects (the difyctl in your terminal too) and getting your yes.                                            | Any Dify, including Cloud                                                     |
+| `/dify:doctor`                | One health report: difyctl, server, sign-in, workspace, models, and what to fix. Changes nothing, except finishing a sign-in you already approved. | Any Dify, including Cloud                                                     |
+| `difyctl` skill               | Dify's official agent skill for the `difyctl` CLI: every operation the server publishes.                                                           | Cloud, self-hosted 1.20+ (on by default), or 1.19 with `OPENAPI_ENABLED=true` |
 
 Claude also uses these skills on its own when you mention Dify or ask to build an AI app, chatbot, RAG Q&A or workflow.
 
 ## Requirements
 
 - Claude Code or Codex running **on your own computer** (CLI, desktop or IDE extension). In a cloud session (Claude Code on the web, or a cloud session started from the desktop or phone app) the plugin runs in a remote sandbox: it cannot see the difyctl, sign-in or Dify on your computer, so the plugin does not work there. `/dify:setup` and `/dify:doctor` detect it and tell you to switch the session to Local.
-- A Dify with the official API: [Dify Cloud](https://cloud.dify.ai) (free sign-up), or a self-hosted / Enterprise server on 1.20 or later ([Docker install](https://docs.dify.ai/getting-started/install-self-hosted)), or 1.19 with `OPENAPI_ENABLED=true`. On an older server `/dify:setup` tells you how to upgrade; until then `/dify:new-app` can still write an `app.yml` for you to import. No Dify yet? `/dify:setup` walks you through getting one.
-- Python 3.8 or later. On Windows the plugin uses `py -3` when `python3` is not there. The DSL check reads YAML with PyYAML, or with Ruby when PyYAML is missing (macOS has Ruby); elsewhere install PyYAML (`python3 -m pip install --user pyyaml`).
+- A Dify with the official API: [Dify Cloud](https://cloud.dify.ai) (free sign-up), or a self-hosted / Enterprise server on 1.20 or later ([Docker install](https://docs.dify.ai/getting-started/install-self-hosted)), or 1.19 with `OPENAPI_ENABLED=true`. On an older server `/dify:setup` tells you how to upgrade. No Dify yet? `/dify:setup` walks you through getting one.
+- Python 3.8 or later. On Windows the plugin uses `py -3` when `python3` is not there.
 - macOS (Intel or Apple Silicon), Linux (x64 or ARM64) or Windows x64. `difyctl` is installed for you on first use: one binary in `~/.local/bin`, or `%LOCALAPPDATA%\difyctl\bin` on Windows.
 
 ## Install
@@ -99,7 +99,7 @@ The plugin drives [`difyctl`](https://github.com/langgenius/dify/tree/main/cli),
 - **One tested difyctl.** `/dify:setup` installs the difyctl release the plugin is tested with (written into `scripts/difyctl_release.json` when the plugin is built), downloaded from Dify's GitHub releases and checked against its SHA-256 before it is installed. It never follows "latest" and never runs a downloaded script. A newer difyctl you installed yourself is left alone.
 - **Sign-in.** You approve a device code in the browser once. Tokens live in your OS keychain, managed by difyctl. For CI or a headless machine, set `DIFY_SERVER` and `DIFY_TOKEN` in your shell instead and no login is needed; on Dify 1.20+ the token is a personal access token from your Dify **Account** page.
 - **Older servers.** If the server has no official API, the plugin says so and how to turn it on or upgrade. It does not sign in to the console behind your back.
-- Working files for each app (`spec.md`, `cases.json`, `app.yml`) are kept in `difyctl/<app-slug>/` (or `dify-apps/<app-slug>/` for an offline `app.yml`) in your current folder.
+- Working files for each app (`spec.md`, `plan.md`, `app.yml`) are kept in `difyctl/<app-slug>/` in your current folder.
 - Nothing is published, deleted or opened to the public without your explicit yes.
 
 ## Sign out
@@ -153,7 +153,7 @@ skills/new-app/                   /dify:new-app
 skills/connect-app/               /dify:connect-app
 skills/doctor/                    /dify:doctor
 skills/logout/                    /dify:logout
-scripts/                          difyctl install and status, server check, DSL validator, doctor, model status, model key entry
+scripts/                          difyctl install and status, server check, doctor, model status, model key entry
 release/                          build, smoke test and publish decision, used by CI (left out of the built plugin)
 tests/                            offline tests (left out of the built plugin)
 assets/icon.png                   directory icon

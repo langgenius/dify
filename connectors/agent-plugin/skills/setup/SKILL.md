@@ -28,11 +28,10 @@ If `remote` is true, stop here. Tell the user in one or two short sentences, in 
 
 If the user passed a URL (`$ARGUMENTS`), use it. Otherwise ask which Dify they use: **Dify Cloud** (`https://cloud.dify.ai`), their own server (the URL they open Dify at), or **none yet**. Never guess a self-hosted URL.
 
-If they have no Dify yet, say so plainly and offer three ways forward, then wait for their pick:
+If they have no Dify yet, say so plainly and offer two ways forward, then wait for their pick:
 
 1. **Dify Cloud** (quickest): sign up free at <https://cloud.dify.ai>, with any email or a Google / GitHub account, then come back and continue here with `https://cloud.dify.ai`. New accounts include trial model credits.
 2. **Self-host with Docker**: follow <https://docs.dify.ai/getting-started/install-self-hosted> (needs Docker; about 10 minutes): clone `langgenius/dify`, then in `docker/` run `cp .env.example .env` and `docker compose up -d`. They open `http://localhost/install` to create the admin account and add a model provider key, then come back with that URL. Dify 1.20 and later have the official API on by default; on 1.19 add `OPENAPI_ENABLED=true` to `docker/.env` and run `docker compose up -d`.
-3. **No account for now**: the `new-app` skill can still write a checked `app.yml` to import later; it cannot test or publish it.
 
 ## 2. Detect
 
@@ -43,8 +42,8 @@ server detect <server>
 Read `path`:
 
 - `difyctl`: the server has the official API (Dify Cloud; self-hosted and Enterprise 1.20 or later, where it is on by default; 1.19 servers that set `OPENAPI_ENABLED=true`). Go on to **Sign in**.
-- `upgrade`: a Dify answered, but without the official API (self-hosted 1.19 or older without `OPENAPI_ENABLED`, or a server that turned it off). The plugin cannot sign in to it. Tell the user in their language what `next` says: upgrade to 1.20 or later, or on 1.19 have the admin add `OPENAPI_ENABLED=true` to `docker/.env` and run `docker compose up -d`, then run `/dify:setup` again. Until then `/dify:new-app` can still write a checked `app.yml` for them to import by hand. Stop here.
-- `null`: nothing answered as Dify at that URL. Tell the user what you tried, ask them to check the address (open it in the browser: it should show the Dify sign-in page; for self-hosted, make sure the server or Docker is running), and offer the three options above if they turn out not to have a Dify yet.
+- `upgrade`: a Dify answered, but without the official API (self-hosted 1.19 or older without `OPENAPI_ENABLED`, or a server that turned it off). The plugin cannot sign in to it. Tell the user in their language what `next` says: upgrade to 1.20 or later, or on 1.19 have the admin add `OPENAPI_ENABLED=true` to `docker/.env` and run `docker compose up -d`, then run `/dify:setup` again. Stop here.
+- `null`: nothing answered as Dify at that URL. Tell the user what you tried, ask them to check the address (open it in the browser: it should show the Dify sign-in page; for self-hosted, make sure the server or Docker is running), and offer the two options above if they turn out not to have a Dify yet.
 
 ## Sign in
 

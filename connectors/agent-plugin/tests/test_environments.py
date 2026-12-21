@@ -119,7 +119,7 @@ class Environments(unittest.TestCase):
 
     def test_instructions(self):
         # Our own skills carry these rules; skills/difyctl is an unmodified upstream copy that a sync replaces.
-        self.assertIn("its own input variable name", (ROOT/"skills/new-app/SKILL.md").read_text())
+        self.assertIn("references/build-workflow.md", (ROOT/"skills/new-app/SKILL.md").read_text())
         self.assertIn("difyctl describe workspace --json", (ROOT/"skills/setup/SKILL.md").read_text())
 
     def test_not_logged_in_and_wrong_server_are_named(self):

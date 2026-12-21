@@ -36,7 +36,7 @@ jobs:
           python-version: '3.x'
 
       - name: Install check tools
-        run: python -m pip install --quiet pyyaml pyflakes vermin
+        run: python -m pip install --quiet pyflakes vermin
 
       - name: Manifests and marketplaces agree
         run: python scripts/check_manifests.py
@@ -49,10 +49,6 @@ jobs:
 
       - name: Offline tests
         run: python -m unittest discover -s tests -v
-
-      - name: App templates pass the DSL check
-        run: |
-          for f in skills/new-app/templates/*.yml; do python scripts/validate_dsl.py "$f"; done
 
   build:
     name: Build and test the plugin

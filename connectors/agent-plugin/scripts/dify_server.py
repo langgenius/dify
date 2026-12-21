@@ -25,9 +25,7 @@ CONSOLE_PATH = "/console/api/system-features"
 # What to tell the user when the server has no official API.
 UPGRADE = ("This Dify server does not have the official API (/openapi/v1) that the plugin uses. "
            "Dify 1.20 and later have it on by default: upgrade the server. On Dify 1.19, the server's admin "
-           "can turn it on instead: add OPENAPI_ENABLED=true to docker/.env and run docker compose up -d. "
-           "Until then, the new-app skill can still write a checked app.yml for the user to import in Dify "
-           "(Studio, Create app, Import DSL file).")
+           "can turn it on instead: add OPENAPI_ENABLED=true to docker/.env and run docker compose up -d.")
 
 
 def out(obj, code=0):

@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,7 +14,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import dify_server
 import model_status
 import set_model_key
-import validate_dsl
 
 INSTALLED = "/home/test/.local/bin/difyctl"
 WORKSPACE = "ws-chosen"
@@ -115,27 +113,6 @@ class Detect(unittest.TestCase):
             self.assertNotEqual(result["next"], dify_server.UPGRADE)
             self.assertEqual(result["http_status"][dify_server.OPENAPI_PATH], openapi[0])
             self.assertEqual(result["http_status"][dify_server.CONSOLE_PATH], console[0])
-
-
-class ContainerCycle(unittest.TestCase):
-    def validate(self, inner):
-        nodes = [{"id": "start", "position": {}, "data": {"type": "start", "title": "Start", "variables": []}},
-                 {"id": "end", "position": {}, "data": {"type": "end", "title": "End", "outputs": []}}]
-        nodes += [{"id": nid, "parentId": parent, "position": {}, "data": {"type": "code", "title": nid, "code": "x"}}
-                  for nid, parent in inner]
-        doc = {"kind": "app", "version": "0.4.0", "app": {"name": "t", "mode": "workflow"},
-               "workflow": {"graph": {"nodes": nodes, "edges": [{"source": "start", "target": "end"}]}}}
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "app.json"
-            path.write_text(json.dumps(doc), encoding="utf-8")
-            out = run_main(lambda: validate_dsl.main(["validate_dsl.py", str(path), "--json"]))
-        return [e for e in json.loads(out)["errors"] if "cannot be inside itself" in e["message"]]
-
-    def test_node_inside_itself(self):
-        self.assertEqual([e["loc"] for e in self.validate([("a", "a")])], ["node a"])
-
-    def test_two_nodes_inside_each_other(self):
-        self.assertEqual(sorted(e["loc"] for e in self.validate([("a", "b"), ("b", "a")])), ["node a", "node b"])
 
 
 class SkillText(unittest.TestCase):
