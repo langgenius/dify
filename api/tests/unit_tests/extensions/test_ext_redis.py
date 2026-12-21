@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ssl
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
@@ -7,6 +8,7 @@ import pytest
 import redis
 from redis import RedisError
 from redis.cluster import RedisCluster
+from redis.connection import SSLConnection
 from redis.retry import Retry
 
 from configs import dify_config
@@ -17,6 +19,7 @@ from extensions.ext_redis import (
     _get_base_redis_params,
     _get_cluster_connection_health_params,
     _get_connection_health_params,
+    _get_ssl_configuration,
     _normalize_redis_key_prefix,
     _parse_redis_nodes,
     _serialize_redis_name,
@@ -146,6 +149,32 @@ def test_init_app_forwards_pubsub_cluster_setting(
 
     assert pubsub_calls == [("redis://event-bus.example:6380/3", True)]
     assert ext_redis._pubsub_redis_client is not primary_client
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("CERT_NONE", ssl.CERT_NONE),
+        ("CERT_OPTIONAL", ssl.CERT_OPTIONAL),
+        ("CERT_REQUIRED", ssl.CERT_REQUIRED),
+    ],
+)
+def test_get_ssl_configuration_maps_cert_reqs(
+    config_overrides: Callable[..., None], value: str, expected: ssl.VerifyMode
+) -> None:
+    config_overrides(REDIS_USE_SSL=True, REDIS_SSL_CERT_REQS=value)
+
+    connection_class, kwargs = _get_ssl_configuration()
+
+    assert connection_class is SSLConnection
+    assert kwargs["ssl_cert_reqs"] == expected
+
+
+def test_get_ssl_configuration_rejects_unknown_cert_reqs(config_overrides: Callable[..., None]) -> None:
+    config_overrides(REDIS_USE_SSL=True, REDIS_SSL_CERT_REQS="cert_required")
+
+    with pytest.raises(ValueError, match="REDIS_SSL_CERT_REQS"):
+        _get_ssl_configuration()
 
 
 class TestPubsubChannelCases:

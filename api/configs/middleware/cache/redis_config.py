@@ -1,5 +1,31 @@
+import ssl
+from enum import StrEnum
+
 from pydantic import Field, NonNegativeInt, PositiveFloat, PositiveInt, field_validator
 from pydantic_settings import BaseSettings
+
+
+class RedisSSLCertRequirement(StrEnum):
+    CERT_NONE = "CERT_NONE"
+    CERT_OPTIONAL = "CERT_OPTIONAL"
+    CERT_REQUIRED = "CERT_REQUIRED"
+
+
+_REDIS_SSL_CERT_VERIFY_MODES: dict[RedisSSLCertRequirement, ssl.VerifyMode] = {
+    RedisSSLCertRequirement.CERT_NONE: ssl.CERT_NONE,
+    RedisSSLCertRequirement.CERT_OPTIONAL: ssl.CERT_OPTIONAL,
+    RedisSSLCertRequirement.CERT_REQUIRED: ssl.CERT_REQUIRED,
+}
+
+
+def redis_ssl_cert_verify_mode(value: str) -> ssl.VerifyMode:
+    """Convert a configured Redis certificate requirement into an SSL verify mode."""
+    try:
+        requirement = RedisSSLCertRequirement(value)
+    except ValueError:
+        allowed = ", ".join(member.value for member in RedisSSLCertRequirement)
+        raise ValueError(f"REDIS_SSL_CERT_REQS must be one of {allowed}; got {value!r}") from None
+    return _REDIS_SSL_CERT_VERIFY_MODES[requirement]
 
 
 class RedisConfig(BaseSettings):
@@ -42,9 +68,9 @@ class RedisConfig(BaseSettings):
         default=False,
     )
 
-    REDIS_SSL_CERT_REQS: str = Field(
+    REDIS_SSL_CERT_REQS: RedisSSLCertRequirement = Field(
         description="SSL certificate requirements (CERT_NONE, CERT_OPTIONAL, CERT_REQUIRED)",
-        default="CERT_NONE",
+        default=RedisSSLCertRequirement.CERT_NONE,
     )
 
     REDIS_SSL_CA_CERTS: str | None = Field(

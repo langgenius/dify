@@ -425,6 +425,11 @@ def test_dify_config_exposes_redis_key_prefix_default() -> None:
     assert config.REDIS_KEY_PREFIX == ""
 
 
+def test_dify_config_rejects_invalid_redis_ssl_cert_reqs() -> None:
+    with pytest.raises(ValidationError, match="REDIS_SSL_CERT_REQS"):
+        _make_config(REDIS_SSL_CERT_REQS="cert_required")
+
+
 def test_dify_config_accepts_redis_key_prefix() -> None:
     config = _make_config(REDIS_KEY_PREFIX="enterprise-a")
 
