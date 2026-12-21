@@ -139,7 +139,7 @@ export function AppPicker({ value, onSelect }: AppPickerProps) {
                   {t(($) => $['dynamicSelect.error'], { ns: 'common' })}
                 </span>
                 <Button
-                  size="small"
+                  size="sm"
                   variant="ghost"
                   disabled={isFetching}
                   onClick={() => {
@@ -155,7 +155,7 @@ export function AppPicker({ value, onSelect }: AppPickerProps) {
             {!isLoading && !showError && hasNextPage && (
               <div className="flex justify-center px-3 py-2">
                 <Button
-                  size="small"
+                  size="sm"
                   disabled={isFetchingNextPage}
                   onClick={() => {
                     void fetchNextPage()

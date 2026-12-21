@@ -24,6 +24,7 @@ from configs import DifyConfig
 from configs.enterprise import EnterpriseTelemetryConfig
 from enterprise.telemetry.entities import EnterpriseTelemetryCounter, EnterpriseTelemetryHistogram
 from enterprise.telemetry.exporter import EnterpriseExporter, _datetime_to_ns, _parse_otlp_headers
+from tests.helpers.unit.otlp import otlp_receiver
 
 
 def _make_grpc_config(**overrides: object) -> DifyConfig:
@@ -557,3 +558,32 @@ def test_record_histogram_unknown_name_is_noop() -> None:
 
         # Should not raise
         exporter.record_histogram(EnterpriseTelemetryHistogram.WORKFLOW_DURATION, 1.0, {})
+
+
+@pytest.mark.parametrize("signal_headers", [False, True])
+@pytest.mark.parametrize(
+    ("custom_headers", "api_key"),
+    [("", ""), ("x-scope-orgid=example", ""), ("x-scope-orgid=example", "enterprise-only")],
+)
+def test_http_exports_use_only_enterprise_headers(
+    monkeypatch: pytest.MonkeyPatch, signal_headers: bool, custom_headers: str, api_key: str
+) -> None:
+    with otlp_receiver(monkeypatch, signal_headers=signal_headers) as (endpoint, received):
+        config = _make_grpc_config(
+            ENTERPRISE_OTLP_ENDPOINT=endpoint,
+            ENTERPRISE_OTLP_PROTOCOL="http",
+            ENTERPRISE_OTLP_HEADERS=custom_headers,
+            ENTERPRISE_OTLP_API_KEY=api_key,
+        )
+        with _running_exporter(config) as exporter:
+            exporter.export_span("example", {})
+            exporter.increment_counter(EnterpriseTelemetryCounter.REQUESTS, 1, {})
+
+    assert {path for path, _ in received} == {"/v1/traces", "/v1/metrics"}
+    for path, headers in received:
+        assert headers["content-type"] == "application/x-protobuf"
+        assert headers["content-encoding"] == ("gzip" if path == "/v1/traces" else "deflate")
+        assert headers.get("x-scope-orgid") == ("example" if custom_headers else None)
+        assert headers.get("authorization") == ("Bearer enterprise-only" if api_key else None)
+        assert "x-global" not in headers
+        assert "x-signal" not in headers

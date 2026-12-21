@@ -13,14 +13,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
+from controllers.openapi.auth.data import AuthContext
 from core.human_input_v2.resolved_form import ParagraphInput, ResolvedForm, UserAction
 from core.human_input_v2.shared.values import ContactId, TenantId
 from core.workflow.nodes.human_input_v2.entities import Initiator
-from enums import DeploymentEdition, WebAppAccessMode
+from enums import DeploymentEdition
 from enums.human_input import ButtonStyle, HumanInputFormStatus
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
-from libs.oauth_bearer import AuthContext, BearerAuthenticator
 from models import Account, App
 from models.enums import CreatorUserRole, EndUserType, WorkflowRunTriggeredFrom
 from models.human_input_v2 import (
@@ -46,6 +46,7 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from services.entities.feature_entities import SystemFeatureModel
+from tests.helpers.unit.controllers.openapi.auth._world import SIGNED_IN_AT, outside_sso_last_changed, seed_token
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 
@@ -289,10 +290,7 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
             deployment_edition=DeploymentEdition.ENTERPRISE, agent_tracing_api_collection_enabled=False
         ),
     )
-    monkeypatch.setattr(
-        "controllers.openapi.auth.requirements.CheckAppAccess._access_mode",
-        lambda _self, _app_id: WebAppAccessMode.PUBLIC,
-    )
+    outside_sso_last_changed(monkeypatch, SIGNED_IN_AT)
     email = "external@example.com"
     with sqlite_session_factory.begin() as session:
         end_user = EndUser(
@@ -315,15 +313,14 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
         account_id=None,
         client_id="difyctl",
         token_id=uuid4(),
+        signed_in_at=SIGNED_IN_AT,
         expires_at=None,
     )
-    authenticator = BearerAuthenticator({})
-    monkeypatch.setattr(authenticator, "authenticate", lambda _token: token)
-    monkeypatch.setattr("controllers.openapi.auth.router.get_authenticator", lambda: authenticator)
+    headers = {**admitted_bearer.headers, "Authorization": f"Bearer {seed_token(sqlite_session_factory, token)}"}
     url = approval.url(admitted_bearer.app_id)
-    read = admitted_bearer.client.get(url, headers=admitted_bearer.headers)
+    read = admitted_bearer.client.get(url, headers=headers)
     submitted = admitted_bearer.client.post(
-        f"{url}:submit", headers=admitted_bearer.headers, json={"action": "approve", "inputs": {"note": "Accepted"}}
+        f"{url}:submit", headers=headers, json={"action": "approve", "inputs": {"note": "Accepted"}}
     )
     assert (read.status_code, submitted.status_code) == ((200, 200) if original_end_user else (404, 404))
     assert resumed == ([approval.run_id] if original_end_user else [])

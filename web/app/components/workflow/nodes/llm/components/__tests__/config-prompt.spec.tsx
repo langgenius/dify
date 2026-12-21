@@ -199,7 +199,7 @@ it('retains a remote model change without writing back its default prompts', asy
   expect(editorTexts()).toEqual(initialPrompts.map((prompt) => prompt.text))
 })
 
-it('reorders messages without moving past the leading system prompt', async () => {
+it('keeps the system prompt first and removes the intended message after reordering', async () => {
   const user = userEvent.setup()
   renderPromptConfig(<Fixture />)
   const savedPrompts = screen.getByRole('status', { name: 'Saved prompts' })
@@ -218,6 +218,10 @@ it('reorders messages without moving past the leading system prompt', async () =
     initialPrompts[1],
   ])
   expect(screen.getAllByRole('button', { name: /common.sort.handle/ })[1]).toHaveFocus()
+
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.remove' })[1]!)
+  expect(JSON.parse(savedPrompts.textContent)).toEqual([initialPrompts[0], initialPrompts[2]])
+  expect(editorTexts()).toEqual(['System instruction', 'Assistant answer'])
 })
 
 it('only writes default prompts without IDs after completing a reorder', async () => {

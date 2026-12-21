@@ -22,7 +22,7 @@ export function RemoveAnnotationConfirmContent({
   const title = t(($) => $['feature.annotation.removeConfirm'], { ns: 'appDebug' })
 
   return (
-    <AlertDialogContent backdropProps={{ forceRender: true }}>
+    <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
       </AlertDialogHeader>

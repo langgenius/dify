@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { openOAuthPopup } from '@/hooks/use-oauth'
 import type { consoleClient } from '@/service/console'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
@@ -67,19 +68,28 @@ const setup = ({
   const onUpdate = vi.fn()
   const onFirstCreate = vi.fn()
   const onEdit = vi.fn()
-  const onDelete = vi.fn()
+  const onDeleted = vi.fn()
   const onHide = vi.fn()
   const view = render(
-    <MCPDetailContent
-      detail={createMcpProviderFixture()}
-      isTriggerAuthorize={false}
-      onUpdate={onUpdate}
-      onFirstCreate={onFirstCreate}
-      onEdit={onEdit}
-      onDelete={onDelete}
-      onHide={onHide}
-      {...props}
-    />,
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onHide()
+      }}
+    >
+      <SheetContent className="w-100">
+        <MCPDetailContent
+          detail={createMcpProviderFixture()}
+          isTriggerAuthorize={false}
+          onUpdate={onUpdate}
+          onFirstCreate={onFirstCreate}
+          onEdit={onEdit}
+          onDeleted={onDeleted}
+          getAdjacentCards={() => []}
+          {...props}
+        />
+      </SheetContent>
+    </Sheet>,
     { wrapper },
   )
   return {
@@ -88,7 +98,7 @@ const setup = ({
     onUpdate,
     onFirstCreate,
     onEdit,
-    onDelete,
+    onDeleted,
     onHide,
     user: userEvent.setup(),
   }
@@ -106,11 +116,12 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP detail tools', () => {
   it('uses the tool artwork for a broken logo while preserving a chosen emoji', () => {
-    const { container, unmount } = setup({
+    const { unmount } = setup({
       props: { detail: createMcpProviderFixture({ icon: '/missing.svg' }) },
     })
-    fireEvent.error(container.querySelector('img')!)
-    expect(container.querySelector('[data-category="tool"]')).toBeVisible()
+    const dialog = screen.getByRole('dialog')
+    fireEvent.error(dialog.querySelector('img')!)
+    expect(dialog.querySelector('[data-category="tool"]')).toBeVisible()
     unmount()
     setup({
       props: {
@@ -228,7 +239,7 @@ describe('MCP authorization', () => {
         canManage: false,
         props: { detail: createMcpProviderFixture({ is_team_authorization: authorized }) },
       })
-      expect(screen.getByText('Existing Server')).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Existing Server' })).toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: 'common.operation.more' }),
       ).not.toBeInTheDocument()
@@ -241,11 +252,11 @@ describe('MCP authorization', () => {
 })
 
 describe('MCP detail actions', () => {
-  it.each(['edit', 'remove'] as const)('requests %s for the current provider', async (action) => {
-    const { user, onEdit, onDelete } = setup()
+  it('requests editing for the current provider', async () => {
+    const { user, onEdit } = setup()
     await user.click(button('common.operation.more'))
-    await user.click(screen.getByRole('menuitem', { name: `tools.mcp.operation.${action}` }))
-    expect(action === 'edit' ? onEdit : onDelete).toHaveBeenCalledWith('mcp-1')
+    await user.click(screen.getByRole('menuitem', { name: 'tools.mcp.operation.edit' }))
+    expect(onEdit).toHaveBeenCalledWith('mcp-1')
   })
 
   it('closes the provider detail', async () => {

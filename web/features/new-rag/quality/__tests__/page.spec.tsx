@@ -1584,6 +1584,17 @@ describe('QualityPage', () => {
     await user.type(question, ' edited')
     expect(question).toHaveValue('New question')
 
+    await user.keyboard('{Escape}')
+    expect(dialog).toHaveAttribute('data-open')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.closeDialog' }),
+    )
+    expect(dialog).toHaveAttribute('data-open')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.cancel' }),
+    )
+    expect(dialog).toHaveAttribute('data-open')
+
     saved.resolve({})
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })

@@ -52,7 +52,7 @@ export function createNativePlayer(id: string) {
   )
 }
 
-export function destroyPlayer(id: string) {
+export function destroyPlayer(id?: string) {
   AudioPlayerManager.getInstance()
     .getAudioPlayer('', false, id, undefined, undefined, null)
     .destroy()

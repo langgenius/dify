@@ -37,8 +37,12 @@ beforeEach(async () => {
 
 it('edits the seeded query while preserving categories and tags in the saved filters', async () => {
   await render(<FilterExample />)
-  await expect.element(page.getByRole('button', { name: 'plugin.category.models' })).toBeVisible()
-  await expect.element(page.getByRole('button', { name: 'pluginTags.tags.agent' })).toBeVisible()
+  await expect
+    .element(page.getByRole('combobox', { name: 'plugin.category.models plugin.categories' }))
+    .toBeVisible()
+  await expect
+    .element(page.getByRole('combobox', { name: 'pluginTags.tags.agent common.tag.tags' }))
+    .toBeVisible()
   const search = page.getByRole('searchbox', { name: 'plugin.search' })
   await expect.element(search).toHaveValue('test query')
   await expect.element(search).toHaveAttribute('placeholder', 'plugin.search')
@@ -54,7 +58,7 @@ it('edits the seeded query while preserving categories and tags in the saved fil
 
 it('leaves only the query control available when optional filters are hidden', async () => {
   await render(<FilterManagement hideCategoryFilter hideTagFilter onFilterChange={() => {}} />)
-  await expect.element(page.getByRole('button')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('combobox')).not.toBeInTheDocument()
   await userEvent.tab()
   await expect.element(page.getByRole('searchbox', { name: 'plugin.search' })).toHaveFocus()
 })

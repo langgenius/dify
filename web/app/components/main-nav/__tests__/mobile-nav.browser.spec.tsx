@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import { ThemeProvider } from '@/features/theme/provider'
 import accountSettings from '@/i18n/locales/en-US/account-settings.json'
 import app from '@/i18n/locales/en-US/app.json'
@@ -36,11 +37,12 @@ vi.mock('@/next/link', () => ({
 
 const menuName = common['navigation.primary']
 
-async function openMenu() {
+async function openMenu(locale: 'en-US' | 'ar-TN' = 'en-US') {
   await page.viewport(390, 720)
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
+    lng: locale,
+    fallbackLng: 'en-US',
     keySeparator: false,
     resources: { 'en-US': { accountSettings, app, common, contacts, navigation } },
   })
@@ -53,11 +55,13 @@ async function openMenu() {
   const screen = await render(
     <ConsoleQuery>
       <I18nextProvider i18n={i18n}>
-        <NuqsTestingAdapter>
-          <ThemeProvider defaultPreference="light">
-            <MainNavMobileBar />
-          </ThemeProvider>
-        </NuqsTestingAdapter>
+        <I18nDirectionProvider syncDocument={false}>
+          <NuqsTestingAdapter>
+            <ThemeProvider defaultPreference="light">
+              <MainNavMobileBar />
+            </ThemeProvider>
+          </NuqsTestingAdapter>
+        </I18nDirectionProvider>
       </I18nextProvider>
     </ConsoleQuery>,
     { wrapper: router.NavigationProvider },
@@ -114,3 +118,24 @@ it('closes for public route changes and real desktop viewport transitions', asyn
 
   await expect.element(screen.getByRole('dialog', { name: menuName })).not.toBeInTheDocument()
 })
+
+it.each([
+  { locale: 'en-US', swipeDirection: 'left', expectedLeft: 0, expectedRight: 240 },
+  { locale: 'ar-TN', swipeDirection: 'right', expectedLeft: 150, expectedRight: 390 },
+] as const)(
+  'names the drawer via DrawerTitle and aligns swipe direction for $locale',
+  async ({ locale, swipeDirection, expectedLeft, expectedRight }) => {
+    const { drawer } = await openMenu(locale)
+
+    const title = drawer.getByRole('heading', { name: menuName })
+    await expect.element(title).toBeInTheDocument()
+    await expect.element(drawer).toHaveAttribute('aria-labelledby', title.element().id)
+    await expect.element(drawer).not.toHaveAttribute('aria-label')
+    await expect.element(drawer).toHaveAttribute('data-swipe-direction', swipeDirection)
+
+    const rect = drawer.element().getBoundingClientRect()
+    expect(rect.width).toBe(240)
+    expect(rect.left).toBe(expectedLeft)
+    expect(rect.right).toBe(expectedRight)
+  },
+)

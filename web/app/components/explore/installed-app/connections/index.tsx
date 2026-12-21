@@ -157,7 +157,7 @@ export function InstalledConnectionSetup({
       <InstalledConnectionList isResponding={isResponding} />
       <Button
         variant="primary"
-        size="large"
+        size="lg"
         disabled={!state.canConfirm || isResponding}
         loading={state.isMutating || state.status === 'loading' || state.checking}
         onClick={async () => {
