@@ -56,7 +56,9 @@ class TestAttachmentService:
             engine.dispose()
 
     @pytest.mark.parametrize("invalid_session_factory", [None, "not-a-session-factory", 1])
-    def test_should_raise_assertion_error_for_invalid_session_factory(self, invalid_session_factory: object) -> None:
+    def test_should_raise_assertion_error_for_invalid_session_factory(
+        self, invalid_session_factory: str | int | None
+    ) -> None:
         with pytest.raises(AssertionError, match="must be a sessionmaker or an Engine."):
             AttachmentService(session_factory=invalid_session_factory)  # type: ignore[arg-type]
 
