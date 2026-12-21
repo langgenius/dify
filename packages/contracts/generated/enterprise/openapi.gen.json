@@ -1727,39 +1727,6 @@
           "webAppAuth",
           "getWebAppAccessMode"
         ]
-      },
-      "post": {
-        "tags": [
-          "WebAppAuth"
-        ],
-        "operationId": "WebAppAuth_UpdateWebAppWhitelistSubjects",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/dify.enterprise.api.enterprise.UpdateWebAppWhitelistSubjectsReq"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/dify.enterprise.api.enterprise.UpdateWebAppWhitelistSubjectsRes"
-                }
-              }
-            }
-          }
-        },
-        "x-client-path": [
-          "enterprise",
-          "webAppAuth",
-          "updateWebAppWhitelistSubjects"
-        ]
       }
     },
     "/enterprise/webapp/app/subject/search": {
@@ -1816,40 +1783,6 @@
           "enterprise",
           "webAppAuth",
           "searchForWhilteListCandidates"
-        ]
-      }
-    },
-    "/enterprise/webapp/app/subjects": {
-      "get": {
-        "tags": [
-          "WebAppAuth"
-        ],
-        "operationId": "WebAppAuth_GetWebAppWhitelistSubjects",
-        "parameters": [
-          {
-            "name": "appId",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/dify.enterprise.api.enterprise.GetWebAppWhitelistSubjectsRes"
-                }
-              }
-            }
-          }
-        },
-        "x-client-path": [
-          "enterprise",
-          "webAppAuth",
-          "getWebAppWhitelistSubjects"
         ]
       }
     },
@@ -3936,31 +3869,6 @@
           }
         }
       },
-      "dify.enterprise.api.enterprise.UpdateWebAppWhitelistSubjectsReq": {
-        "type": "object",
-        "properties": {
-          "appId": {
-            "type": "string"
-          },
-          "subjects": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/dify.enterprise.api.enterprise.Subject"
-            }
-          },
-          "accessMode": {
-            "type": "string"
-          }
-        }
-      },
-      "dify.enterprise.api.enterprise.UpdateWebAppWhitelistSubjectsRes": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string"
-          }
-        }
-      },
       "dify.enterprise.api.enterprise.SearchForWhilteListCandidatesRes": {
         "type": "object",
         "properties": {
@@ -3976,40 +3884,6 @@
           },
           "hasMore": {
             "type": "boolean"
-          }
-        }
-      },
-      "dify.enterprise.api.enterprise.GetWebAppWhitelistSubjectsRes": {
-        "type": "object",
-        "properties": {
-          "groups": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/dify.enterprise.api.enterprise.Subject_GroupData"
-            }
-          },
-          "members": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/dify.enterprise.api.enterprise.GetWebAppWhitelistSubjectsRes_Member"
-            }
-          }
-        }
-      },
-      "dify.enterprise.api.enterprise.GetWebAppWhitelistSubjectsRes_Member": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "avatar": {
-            "type": "string"
           }
         }
       },

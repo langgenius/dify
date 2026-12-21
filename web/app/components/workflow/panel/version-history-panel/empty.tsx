@@ -18,7 +18,7 @@ const Empty = ({ onResetFilter }: EmptyProps) => {
         {t(($) => $['versionHistory.filter.empty'], { ns: 'workflowHistory' })}
       </div>
       <div className="flex justify-center">
-        <Button size="small" onClick={onResetFilter}>
+        <Button size="sm" onClick={onResetFilter}>
           {t(($) => $['versionHistory.filter.reset'], { ns: 'workflowHistory' })}
         </Button>
       </div>

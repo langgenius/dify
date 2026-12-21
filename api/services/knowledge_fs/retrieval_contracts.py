@@ -13,6 +13,8 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictFloat,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -357,14 +359,12 @@ KnowledgeFSRetrievalReservedMetadataNames = frozenset(
 class KnowledgeFSRetrievalCustomMetadataCondition(BaseModel):
     name: str = Field(min_length=1, max_length=255, pattern=r"^[a-z][a-z0-9_]*$")
     field_type: Literal["string", "number", "time"] = Field(
-        validation_alias=AliasChoices("field_type", "fieldType"),
-        serialization_alias="fieldType",
+        alias="fieldType",
     )
     comparison_operator: KnowledgeFSRetrievalCustomMetadataOperator = Field(
-        validation_alias=AliasChoices("comparison_operator", "comparisonOperator"),
-        serialization_alias="comparisonOperator",
+        alias="comparisonOperator",
     )
-    value: str | int | float | None = Field(default=None, exclude_if=lambda value: value is None)
+    value: str | StrictInt | StrictFloat | None = Field(default=None, exclude_if=lambda value: value is None)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
@@ -378,8 +378,7 @@ class KnowledgeFSRetrievalCustomMetadataCondition(BaseModel):
     @field_validator("value")
     @classmethod
     def validate_value(cls, value: str | int | float | None) -> str | int | float | None:
-        if isinstance(value, bool):
-            raise ValueError("Retrieval custom metadata values must not be booleans")
+        """Preserve typed values after strict parsing, rejecting oversized strings and non-finite numbers."""
         if isinstance(value, str) and len(value) > 512:
             raise ValueError("Retrieval custom metadata string values must contain at most 512 characters")
         if isinstance(value, float) and not math.isfinite(value):
@@ -433,8 +432,7 @@ class KnowledgeFSRetrievalCustomMetadataCondition(BaseModel):
 class KnowledgeFSRetrievalCustomMetadataFilter(BaseModel):
     logical_operator: Literal["and", "or"] = Field(
         default="and",
-        validation_alias=AliasChoices("logical_operator", "logicalOperator"),
-        serialization_alias="logicalOperator",
+        alias="logicalOperator",
     )
     conditions: list[KnowledgeFSRetrievalCustomMetadataCondition] = Field(default_factory=list, max_length=50)
 
@@ -442,50 +440,58 @@ class KnowledgeFSRetrievalCustomMetadataFilter(BaseModel):
 
 
 class KnowledgeFSRetrievalMetadataFilters(BaseModel):
+    """Accept workflow field names and public aliases, emitting only supplied filters on admission."""
+
     created_after: str | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         max_length=64,
-        validation_alias=AliasChoices("created_after", "createdAfter"),
-        serialization_alias="createdAfter",
+        alias="createdAfter",
     )
     created_before: str | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         max_length=64,
-        validation_alias=AliasChoices("created_before", "createdBefore"),
-        serialization_alias="createdBefore",
+        alias="createdBefore",
     )
     custom_metadata: KnowledgeFSRetrievalCustomMetadataFilter | None = Field(
         default=None,
-        validation_alias=AliasChoices("custom_metadata", "customMetadata"),
-        serialization_alias="customMetadata",
+        exclude_if=lambda value: value is None,
+        alias="customMetadata",
     )
     document_types: list[KnowledgeFSRetrievalFilterValue] | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         max_length=100,
-        validation_alias=AliasChoices("document_types", "documentTypes"),
-        serialization_alias="documentTypes",
+        alias="documentTypes",
     )
-    entities: list[KnowledgeFSRetrievalFilterValue] | None = Field(default=None, max_length=100)
+    entities: list[KnowledgeFSRetrievalFilterValue] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
     freshness_statuses: list[KnowledgeFSRetrievalFilterValue] | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         max_length=100,
-        validation_alias=AliasChoices("freshness_statuses", "freshnessStatuses"),
-        serialization_alias="freshnessStatuses",
+        alias="freshnessStatuses",
     )
-    languages: list[KnowledgeFSRetrievalFilterValue] | None = Field(default=None, max_length=100)
+    languages: list[KnowledgeFSRetrievalFilterValue] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
     node_kinds: list[Literal["chunk", "section", "table", "image", "summary"]] | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         max_length=100,
-        validation_alias=AliasChoices("node_kinds", "nodeKinds"),
-        serialization_alias="nodeKinds",
+        alias="nodeKinds",
     )
     source_ids: list[KnowledgeFSRetrievalFilterValue] | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         max_length=100,
-        validation_alias=AliasChoices("source_ids", "sourceIds"),
-        serialization_alias="sourceIds",
+        alias="sourceIds",
     )
-    tags: list[KnowledgeFSRetrievalFilterValue] | None = Field(default=None, max_length=100)
+    tags: list[KnowledgeFSRetrievalFilterValue] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 

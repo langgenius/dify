@@ -304,7 +304,7 @@ describe('DocumentDetail', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('opens metadata in a drawer on mobile instead of beside the chunks', async () => {
+    it('opens metadata in a named sheet on mobile instead of beside the chunks', async () => {
       const user = userEvent.setup()
       setViewportWidth(390)
       try {
@@ -314,11 +314,15 @@ describe('DocumentDetail', () => {
         ).not.toBeInTheDocument()
 
         await user.click(screen.getByRole('button', { name: /metadata\.title/ }))
+        const dialog = await screen.findByRole('dialog', {
+          name: 'datasetDocuments.metadata.title',
+        })
         expect(
-          within(await screen.findByRole('dialog')).getByText(
-            'dataset.metadata.documentMetadata.documentInformation',
-          ),
+          within(dialog).getByText('dataset.metadata.documentMetadata.documentInformation'),
         ).toBeVisible()
+
+        await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       } finally {
         resetViewportWidth()
       }

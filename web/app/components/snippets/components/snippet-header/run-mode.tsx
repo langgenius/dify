@@ -10,7 +10,7 @@ import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 
 type RunModeProps = {
   text?: string
@@ -28,8 +28,7 @@ const RunMode = ({ text }: RunModeProps) => {
     handleStopRun(workflowRunningData?.task_id || '')
   }, [handleStopRun, workflowRunningData?.task_id])
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v) => {
+  useEventEmitterSubscription((v) => {
     if (typeof v !== 'string' && v.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 

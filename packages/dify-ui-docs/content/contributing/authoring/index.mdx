@@ -75,6 +75,8 @@ Keep the hero demo focused on the primitive itself and the minimum context neede
 
 Add surrounding layout or sibling controls only when removing them would leave the primitive unintelligible or untriggerable, clarify why it is chosen over a neighboring primitive, or break the API contract being demonstrated. Carry realism through domain vocabulary and data rather than extra chrome; the preview stage already provides a bordered surface, so multi-row contexts use borderless lists instead of nested cards.
 
+Dify vocabulary is welcome, but do not rebuild a product screen around the primitive, such as a workflow canvas or a plugin package. Leave out third-party brand and model names, and use `example.com` for email addresses: brands and models date quickly and read as recommendations. Keep the content of the demos on one page in one register.
+
 Give each example a single non-redundant question and enough data or configuration to genuinely exercise that feature. Do not repeat the same behavior across two examples on one page, export one named component per demo file, and size containers fluidly (`w-full max-w-*`) instead of hard-coding bare widths.
 
 Let package primitives own their interactive states instead of overriding their styling contracts. For custom interactive surfaces on the stage, provide `hover`, `active`, `focus-visible`, and `disabled` states with package tokens, adding `data-popup-open:` only on custom anchored popup triggers.

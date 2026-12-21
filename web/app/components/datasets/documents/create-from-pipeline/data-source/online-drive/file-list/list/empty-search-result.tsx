@@ -22,7 +22,7 @@ const EmptySearchResult = ({
       <div className="system-sm-regular text-text-secondary">
         {t(($) => $['onlineDrive.emptySearchResult'], { ns: 'datasetPipeline' })}
       </div>
-      <Button variant="secondary-accent" size="small" onClick={onResetKeywords}>
+      <Button variant="secondary-accent" size="sm" onClick={onResetKeywords}>
         <span>{t(($) => $['onlineDrive.resetKeywords'], { ns: 'datasetPipeline' })}</span>
       </Button>
     </div>

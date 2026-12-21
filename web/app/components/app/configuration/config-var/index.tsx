@@ -24,9 +24,9 @@ import { toast } from '@/app/components/app/configuration/toast'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { InputVarType } from '@/app/components/workflow/types'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { getNewVar, hasDuplicateStr } from '@/utils/var'
 import Panel from '../base/feature-panel'
+import { useDebugEventSubscription } from '../debug/hooks'
 import { ExternalDataToolDialogContent } from '../tools/external-data-tool-dialog-content'
 import EditModal from './config-modal'
 import SelectVarType from './select-var-type'
@@ -86,7 +86,6 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
 
   const { t } = useTranslation(['appDebug', 'common'])
   const { mode, dataSets } = useDebugConfigurationContext()
-  const { eventEmitter } = useEventEmitterContextContext()
 
   const hasVar = promptVariables.length > 0
   const [currIndex, setCurrIndex] = useState<number>(-1)
@@ -130,7 +129,7 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
     [toolDialog, onPromptVariablesChange, promptVariables],
   )
 
-  eventEmitter?.useSubscription((v) => {
+  useDebugEventSubscription((v) => {
     if (typeof v === 'object' && v !== null && v.type === ADD_EXTERNAL_DATA_TOOL) {
       const payload = v.payload as ExternalDataTool | undefined
       if (!payload) return

@@ -11,17 +11,17 @@ import type {
   TypeWithI18N,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -97,40 +97,26 @@ const toFormSchema = (field: EndpointProviderConfigResponse): CredentialFormSche
 
 const EndpointModal = ({ open = true, onCancel, ...rest }: Props) => {
   return (
-    <Drawer
+    <Sheet
       open={open}
-      modal
-      swipeDirection="right"
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onCancel()
       }}
     >
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-black/30" />
-        <DrawerViewport>
-          <DrawerPopup
-            className={cn(
-              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
-            )}
-          >
-            <DrawerContent>
-              <EndpointModalContent {...rest} onCancel={onCancel} />
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent className="w-100">
+        <EndpointModalContent {...rest} />
+      </SheetContent>
+    </Sheet>
   )
 }
 
 function EndpointModalContent({
   settings,
   defaultValues,
-  onCancel,
   onSaved,
   isPending,
   pluginDetail,
-}: Omit<Props, 'open'>) {
+}: Omit<Props, 'open' | 'onCancel'>) {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'plugin', 'tools'])
   const fields = [NAME_FIELD, ...settings]
@@ -181,31 +167,22 @@ function EndpointModalContent({
 
   return (
     <>
-      <div className="p-4 pb-2">
-        <div className="flex items-center justify-between">
-          <DrawerTitle className="system-xl-semibold text-text-primary">
-            {t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
-          </DrawerTitle>
-          <IconButton
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            onClick={onCancel}
-          >
-            <span aria-hidden className="i-ri-close-line size-4" />
-          </IconButton>
-        </div>
-        <div className="mt-0.5 system-xs-regular text-text-tertiary">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}</SheetTitle>
+        <SheetDescription>
           {t(($) => $['detailPanel.endpointModalDesc'], { ns: 'plugin' })}
-        </div>
-        <ReadmeEntrance pluginDetail={pluginDetail} className="px-0 pt-3" />
-      </div>
+        </SheetDescription>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <ReadmeEntrance pluginDetail={pluginDetail} className="shrink-0 py-2" />
       <form
-        className="grow overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           handleSave()
         }}
       >
-        <div className="px-4 py-2">
+        <SheetBody>
           {validationError && (
             <p
               ref={validationErrorRef}
@@ -236,15 +213,15 @@ function EndpointModalContent({
               ) : null
             }
           />
-        </div>
-        <div className={cn('flex justify-end p-4 pt-0')}>
-          <div className="flex gap-2">
-            <Button onClick={onCancel}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-            <Button variant="primary" type="submit" loading={isPending}>
-              {t(($) => $['operation.save'], { ns: 'common' })}
-            </Button>
-          </div>
-        </div>
+        </SheetBody>
+        <SheetFooter>
+          <SheetClose render={<Button />}>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </SheetClose>
+          <Button variant="primary" type="submit" loading={isPending}>
+            {t(($) => $['operation.save'], { ns: 'common' })}
+          </Button>
+        </SheetFooter>
       </form>
     </>
   )

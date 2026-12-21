@@ -40,7 +40,7 @@ Read this document when adding, moving, splitting, or refactoring React componen
 
 - Choose component declaration and export forms from the actual component contract, framework requirements, and enforced package rules. Existing style is context, not authority; do not rewrite unaffected code solely to normalize `function`, arrow-function, named-export, or default-export forms.
 - Use API-generated or API-returned types at component boundaries. Keep one-off UI refinements and conversions beside their owner.
-- Derive prop types from their source instead of writing them by hand. A prop that lands on a primitive part is typed from that part, not from a neighbouring part.
+- Derive prop types from their source instead of writing them by hand, and preserve the owning primitive's full contract—including callback `eventDetails`, state-aware props, and passthrough `...props` where a wrapper wraps a single part. A prop that lands on a primitive part is typed from that part, not from a neighbouring part.
 - Name props and converted data after their domain/API role, preserving traceability to the original contract.
 - Preserve domain value types for selections. Do not widen enums, unions, booleans, numbers, objects, or nullable values to `string` before a real boundary requires it.
 - Avoid generic `common.tsx` buckets and aliases that only rename another type. Name files, values, and public types after their domain role.

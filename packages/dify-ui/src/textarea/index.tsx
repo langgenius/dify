@@ -5,23 +5,23 @@ import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Field as BaseField } from '@base-ui/react/field'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
-import { textControlClassName } from '../internal/form-control'
+import { textControlClassName, textControlRadiusBySize } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const textareaVariants = cva([textControlClassName, 'min-h-20 overflow-auto'], {
   variants: {
     /**
      * The padding, corner radius, and type scale of the textarea.
-     * @default 'medium'
+     * @default 'md'
      */
     size: {
-      small: 'rounded-md px-2 py-1 system-xs-regular',
-      medium: 'rounded-lg px-3 py-2 system-sm-regular',
-      large: 'rounded-[10px] px-4 py-2 system-md-regular',
+      sm: [textControlRadiusBySize.sm, 'px-2 py-1 system-xs-regular'],
+      md: [textControlRadiusBySize.md, 'px-3 py-2 system-sm-regular'],
+      lg: [textControlRadiusBySize.lg, 'px-4 py-2 system-md-regular'],
     },
   },
   defaultVariants: {
-    size: 'medium',
+    size: 'md',
   },
 })
 
@@ -100,7 +100,7 @@ function Textarea({
   onValueChange,
   ref,
   rows,
-  size = 'medium',
+  size = 'md',
   value,
   wrap,
   ...controlProps
