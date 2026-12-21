@@ -8,36 +8,18 @@ from typing import Any, Final
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
 from graphon.enums import BuiltinNodeTypes
 from services.workflow.graph_check import GraphNode
+from services.workflow_node_variables import unlisted_selectors
 
 type StepData = Mapping[str, Any]
 
 
-def _mappings(items: object) -> list[Mapping[str, Any]]:
-    return [item for item in items if isinstance(item, Mapping)] if isinstance(items, list) else []
-
-
-def _end(data: StepData) -> Iterable[object]:
-    return (output.get("value_selector") for output in _mappings(data.get("outputs")))
-
-
-def _aggregator(data: StepData) -> Iterable[object]:
-    settings = data.get("advanced_settings")
-    holders: list[StepData] = [data]
-    if isinstance(settings, Mapping) and settings.get("group_enabled"):
-        holders = _mappings(settings.get("groups"))
-    return (selector for holder in holders for selector in holder.get("variables") or [])
-
-
 def _loop(data: StepData) -> Iterable[object]:
-    return (condition.get("variable_selector") for condition in _mappings(data.get("break_conditions")))
+    conditions = data.get("break_conditions") or []
+    return (condition.get("variable_selector") for condition in conditions)
 
 
-# Selectors a run reads that the step's class leaves out of its own list of references.
-_UNLISTED: Final[Mapping[str, Callable[[StepData], Iterable[object]]]] = {
-    BuiltinNodeTypes.END: _end,
-    BuiltinNodeTypes.VARIABLE_AGGREGATOR: _aggregator,
-    BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR: _aggregator,
-    BuiltinNodeTypes.LIST_OPERATOR: lambda data: [data.get("variable")],
+# What a container reads from its own inner steps; the debugger runs those with it, so it does not load them.
+_FROM_INSIDE: Final[Mapping[str, Callable[[StepData], Iterable[object]]]] = {
     BuiltinNodeTypes.ITERATION: lambda data: [data.get("output_selector")],
     BuiltinNodeTypes.LOOP: _loop,
 }
@@ -46,10 +28,17 @@ _UNLISTED: Final[Mapping[str, Callable[[StepData], Iterable[object]]]] = {
 def step_reads(node: GraphNode) -> list[tuple[str, str]]:
     """Each step and output name ``node`` reads, once, in a fixed order.
 
-    Leaves out system, environment and conversation variables, and selectors nobody has filled in yet.
+    Leaves out system, environment and conversation variables, and selectors nobody has filled in yet. A step whose
+    settings cannot be read has no known reads.
     """
-    unlisted = _UNLISTED.get(node.type)
-    selectors: list[object] = [*node.references.values(), *(unlisted(node.data) if unlisted else ())]
+    if not node.readable:
+        return []
+    from_inside = _FROM_INSIDE.get(node.type)
+    selectors: list[object] = [
+        *node.references.values(),
+        *unlisted_selectors(node.data),
+        *(from_inside(node.data) if from_inside else ()),
+    ]
     return sorted(
         {
             (selector[0], ".".join(selector[1:]))

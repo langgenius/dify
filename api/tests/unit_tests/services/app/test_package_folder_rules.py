@@ -111,8 +111,11 @@ def test_a_read_of_an_output_the_step_does_not_have_is_reported() -> None:
     links = (("start", "ask"), ("ask", "end"))
 
     assert _found(_graph(_step("start", "start"), ask, end("text"), links=links)) == []
-    assert _found(_graph(_step("start", "start"), ask, end("output"), links=links)) == [
+    assert _found(_graph(_step("start", "start"), ask, end("structured_output.title"), links=links)) == [
         (FolderIssueCode.OUTPUT_MISSING, "end")
+    ]
+    assert _found(_graph(_step("start", "start"), ask, end("output"), links=links)) == [
+        (FolderIssueCode.OUTPUT_UNKNOWN, "end")
     ]
 
 

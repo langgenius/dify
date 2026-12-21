@@ -60,7 +60,7 @@ from services.tools.workflow_tool_lookup import (
     providers_named,
     step_provider_id,
 )
-from services.workflow.step_outputs import STANDARD_TOOL_OUTPUTS, declares_output
+from services.workflow.step_outputs import STANDARD_TOOL_OUTPUTS, OutputStatus, output_status
 
 _PROVIDER_EXAMPLE: Final = "langgenius/tavily/tavily"
 # As the canvas types them (web/app/components/workflow/constants.ts, TOOL_OUTPUT_STRUCT).
@@ -330,7 +330,8 @@ def _output_rows(step: ToolStep) -> list[ToolOutputRow]:
     declared = step.output_schema.get("properties")
     data = step.model_dump()
     for name, schema in declared.items() if isinstance(declared, Mapping) else ():
-        if name not in STANDARD_TOOL_OUTPUTS and declares_output(data, name) and isinstance(schema, Mapping):
+        given = output_status(data, name) is OutputStatus.GIVEN
+        if given and name not in STANDARD_TOOL_OUTPUTS and isinstance(schema, Mapping):
             kind, description = _text(schema.get("type")), _text(schema.get("description"))
             rows.append(ToolOutputRow(name=name, type=kind, description=description, schema_=dict(schema)))
     return rows

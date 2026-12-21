@@ -31,9 +31,40 @@ def _reads(data: dict[str, object]) -> list[tuple[str, str]]:
             },
             [("b", "text")],
         ),
-        ({"type": "list-operator", "variable": ["files", "result"]}, [("files", "result")]),
-        ({"type": "iteration", "output_selector": ["in", "text"]}, [("in", "text")]),
-        ({"type": "loop", "break_conditions": [{"variable_selector": ["in", "done"]}]}, [("in", "done")]),
+        (
+            {
+                "type": "list-operator",
+                "variable": ["files", "result"],
+                "filter_by": {
+                    "enabled": True,
+                    "conditions": [{"key": "name", "comparison_operator": "contains", "value": "{{#ask.text#}}"}],
+                },
+                "order_by": {"enabled": False},
+                "limit": {"enabled": False},
+                "extract_by": {"enabled": True, "serial": "{{#pick.number#}}"},
+            },
+            [("ask", "text"), ("files", "result"), ("pick", "number")],
+        ),
+        ({"type": "human-input", "form_content": "Approve {{#ask.text#}}"}, [("ask", "text")]),
+        (
+            {
+                "type": "iteration",
+                "start_node_id": "first",
+                "iterator_selector": ["list", "result"],
+                "output_selector": ["in", "text"],
+            },
+            [("in", "text"), ("list", "result")],
+        ),
+        (
+            {
+                "type": "loop",
+                "start_node_id": "first",
+                "loop_count": 2,
+                "logical_operator": "and",
+                "break_conditions": [{"variable_selector": ["in", "done"], "comparison_operator": "=", "value": "1"}],
+            },
+            [("in", "done")],
+        ),
     ],
 )
 def test_reads_the_engine_does_not_list_are_found(data: dict[str, object], reads: list[tuple[str, str]]) -> None:

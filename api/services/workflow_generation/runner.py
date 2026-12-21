@@ -98,7 +98,6 @@ from services.dify_builder.cognition_model_gateway import PolicyModelInstance
 from services.dify_builder.native_agent_output_contract import native_agent_config_errors
 from services.dify_builder.native_api_output_contract import (
     collect_native_api_selector_refs,
-    is_native_api_tool,
     native_api_output_error_hint,
 )
 from services.dify_builder.native_api_string_input_binding import normalize_native_api_string_bindings
@@ -117,9 +116,10 @@ from services.dify_builder.native_http_output_contract import (
     snapshot_http_plan_context,
 )
 from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES
-from services.workflow.step_outputs import STRUCTURED_OUTPUT, declares_output, is_builtin_simple_code, llm_has_no_schema
+from services.workflow.step_outputs import STRUCTURED_OUTPUT, is_builtin_simple_code, is_native_api_tool
 from services.workflow_generation import graph_normalizers
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts
+from services.workflow_generation.output_names import declares_output, llm_has_no_schema
 from services.workflow_generator_response import parse_workflow_generator_response
 
 logger = logging.getLogger(__name__)
@@ -2442,7 +2442,7 @@ class WorkflowGenerator:
 
     @classmethod
     def _declares_variable(cls, node: dict[str, Any], var: str) -> bool:
-        """Whether ``node`` gives an output named ``var``; see ``services.workflow.step_outputs``."""
+        """Whether ``node`` gives an output named ``var``; see ``services.workflow_generation.output_names``."""
         return declares_output(node.get("data") or {}, var)
 
     # Well-known output-name mistakes the builder LLM makes, keyed by

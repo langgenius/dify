@@ -22,8 +22,16 @@ from services.workflow.graph_check import GraphIssue, GraphNode, GraphView, Issu
 from services.workflow.http_keys import TypedKey, key_place, needs_key, secret_headers
 from services.workflow.kept_values import step_identity
 from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from, successors_of
-from services.workflow.step_outputs import lacks_output
+from services.workflow.step_outputs import OutputStatus, output_status
 from services.workflow.step_reads import step_reads
+
+_OUTPUT_ISSUES: Final[Mapping[OutputStatus, tuple[FolderIssueCode, str]]] = {
+    OutputStatus.MISSING: (FolderIssueCode.OUTPUT_MISSING, "has no such output"),
+    OutputStatus.UNKNOWN: (
+        FolderIssueCode.OUTPUT_UNKNOWN,
+        "is not known to give it; run the app to see what the step gives",
+    ),
+}
 
 _START_ID_KEY: Final = "start_node_id"
 _DATASET_IDS_KEY: Final = "dataset_ids"
@@ -102,22 +110,22 @@ def _readable(graph: GraphView) -> list[GraphNode]:
     return [node for node in graph.nodes.values() if node.readable]
 
 
-def _missing_outputs(edit: _Edit) -> Iterable[FolderIssue]:
+def _unreadable_outputs(edit: _Edit) -> Iterable[FolderIssue]:
     for node in _readable(edit.graph):
         # The graph check already reports these when the step they name is gone.
         listed = {selector[0] for selector in node.references.values() if selector}
         for source_id, name in step_reads(node):
             source = edit.graph.nodes.get(source_id)
-            fine = source_id in listed if source is None else not source.readable or not lacks_output(source.data, name)
-            if fine:
-                continue
-            reason = "is not in the app" if source is None else "has no such output"
-            yield _issue(
-                FolderIssueCode.OUTPUT_MISSING,
-                f"Step {node.id!r} reads {name!r} from step {source_id!r}, which {reason}",
-                node.id,
-                "data",
-            )
+            if source is None and source_id not in listed:
+                yield _read_issue(node, name, source_id, FolderIssueCode.OUTPUT_MISSING, "is not in the app")
+            if source is not None and source.readable:
+                found = _OUTPUT_ISSUES.get(output_status(source.data, name) or OutputStatus.GIVEN)
+                if found is not None:
+                    yield _read_issue(node, name, source_id, *found)
+
+
+def _read_issue(node: GraphNode, name: str, source_id: str, code: FolderIssueCode, reason: str) -> FolderIssue:
+    return _issue(code, f"Step {node.id!r} reads {name!r} from step {source_id!r}, which {reason}", node.id, "data")
 
 
 def _knowledge_references(node: GraphNode) -> list[tuple[int, str]]:
@@ -200,7 +208,7 @@ def _visible_secrets(edit: _Edit) -> Iterable[FolderIssue]:
 
 _RULES: Final[tuple[Callable[[_Edit], Iterable[FolderIssue]], ...]] = (
     _unreachable_steps,
-    _missing_outputs,
+    _unreadable_outputs,
     _unusable_knowledge,
     _lost_accounts,
     _missing_keys,

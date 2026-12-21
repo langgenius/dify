@@ -28,6 +28,7 @@ class FolderIssueCode(StrEnum):
     SAVE_FAILED = ("save_failed", IssueSeverity.ERROR, True)
     OUTPUT_MISSING = ("output_missing", IssueSeverity.ERROR, False)
     KNOWLEDGE_BASE_UNUSABLE = ("knowledge_base_unusable", IssueSeverity.ERROR, False)
+    OUTPUT_UNKNOWN = ("output_unknown", IssueSeverity.WARNING, False)
     KEY_MISSING = ("key_missing", IssueSeverity.ERROR, False)
     SECRET_VISIBLE = ("secret_visible", IssueSeverity.WARNING, False)
     STEP_UNREACHABLE = ("step_unreachable", IssueSeverity.WARNING, False)

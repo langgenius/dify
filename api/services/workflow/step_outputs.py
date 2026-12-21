@@ -1,41 +1,86 @@
-"""Which output names each workflow step type gives to the steps after it.
+"""Which outputs each workflow step type gives to the steps after it.
 
-One table, read in two ways. Generation accepts only outputs it knows (``declares_output``). The check of an app
-someone built reports only outputs that are certainly wrong (``lacks_output``): a step type without an entry, and
-names the engine adds that generation does not write, are never reported.
+``_GIVES`` is the one table of what the engine gives. A step type without a row is not judged. What generation may
+write on top of it is in ``services.workflow_generation.output_names``.
 
-An output name may be dotted (``structured_output.title``): the engine finds the output by its first part and reads
-the rest from its value, so only the first part is judged, except where the value is known to hold nothing deeper.
+An output name may be dotted (``usage.total_tokens``): the engine finds the output by its first part and reads the
+rest from its value, so only the first part is judged, except where the value is known to hold nothing deeper.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Final
+from uuid import UUID
+
+from pydantic import ValidationError
 
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
+from core.workflow.nodes.human_input.constants import (
+    OUTPUT_FIELD_ACTION_ID,
+    OUTPUT_FIELD_ACTION_VALUE,
+    OUTPUT_FIELD_RENDERED_CONTENT,
+)
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.agent_node import is_dify_agent_node_data
-from graphon.enums import BuiltinNodeTypes
+from graphon.enums import BuiltinNodeTypes, ErrorStrategy
+from models.agent_config_entities import WorkflowNodeJobConfig, effective_declared_outputs
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY
-from services.dify_builder.native_agent_output_contract import declares_native_agent_output
-from services.dify_builder.native_api_output_contract import declares_native_api_output, is_native_api_tool
-from services.dify_builder.native_http_output_contract import declares_http_output
+from services.workflow.node_defaults import current_shape
 
 type StepData = Mapping[str, Any]
 
 STRUCTURED_OUTPUT: Final = "structured_output"
-
-# What an LLM step publishes however it is configured; ``structured_output`` exists only with a schema.
-_LLM_OUTPUTS: Final = frozenset({"text", "reasoning_content", "usage", "finish_reason", "files"})
 # What every tool step gives, whatever else its tool declares.
 STANDARD_TOOL_OUTPUTS: Final = frozenset({"text", "files", "json"})
+HTTP_OUTPUT_TYPES: Final[Mapping[str, str]] = {
+    "body": "string",
+    "status_code": "number",
+    "headers": "object",
+    "files": "array[file]",
+}
 # Start inputs whose value has parts a name can reach into. A ``file-list`` is an array, so ``docs.url`` finds nothing.
 _START_TYPES_WITH_PARTS: Final = frozenset({"file", "json_object"})
+_ERROR_OUTPUTS: Final = frozenset({"error_message", "error_type"})
+# How the engine's own names start, such as ``__is_success``; a step's author never declares one.
+_ENGINE_PREFIX: Final = "__"
 
 
-def _root(name: str) -> str:
-    return name.partition(".")[0]
+class OutputStatus(StrEnum):
+    GIVEN = "given"
+    # The step's own settings prove that it does not give the name.
+    MISSING = "missing"
+    # The name is not among the ones known here, and that list or the step's saved schema may be old.
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class Outputs:
+    """What one step gives.
+
+    ``names`` are its own outputs and ``added`` the ones the engine puts beside them. ``whole`` names hold nothing a
+    dotted name can reach. ``settled`` says that the step's settings name every output it has, so another one is
+    missing; ``off`` are names its settings switch off.
+    """
+
+    names: frozenset[str]
+    added: frozenset[str] = frozenset()
+    whole: frozenset[str] = frozenset()
+    off: frozenset[str] = frozenset()
+    settled: bool = False
+
+    def status(self, name: str) -> OutputStatus:
+        root, _, parts = name.partition(".")
+        given = self.names | self.added
+        if name in given or (root in given and not (parts and root in self.whole)):
+            return OutputStatus.GIVEN
+        if root in self.off:
+            return OutputStatus.MISSING
+        if self.settled and not root.startswith(_ENGINE_PREFIX):
+            return OutputStatus.MISSING
+        return OutputStatus.UNKNOWN
 
 
 def _names(items: object, key: str) -> frozenset[str]:
@@ -45,34 +90,62 @@ def _names(items: object, key: str) -> frozenset[str]:
     return frozenset(item[key] for item in items if isinstance(item, Mapping) and isinstance(item.get(key), str))
 
 
-def _fixed(*names: str) -> Callable[[StepData, str], bool]:
-    known = frozenset(names)
-    return lambda _data, name: _root(name) in known
+def _keys(value: object) -> frozenset[str]:
+    return frozenset(str(key) for key in value) if isinstance(value, Mapping) else frozenset()
 
 
-def _listed(field: str, key: str) -> Callable[[StepData, str], bool]:
-    return lambda data, name: _root(name) in _names(data.get(field), key)
+def _fixed(*names: str, added: frozenset[str] = frozenset()) -> Callable[[StepData], Outputs]:
+    outputs = Outputs(frozenset(names), added=added)
+    return lambda _data: outputs
 
 
-def _start(data: StepData, name: str) -> bool:
-    root, _, parts = name.partition(".")
-    variables = data.get("variables") or []
-    declared = next((v for v in variables if isinstance(v, Mapping) and v.get("variable") == root), None)
-    if declared is None:
+def _start(data: StepData) -> Outputs:
+    variables = data.get("variables")
+    declared = [item for item in variables if isinstance(item, Mapping)] if isinstance(variables, list) else []
+    without_parts = [item for item in declared if item.get("type") not in _START_TYPES_WITH_PARTS]
+    return Outputs(
+        _names(declared, "variable"),
+        added=frozenset({SYSTEM_VARIABLE_NODE_ID}),
+        whole=_names(without_parts, "variable"),
+        settled=True,
+    )
+
+
+def _llm(data: StepData) -> Outputs:
+    names = frozenset({"text", "reasoning_content", "usage", "finish_reason", "files"})
+    structured = frozenset({STRUCTURED_OUTPUT})
+    if current_shape(data).get("structured_output_enabled"):
+        return Outputs(names | structured)
+    return Outputs(names, off=structured)
+
+
+def _agent(data: StepData) -> Outputs | None:
+    """A new Agent step in an app package, which keeps its outputs in its job; an older Agent's are not known."""
+    job = data.get(AGENT_NODE_JOB_DSL_KEY)
+    if not is_dify_agent_node_data(data) or not isinstance(job, Mapping):
+        return None
+    routes = {"output_routes": job["output_routes"]} if job.get("output_routes") else {}
+    try:
+        declared = WorkflowNodeJobConfig.model_validate(
+            {"declared_outputs": job.get("declared_outputs") or [], **routes}
+        )
+    except ValidationError:
+        return None
+    outputs = effective_declared_outputs(declared.declared_outputs, declared.output_routes)
+    return Outputs(frozenset(output.name for output in outputs), settled=True)
+
+
+def is_native_api_tool(data: Mapping[str, object]) -> bool:
+    """Whether a tool step calls a custom API tool, whose provider id is a canonical UUID."""
+    provider_id = data.get("provider_id")
+    if data.get("type") != BuiltinNodeTypes.TOOL or data.get("provider_type") != "api":
         return False
-    return not parts or str(declared.get("type") or "") in _START_TYPES_WITH_PARTS
-
-
-def llm_has_no_schema(data: StepData) -> bool:
-    """Whether an LLM step has no usable structured output: its switch is off, or its schema has no fields."""
-    if not data.get("structured_output_enabled"):
-        return True
-    return not ((data.get(STRUCTURED_OUTPUT) or {}).get("schema") or {}).get("properties")
-
-
-def _llm(data: StepData, name: str) -> bool:
-    # A schema field is never an output of its own, so ``<llm>.<field>`` finds nothing.
-    return name in _LLM_OUTPUTS or (_root(name) == STRUCTURED_OUTPUT and not llm_has_no_schema(data))
+    if not isinstance(provider_id, str):
+        return False
+    try:
+        return str(UUID(provider_id)) == provider_id
+    except ValueError:
+        return False
 
 
 def is_builtin_simple_code(data: StepData) -> bool:
@@ -85,108 +158,88 @@ def is_builtin_simple_code(data: StepData) -> bool:
     )
 
 
-def _tool(data: StepData, name: str) -> bool:
+def _tool(data: StepData) -> Outputs | None:
+    # An API tool answers with whole messages, never with the fields its response schema names.
     if is_native_api_tool(data):
-        return declares_native_api_output(name)
-    root = _root(name)
+        return Outputs(STANDARD_TOOL_OUTPUTS, whole=STANDARD_TOOL_OUTPUTS)
     if is_builtin_simple_code(data):
-        return root in STANDARD_TOOL_OUTPUTS and (root != "text" or name == root)
-    if root in STANDARD_TOOL_OUTPUTS:
-        return True
+        return Outputs(STANDARD_TOOL_OUTPUTS, whole=frozenset({"text"}))
     schema = data.get("output_schema")
-    properties = schema.get("properties") if isinstance(schema, Mapping) else None
+    declared = _keys(schema.get("properties")) if isinstance(schema, Mapping) else frozenset()
     # A tool may give outputs its step says nothing about, so without a schema any name may be real.
-    return not isinstance(properties, Mapping) or not properties or root in properties
+    return Outputs(STANDARD_TOOL_OUTPUTS | declared) if declared else None
 
 
-def _loop(data: StepData, name: str) -> bool:
-    # The engine gives the loop's variables and ``loop_round``; ``output`` stays accepted for graphs already made.
-    root = _root(name)
-    return (
-        root in {"output", "loop_round"}
-        or root in (data.get("outputs") or {})
-        or root in _names(data.get("loop_variables"), "label")
+def _aggregator(data: StepData) -> Outputs:
+    settings = data.get("advanced_settings")
+    if isinstance(settings, Mapping) and settings.get("group_enabled"):
+        return Outputs(_names(settings.get("groups"), "group_name"), settled=True)
+    return Outputs(frozenset({"output"}), settled=True)
+
+
+def _webhook(data: StepData) -> Outputs:
+    headers = frozenset(header.replace("-", "_") for header in _names(data.get("headers"), "name"))
+    return Outputs(
+        headers | _names(data.get("params"), "name") | _names(data.get("body"), "name"),
+        added=frozenset({"_webhook_raw", SYSTEM_VARIABLE_NODE_ID}),
+        settled=True,
     )
 
 
-_OUTPUTS: Final[Mapping[str, Callable[[StepData, str], bool]]] = {
+_GIVES: Final[Mapping[str, Callable[[StepData], Outputs | None]]] = {
     BuiltinNodeTypes.START: _start,
     BuiltinNodeTypes.LLM: _llm,
-    BuiltinNodeTypes.AGENT: declares_native_agent_output,
-    BuiltinNodeTypes.CODE: lambda data, name: _root(name) in (data.get("outputs") or {}),
+    BuiltinNodeTypes.AGENT: _agent,
+    BuiltinNodeTypes.CODE: lambda data: Outputs(_keys(data.get("outputs")), settled=True),
     BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: _fixed("result"),
-    BuiltinNodeTypes.PARAMETER_EXTRACTOR: _listed("parameters", "name"),
-    BuiltinNodeTypes.HTTP_REQUEST: lambda _data, name: declares_http_output(name),
+    BuiltinNodeTypes.PARAMETER_EXTRACTOR: lambda data: Outputs(
+        _names(data.get("parameters"), "name"),
+        added=frozenset({"__is_success", "__reason", "__usage", "__error"}),
+        settled=True,
+    ),
+    BuiltinNodeTypes.HTTP_REQUEST: _fixed(*HTTP_OUTPUT_TYPES),
     BuiltinNodeTypes.TEMPLATE_TRANSFORM: _fixed("output"),
     BuiltinNodeTypes.TOOL: _tool,
     # ``item`` and ``index`` exist only inside the iteration; who reads them is not known here.
     BuiltinNodeTypes.ITERATION: _fixed("output", "item", "index"),
-    BuiltinNodeTypes.LOOP: _loop,
-    BuiltinNodeTypes.QUESTION_CLASSIFIER: _fixed("class_id", "class_name"),
+    BuiltinNodeTypes.LOOP: lambda data: Outputs(
+        _names(data.get("loop_variables"), "label") | {"loop_round"}, settled=True
+    ),
+    BuiltinNodeTypes.QUESTION_CLASSIFIER: _fixed(
+        "class_id", "class_name", added=frozenset({"class_label", "usage", "finish_reason"})
+    ),
     BuiltinNodeTypes.DOCUMENT_EXTRACTOR: _fixed("text"),
-    BuiltinNodeTypes.VARIABLE_AGGREGATOR: _fixed("output"),
-    BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR: _fixed("output"),
+    BuiltinNodeTypes.VARIABLE_AGGREGATOR: _aggregator,
+    BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR: _aggregator,
     BuiltinNodeTypes.LIST_OPERATOR: _fixed("result", "first_record", "last_record"),
-    BuiltinNodeTypes.HUMAN_INPUT: _listed("inputs", "output_variable_name"),
-}
-
-
-def _engine_named(_data: StepData, name: str) -> bool:
-    """Names such as ``__is_success`` and ``__action_id``, which the engine adds beside a step's own outputs."""
-    return name.startswith("__")
-
-
-def _packaged_agent(data: StepData, name: str) -> bool:
-    """A new Agent step in an app package, which keeps its outputs in its job; an older Agent's are not known."""
-    if not is_dify_agent_node_data(data):
-        return True
-    job = data.get(AGENT_NODE_JOB_DSL_KEY)
-    if not isinstance(job, Mapping):
-        return True
-    declared = {"agent_declared_outputs": job.get("declared_outputs") or []}
-    routes = {"agent_output_routes": job["output_routes"]} if job.get("output_routes") else {}
-    return declares_native_agent_output({**data, **declared, **routes}, name)
-
-
-def _group(data: StepData, name: str) -> bool:
-    settings = data.get("advanced_settings")
-    return isinstance(settings, Mapping) and _root(name) in _names(settings.get("groups"), "group_name")
-
-
-def _webhook(data: StepData, name: str) -> bool:
-    headers = {header.replace("-", "_") for header in _names(data.get("headers"), "name")}
-    known = {"_webhook_raw", *headers, *_names(data.get("params"), "name"), *_names(data.get("body"), "name")}
-    return name in known or _root(name) in known or _root(name) == SYSTEM_VARIABLE_NODE_ID
-
-
-# Real outputs that generation never writes or does not accept.
-_ALSO: Final[Mapping[str, Callable[[StepData, str], bool]]] = {
-    BuiltinNodeTypes.START: _fixed(SYSTEM_VARIABLE_NODE_ID),
-    BuiltinNodeTypes.AGENT: _packaged_agent,
-    BuiltinNodeTypes.PARAMETER_EXTRACTOR: _engine_named,
-    BuiltinNodeTypes.QUESTION_CLASSIFIER: _fixed("class_label", "usage"),
-    BuiltinNodeTypes.VARIABLE_AGGREGATOR: _group,
-    BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR: _group,
-    BuiltinNodeTypes.HUMAN_INPUT: _engine_named,
-    BuiltinNodeTypes.IF_ELSE: _fixed("result", "selected_case_id"),
+    BuiltinNodeTypes.HUMAN_INPUT: lambda data: Outputs(
+        _names(data.get("inputs"), "output_variable_name"),
+        added=frozenset({OUTPUT_FIELD_ACTION_ID, OUTPUT_FIELD_ACTION_VALUE, OUTPUT_FIELD_RENDERED_CONTENT}),
+        settled=True,
+    ),
+    BuiltinNodeTypes.IF_ELSE: _fixed(added=frozenset({"result", "selected_case_id"})),
     TRIGGER_WEBHOOK_NODE_TYPE: _webhook,
 }
-_ERROR_OUTPUTS: Final = frozenset({"error_message", "error_type"})
 
 
-def declares_output(data: StepData, name: str) -> bool:
-    """Whether generation may let a step read ``name`` from the step holding ``data``."""
-    outputs = _OUTPUTS.get(str(data.get("type")))
-    return outputs is not None and outputs(data, name)
+def outputs_of(data: StepData) -> Outputs | None:
+    """What a step gives when it succeeds; None when that is not known here."""
+    gives = _GIVES.get(str(data.get("type")))
+    return gives(data) if gives is not None else None
 
 
-def lacks_output(data: StepData, name: str) -> bool:
-    """Whether the step holding ``data`` certainly never gives ``name``; False when it is not known."""
-    node_type = str(data.get("type"))
-    also = _ALSO.get(node_type)
-    if also is None and node_type not in _OUTPUTS:
-        return False
-    if declares_output(data, name) or (also is not None and also(data, name)):
-        return False
-    on_error = _ERROR_OUTPUTS | _names(data.get("default_value"), "key") if data.get("error_strategy") else frozenset()
-    return _root(name) not in on_error
+def output_status(data: StepData, name: str) -> OutputStatus | None:
+    """Whether the step holding ``data`` gives ``name``; None when what it gives is not known here."""
+    outputs = outputs_of(data)
+    if outputs is None:
+        return None
+    return OutputStatus.GIVEN if name.partition(".")[0] in _on_error(data) else outputs.status(name)
+
+
+def _on_error(data: StepData) -> frozenset[str]:
+    strategy = data.get("error_strategy")
+    if not strategy:
+        return frozenset()
+    return _ERROR_OUTPUTS | (
+        _names(data.get("default_value"), "key") if strategy == ErrorStrategy.DEFAULT_VALUE else frozenset()
+    )

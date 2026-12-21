@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from re import Pattern
 
-from services.dify_builder.native_api_output_contract import is_native_api_tool
+from services.workflow.step_outputs import is_native_api_tool
 
 _START_STRING_TYPES = frozenset({"text-input", "paragraph", "select"})
 

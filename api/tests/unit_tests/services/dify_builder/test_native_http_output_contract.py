@@ -12,7 +12,6 @@ from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from services.dify_builder.native_http_output_contract import (
     aliased_http_output,
-    declares_http_output,
     format_http_output_context,
     is_native_http_v1,
     native_http_condition_problems,
@@ -21,6 +20,7 @@ from services.dify_builder.native_http_output_contract import (
 )
 from services.dify_builder.preflight import new_preflight_problems, preflight_errors, vet_intents
 from services.workflow_generation.graph_normalizers import derive_if_else_var_types
+from services.workflow_generation.output_names import declares_output
 from services.workflow_generation.runner import WorkflowGenerator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.services.dify_builder.typed_fixtures import dictionary, graph_node
@@ -393,7 +393,7 @@ def test_owner_qualifies_only_native_default_or_exact_string_v1(
     ],
 )
 def test_owner_retains_existing_generic_root_declarations(variable: str, want: bool | str | None) -> None:
-    assert declares_http_output(variable) is want
+    assert declares_output({"type": "http-request"}, variable) is want
 
 
 @pytest.mark.parametrize(
