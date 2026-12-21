@@ -30,6 +30,7 @@ type SheetCloseProps = BaseDialog.Close.Props
 type SheetSide = 'start' | 'end'
 
 type SheetFront = {
+  id: string
   side: SheetSide
   /** Width of the frontmost sheet in the stack. */
   width: number
@@ -39,23 +40,27 @@ type SheetFront = {
 
 type SetSheetFront = React.Dispatch<React.SetStateAction<SheetFront | null>>
 
-type SheetStackContextValue = {
-  front: SheetFront | null
+type SheetStackDispatch = {
   setFront: SetSheetFront
   setParentFront: SetSheetFront | undefined
 }
 
-const SheetStackContext = React.createContext<SheetStackContextValue | null>(null)
+const SheetStackDispatchContext = React.createContext<SheetStackDispatch | null>(null)
+const SheetStackFrontContext = React.createContext<SheetFront | null>(null)
 
 function SheetStackProvider({ children }: { children: React.ReactNode }) {
-  const parent = React.use(SheetStackContext)
+  const parent = React.use(SheetStackDispatchContext)
   const { needsBackdrop } = useOverlayModality()
   const [front, setFront] = React.useState<SheetFront | null>(null)
   // A sheet with its own backdrop covers the one below along with the page, so it starts a new stack.
   const setParentFront = needsBackdrop ? undefined : parent?.setFront
-  const value = React.useMemo(() => ({ front, setFront, setParentFront }), [front, setParentFront])
+  const dispatch = React.useMemo(() => ({ setFront, setParentFront }), [setParentFront])
 
-  return <SheetStackContext value={value}>{children}</SheetStackContext>
+  return (
+    <SheetStackDispatchContext value={dispatch}>
+      <SheetStackFrontContext value={front}>{children}</SheetStackFrontContext>
+    </SheetStackDispatchContext>
+  )
 }
 
 type UseSheetStackItemParameters = {
@@ -67,9 +72,10 @@ type UseSheetStackItemParameters = {
 
 /** Reports the sheet to the one below it and follows the frontmost sheet stacked on top of it. */
 function useSheetStackItem({ contentRef, open, popupRef, side }: UseSheetStackItemParameters) {
-  const stack = React.use(SheetStackContext)
-  const setParentFront = stack?.setParentFront
-  const front = open && stack?.front?.side === side ? stack.front : null
+  const id = React.useId()
+  const setParentFront = React.use(SheetStackDispatchContext)?.setParentFront
+  const stackFront = React.use(SheetStackFrontContext)
+  const front = open && stackFront?.side === side ? stackFront : null
   const covered = front !== null
   // The sheet's own widths, kept from being covered until its popup is back to that width.
   const [ownWidth, setOwnWidth] = React.useState<{ popup: number; content: number } | null>(null)
@@ -104,14 +110,18 @@ function useSheetStackItem({ contentRef, open, popupRef, side }: UseSheetStackIt
 
     const report = (nextWidth: number) =>
       setParentFront((current) =>
-        current?.side === side && current.width === nextWidth && current.depth === depth
+        current?.id === id &&
+        current.side === side &&
+        current.width === nextWidth &&
+        current.depth === depth
           ? current
-          : { side, width: nextWidth, depth },
+          : { id, side, width: nextWidth, depth },
       )
+    const clear = () => setParentFront((current) => (current?.id === id ? null : current))
 
     if (width !== undefined) {
       report(width)
-      return () => setParentFront(null)
+      return clear
     }
 
     report(popup.offsetWidth)
@@ -119,9 +129,9 @@ function useSheetStackItem({ contentRef, open, popupRef, side }: UseSheetStackIt
     resizeObserver.observe(popup)
     return () => {
       resizeObserver.disconnect()
-      setParentFront(null)
+      clear()
     }
-  }, [depth, open, popupRef, setParentFront, side, width])
+  }, [depth, id, open, popupRef, setParentFront, side, width])
 
   return { contentWidth: ownWidth?.content, front: ownWidth && front }
 }
