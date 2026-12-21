@@ -519,7 +519,7 @@ export const stylingContractRules = {
         },
         {
           pattern:
-            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|SheetTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
+            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|SheetTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|AutocompleteTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
@@ -533,10 +533,10 @@ export const stylingContractRules = {
             '"{{className}}" is outside the SelectTrigger styling contract. Keep its focus indicator and avoid selector hacks targeting child elements; render SelectIcon explicitly or omit it in a custom trigger.',
         },
         {
-          pattern: '^(Select|Combobox|Autocomplete|DatePicker|TimePicker|DateTimePicker)Icon$',
+          pattern: '^(Select|DatePicker|TimePicker|DateTimePicker)Icon$',
           allow: [],
           message:
-            '"{{className}}" is outside the {{component}} styling contract. The icon owns its size, color, forced-colors handling, and trigger hover/open state; pass children on SelectIcon, ComboboxIcon, or AutocompleteIcon to swap the glyph, or omit it in a custom trigger.',
+            '"{{className}}" is outside the {{component}} styling contract. The icon owns its size, color, forced-colors handling, and trigger hover/open state; pass children on SelectIcon to swap the glyph, or omit it in a custom trigger.',
         },
         {
           pattern:

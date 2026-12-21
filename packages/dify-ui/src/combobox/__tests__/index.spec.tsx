@@ -16,14 +16,11 @@ import {
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
-  ComboboxIcon,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
-  ComboboxLabel,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
@@ -81,44 +78,6 @@ const renderWithSafeViewport = (ui: React.ReactNode) =>
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
-const renderSelectLikeCombobox = ({
-  children,
-  open = false,
-}: {
-  children?: React.ReactNode
-  open?: boolean
-} = {}) =>
-  renderWithSafeViewport(
-    <Combobox open={open} defaultValue="workflow" items={['workflow', 'dataset']}>
-      {children ?? (
-        <React.Fragment>
-          <ComboboxLabel data-testid="label">Resource type</ComboboxLabel>
-          <ComboboxTrigger data-testid="trigger">
-            <ComboboxValue placeholder="Select resource" />
-          </ComboboxTrigger>
-          <ComboboxPortal>
-            <ComboboxPositioner data-testid="combobox-positioner">
-              <ComboboxPopup aria-label="Choose a resource" data-testid="combobox-popup">
-                <ComboboxInput aria-label="Filter resources" />
-                <ComboboxStatus data-testid="status">2 options</ComboboxStatus>
-                <ComboboxList data-testid="list">
-                  <ComboboxItem value="workflow">
-                    <ComboboxItemText>Workflow</ComboboxItemText>
-                    <ComboboxItemIndicator />
-                  </ComboboxItem>
-                  <ComboboxItem value="dataset">
-                    <ComboboxItemText>Dataset</ComboboxItemText>
-                  </ComboboxItem>
-                </ComboboxList>
-                <ComboboxEmpty data-testid="empty">No options</ComboboxEmpty>
-              </ComboboxPopup>
-            </ComboboxPositioner>
-          </ComboboxPortal>
-        </React.Fragment>
-      )}
-    </Combobox>,
-  )
-
 const renderInputCombobox = ({
   children,
   open = false,
@@ -140,10 +99,10 @@ const renderInputCombobox = ({
           <ComboboxInputGroup data-testid="input-group">
             <ComboboxInput aria-label="Search resources" data-testid="input" />
             <ComboboxClear data-testid="clear" />
-            <ComboboxInputTrigger data-testid="input-trigger" />
+            <ComboboxTrigger data-testid="input-trigger" />
           </ComboboxInputGroup>
           <ComboboxPortal>
-            <ComboboxPositioner>
+            <ComboboxPositioner data-testid="combobox-positioner">
               <ComboboxPopup data-testid="combobox-popup">
                 <ComboboxList>
                   <ComboboxItem value="workflow">
@@ -159,117 +118,14 @@ const renderInputCombobox = ({
     </Combobox>,
   )
 
+const longOptions = Array.from({ length: 30 }, (_, index) => `Resource ${index + 1}`)
+const renderLongOption = (item: string) => (
+  <ComboboxItem key={item} value={item}>
+    {item}
+  </ComboboxItem>
+)
+
 describe('Combobox wrappers', () => {
-  describe('Select-like trigger', () => {
-    it('should render label and trigger with combobox semantics', async () => {
-      const screen = await renderSelectLikeCombobox()
-
-      await expect.element(screen.getByText('Resource type')).toBeInTheDocument()
-      await expect
-        .element(screen.getByRole('combobox', { name: 'Resource type' }))
-        .toHaveAttribute('type', 'button')
-    })
-
-    it('should omit type on a non-native trigger render', async () => {
-      const screen = await render(
-        <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
-          <ComboboxTrigger aria-label="Resource type" nativeButton={false} render={<div />}>
-            <ComboboxValue />
-          </ComboboxTrigger>
-          <ComboboxPortal>
-            <ComboboxPositioner>
-              <ComboboxPopup aria-label="Resource type">
-                <ComboboxInput aria-label="Filter resources" />
-                <ComboboxList>
-                  <ComboboxItem value="workflow">Workflow</ComboboxItem>
-                </ComboboxList>
-              </ComboboxPopup>
-            </ComboboxPositioner>
-          </ComboboxPortal>
-        </Combobox>,
-      )
-
-      const trigger = screen.getByRole('combobox', { name: 'Resource type' })
-      expect(trigger.element().tagName).toBe('DIV')
-      await expect.element(trigger).not.toHaveAttribute('type')
-    })
-
-    it('should expose readonly styling state while allowing options to be inspected', async () => {
-      const screen = await render(
-        <Combobox readOnly defaultValue="workflow" items={['workflow', 'dataset']}>
-          <ComboboxTrigger aria-label="Resource type">
-            <ComboboxValue />
-          </ComboboxTrigger>
-          <ComboboxPortal>
-            <ComboboxPositioner>
-              <ComboboxPopup aria-label="Resource type">
-                <ComboboxList>
-                  <ComboboxItem value="workflow">Workflow</ComboboxItem>
-                  <ComboboxItem value="dataset">Dataset</ComboboxItem>
-                </ComboboxList>
-              </ComboboxPopup>
-            </ComboboxPositioner>
-          </ComboboxPortal>
-        </Combobox>,
-      )
-      const trigger = screen.getByRole('combobox', { name: 'Resource type' })
-
-      await expect.element(trigger).toHaveAttribute('data-readonly')
-      await trigger.click()
-      await expect.element(screen.getByRole('option', { name: 'Dataset' })).toBeVisible()
-      await screen.getByRole('option', { name: 'Dataset' }).click()
-      await expect.element(trigger).toHaveTextContent('workflow')
-    })
-
-    it('should render ComboboxIcon with default chevron, support custom children, and react to open trigger state', async () => {
-      const screen = await renderWithSafeViewport(
-        <React.Fragment>
-          <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
-            <ComboboxTrigger aria-label="Default icon combobox">
-              <ComboboxValue />
-              <ComboboxIcon />
-            </ComboboxTrigger>
-            <ComboboxPortal>
-              <ComboboxPositioner>
-                <ComboboxPopup aria-label="Choose resource">
-                  <ComboboxInput aria-label="Filter resources" />
-                  <ComboboxList>
-                    <ComboboxItem value="workflow">Workflow</ComboboxItem>
-                  </ComboboxList>
-                </ComboboxPopup>
-              </ComboboxPositioner>
-            </ComboboxPortal>
-          </Combobox>
-          <Combobox defaultValue="workflow" items={['workflow']}>
-            <ComboboxTrigger aria-label="Custom icon combobox">
-              <ComboboxValue />
-              <ComboboxIcon>
-                <span data-testid="custom-combobox-icon">+</span>
-              </ComboboxIcon>
-            </ComboboxTrigger>
-          </Combobox>
-        </React.Fragment>,
-      )
-
-      const trigger = screen.getByRole('combobox', { name: 'Default icon combobox' })
-      const triggerElement = trigger.element()
-      const icon = triggerElement.querySelector('[data-dify-combobox-icon]') as HTMLElement | null
-
-      expect(icon).not.toBeNull()
-      expect(icon).toHaveAttribute('aria-hidden', 'true')
-      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
-
-      const restingColor = getComputedStyle(icon!).color
-      await trigger.click()
-      await expect.element(trigger).toHaveAttribute('data-popup-open')
-      await expect.poll(() => getComputedStyle(icon!).color).not.toBe(restingColor)
-
-      const customTrigger = screen.getByRole('combobox', { name: 'Custom icon combobox' }).element()
-      expect(customTrigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
-      await expect.element(screen.getByTestId('custom-combobox-icon')).toBeVisible()
-    })
-  })
-
   describe('Input group and controls', () => {
     it('should keep the popup trigger and hide clear when read-only', async () => {
       const screen = await renderInputCombobox({ readOnly: true })
@@ -349,7 +205,7 @@ describe('Combobox wrappers', () => {
             <ComboboxInputGroup>
               <ComboboxInput aria-label="Search resources" />
               <ComboboxClear aria-labelledby="clear-label" />
-              <ComboboxInputTrigger aria-labelledby="trigger-label" />
+              <ComboboxTrigger aria-labelledby="trigger-label" />
             </ComboboxInputGroup>
           </React.Fragment>
         ),
@@ -369,11 +225,7 @@ describe('Combobox wrappers', () => {
           <ComboboxInputGroup>
             <ComboboxInput aria-label="Search resources" />
             <ComboboxClear nativeButton={false} render={<span />} />
-            <ComboboxInputTrigger
-              data-testid="input-trigger"
-              nativeButton={false}
-              render={<span />}
-            />
+            <ComboboxTrigger data-testid="input-trigger" nativeButton={false} render={<span />} />
           </ComboboxInputGroup>
         ),
       })
@@ -402,14 +254,14 @@ describe('Combobox wrappers', () => {
               <ComboboxInputGroup>
                 <ComboboxInput aria-label="Medium combobox" />
                 <ComboboxClear aria-label="Clear medium combobox" />
-                <ComboboxInputTrigger aria-label="Open medium combobox" />
+                <ComboboxTrigger aria-label="Open medium combobox" />
               </ComboboxInputGroup>
             </Combobox>
             <Combobox items={['workflow']} defaultValue="workflow">
               <ComboboxInputGroup size={size} data-testid="sized-group">
                 <ComboboxInput aria-label="Sized combobox" />
                 <ComboboxClear aria-label="Clear sized combobox" />
-                <ComboboxInputTrigger aria-label="Open sized combobox" />
+                <ComboboxTrigger aria-label="Open sized combobox" />
               </ComboboxInputGroup>
             </Combobox>
           </React.Fragment>,
@@ -434,61 +286,25 @@ describe('Combobox wrappers', () => {
         )
       },
     )
-
-    it('should render a clear button outside the input group at the md size', async () => {
-      const screen = await render(
-        <React.Fragment>
-          <Combobox items={['workflow']} defaultValue="workflow">
-            <ComboboxInputGroup>
-              <ComboboxInput aria-label="Grouped combobox" />
-              <ComboboxClear aria-label="Clear grouped combobox" />
-            </ComboboxInputGroup>
-          </Combobox>
-          <Combobox items={['workflow']} defaultValue="workflow">
-            <ComboboxTrigger aria-label="Standalone combobox">
-              <ComboboxValue />
-            </ComboboxTrigger>
-            <ComboboxClear aria-label="Clear standalone combobox" />
-          </Combobox>
-        </React.Fragment>,
-      )
-      const rectOf = (name: string) =>
-        screen.getByRole('button', { name }).element().getBoundingClientRect()
-
-      expect(rectOf('Clear standalone combobox').width).toBe(rectOf('Clear grouped combobox').width)
-      expect(rectOf('Clear standalone combobox').height).toBe(
-        rectOf('Clear grouped combobox').height,
-      )
-    })
   })
 
   describe('Popup anatomy and options', () => {
-    it('should keep the popup input visible and scroll the list in a short viewport', async () => {
-      const popupRef = React.createRef<HTMLDivElement>()
-      const longOptions = Array.from({ length: 30 }, (_, index) => `Resource ${index + 1}`)
-      const originalViewport = {
-        height: window.innerHeight,
-        width: window.innerWidth,
-      }
-
+    it('should keep the status visible and scroll the list in a short viewport', async () => {
+      const originalViewport = { height: window.innerHeight, width: window.innerWidth }
       await page.viewport(800, 360)
 
       try {
         const screen = await render(
           <div style={{ padding: 16 }}>
             <Combobox open items={longOptions}>
-              <ComboboxTrigger aria-label="Resource">Choose resource</ComboboxTrigger>
+              <ComboboxInputGroup>
+                <ComboboxInput aria-label="Resource" />
+              </ComboboxInputGroup>
               <ComboboxPortal>
                 <ComboboxPositioner>
-                  <ComboboxPopup ref={popupRef} aria-label="Choose a resource">
-                    <ComboboxInput aria-label="Filter resources" />
-                    <ComboboxList<string>>
-                      {(item) => (
-                        <ComboboxItem key={item} value={item}>
-                          {item}
-                        </ComboboxItem>
-                      )}
-                    </ComboboxList>
+                  <ComboboxPopup data-testid="combobox-popup">
+                    <ComboboxStatus>30 resources</ComboboxStatus>
+                    <ComboboxList<string>>{renderLongOption}</ComboboxList>
                   </ComboboxPopup>
                 </ComboboxPositioner>
               </ComboboxPortal>
@@ -496,24 +312,39 @@ describe('Combobox wrappers', () => {
           </div>,
         )
 
-        const input = screen.getByRole('combobox', { name: 'Filter resources' })
         const list = screen.getByRole('listbox')
         await expect.element(list).toBeVisible()
         await vi.waitFor(() => {
-          const popupBounds = popupRef.current!.getBoundingClientRect()
-          const inputBounds = input.element().getBoundingClientRect()
+          const popup = screen.getByTestId('combobox-popup').element()
+          const popupBounds = popup.getBoundingClientRect()
+          const statusBounds = screen.getByRole('status').element().getBoundingClientRect()
 
           expect(window.innerHeight).toBe(360)
           expect(popupBounds.top).toBeGreaterThanOrEqual(0)
           expect(popupBounds.bottom).toBeLessThanOrEqual(window.innerHeight)
-          expect(inputBounds.top).toBeGreaterThanOrEqual(popupBounds.top)
-          expect(inputBounds.bottom).toBeLessThanOrEqual(popupBounds.bottom)
+          expect(statusBounds.top).toBeGreaterThanOrEqual(popupBounds.top)
+          expect(statusBounds.bottom).toBeLessThanOrEqual(popupBounds.bottom)
           expect(list.element().scrollHeight).toBeGreaterThan(list.element().clientHeight)
-          expect(popupRef.current!.scrollHeight).toBeLessThanOrEqual(popupRef.current!.clientHeight)
+          expect(popup.scrollHeight).toBeLessThanOrEqual(popup.clientHeight)
         })
       } finally {
         await page.viewport(originalViewport.width, originalViewport.height)
       }
+    })
+
+    it('should scroll a long inline list rendered outside a popup', async () => {
+      const screen = await render(
+        <Combobox inline open items={longOptions}>
+          <ComboboxInputGroup>
+            <ComboboxInput aria-label="Resource" />
+          </ComboboxInputGroup>
+          <ComboboxList<string>>{renderLongOption}</ComboboxList>
+        </Combobox>,
+      )
+
+      const list = screen.getByRole('listbox').element()
+      expect(list.clientHeight).toBe(320)
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
     })
 
     it('should render source objects while exposing primitive selected values', async () => {
@@ -546,7 +377,7 @@ describe('Combobox wrappers', () => {
     })
 
     it('should use default overlay placement', async () => {
-      const screen = await renderSelectLikeCombobox({ open: true })
+      const screen = await renderInputCombobox({ open: true })
 
       await expect
         .element(screen.getByTestId('combobox-positioner'))
@@ -554,18 +385,15 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByTestId('combobox-positioner'))
         .toHaveAttribute('data-align', 'start')
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Choose a resource' }))
-        .toBeInTheDocument()
     })
 
     it('should apply custom placement side and passthrough popup props', async () => {
       const onPopupClick = vi.fn()
       const screen = await renderWithSafeViewport(
         <Combobox open defaultValue="workflow" items={['workflow']}>
-          <ComboboxTrigger aria-label="Resource type">
-            <ComboboxValue />
-          </ComboboxTrigger>
+          <ComboboxInputGroup>
+            <ComboboxInput aria-label="Resource type" />
+          </ComboboxInputGroup>
           <ComboboxPortal>
             <ComboboxPositioner
               side="top"
@@ -574,12 +402,7 @@ describe('Combobox wrappers', () => {
               alignOffset={6}
               data-testid="combobox-positioner"
             >
-              <ComboboxPopup
-                aria-label="Choose a resource"
-                data-testid="combobox-popup"
-                onClick={onPopupClick}
-              >
-                <ComboboxInput aria-label="Filter resources" />
+              <ComboboxPopup data-testid="combobox-popup" onClick={onPopupClick}>
                 <ComboboxList>
                   <ComboboxItem value="workflow">
                     <ComboboxItemText>Workflow</ComboboxItemText>
@@ -597,32 +420,6 @@ describe('Combobox wrappers', () => {
         .element(screen.getByTestId('combobox-positioner'))
         .toHaveAttribute('data-side', 'top')
       expect(onPopupClick).toHaveBeenCalledTimes(1)
-    })
-
-    it('names the dialog popup when the input is composed inside it', async () => {
-      const screen = await renderWithSafeViewport(
-        <Combobox open items={['workflow']}>
-          <ComboboxLabel>Resource type</ComboboxLabel>
-          <ComboboxTrigger>Choose resource</ComboboxTrigger>
-          <ComboboxPortal>
-            <ComboboxPositioner>
-              <ComboboxPopup aria-label="Choose a resource">
-                <ComboboxInput aria-label="Filter resources" />
-                <ComboboxList>
-                  <ComboboxItem value="workflow">Workflow</ComboboxItem>
-                </ComboboxList>
-              </ComboboxPopup>
-            </ComboboxPositioner>
-          </ComboboxPortal>
-        </Combobox>,
-      )
-
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Choose a resource' }))
-        .toBeInTheDocument()
-      await expect
-        .element(screen.getByRole('combobox', { name: 'Filter resources' }))
-        .toBeInTheDocument()
     })
 
     it('keeps an empty live region mounted without visible spacing', async () => {
@@ -778,7 +575,7 @@ describe('Combobox wrappers', () => {
                   </ComboboxChips>
                 )}
               </ComboboxValue>
-              <ComboboxInputTrigger />
+              <ComboboxTrigger />
             </ComboboxInputGroup>
             <ComboboxPortal>
               <ComboboxPositioner>
@@ -1100,7 +897,7 @@ describe('Combobox wrappers', () => {
             <ComboboxInputGroup>
               <ComboboxInput placeholder="Search data sources…" />
               <ComboboxClear />
-              <ComboboxInputTrigger />
+              <ComboboxTrigger />
             </ComboboxInputGroup>
             <ComboboxPortal>
               <ComboboxPositioner>
@@ -1129,40 +926,6 @@ describe('Combobox wrappers', () => {
       await userEvent.keyboard('{ArrowDown}{Enter}')
       await expect.element(input).toHaveValue('Notion')
       await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
-    })
-
-    it('opens a select-like trigger popup with search input and updates the trigger on selection', async () => {
-      const screen = await render(
-        <Combobox items={dataSourceOptions} defaultValue={dataSourceOptions[1]}>
-          <ComboboxLabel>Data source</ComboboxLabel>
-          <ComboboxTrigger>
-            <ComboboxValue placeholder="Choose source" />
-            <ComboboxIcon />
-          </ComboboxTrigger>
-          <ComboboxPortal>
-            <ComboboxPositioner>
-              <ComboboxPopup aria-label="Data source">
-                <ComboboxInputGroup>
-                  <ComboboxInput aria-label="Search data sources" placeholder="Search sources…" />
-                </ComboboxInputGroup>
-                <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
-              </ComboboxPopup>
-            </ComboboxPositioner>
-          </ComboboxPortal>
-        </Combobox>,
-      )
-
-      const trigger = screen.getByRole('combobox', { name: 'Data source' })
-      await trigger.click()
-      const popup = screen.getByRole('dialog', { name: 'Data source' })
-      await expect.element(popup).toBeVisible()
-      await userEvent.type(popup.getByRole('combobox', { name: 'Search data sources' }), 'Website')
-      await popup.getByRole('option', { name: /Website crawler/ }).click()
-
-      await expect.element(trigger).toHaveTextContent('Website crawler')
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Data source' }))
-        .not.toBeInTheDocument()
     })
 
     it('filters and selects options in inline mode inside an external Popover', async () => {
@@ -1218,7 +981,7 @@ describe('Combobox wrappers', () => {
           <Combobox items={dataSourceOptions} defaultValue={dataSourceOptions[2]} readOnly>
             <ComboboxInputGroup>
               <ComboboxInput placeholder="Read-only data source…" />
-              <ComboboxInputTrigger />
+              <ComboboxTrigger />
             </ComboboxInputGroup>
             <ComboboxPortal>
               <ComboboxPositioner>
@@ -1267,7 +1030,7 @@ describe('Combobox wrappers', () => {
               <ComboboxInputGroup>
                 <ComboboxInput placeholder="Search data sources…" />
                 <ComboboxClear />
-                <ComboboxInputTrigger />
+                <ComboboxTrigger />
               </ComboboxInputGroup>
               <ComboboxPortal>
                 <ComboboxPositioner>

@@ -22,7 +22,6 @@ import {
   ComboboxPositioner,
   ComboboxRow,
   ComboboxStatus,
-  ComboboxTrigger,
   ComboboxValue,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
@@ -642,21 +641,18 @@ const RecipientsContent = ({
           )}
           {!readonly && (
             <div className="flex items-center gap-1 pt-1">
-              <ComboboxTrigger
-                aria-haspopup="grid"
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      inputRef.current?.focus()
-                    }}
-                  >
-                    <span className="i-ri-account-circle-line size-3.5" aria-hidden />
-                    {t(($) => $['nodes.humanInputV2.recipients.addContact'], { ns: 'workflow' })}
-                  </Button>
-                }
-              />
+              <Button
+                variant="ghost"
+                size="sm"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setOpen(true)
+                  inputRef.current?.focus()
+                }}
+              >
+                <span className="i-ri-account-circle-line size-3.5" aria-hidden />
+                {t(($) => $['nodes.humanInputV2.recipients.addContact'], { ns: 'workflow' })}
+              </Button>
               <VarReferencePicker
                 nodeId={nodeId}
                 readonly={readonly}

@@ -4,7 +4,6 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -12,6 +11,7 @@ import {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
+  ComboboxTrigger,
 } from '@langgenius/dify-ui/combobox'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 
@@ -47,7 +47,7 @@ export function ComboboxHeroDemo() {
         <ComboboxInputGroup>
           <ComboboxInput placeholder="e.g. Lisbon" />
           <ComboboxClear />
-          <ComboboxInputTrigger />
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>
