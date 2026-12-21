@@ -2,7 +2,7 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogMessageItemResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
-import { Drawer } from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { render, screen, waitFor } from '@testing-library/react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { AgentLogDetailPanel } from '../components/log-detail-panel'
@@ -74,12 +74,14 @@ it.each(['webapp', 'workflow'] as const)(
     })
     const { wrapper } = createConsoleQueryWrapper()
     render(
-      <Drawer open>
-        <AgentLogDetailPanel
-          agentId="agent-1"
-          log={{ ...log, source: { ...log.source!, type: sourceType, app_id: 'caller-app' } }}
-        />
-      </Drawer>,
+      <Sheet open>
+        <SheetContent>
+          <AgentLogDetailPanel
+            agentId="agent-1"
+            log={{ ...log, source: { ...log.source!, type: sourceType, app_id: 'caller-app' } }}
+          />
+        </SheetContent>
+      </Sheet>,
       { wrapper },
     )
     await waitFor(() =>

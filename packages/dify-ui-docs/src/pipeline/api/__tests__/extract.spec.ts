@@ -148,16 +148,13 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
 
   it('tracks cross-subpath dependencies and cache invalidation while scoping attribute coverage to the module', async () => {
     const passwordField = await inspectApiReference('password-field')
-    const inputGroupFile = resolveDifyUiModule('input-group')
     const iconButtonFile = resolveDifyUiModule('icon-button')
 
     expect(passwordField.dependencies).toContain(resolveDifyUiModule('password-field'))
-    expect(passwordField.dependencies).toContain(inputGroupFile)
     expect(passwordField.dependencies).toContain(iconButtonFile)
     expect(passwordField.dependencies).toEqual(
       [...passwordField.dependencies].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     )
-    // `input-group` sets `data-align`; attribute coverage must stay scoped to `password-field`'s own files.
     expect(passwordField.problems).toEqual([])
 
     const alertDialog = await inspectApiReference('alert-dialog')
@@ -174,7 +171,7 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     const keyAfterSiblingEdit = apiCacheKey(
       'password-field',
       dependencyGraph.map((entry) =>
-        entry.file === inputGroupFile ? { ...entry, source: `${entry.source}\n// edit` } : entry,
+        entry.file === iconButtonFile ? { ...entry, source: `${entry.source}\n// edit` } : entry,
       ),
     )
     expect(keyAfterSiblingEdit).not.toBe(keyBefore)

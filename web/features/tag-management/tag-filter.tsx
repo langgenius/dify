@@ -1,29 +1,32 @@
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
-import type { ComboboxPortalProps, ComboboxProps } from '@langgenius/dify-ui/combobox'
-import type { PopoverPortalProps } from '@langgenius/dify-ui/popover'
+import type { SelectPortalProps } from '@langgenius/dify-ui/select'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Combobox,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxTrigger,
-  createComboboxItems,
-} from '@langgenius/dify-ui/combobox'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Popover } from '@langgenius/dify-ui/popover'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+} from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { CompactTagFilterTrigger } from './compact-tag-filter-trigger'
-import { TagFilterPopoverContent } from './tag-filter-popover'
+import { filterTagOption } from './tag-option'
 import { TagSearchContent } from './tag-search-content'
 
-const tagFilterComboboxFilter: NonNullable<ComboboxProps<Tag['id'], true, Tag>['filter']> = (
-  tag,
-  query,
-) => tag.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
+const EMPTY_TAGS: Tag[] = []
 
 type TagFilterProps = {
   iconOnly?: boolean
@@ -31,11 +34,12 @@ type TagFilterProps = {
   value: string[]
   onChange: (v: string[]) => void
   onOpenTagManagement?: () => void
-  portalProps?: ComboboxPortalProps
+  portalProps?: SelectPortalProps
   showTagManagement?: boolean
   showLeadingIcon?: boolean
   triggerClassName?: string
 }
+
 function useWorkspaceTags(type: TagType) {
   return useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -54,42 +58,71 @@ export function CompactTagFilter({
   onChange,
   container,
 }: Pick<TagFilterProps, 'type' | 'value' | 'onChange'> & {
-  container?: PopoverPortalProps['container']
+  container?: SelectPortalProps['container']
 }) {
   const { t } = useTranslation(['common'])
-  const { data: tagList = [] } = useWorkspaceTags(type)
-  const options = tagList
-    .filter((tag) => tag.type === type)
-    .map((tag) => ({ name: tag.id, label: tag.name }))
-  const names = new Map(options.map(({ name, label }) => [name, label]))
+  const { data: tagList = EMPTY_TAGS } = useWorkspaceTags(type)
+  const tagOptions = useMemo(() => tagList.filter((tag) => tag.type === type), [tagList, type])
+  const tagItems = useMemo(
+    () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
+    [tagOptions],
+  )
+  const names = useMemo(() => new Map(tagOptions.map((tag) => [tag.id, tag.name])), [tagOptions])
   const selectedLabels = value.flatMap((id) => names.get(id) ?? [])
   const placeholder = t(($) => $['tag.placeholder'], { ns: 'common' })
+  const searchLabel = t(($) => $['tag.searchTags'], { ns: 'common' })
   const label =
     value.length && selectedLabels.length !== value.length
       ? t(($) => $['dynamicSelect.selected'], { ns: 'common', count: value.length })
       : selectedLabels.join(', ') || placeholder
+
   return (
-    <Popover>
-      <CompactTagFilterTrigger
-        selectedLabels={selectedLabels}
-        selectedCount={value.length}
-        label={label}
-        clearLabel={t(($) => $['operation.clear'], { ns: 'common' })}
-        onClear={() => onChange([])}
-      />
-      <TagFilterPopoverContent
-        align="start"
-        sideOffset={4}
-        alignOffset={-6}
-        container={container}
-        options={options}
+    <SelectFilterProvider filter={filterTagOption}>
+      <Select<Tag['id'], true>
+        multiple
+        items={tagItems}
         value={value}
-        onValueChange={onChange}
-        label={placeholder}
-        searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
-        emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
-      />
-    </Popover>
+        onValueChange={(nextValue) => onChange(nextValue)}
+      >
+        <CompactTagFilterTrigger
+          selectedLabels={selectedLabels}
+          selectedCount={value.length}
+          label={label}
+          clearLabel={t(($) => $['operation.clear'], { ns: 'common' })}
+          onClear={() => onChange([])}
+        />
+        <SelectPortal container={container}>
+          <SelectPositioner align="start" sideOffset={4} alignOffset={-6}>
+            <SelectPopup aria-label={placeholder} className="w-60">
+              <SelectInputGroup>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  enterKeyHint="search"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>{t(($) => $['tag.noTag'], { ns: 'common' })}</SelectEmpty>
+              <SelectList aria-label={placeholder} className="max-h-112">
+                {tagOptions.map((tag) => (
+                  <SelectItem<Tag['id']> key={tag.id} value={tag.id} label={tag.name}>
+                    <SelectItemText title={tag.name}>{tag.name}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }
 
@@ -106,18 +139,14 @@ export const TagFilter = ({
 }: TagFilterProps) => {
   const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
-  const [inputValue, setInputValue] = useState('')
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
-  const { data: tagList = [] } = useWorkspaceTags(type)
+  const { data: tagList = EMPTY_TAGS } = useWorkspaceTags(type)
 
   const tagById = useMemo(() => new Map(tagList.map((tag) => [tag.id, tag])), [tagList])
   const tagOptions = useMemo(() => tagList.filter((tag) => tag.type === type), [tagList, type])
   const tagItems = useMemo(
-    () =>
-      createComboboxItems(tagOptions, {
-        getValue: (tag) => tag.id,
-        getLabel: (tag) => tag.name,
-      }),
+    () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
     [tagOptions],
   )
   const selectedTags = useMemo(() => {
@@ -141,99 +170,98 @@ export const TagFilter = ({
     : placeholderLabel
 
   return (
-    <Combobox<Tag['id'], true, Tag>
-      open={open}
-      onOpenChange={setOpen}
-      items={tagItems}
-      multiple
-      value={value}
-      onValueChange={(nextValue) => onChange(nextValue)}
-      inputValue={inputValue}
-      onInputValueChange={setInputValue}
-      filter={tagFilterComboboxFilter}
-    >
-      <div className="relative">
-        <ComboboxTrigger
-          aria-label={triggerLabel}
-          className={cn(
-            'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
-            iconOnly
-              ? 'h-6! w-6! max-w-6! min-w-6! shrink-0 justify-center px-0! py-0!'
-              : 'max-w-60 min-w-28 px-2',
-            !!value.length && !iconOnly && 'pe-6 shadow-xs',
-            triggerClassName,
-          )}
-        >
-          {iconOnly ? (
-            <span
-              aria-hidden
-              className={cn(
-                'i-ri-price-tag-3-line size-4',
-                value.length ? 'text-text-accent' : 'text-text-tertiary',
-              )}
-            />
-          ) : (
-            <span className="flex w-full min-w-0 items-center gap-1">
-              {showLeadingIcon && (
-                <span className="p-px">
-                  <span
-                    className="i-custom-vender-line-financeAndECommerce-tag-01 size-3.5 text-text-tertiary"
-                    aria-hidden="true"
-                  />
-                </span>
-              )}
-              <span className="min-w-0 grow truncate text-[13px] leading-4.5 text-text-tertiary">
-                {!value.length && placeholderLabel}
-                {!!value.length && (currentTagName ?? selectedCountLabel)}
-              </span>
-              {currentTagName && value.length > 1 && (
-                <span className="shrink-0 text-xs/4.5 font-medium text-text-tertiary">{`+${value.length - 1}`}</span>
-              )}
-              {!value.length && (
-                <span className="shrink-0 p-px">
-                  <span
-                    aria-hidden
-                    className="i-ri-arrow-down-s-line size-3.5 text-text-tertiary"
-                  />
-                </span>
-              )}
-            </span>
-          )}
-        </ComboboxTrigger>
-        {!!value.length && (
-          <IconButton
-            size="xs"
-            aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-            className="group/clear absolute inset-e-2 top-1/2 -translate-y-1/2"
-            onClick={(event) => {
-              event.stopPropagation()
-              onChange([])
-            }}
+    <SelectFilterProvider filter={filterTagOption}>
+      <Select<Tag['id'], true>
+        open={open}
+        onOpenChange={setOpen}
+        items={tagItems}
+        multiple
+        value={value}
+        onValueChange={(nextValue) => onChange(nextValue)}
+      >
+        <div className="relative">
+          <SelectTrigger
+            ref={triggerRef}
+            aria-label={triggerLabel}
+            className={cn(
+              'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
+              iconOnly
+                ? 'h-6! w-6! max-w-6! min-w-6! shrink-0 justify-center p-0'
+                : 'max-w-60 min-w-28 px-2',
+              !!value.length && !iconOnly && 'pe-6 shadow-xs',
+              triggerClassName,
+            )}
           >
-            <span
-              aria-hidden="true"
-              className="i-custom-vender-solid-general-x-circle size-3.5 text-text-tertiary group-hover/clear:text-text-secondary"
-            />
-          </IconButton>
-        )}
-        <ComboboxPortal {...portalProps}>
-          <ComboboxPositioner>
-            <ComboboxPopup
-              aria-label={triggerLabel}
-              className="w-60 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-0 shadow-lg backdrop-blur-[5px]"
-            >
-              <TagSearchContent
-                type={type}
-                canBindOrUnbindTags
-                allowCreate={false}
-                onOpenTagManagement={onOpenTagManagement}
-                showTagManagement={showTagManagement}
-                onClose={() => setOpen(false)}
+            {iconOnly ? (
+              <span
+                aria-hidden
+                className={cn(
+                  'i-ri-price-tag-3-line size-4',
+                  value.length ? 'text-text-accent' : 'text-text-tertiary',
+                )}
               />
-            </ComboboxPopup>
-          </ComboboxPositioner>
-        </ComboboxPortal>
-      </div>
-    </Combobox>
+            ) : (
+              <span className="flex w-full min-w-0 items-center gap-1">
+                {showLeadingIcon ? (
+                  <span className="p-px">
+                    <span
+                      className="i-custom-vender-line-financeAndECommerce-tag-01 size-3.5 text-text-tertiary"
+                      aria-hidden="true"
+                    />
+                  </span>
+                ) : null}
+                <span className="min-w-0 grow truncate text-[13px] leading-4.5 text-text-tertiary">
+                  {value.length ? (currentTagName ?? selectedCountLabel) : placeholderLabel}
+                </span>
+                {currentTagName && value.length > 1 ? (
+                  <span className="shrink-0 text-xs/4.5 font-medium text-text-tertiary">{`+${value.length - 1}`}</span>
+                ) : null}
+                {!value.length ? (
+                  <span className="shrink-0 p-px">
+                    <span
+                      aria-hidden
+                      className="i-ri-arrow-down-s-line size-3.5 text-text-tertiary"
+                    />
+                  </span>
+                ) : null}
+              </span>
+            )}
+          </SelectTrigger>
+          {value.length > 0 ? (
+            <IconButton
+              size="xs"
+              aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
+              className="group/clear absolute inset-e-2 top-1/2 -translate-y-1/2"
+              onClick={(event) => {
+                event.stopPropagation()
+                onChange([])
+                triggerRef.current?.focus()
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="i-custom-vender-solid-general-x-circle size-3.5 text-text-tertiary group-hover/clear:text-text-secondary"
+              />
+            </IconButton>
+          ) : null}
+          <SelectPortal {...portalProps}>
+            <SelectPositioner>
+              <SelectPopup aria-label={triggerLabel} className="w-60">
+                <TagSearchContent
+                  type={type}
+                  items={tagOptions}
+                  listLabel={triggerLabel}
+                  canBindOrUnbindTags
+                  allowCreate={false}
+                  onOpenTagManagement={onOpenTagManagement}
+                  showTagManagement={showTagManagement}
+                  onClose={() => setOpen(false)}
+                />
+              </SelectPopup>
+            </SelectPositioner>
+          </SelectPortal>
+        </div>
+      </Select>
+    </SelectFilterProvider>
   )
 }

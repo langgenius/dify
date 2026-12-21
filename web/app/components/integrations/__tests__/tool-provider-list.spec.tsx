@@ -296,7 +296,7 @@ it('lets read-only users browse every category and synchronizes the selected cat
         name: /tools\.(addSwaggerAPIAsTool|createSwaggerAPIAsTool|mcp.create.cardTitle)/,
       }),
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'common.tag.tags' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'common.tag.tags' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }),
     ).not.toBeInTheDocument()
@@ -331,8 +331,8 @@ it('matches localized labels within the category and restores the list when sear
 it('applies and clears builtin tags without filtering other categories', async () => {
   const user = userEvent.setup()
   renderProviderList()
-  await user.click(screen.getByRole('button', { name: 'common.tag.tags' }))
-  await user.click(await screen.findByRole('button', { name: 'pluginTags.tags.search' }))
+  await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+  await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('button', { name: /Weather Tool/ })).not.toBeInTheDocument()
   await user.click(screen.getByRole('radio', { name: 'tools.type.custom' }))
@@ -347,8 +347,7 @@ it('opens the builtin provider details and clears selection when changing catego
   const user = userEvent.setup()
   renderProviderList()
   await user.click(screen.getByRole('button', { name: /Google Search/ }))
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('Google Search')).toBeInTheDocument()
+  expect(await screen.findByRole('dialog', { name: 'Google Search' })).toBeInTheDocument()
   await waitFor(() =>
     expect(api.builtinTools).toHaveBeenCalledWith({ params: { provider: 'google-search' } }),
   )
@@ -490,8 +489,7 @@ it.each([
   await waitFor(() =>
     expect(screen.queryByRole('dialog', { name: 'tools.mcp.modal.title' })).not.toBeInTheDocument(),
   )
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('New MCP')).toBeInTheDocument()
+  const detail = await screen.findByRole('dialog', { name: 'New MCP' })
   expect(
     await within(detail).findByRole('button', { name: 'tools.auth.authorized' }),
   ).toBeInTheDocument()

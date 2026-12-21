@@ -2,8 +2,8 @@ import type {
   Conversation,
   ConversationWithSummary,
   GetAppsByAppIdChatConversationsData,
+  LogExportIdentityLabel,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type {
   CloudSandboxPlanState,
   LogCustomDateRange,
@@ -23,7 +23,7 @@ export type QueryParam = {
   annotation_status?: ConversationsQuery['annotation_status']
   keyword?: string
   sort_by?: ConversationsQuery['sort_by']
-  identities?: LogIdentity[]
+  identities?: LogExportIdentityLabel[]
 }
 
 export function useLogFilterOptions(appId: string, planState: CloudSandboxPlanState) {
@@ -65,7 +65,7 @@ export type LogFilterOptions = ReturnType<typeof useLogFilterOptions>
 
 export function getConversationLogIdentity(
   log: Conversation | ConversationWithSummary,
-): LogIdentity | undefined {
+): LogExportIdentityLabel | undefined {
   if (log.from_source === 'api' && log.from_end_user_id) {
     return {
       id: log.from_end_user_id,
@@ -82,8 +82,10 @@ export function getConversationLogIdentity(
   }
 }
 
-export function getLogIdentities(logs: (Conversation | ConversationWithSummary)[]): LogIdentity[] {
-  const identities = new Map<string, LogIdentity>()
+export function getLogIdentities(
+  logs: (Conversation | ConversationWithSummary)[],
+): LogExportIdentityLabel[] {
+  const identities = new Map<string, LogExportIdentityLabel>()
   for (const log of logs) {
     const identity = getConversationLogIdentity(log)
     if (identity) identities.set(identityKey(identity), identity)

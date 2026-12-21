@@ -1,5 +1,22 @@
 # @langgenius/dify-ui
 
+## 0.4.0
+
+- **Breaking**: Requires `@base-ui/react` `~1.10.0`.
+- **Breaking**: `size` takes `sm`, `md` and `lg` instead of `small`, `medium` and `large` on `Button`, `SelectTrigger`, `Textarea`, `Spinner`, `ProgressCircle`, `StatusDot` and the `Combobox`, `Autocomplete` and `NumberField` groups.
+- **Breaking**: Set `size` once on `ComboboxInputGroup`, `AutocompleteInputGroup` or `NumberFieldGroup`; the parts inside no longer take it. `MenuInputGroup` no longer takes `size`.
+- **Breaking**: `Combobox` serves an input that opens the list, with or without chips, and an inline list. Use the filterable `Select` when a button opens the list. `ComboboxInputTrigger` is now `ComboboxTrigger`, and `ComboboxLabel`, `ComboboxIcon`, `ComboboxRow`, `AutocompleteIcon` and `AutocompleteItemIndicator` are removed. `ComboboxItemIndicator` always draws the check.
+- **Breaking**: `PasswordField` wraps the Base UI Password Field; put `PasswordFieldInput` and `PasswordFieldToggle` inside the new `PasswordFieldGroup`.
+- **Breaking**: The date and time pickers need the optional peers `@date-fns/tz` and, except `TimePicker`, `@daypicker/react`, which are no longer installed with the package.
+- **Breaking**: `DialogContent` throws inside a non-modal `Dialog`; compose `DialogPortal` and `DialogPopup` there. `DialogPopup` no longer animates itself.
+- Added `Sheet` (`@langgenius/dify-ui/sheet`), a panel at a screen edge.
+- Added filtering to `Select` with `SelectFilterProvider`, `SelectInputGroup`, `SelectInput`, `SelectClear`, `SelectEmpty` and `useSelectFilter`.
+- Added `sm`, `md` and `lg` sizes to `Input`, `InputGroup` and `PasswordFieldGroup`, `sm` to `NumberFieldGroup`, and `InputGroupButton` for icon actions in an input group.
+- Unified the look and states of `ComboboxChip`, and added `ComboboxChipText`, which truncates long values.
+- `Drawer` covers overscroll behind its docked edge, reserves the bottom safe area, lets the page stay interactive with `modal={false}` and finishes a swipe at the swipe's speed.
+- Modal overlays opened from a non-modal one dim the page, floating popups stay within the viewport width, and browser autofill colors the whole input group.
+- Popups settle and close faster, and `Spinner` animates faster without a startup delay.
+
 ## 0.3.1
 
 - Made `focus-visible` indicators visible on accent-filled surfaces (`Button`, `DatePicker` calendar cells), suppressed hover backgrounds on disabled ghost `Button` and `IconButton` variants, and fixed the disabled destructive button border.

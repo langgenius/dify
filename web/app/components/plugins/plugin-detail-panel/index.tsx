@@ -1,13 +1,6 @@
 'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useCallback, useEffect, useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
@@ -67,11 +60,10 @@ const PluginDetailPanel = ({
   }, [shownDetail, setDetail])
 
   return (
-    <Drawer
+    <Sheet
       open={!!detail}
       modal={false}
       disablePointerDismissal
-      swipeDirection="right"
       onOpenChange={(open) => {
         if (!open) onHide()
       }}
@@ -79,55 +71,42 @@ const PluginDetailPanel = ({
         if (!open) setShownDetail(undefined)
       }}
     >
-      <DrawerPortal>
-        <DrawerViewport className="pointer-events-none">
-          <DrawerPopup
-            aria-label={shownDetail?.declaration.label[locale]}
-            className={cn(
-              'pointer-events-auto touch-auto justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
-            )}
-          >
-            <DrawerContent>
-              {shownDetail && (
-                <>
-                  <DetailHeader
-                    detail={shownDetail}
-                    onUpdate={handleUpdate}
-                    onHide={onHide}
-                    canDeletePlugin={canDeletePlugin}
-                    canUpdatePlugin={canUpdatePlugin}
-                  />
-                  <div className="grow overflow-y-auto">
-                    <div className="flex min-h-full flex-col">
-                      <div className="flex-1">
-                        {shownDetail.declaration.category === PluginCategoryEnum.trigger && (
-                          <>
-                            <SubscriptionList pluginDetail={shownDetail} />
-                            <TriggerEventsList />
-                          </>
-                        )}
-                        {!!shownDetail.declaration.tool && <ActionList detail={shownDetail} />}
-                        {!!shownDetail.declaration.agent_strategy && (
-                          <AgentStrategyList detail={shownDetail} />
-                        )}
-                        {!!shownDetail.declaration.endpoint && (
-                          <EndpointList detail={shownDetail} />
-                        )}
-                        {!!shownDetail.declaration.model && <ModelList detail={shownDetail} />}
-                        {!!shownDetail.declaration.datasource && (
-                          <DatasourceActionList detail={shownDetail} />
-                        )}
-                      </div>
-                      <ReadmeEntrance pluginDetail={shownDetail} className="mt-auto" />
-                    </div>
-                  </div>
-                </>
-              )}
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent aria-label={shownDetail?.declaration.label[locale]} className="w-100">
+        {shownDetail && (
+          <>
+            <DetailHeader
+              detail={shownDetail}
+              onUpdate={handleUpdate}
+              onHide={onHide}
+              canDeletePlugin={canDeletePlugin}
+              canUpdatePlugin={canUpdatePlugin}
+            />
+            <div className="min-h-0 grow overflow-y-auto overscroll-contain">
+              <div className="flex min-h-full flex-col">
+                <div className="flex-1">
+                  {shownDetail.declaration.category === PluginCategoryEnum.trigger && (
+                    <>
+                      <SubscriptionList pluginDetail={shownDetail} />
+                      <TriggerEventsList />
+                    </>
+                  )}
+                  {!!shownDetail.declaration.tool && <ActionList detail={shownDetail} />}
+                  {!!shownDetail.declaration.agent_strategy && (
+                    <AgentStrategyList detail={shownDetail} />
+                  )}
+                  {!!shownDetail.declaration.endpoint && <EndpointList detail={shownDetail} />}
+                  {!!shownDetail.declaration.model && <ModelList detail={shownDetail} />}
+                  {!!shownDetail.declaration.datasource && (
+                    <DatasourceActionList detail={shownDetail} />
+                  )}
+                </div>
+                <ReadmeEntrance pluginDetail={shownDetail} className="mt-auto" />
+              </div>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }
 

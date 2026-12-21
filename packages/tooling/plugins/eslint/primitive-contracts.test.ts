@@ -427,8 +427,8 @@ it('enforces contracts through cn(), spreads, and wrappers while ignoring unrela
 
 it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
   const diagnostics = lintFixture(`
-    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
-    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
     import {
       ContextMenuCheckboxItemIndicator,
       ContextMenuGroupLabel,
@@ -450,8 +450,6 @@ it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
     const examples = <>
       <SelectTrigger className="h-12 w-fit bg-transparent px-3 py-1.5 focus-visible:-outline-offset-2" />
       <SelectIcon />
-      <ComboboxIcon />
-      <AutocompleteIcon />
       <DatePickerIcon />
       <WebDatePickerIcon />
       <TimePickerIcon />
@@ -499,8 +497,8 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     "before:content-['']",
   ]
   const diagnostics = lintFixture(`
-    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
-    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
     import {
       ContextMenuCheckboxItemIndicator,
       ContextMenuGroupLabel,
@@ -522,8 +520,6 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     const examples = <>
       <SelectTrigger className="${triggerRejected.join(' ')}" />
       <SelectIcon className="${iconRejected.join(' ')}" />
-      <ComboboxIcon className="text-text-quaternary" />
-      <AutocompleteIcon className="text-text-tertiary" />
       <DatePickerIcon className="size-3" />
       <WebDatePickerIcon className="text-text-tertiary" />
       <TimePickerIcon className="text-text-secondary" />
@@ -544,8 +540,6 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
   const expected: Array<[string, string[]]> = [
     ['SelectTrigger', triggerRejected],
     ['SelectIcon', iconRejected],
-    ['ComboboxIcon', ['text-text-quaternary']],
-    ['AutocompleteIcon', ['text-text-tertiary']],
     ['DatePickerIcon', ['size-3', 'text-text-tertiary']],
     ['TimePickerIcon', ['text-text-secondary']],
     ['DateTimePickerIcon', ['opacity-50']],

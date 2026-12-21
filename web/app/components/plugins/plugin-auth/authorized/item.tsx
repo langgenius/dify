@@ -106,8 +106,9 @@ const Item = ({
       {renaming && (
         <div className="flex w-full items-center space-x-1">
           <Input
+            size="sm"
             aria-label={t(($) => $['operation.rename'], { ns: 'common' })}
-            className="h-6 grow"
+            className="grow"
             value={renameValue}
             onValueChange={setRenameValue}
             placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}

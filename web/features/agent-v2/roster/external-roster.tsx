@@ -296,7 +296,7 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
               placeholder={t(($) => $['external.searchPlaceholder'])}
               value={filters.external_keyword}
               onValueChange={(value) => void setFilters({ external_keyword: value })}
-              className="h-8 w-full min-w-0 sm:w-50"
+              className="w-full min-w-0 sm:w-50"
             />
             <div aria-hidden className="hidden h-4 shrink-0 px-1 sm:flex">
               <div className="h-full w-px bg-divider-regular" />

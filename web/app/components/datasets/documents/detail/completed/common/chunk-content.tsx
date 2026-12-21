@@ -1,14 +1,20 @@
-import type { TextareaProps } from '@langgenius/dify-ui/textarea'
-import type { RefObject } from 'react'
+import type { ComponentProps, RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Textarea } from '@langgenius/dify-ui/textarea'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import { ChunkingMode } from '@/models/datasets'
-type IAutoResizeTextAreaProps = Omit<TextareaProps, 'defaultValue' | 'onValueChange' | 'value'> & {
+type TextValueChange = (value: string) => void
+
+const bareTextareaClassName =
+  'w-full min-h-0 resize-none appearance-none border-0 bg-transparent p-0 tracking-[-0.07px] text-text-secondary caret-[#295EFF] outline-hidden -outline-offset-2 outline-state-accent-solid placeholder:text-components-input-text-placeholder focus:outline-2 focus:outline-solid disabled:cursor-not-allowed'
+
+type IAutoResizeTextAreaProps = Omit<
+  ComponentProps<'textarea'>,
+  'defaultValue' | 'onChange' | 'value'
+> & {
   value: string
-  onValueChange: NonNullable<TextareaProps['onValueChange']>
+  onValueChange: TextValueChange
   containerRef: RefObject<HTMLDivElement | null>
   labelRef: RefObject<HTMLDivElement | null>
   focusOnMount?: boolean
@@ -64,18 +70,15 @@ const AutoResizeTextArea = memo(
     }, [containerRef, labelRef])
 
     return (
-      <Textarea
+      <textarea
         ref={textareaRef}
-        className={cn(
-          'min-h-0 resize-none rounded-none border-none bg-transparent p-0 -outline-offset-2 hover:border-none hover:bg-transparent focus:border-none focus:bg-transparent disabled:bg-transparent disabled:text-text-secondary disabled:hover:bg-transparent',
-          className,
-        )}
+        className={cn(bareTextareaClassName, className)}
         style={{
           maxHeight,
         }}
         placeholder={placeholder}
         value={value}
-        onValueChange={onValueChange}
+        onChange={(event) => onValueChange(event.target.value)}
         disabled={disabled}
         {...rest}
       />
@@ -88,8 +91,8 @@ AutoResizeTextArea.displayName = 'AutoResizeTextArea'
 type IQATextAreaProps = {
   question: string
   answer?: string
-  onQuestionChange: NonNullable<TextareaProps['onValueChange']>
-  onAnswerChange?: TextareaProps['onValueChange']
+  onQuestionChange: TextValueChange
+  onAnswerChange?: TextValueChange
   isEditMode?: boolean
 }
 
@@ -111,7 +114,7 @@ const QATextArea = memo(
           QUESTION
         </div>
         <AutoResizeTextArea
-          className="text-sm tracking-[-0.07px] text-text-secondary caret-[#295EFF]"
+          className="text-sm"
           value={question}
           aria-labelledby={questionLabelId}
           placeholder={t(($) => $['segment.questionPlaceholder'], { ns: 'datasetDocuments' })}
@@ -124,11 +127,11 @@ const QATextArea = memo(
           ANSWER
         </div>
         <AutoResizeTextArea
-          className="text-sm tracking-[-0.07px] text-text-secondary caret-[#295EFF]"
+          className="text-sm"
           value={answer ?? ''}
           aria-labelledby={answerLabelId}
           placeholder={t(($) => $['segment.answerPlaceholder'], { ns: 'datasetDocuments' })}
-          onValueChange={(value, eventDetails) => onAnswerChange?.(value, eventDetails)}
+          onValueChange={(value) => onAnswerChange?.(value)}
           disabled={!isEditMode}
           focusOnMount
           containerRef={containerRef}
@@ -144,8 +147,8 @@ QATextArea.displayName = 'QATextArea'
 type IChunkContentProps = {
   question: string
   answer?: string
-  onQuestionChange: NonNullable<TextareaProps['onValueChange']>
-  onAnswerChange?: TextareaProps['onValueChange']
+  onQuestionChange: TextValueChange
+  onAnswerChange?: TextValueChange
   isEditMode?: boolean
   docForm: ChunkingMode
 }
@@ -188,13 +191,13 @@ const ChunkContent = ({
   }
 
   return (
-    <Textarea
+    <textarea
       ref={contentTextareaRef}
-      className="h-full min-h-0 w-full resize-none rounded-none border-none bg-transparent p-0 pb-6 body-md-regular tracking-[-0.07px] text-text-secondary caret-[#295EFF] -outline-offset-2 hover:border-none hover:bg-transparent focus:border-none focus:bg-transparent disabled:bg-transparent disabled:text-text-secondary disabled:hover:bg-transparent"
+      className={cn(bareTextareaClassName, 'h-full pb-6 system-sm-regular')}
       value={question}
       aria-label={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
       placeholder={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
-      onValueChange={onQuestionChange}
+      onChange={(event) => onQuestionChange(event.target.value)}
       disabled={!isEditMode}
     />
   )

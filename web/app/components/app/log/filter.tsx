@@ -1,6 +1,6 @@
 'use client'
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogFilterOptions, QueryParam } from './log-filters'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -17,7 +17,7 @@ type IFilterProps = {
   filterOptions: LogFilterOptions
   queryParams: QueryParam
   setQueryParams: (v: QueryParam) => void
-  identityOptions?: LogIdentity[]
+  identityOptions?: LogExportIdentityLabel[]
   timezone: string
 }
 
@@ -68,7 +68,7 @@ const Filter = ({
           params={{ app_id: appId }}
           options={identityOptions}
           value={queryParams.identities ?? []}
-          onChange={(identities) => setQueryParams({ ...queryParams, identities })}
+          onValueChange={(identities) => setQueryParams({ ...queryParams, identities })}
         />
       )}
       <SearchInput
