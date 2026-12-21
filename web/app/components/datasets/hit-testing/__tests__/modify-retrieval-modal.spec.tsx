@@ -1,5 +1,5 @@
 import type { RetrievalConfig } from '@/types/app'
-import { Drawer } from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -23,10 +23,10 @@ const value: RetrievalConfig = {
   score_threshold_enabled: false,
 }
 const show = (overrides: Partial<Parameters<typeof ModifyRetrievalModal>[0]> = {}) => {
+  const onOpenChange = vi.fn()
   const props = {
     indexMethod: 'high_quality',
     value,
-    onHide: vi.fn(),
     onSave: vi.fn(),
     ...overrides,
   }
@@ -37,15 +37,18 @@ const show = (overrides: Partial<Parameters<typeof ModifyRetrievalModal>[0]> = {
   })
   return {
     ...props,
+    onOpenChange,
     ...renderWithConsoleQuery(
       <NuqsTestingAdapter>
         <ContextSelectorProvider
           context={DatasetDetailContext}
           value={{ dataset: createDatasetFixture() }}
         >
-          <Drawer open>
-            <ModifyRetrievalModal {...props} />
-          </Drawer>
+          <Sheet open onOpenChange={onOpenChange}>
+            <SheetContent className="w-160">
+              <ModifyRetrievalModal {...props} />
+            </SheetContent>
+          </Sheet>
           <AppToaster />
         </ContextSelectorProvider>
       </NuqsTestingAdapter>,
@@ -74,10 +77,10 @@ it.each(['high_quality', 'economy'])(
 
 it.each(['cancel', 'close'])('discards edits through %s', async (action) => {
   const user = userEvent.setup()
-  const { onHide, onSave } = show()
+  const { onOpenChange, onSave } = show()
   await user.type(await screen.findByRole('textbox', { name: 'appDebug.datasetConfig.top_k' }), '0')
   await user.click(screen.getByRole('button', { name: `common.operation.${action}` }))
-  expect(onHide).toHaveBeenCalledOnce()
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
   expect(onSave).not.toHaveBeenCalled()
 })
 

@@ -504,6 +504,12 @@
 /dify-agent/ @BeautyyuYanli @zyssyz123
 /docs/ @crazywoola @linw1995
 
+# Agent plugin for Claude Code and Codex. Given to yaxuanm and GareArc. (#48564)
+/.agents/plugins/ @yaxuanm @GareArc
+/.claude-plugin/ @yaxuanm @GareArc
+/.github/workflows/agent-plugin-*.yml @yaxuanm @GareArc
+/connectors/agent-plugin/ @yaxuanm @GareArc
+
 # Plugin backend. Given to WH-2099. (#36394, #42007)
 /api/controllers/console/workspace/plugin.py @WH-2099 @asukaminato0721 @hyoban
 /api/tests/**/controllers/console/workspace/test_plugin.py @WH-2099 @linw1995

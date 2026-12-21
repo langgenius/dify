@@ -1,10 +1,14 @@
+import hashlib
+import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from tempfile import TemporaryDirectory
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import mcp_providers
@@ -15,11 +19,17 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.mcp_providers import McpProviderApi, McpProviderRefreshApi, McpProvidersApi
 from core.entities.mcp_provider import IdentityMode, MCPConfiguration
+from core.helper import encrypter
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from extensions.ext_key_provider import key_provider_manager
+from extensions.ext_storage import storage
+from models.account import Account, Tenant
+from models.engine import db
 from models.tools import MCPToolProvider
 from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
+from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _PROVIDER_ID = "3f9a0b1e-1234-4a67-9abc-def012345678"
@@ -139,24 +149,83 @@ def _patch_describe(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_describe_masks_secrets(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    _service(
-        sqlite_session,
-        monkeypatch,
-        list_providers=lambda **_k: [_entity()],
-        get_provider_by_id=lambda **_k: _provider(),
-    )
-    monkeypatch.setattr(mcp_providers.ToolTransformService, "mcp_provider_to_user_provider", lambda _p: _entity())
-    monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
+@pytest.fixture
+def encrypted_tenant_app(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+) -> Iterator[Flask]:
+    """Provision a real local RSA key pair for the test workspace on SQLite."""
+    previous_storage = storage.__dict__.copy()
+    previous_key_provider = key_provider_manager._provider
+    with (
+        TemporaryDirectory(prefix="openapi-mcp-provider-keys-") as storage_path,
+        config_overrides_context(
+            KEY_PROVIDER_TYPE="local",
+            STORAGE_TYPE="local",
+            STORAGE_LOCAL_PATH=storage_path,
+        ),
+    ):
+        test_app = Flask(__name__)
+        test_app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
+        db.init_app(test_app)
+        storage.init_app(test_app)
+        key_provider_manager.init_app(test_app)
 
-    api = McpProviderApi()
-    with app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}"):
+        with sqlite_session_factory.begin() as session:
+            tenant = Tenant(name="MCP Workspace")
+            tenant.id = "ws"
+            session.add(tenant)
+            session.flush()
+            tenant.encrypt_public_key = key_provider_manager.provider.generate_key_pair(tenant.id)
+
+        try:
+            with test_app.app_context():
+                yield test_app
+        finally:
+            with test_app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+            storage.__dict__.clear()
+            storage.__dict__.update(previous_storage)
+            key_provider_manager._provider = previous_key_provider
+
+
+def test_describe_masks_secrets(
+    encrypted_tenant_app: Flask,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    account = Account(name="caller", email="caller@example.com")
+    sqlite_session.add(account)
+    sqlite_session.flush()
+    server_url = "https://mcp.example.com/s3cr3t/sse"
+    provider = MCPToolProvider(
+        name="fetch",
+        server_identifier="fetch",
+        server_url=encrypter.encrypt_token("ws", server_url),
+        server_url_hash=hashlib.sha256(server_url.encode()).hexdigest(),
+        icon="\U0001f310",
+        tenant_id="ws",
+        user_id=account.id,
+        encrypted_headers=json.dumps({"Authorization": encrypter.encrypt_token("ws", "Bearer s3cr3t-token")}),
+        tools=json.dumps([{"name": "fetch_url", "description": "Fetch a URL", "inputSchema": {"type": "object"}}]),
+        identity_mode="off",
+    )
+    provider.id = _PROVIDER_ID
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+
+    api = McpProviderApi(session_maker=sqlite_session_factory)
+    with encrypted_tenant_app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}"):
         response = _handler(api.get)(api, _context(sqlite_session), "ws", _PROVIDER_ID)
 
     assert isinstance(response, McpProviderResponse)
     dumped = str(response.model_dump(mode="json"))
     assert "****" in dumped
     assert "s3cr3t" not in dumped
+    assert response.masked_headers is not None
+    assert "Authorization" in response.masked_headers
+    assert "s3cr3t-token" not in response.masked_headers["Authorization"]
     assert response.tools == ["fetch_url"]
 
 

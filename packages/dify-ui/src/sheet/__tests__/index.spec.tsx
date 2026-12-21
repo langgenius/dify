@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { page } from 'vite-plus/test/browser'
+import { cdp, page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import {
@@ -43,6 +43,18 @@ function getRectWith(element: HTMLElement, attribute: string) {
   const rect = getRect(element)
   element.removeAttribute(attribute)
   return rect
+}
+
+function getStyleWith(element: HTMLElement, attribute: string) {
+  element.style.transition = 'none'
+  element.setAttribute(attribute, '')
+  const { boxShadow, opacity } = getComputedStyle(element)
+  element.removeAttribute(attribute)
+  return { boxShadow, opacity }
+}
+
+function hasVisibleShadow(boxShadow: string) {
+  return (boxShadow.match(/rgba?\([^)]*\)/g) ?? []).some((color) => !/,\s*0\)$/.test(color))
 }
 
 function getVeilOpacity(element: Element) {
@@ -320,8 +332,10 @@ describe('Sheet', () => {
         const viewportWidth = document.documentElement.clientWidth
         for (const attribute of ['data-starting-style', 'data-ending-style']) {
           const rect = getRectWith(sheet, attribute)
+          expect(hasVisibleShadow(getStyleWith(sheet, attribute).boxShadow), attribute).toBe(false)
           const distancePastEdge = offscreen === 'right' ? rect.left - viewportWidth : -rect.right
-          expect(distancePastEdge, attribute).toBeGreaterThanOrEqual(32)
+          expect(distancePastEdge, attribute).toBeGreaterThanOrEqual(0)
+          expect(distancePastEdge, attribute).toBeLessThanOrEqual(16)
           expect(document.documentElement.scrollWidth, attribute).toBeLessThanOrEqual(
             window.innerWidth,
           )
@@ -329,7 +343,7 @@ describe('Sheet', () => {
       },
     )
 
-    it('should animate only translate and synchronize backdrop duration and easing', async () => {
+    it('should share its transition duration and easing with the backdrop', async () => {
       const screen = await render(
         <Sheet open>
           <SheetContent>
@@ -345,13 +359,43 @@ describe('Sheet', () => {
       const sheetStyle = getComputedStyle(sheet)
       const backdropStyle = getComputedStyle(backdrop)
 
-      expect(sheetStyle.transitionProperty).toBe('translate')
-      expect(sheetStyle.transitionDuration).toBe('0.2s')
-      expect(sheetStyle.transitionTimingFunction).toBe('cubic-bezier(0.22, 1, 0.36, 1)')
-
-      expect(backdropStyle.transitionProperty).toBe('opacity')
+      expect(sheetStyle.transitionDuration).not.toBe('0s')
       expect(backdropStyle.transitionDuration).toBe(sheetStyle.transitionDuration)
       expect(backdropStyle.transitionTimingFunction).toBe(sheetStyle.transitionTimingFunction)
+    })
+
+    it('should fade in place without sliding when reduced motion is preferred', async () => {
+      await cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      })
+      onTestFinished(async () => {
+        await cdp().send('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+        })
+      })
+      await widenViewport()
+      const screen = await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Calm sheet</SheetTitle>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const sheet = screen.getByRole('dialog', { name: 'Calm sheet' }).element() as HTMLElement
+      await expect.poll(() => getBackdrop()).not.toBeNull()
+      const sheetStyle = getComputedStyle(sheet)
+      const backdropStyle = getComputedStyle(getBackdrop()!)
+      expect(sheetStyle.transitionProperty).toBe('opacity')
+      expect(sheetStyle.transitionDuration).toBe('0.15s')
+      expect(backdropStyle.transitionDuration).toBe(sheetStyle.transitionDuration)
+      expect(backdropStyle.transitionTimingFunction).toBe(sheetStyle.transitionTimingFunction)
+
+      const restingLeft = getRect(sheet).left
+      for (const attribute of ['data-starting-style', 'data-ending-style']) {
+        expect(getRectWith(sheet, attribute).left, attribute).toBe(restingLeft)
+        expect(getStyleWith(sheet, attribute).opacity, attribute).toBe('0')
+      }
     })
   })
 
@@ -632,7 +676,7 @@ describe('Sheet', () => {
               <SheetTitle>Long details</SheetTitle>
             </SheetHeader>
             <SheetBody data-testid="sheet-body">
-              <div className="h-[1400px]" />
+              <div className="h-350" />
               <button type="button" data-testid="deep-action">
                 Bottom action
               </button>

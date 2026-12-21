@@ -567,7 +567,7 @@ export function ContactsDirectoryPage() {
           <SearchInput
             ref={searchRef}
             aria-label={t(($) => $['directory.search'])}
-            className="h-8 min-w-0 lg:w-50 lg:shrink-0"
+            className="min-w-0 lg:w-50 lg:shrink-0"
             placeholder={t(($) => $['directory.search'])}
             value={search}
             onValueChange={updateSearch}

@@ -1444,6 +1444,29 @@ wheels = [
 ]
 
 [[package]]
+name = "deptry"
+version = "0.25.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "packaging" },
+    { name = "requirements-parser" },
+    { name = "tomli" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b8/b2/50ccc99362ae7757342978b7ecb3b98e47fade721fd617d74db1948ec3a1/deptry-0.25.1.tar.gz", hash = "sha256:45c8cd982c85cd4faae573ddff6920de7eec735336db6973f26a765ae7950f7d", size = 509748, upload-time = "2026-03-18T23:22:18.139Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/33/1d/b538dc635e873b25360d761cfe1fa0ccd7d6c69b698047e552f33401e60d/deptry-0.25.1-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:a4dd1148db24a1ddacfa8b840836c6019c2f864fcb7579dd089fd217606338c8", size = 1850319, upload-time = "2026-03-18T23:22:15.65Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/a9/511477a8f0ae4f6021d68a80bdca77e7ffb0722008dc24ee5d9ef49f5c88/deptry-0.25.1-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:c67c666d916ef12013c0772e40d78be0f21577a495d8d99ec5fcb18c332d393d", size = 1759259, upload-time = "2026-03-18T23:22:30.853Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/4b/c9f0bdda410912a6df79a789cb118fa29acae02a397794ead3c84adcda5c/deptry-0.25.1-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:58d39279828dbf4efc1abb40bf50a71b21499c36759bed5a8d8a3c0e3149b091", size = 1872012, upload-time = "2026-03-18T23:22:19.145Z" },
+    { url = "https://files.pythonhosted.org/packages/72/9c/6f6f9125bac74b5d5d2af89536cbdb3fa159b6466aa097b74e7e85e8e030/deptry-0.25.1-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:14bfcc28b4326ed8c6abb30691b19077d4ef8613cfba6c37ef5b1f471775bf6f", size = 1926575, upload-time = "2026-03-18T23:22:11.269Z" },
+    { url = "https://files.pythonhosted.org/packages/52/48/2a5e705a7f898295966ade67bd1223e2af96da433e25b39f6b9483ba2c7b/deptry-0.25.1-cp310-abi3-musllinux_1_1_aarch64.whl", hash = "sha256:555f5f9a487899ec9bf301eecba1745e14d212c4b354f4d3a5fd691e907366d3", size = 2050816, upload-time = "2026-03-18T23:22:27.439Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/c6/50f189a894e1f3bf21266299112c8a06cb731838976e1b9a9cadd0b4a86e/deptry-0.25.1-cp310-abi3-musllinux_1_1_x86_64.whl", hash = "sha256:18d21b3545ab2bfec53f3f45c6f5f201d55f713323327f8d12674505469ae6b7", size = 2145416, upload-time = "2026-03-18T23:22:24.682Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/6a/3f82f7a06217778282bc4456af1b4ffb3bc4b2c8e7891d00e8323f9ad0b8/deptry-0.25.1-cp310-abi3-win_amd64.whl", hash = "sha256:b59a560cb7dffb21832a98bb80d33d614cfb5630ea36ce21833eabf4eae3df99", size = 1718489, upload-time = "2026-03-18T23:22:28.589Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/7f/cd6b3ac8cf95f2f1c5c7a74ff6452e9098af89a9b56607381f677880641e/deptry-0.25.1-cp310-abi3-win_arm64.whl", hash = "sha256:6efffd8116fb9d2c45a251382ce4ce1c38dbb17179f581ec9231ed5390f7fc12", size = 1647020, upload-time = "2026-03-18T23:22:23.311Z" },
+]
+
+[[package]]
 name = "dify-agent"
 version = "1.21.0"
 source = { editable = "../dify-agent" }
@@ -1460,7 +1483,7 @@ dependencies = [
 requires-dist = [
     { name = "e2b", marker = "extra == 'server'", specifier = ">=2.55.1,<3.0.0" },
     { name = "fastapi", marker = "extra == 'server'", specifier = "==0.136.0" },
-    { name = "graphon", marker = "extra == 'server'", url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" },
+    { name = "graphon", marker = "extra == 'server'", specifier = "==0.10.0" },
     { name = "grpcio", marker = "extra == 'server'", specifier = ">=1.60.0,<2.0.0" },
     { name = "h2", marker = "extra == 'server'", specifier = ">=4.0.0,<5.0.0" },
     { name = "httpx", specifier = "==0.28.1" },
@@ -1509,15 +1532,31 @@ version = "1.21.0"
 source = { virtual = "." }
 default-groups = ["kms", "storage", "tools", "trace-all", "vdb-all"]
 dependencies = [
+    { name = "alembic" },
     { name = "alibabacloud-dingtalk" },
+    { name = "alibabacloud-tea" },
+    { name = "alibabacloud-tea-openapi" },
+    { name = "alibabacloud-tea-util" },
     { name = "aliyun-log-python-sdk" },
     { name = "azure-identity" },
+    { name = "beautifulsoup4" },
+    { name = "billiard" },
     { name = "bleach" },
+    { name = "blinker" },
     { name = "botbuilder-schema" },
     { name = "botframework-connector" },
     { name = "boto3" },
+    { name = "botocore" },
+    { name = "cachetools" },
     { name = "celery" },
+    { name = "charset-normalizer" },
+    { name = "click" },
+    { name = "cloudscraper" },
     { name = "croniter" },
+    { name = "cryptography" },
+    { name = "darabonba-core" },
+    { name = "defusedxml" },
+    { name = "deprecated" },
     { name = "dify-agent" },
     { name = "dify-trace-sdk" },
     { name = "email-validator" },
@@ -1529,18 +1568,30 @@ dependencies = [
     { name = "flask-migrate" },
     { name = "flask-orjson" },
     { name = "flask-restx" },
+    { name = "flask-sqlalchemy" },
     { name = "gevent" },
     { name = "gevent-websocket" },
     { name = "gmpy2" },
     { name = "google-api-python-client" },
     { name = "google-cloud-aiplatform" },
     { name = "graphon" },
+    { name = "grpcio" },
     { name = "gunicorn" },
     { name = "httpx", extra = ["socks"] },
     { name = "httpx-sse" },
+    { name = "itsdangerous" },
+    { name = "jieba" },
+    { name = "jinja2" },
     { name = "json-repair" },
+    { name = "jsonschema" },
+    { name = "kombu" },
     { name = "lark-oapi" },
+    { name = "markdown" },
     { name = "markdown-it-py" },
+    { name = "msrest" },
+    { name = "numpy" },
+    { name = "opendal" },
+    { name = "openpyxl" },
     { name = "opentelemetry-distro" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -1550,20 +1601,46 @@ dependencies = [
     { name = "opentelemetry-instrumentation-redis" },
     { name = "opentelemetry-instrumentation-sqlalchemy" },
     { name = "opentelemetry-propagator-b3" },
+    { name = "orjson" },
+    { name = "packaging" },
+    { name = "pandas" },
     { name = "psycogreen" },
     { name = "psycopg2-binary" },
+    { name = "pyarrow" },
+    { name = "pycryptodome" },
+    { name = "pydantic" },
+    { name = "pydantic-ai-slim" },
+    { name = "pydantic-core" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
+    { name = "pymysql" },
+    { name = "pypdf" },
+    { name = "pypdfium2" },
+    { name = "python-dateutil" },
+    { name = "python-docx" },
+    { name = "python-dotenv" },
+    { name = "python-http-client" },
+    { name = "python-magic" },
     { name = "python-socketio" },
+    { name = "pyyaml" },
     { name = "readabilipy" },
     { name = "redis", extra = ["hiredis"] },
+    { name = "requests" },
     { name = "resend" },
     { name = "sendgrid" },
     { name = "sentry-sdk" },
     { name = "slack-sdk" },
+    { name = "sqlalchemy" },
     { name = "sseclient-py" },
+    { name = "tenacity" },
+    { name = "tiktoken" },
+    { name = "tqdm" },
+    { name = "transformers" },
+    { name = "typing-extensions" },
     { name = "tzdata", version = "2025.2", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
     { name = "tzdata", version = "2026.6", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
+    { name = "unstructured" },
+    { name = "websockets" },
     { name = "wechatpy" },
     { name = "werkzeug" },
     { name = "yarl" },
@@ -1575,12 +1652,16 @@ dev = [
     { name = "boto3-stubs" },
     { name = "celery-types" },
     { name = "coverage" },
+    { name = "deptry" },
     { name = "dotenv-linter" },
     { name = "faker" },
+    { name = "httpcore" },
     { name = "hypothesis" },
     { name = "import-linter" },
     { name = "lxml-stubs" },
+    { name = "odfdo" },
     { name = "pandas-stubs" },
+    { name = "pillow" },
     { name = "pyrefly" },
     { name = "pytest" },
     { name = "pytest-benchmark" },
@@ -1589,6 +1670,7 @@ dev = [
     { name = "pytest-mock" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
+    { name = "python-engineio" },
     { name = "ruff" },
     { name = "scipy-stubs" },
     { name = "testcontainers" },
@@ -1635,6 +1717,7 @@ dev = [
     { name = "types-tensorflow" },
     { name = "types-tqdm" },
     { name = "types-ujson" },
+    { name = "urllib3" },
     { name = "xinference-client" },
 ]
 evaluation = [
@@ -1653,16 +1736,15 @@ kms = [
 storage = [
     { name = "azure-storage-blob" },
     { name = "bce-python-sdk" },
+    { name = "clickzetta-connector-python" },
     { name = "cos-python-sdk-v5" },
     { name = "esdk-obs-python" },
     { name = "google-cloud-storage" },
-    { name = "opendal" },
     { name = "oss2" },
     { name = "supabase" },
     { name = "tos" },
 ]
 tools = [
-    { name = "cloudscraper" },
     { name = "nltk" },
 ]
 trace-aliyun = [
@@ -1831,15 +1913,31 @@ vdb-xinference = [
 
 [package.metadata]
 requires-dist = [
+    { name = "alembic", specifier = ">=1.17.2,<2.0.0" },
     { name = "alibabacloud-dingtalk", specifier = ">=2.2.54,<3.0.0" },
+    { name = "alibabacloud-tea", specifier = ">=0.4.3,<1.0.0" },
+    { name = "alibabacloud-tea-openapi", specifier = ">=0.4.4,<1.0.0" },
+    { name = "alibabacloud-tea-util", specifier = ">=0.3.14,<1.0.0" },
     { name = "aliyun-log-python-sdk", specifier = "==0.9.44" },
     { name = "azure-identity", specifier = ">=1.26.0,<2.0.0" },
+    { name = "beautifulsoup4", specifier = ">=4.14.3,<5.0.0" },
+    { name = "billiard", specifier = ">=4.2.3,<5.0.0" },
     { name = "bleach", specifier = ">=6.4.0,<7.0.0" },
+    { name = "blinker", specifier = ">=1.9.0,<2.0.0" },
     { name = "botbuilder-schema", specifier = ">=4.17.0,<5.0.0" },
     { name = "botframework-connector", specifier = ">=4.17.0,<5.0.0" },
     { name = "boto3", specifier = ">=1.43.107,<2.0.0" },
+    { name = "botocore", specifier = ">=1.43.108,<2.0.0" },
+    { name = "cachetools", specifier = ">=6.2.6,<7.0.0" },
     { name = "celery", specifier = ">=5.6.3,<6.0.0" },
+    { name = "charset-normalizer", specifier = ">=3.4.7,<4.0.0" },
+    { name = "click", specifier = ">=8.3.3,<9.0.0" },
+    { name = "cloudscraper", specifier = ">=1.2.71,<2.0.0" },
     { name = "croniter", specifier = ">=6.2.2,<7.0.0" },
+    { name = "cryptography", specifier = ">=50.0.0,<51.0.0" },
+    { name = "darabonba-core", specifier = ">=1.0.5,<2.0.0" },
+    { name = "defusedxml", specifier = ">=0.7.1,<1.0.0" },
+    { name = "deprecated", specifier = ">=1.3.1,<2.0.0" },
     { name = "dify-agent", editable = "../dify-agent" },
     { name = "dify-trace-sdk", editable = "providers/trace/trace-sdk" },
     { name = "email-validator", specifier = ">=2.3.0,<3.0.0" },
@@ -1851,18 +1949,30 @@ requires-dist = [
     { name = "flask-migrate", specifier = ">=4.1.0,<5.0.0" },
     { name = "flask-orjson", specifier = ">=2.0.0,<3.0.0" },
     { name = "flask-restx", git = "https://github.com/asukaminato0721/flask-restx?rev=e44a2861b854" },
+    { name = "flask-sqlalchemy", specifier = ">=3.1.1,<4.0.0" },
     { name = "gevent", specifier = ">=26.4.0,<26.5.0" },
     { name = "gevent-websocket", specifier = "==0.10.1" },
     { name = "gmpy2", specifier = ">=2.3.0,<3.0.0" },
     { name = "google-api-python-client", specifier = ">=2.201.0,<3.0.0" },
     { name = "google-cloud-aiplatform", specifier = ">=2.7.0,<3.0.0" },
-    { name = "graphon", url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" },
+    { name = "graphon", specifier = "==0.10.0" },
+    { name = "grpcio", specifier = ">=1.76.0,<2.0.0" },
     { name = "gunicorn", specifier = ">=26.2.0,<27.0.0" },
     { name = "httpx", extras = ["socks"], specifier = "==0.28.1" },
     { name = "httpx-sse", specifier = "==0.4.3" },
+    { name = "itsdangerous", specifier = ">=2.2.0,<3.0.0" },
+    { name = "jieba", specifier = "==0.42.1" },
+    { name = "jinja2", specifier = ">=3.1.6,<4.0.0" },
     { name = "json-repair", specifier = "==0.60.1" },
+    { name = "jsonschema", specifier = ">=4.23.0,<5.0.0" },
+    { name = "kombu", specifier = ">=5.7.0,<6.0.0" },
     { name = "lark-oapi", specifier = "==1.7.2" },
+    { name = "markdown", specifier = ">=3.10.2,<4.0.0" },
     { name = "markdown-it-py", specifier = ">=4.0.0,<5.0.0" },
+    { name = "msrest", specifier = ">=0.7.1,<1.0.0" },
+    { name = "numpy", specifier = ">=2.4.4,<3.0.0" },
+    { name = "opendal", specifier = "==0.46.0" },
+    { name = "openpyxl", specifier = ">=3.1.5,<4.0.0" },
     { name = "opentelemetry-distro", specifier = "==0.65b0" },
     { name = "opentelemetry-exporter-otlp-proto-grpc", specifier = ">=1.44.0,<2.0.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44.0,<2.0.0" },
@@ -1872,19 +1982,45 @@ requires-dist = [
     { name = "opentelemetry-instrumentation-redis", specifier = "==0.65b0" },
     { name = "opentelemetry-instrumentation-sqlalchemy", specifier = "==0.65b0" },
     { name = "opentelemetry-propagator-b3", specifier = ">=1.45.2,<2.0.0" },
+    { name = "orjson", specifier = ">=3.11.6,<4.0.0" },
+    { name = "packaging", specifier = ">=25.0,<26.0" },
+    { name = "pandas", specifier = ">=3.0.2,<4.0.0" },
     { name = "psycogreen", specifier = ">=1.0.2,<2.0.0" },
     { name = "psycopg2-binary", specifier = ">=2.9.13,<3.0.0" },
+    { name = "pyarrow", specifier = ">=26.0.1,<27.0.0" },
+    { name = "pycryptodome", specifier = "==3.23.0" },
+    { name = "pydantic", specifier = ">=2.12.5,<3.0.0" },
+    { name = "pydantic-ai-slim", specifier = ">=2.78.0,<3.0.0" },
+    { name = "pydantic-core", specifier = ">=2.41.5,<3.0.0" },
     { name = "pydantic-settings", specifier = ">=2.16.3,<3.0.0" },
     { name = "pyjwt", specifier = ">=2.10.1,<3.0.0" },
+    { name = "pymysql", specifier = ">=1.1.2,<2.0.0" },
+    { name = "pypdf", specifier = ">=6.21.4,<7.0.0" },
+    { name = "pypdfium2", specifier = "==5.6.0" },
+    { name = "python-dateutil", specifier = ">=2.9.0.post0,<3.0.0" },
+    { name = "python-docx", specifier = ">=1.2.0,<2.0.0" },
+    { name = "python-dotenv", specifier = ">=1.2.4,<2.0.0" },
+    { name = "python-http-client", specifier = ">=3.3.7,<4.0.0" },
+    { name = "python-magic", specifier = ">=0.4.27,<1.0.0" },
     { name = "python-socketio", specifier = ">=5.13.0,<6.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.3,<7.0.0" },
     { name = "readabilipy", specifier = "==0.3.0" },
     { name = "redis", extras = ["hiredis"], specifier = ">=8.2.0,<9.0.0" },
+    { name = "requests", specifier = ">=2.34.2,<3.0.0" },
     { name = "resend", specifier = ">=2.27.0,<3.0.0" },
     { name = "sendgrid", specifier = ">=6.12.5,<7.0.0" },
     { name = "sentry-sdk", specifier = ">=2.57.0,<3.0.0" },
     { name = "slack-sdk", specifier = ">=3.43.0,<4.0.0" },
+    { name = "sqlalchemy", specifier = ">=2.0.49,<3.0.0" },
     { name = "sseclient-py", specifier = ">=1.8.0,<2.0.0" },
+    { name = "tenacity", specifier = ">=8.5.0,<9.0.0" },
+    { name = "tiktoken", specifier = ">=0.12.0,<1.0.0" },
+    { name = "tqdm", specifier = ">=4.67.3,<5.0.0" },
+    { name = "transformers", specifier = ">=5.17.0,<6.0.0" },
+    { name = "typing-extensions", specifier = ">=4.15.0,<5.0.0" },
     { name = "tzdata", specifier = ">=2025.2" },
+    { name = "unstructured", specifier = ">=0.27.38,<1.0.0" },
+    { name = "websockets", specifier = ">=15.0.1,<16.0.0" },
     { name = "wechatpy", specifier = ">=1.8.18,<2.0.0" },
     { name = "werkzeug", specifier = ">=3.1.7,<4.0.0" },
     { name = "yarl", specifier = ">=1.25.1,<2.0.0" },
@@ -1896,12 +2032,16 @@ dev = [
     { name = "boto3-stubs", specifier = ">=1.43.122" },
     { name = "celery-types", specifier = ">=0.23.0" },
     { name = "coverage", specifier = ">=7.17.0" },
+    { name = "deptry", specifier = ">=0.25.1" },
     { name = "dotenv-linter", specifier = ">=0.9.0" },
     { name = "faker", specifier = ">=40.44.0" },
+    { name = "httpcore", specifier = ">=1.0.9,<2.0.0" },
     { name = "hypothesis", specifier = ">=6.170.13" },
     { name = "import-linter", specifier = ">=2.15" },
     { name = "lxml-stubs", specifier = ">=0.5.1" },
+    { name = "odfdo", specifier = ">=3.24.6,<4.0.0" },
     { name = "pandas-stubs", specifier = ">=3.1.0.261029" },
+    { name = "pillow", specifier = ">=13.0.0,<14.0.0" },
     { name = "pyrefly", specifier = ">=1.5.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-benchmark", specifier = ">=5.3.0" },
@@ -1910,6 +2050,7 @@ dev = [
     { name = "pytest-mock", specifier = ">=3.17.0" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
+    { name = "python-engineio", specifier = ">=4.13.3,<5.0.0" },
     { name = "ruff", specifier = ">=0.17.3" },
     { name = "scipy-stubs", specifier = ">=1.18.1.1" },
     { name = "testcontainers", specifier = ">=4.15.0,<4.16" },
@@ -1956,6 +2097,7 @@ dev = [
     { name = "types-tensorflow", specifier = ">=2.18.0.20261009" },
     { name = "types-tqdm", specifier = ">=4.70.0.20260906" },
     { name = "types-ujson", specifier = ">=5.10.0" },
+    { name = "urllib3", specifier = ">=2.8.0,<3.0.0" },
     { name = "xinference-client", specifier = ">=2.7.0" },
 ]
 evaluation = [
@@ -1972,18 +2114,15 @@ kms = [{ name = "azure-keyvault-keys", specifier = ">=4.11.2,<5.0.0" }]
 storage = [
     { name = "azure-storage-blob", specifier = ">=12.31.0,<13.0.0" },
     { name = "bce-python-sdk", specifier = "==0.9.79" },
+    { name = "clickzetta-connector-python", specifier = "==0.8.104" },
     { name = "cos-python-sdk-v5", specifier = ">=1.9.44,<2.0.0" },
     { name = "esdk-obs-python", specifier = ">=3.26.6,<4.0.0" },
     { name = "google-cloud-storage", specifier = ">=3.16.0,<4.0.0" },
-    { name = "opendal", specifier = "==0.46.0" },
     { name = "oss2", specifier = ">=2.19.1,<3.0.0" },
     { name = "supabase", specifier = ">=2.31.0,<3.0.0" },
     { name = "tos", specifier = ">=2.9.3,<3.0.0" },
 ]
-tools = [
-    { name = "cloudscraper", specifier = ">=1.2.71,<2.0.0" },
-    { name = "nltk", specifier = ">=3.10.4,<4.0.0" },
-]
+tools = [{ name = "nltk", specifier = ">=3.10.4,<4.0.0" }]
 trace-aliyun = [{ name = "dify-trace-aliyun", editable = "providers/trace/trace-aliyun" }]
 trace-all = [
     { name = "dify-trace-aliyun", editable = "providers/trace/trace-aliyun" },
@@ -3262,8 +3401,8 @@ grpc = [
 
 [[package]]
 name = "graphon"
-version = "0.9.0"
-source = { url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" }
+version = "0.10.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "charset-normalizer" },
     { name = "defusedxml" },
@@ -3285,29 +3424,9 @@ dependencies = [
     { name = "unstructured", extra = ["docx", "md", "ppt", "pptx"] },
     { name = "webvtt-py" },
 ]
-sdist = { hash = "sha256:984e491cb81b27a95afff233898a6eb9ca67c7d3e691934fabd337bfc0557911" }
-
-[package.metadata]
-requires-dist = [
-    { name = "charset-normalizer", specifier = ">=2.1" },
-    { name = "defusedxml", specifier = ">=0.7" },
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "json-repair", specifier = ">=0.55" },
-    { name = "jsonschema", specifier = ">=4.18" },
-    { name = "odfdo", specifier = ">=3.22.8" },
-    { name = "orjson", specifier = ">=3" },
-    { name = "pandas", extras = ["excel"], specifier = ">=2.1" },
-    { name = "pydantic", specifier = ">=2.11" },
-    { name = "pydantic-extra-types", specifier = ">=2" },
-    { name = "pypdf", specifier = ">=6.21.2" },
-    { name = "pypdfium2", specifier = ">=5" },
-    { name = "python-docx", specifier = ">=1.2" },
-    { name = "pyyaml", specifier = ">=6" },
-    { name = "tiktoken", specifier = ">=0.12" },
-    { name = "transformers", specifier = ">=4" },
-    { name = "typing-extensions", specifier = ">=4.10.0" },
-    { name = "unstructured", extras = ["docx", "md", "ppt", "pptx"], specifier = ">=0.27.37" },
-    { name = "webvtt-py", specifier = ">=0.5" },
+sdist = { url = "https://files.pythonhosted.org/packages/ab/04/977119c2c28cbe62638f95b239806b1f92c9be609caa6441e16e48336e84/graphon-0.10.0.tar.gz", hash = "sha256:9490e597f6c793744cd0c35a46bb4ffb2bd2715bf649c09d07b11fa9226bcb70", size = 322044, upload-time = "2026-12-13T08:58:26.933Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f6/6f/71f9230bd7e93293ad42f69570faa49f35d72d28ba3a0a57f65c8c193c96/graphon-0.10.0-py3-none-any.whl", hash = "sha256:6769491ac5fb1c6316c678c3607304e7ac7f873ded22fcca5c42eb4d97946b82", size = 429345, upload-time = "2026-12-13T08:58:25.204Z" },
 ]
 
 [[package]]
@@ -6545,6 +6664,18 @@ wheels = [
 ]
 
 [[package]]
+name = "requirements-parser"
+version = "0.13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/89/1a/5f3c22d38bf1d87d1f4a961489d9eba35c4370a21395562d94410cdd0e73/requirements_parser-0.13.1.tar.gz", hash = "sha256:78811383b2089b6c5197a1431bc2c12ff950245edca39a23eea3460782038dd3", size = 22783, upload-time = "2026-06-18T07:52:25.291Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bb/f9/15b44d5e4401b0013bbcefe3c09d7bfddcce28cc3d41b1d3077bcedf5b1f/requirements_parser-0.13.1-py3-none-any.whl", hash = "sha256:6e385663eb32589d16e5b22bb6e5251a57908e73803ffff438b53cd6ea2056e0", size = 14926, upload-time = "2026-06-18T07:52:24.171Z" },
+]
+
+[[package]]
 name = "resend"
 version = "2.27.0"
 source = { registry = "https://pypi.org/simple" }
@@ -7269,6 +7400,24 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/be/ba/1f744cdc819428fc6b5084ec34d9b30660f6f9daaf70eead706e3203ec3c/toml-0.10.2.tar.gz", hash = "sha256:b3bda1d108d5dd99f4a20d24d9c348e91c4db7ab1b749200bded2f839ccbe68f", size = 22253, upload-time = "2020-11-01T01:40:22.204Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/44/6f/7120676b6d73228c96e17f1f794d8ab046fc910d781c8d151120c3f1569e/toml-0.10.2-py2.py3-none-any.whl", hash = "sha256:806143ae5bfb6a3c6e736a764057db0e6a0e05e338b5630894a5f779cabb4f9b", size = 16588, upload-time = "2020-11-01T01:40:20.672Z" },
+]
+
+[[package]]
+name = "tomli"
+version = "2.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b0/78/9ad63712633ed3ab5cc1a648d863d7e7da371e9425e209555a0fe711b695/tomli-2.5.0.tar.gz", hash = "sha256:264507556cd8b8c8e7c6ee037cdf443a463f03f4c958e57195e3d369711b8ff6", size = 17662, upload-time = "2026-10-07T12:23:37.892Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/42/e5/51736d70da209350969e15aca5c5ab6e2ce1ea87a0a892a6c13aec172a86/tomli-2.5.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:943276cf269e0071948d9ff697159c1735e623c1151d88abb09b74659ef0cbea", size = 163328, upload-time = "2026-10-07T12:22:38.373Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/55/086f80dab4ab497602644274e6dea7ec5dd0b4e262e443a8ad3bb7edee2d/tomli-2.5.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:463b16086865b97facd8d0b3fb4cb7c544e3f58d2a69dc3113d6db9653fdb043", size = 162246, upload-time = "2026-10-07T12:22:39.673Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/eb/3ecc94459f3635c92321f4e7bde571323fdb2267c50e19e3188a281eae3b/tomli-2.5.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1245a6638fc4bb0a60af38a7d45413db34a13842027c77597c712c998c62fdf0", size = 272655, upload-time = "2026-10-07T12:22:41.08Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/d7/494fd1f0c37a621f1ad9975c2efadb523e8101f144ed6edb2e7fe64738f2/tomli-2.5.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5d8bac3d603c97e6854424e5b2b5b741bdbde387e09f162fb0446812b4a8362b", size = 283595, upload-time = "2026-10-07T12:22:42.222Z" },
+    { url = "https://files.pythonhosted.org/packages/70/51/bb8d62b1317e6640866f6949b2d5855e5300f2c99d46de1cd245570bba65/tomli-2.5.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:21e4cae4114aba25aa0d4f85cdf486d290fb35c0954d7bba536248da64d43066", size = 276253, upload-time = "2026-10-07T12:22:43.625Z" },
+    { url = "https://files.pythonhosted.org/packages/66/f4/f46bd7f0763cd47de2db697dca9257c6a4adfd1a93b018cc75c8190ed5a8/tomli-2.5.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:bbaefc84548d754be821bba7c4141c4787dda182f9e77f2f87b71213529efa7b", size = 283582, upload-time = "2026-10-07T12:22:44.983Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/03/70f2bcb2923a6db37818d917e124270a7f4cfd38ea576f5aa753a91c0ef5/tomli-2.5.0-cp313-cp313-win32.whl", hash = "sha256:abdbf6313b8d9efe157edeb7ab6eae4de064b1300ad31abf73755154b30abe68", size = 102628, upload-time = "2026-10-07T12:22:46.508Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/98/d52024bb5b0ff68b4f0d276d867f634c84a67319a7e9f6b7708a37742333/tomli-2.5.0-cp313-cp313-win_amd64.whl", hash = "sha256:fd4dc129784e0c5335bd4e61dfcc4487499a013419e655cf2da1d091b7e0efdc", size = 113301, upload-time = "2026-10-07T12:22:47.647Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/f2/540db3a70572a8c23a28aba3e9c358ce0ffffbafc990905c1343aa265b31/tomli-2.5.0-cp313-cp313-win_arm64.whl", hash = "sha256:69491c143d2fe063046e0301e62a810bed338fa4d1ce0fd870c27dc1e09b0d84", size = 109744, upload-time = "2026-10-07T12:22:48.925Z" },
+    { url = "https://files.pythonhosted.org/packages/60/3f/3e3f8fd0919249b0200c80fbc4f9a1e70be19f9883da71dfb7f8b9ab8aca/tomli-2.5.0-py3-none-any.whl", hash = "sha256:32a7b79ac57a2e83670ce329ccf675798bc5a2094783a63676866b70503f2e2b", size = 14765, upload-time = "2026-10-07T12:23:36.875Z" },
 ]
 
 [[package]]
