@@ -28,7 +28,9 @@ from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.app.llm.usage_capture import RawLLMUsageTracker, stream_with_usage_capture
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.credit_usage import CreditUsageAppType
+from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
+from core.tools.entities.tool_entities import ToolInvokeMeta
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage, PromptMessageTool
@@ -543,10 +545,15 @@ class TestRun:
             side_effect=[[action], []],
         )
 
-        agent_invoke = mocker.patch(
-            "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
-            return_value=("ok", [], MagicMock(to_dict=lambda: {})),
-        )
+        def invoke_tool(**kwargs: object) -> tuple[str, list[str], ToolInvokeMeta]:
+            assert kwargs["app_id"] == runner.app_config.app_id
+            assert get_credit_usage_metadata() == {
+                "app_id": runner.app_config.app_id,
+                "app_type": CreditUsageAppType.AGENT,
+            }
+            return "ok", [], ToolInvokeMeta(time_cost=0, tool_config={})
+
+        agent_invoke = mocker.patch("core.agent.cot_agent_runner.ToolEngine.agent_invoke", side_effect=invoke_tool)
 
         assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 5

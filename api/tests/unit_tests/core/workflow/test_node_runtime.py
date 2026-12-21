@@ -21,6 +21,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.credit_usage import CreditUsageAppType
 from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ProviderQuotaType,
@@ -33,6 +34,7 @@ from core.errors.error import InsufficientHostedCreditsError
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import _parse_structured_output
+from core.model_context import get_credit_usage_metadata
 from core.model_manager import HostedCreditFallbackModelInstance, ModelInstance, QuotaManagedModelInstance
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginInvokeError, PluginLLMPollingUnsupportedError
 from core.plugin.impl.model import PluginModelClient
@@ -1192,7 +1194,12 @@ class TestToolNodeRuntimeCases:
         resolve_workspace.assert_not_called()
 
     @staticmethod
-    def test_invoke_creates_callback_and_converts_messages(runtime: DifyToolNodeRuntime) -> None:
+    @pytest.mark.parametrize("app_type", [None, CreditUsageAppType.CHATFLOW, CreditUsageAppType.WORKFLOW])
+    def test_invoke_creates_callback_and_converts_messages(
+        runtime: DifyToolNodeRuntime, app_type: CreditUsageAppType | None
+    ) -> None:
+        runtime._run_context.app_type = app_type
+        previous_metadata = get_credit_usage_metadata()
         core_message = ToolInvokeMessage(
             type=ToolInvokeMessage.MessageType.LINK,
             message=ToolInvokeMessage.TextMessage(text="https://dify.ai"),
@@ -1203,9 +1210,16 @@ class TestToolNodeRuntimeCases:
         )
         workflow_tool = MagicMock()
 
+        def tool_messages() -> Generator[ToolInvokeMessage]:
+            metadata = get_credit_usage_metadata()
+            assert metadata is not None
+            assert metadata["app_id"] == "app-id"
+            assert metadata.get("app_type") == app_type
+            yield core_message
+
         with (
             patch.object(ToolManager, "get_workflow_tool_runtime", return_value=workflow_tool),
-            patch.object(ToolEngine, "generic_invoke", return_value=iter([core_message])) as generic_invoke_mock,
+            patch.object(ToolEngine, "generic_invoke", return_value=tool_messages()) as generic_invoke_mock,
             patch.object(
                 ToolFileMessageTransformer,
                 "transform_tool_invoke_messages",
@@ -1226,6 +1240,7 @@ class TestToolNodeRuntimeCases:
                 )
             )
 
+        assert get_credit_usage_metadata() is previous_metadata
         assert not hasattr(tool_runtime, "conversation_id")
         assert len(messages) == 1
         graph_message = messages[0]
@@ -2870,6 +2885,7 @@ def test_hosted_polling_settles_raw_usage_once(
     model = hosted_polling_model.model_type_instance
     assert isinstance(model, LargeLanguageModel)
     invocation_id = str(uuid4())
+    app_id = str(uuid4())
     admissions: list[dict[str, object]] = []
     settlements: list[dict[str, object]] = []
     monkeypatch.setattr(
@@ -2895,6 +2911,9 @@ def test_hosted_polling_settles_raw_usage_once(
     def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
         assert len(admissions) == 1
         assert admissions[0]["output_token_cap"] == 32
+        meta = admissions[0]["meta"]
+        assert isinstance(meta, dict)
+        assert meta["app_id"] == app_id
         assert model_parameters == {"max_tokens": 32}
         assert credentials == {"api_key": "hosted", "__dify_strict_actual_usage__": True}
         return running
@@ -2905,7 +2924,13 @@ def test_hosted_polling_settles_raw_usage_once(
 
     monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
     monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
-    prepared = DifyPreparedPollingLLM(hosted_polling_model, request_metadata={"invocation_id": invocation_id})
+    bound_model = HostedCreditFallbackModelInstance(
+        hosted_polling_model.provider_model_bundle,
+        hosted_polling_model.model_name,
+        credentials=hosted_polling_model.credentials,
+        request_metadata={"app_id": app_id.upper()},
+    )
+    prepared = DifyPreparedPollingLLM(bound_model, request_metadata={"invocation_id": invocation_id})
     assert (
         prepared.start_llm_polling(
             prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None

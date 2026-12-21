@@ -287,7 +287,9 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                     tool_invoke_meta = ToolInvokeMeta.error_instance(tool_invoke_response)
                 else:
                     # invoke tool
-                    with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
+                    with use_credit_usage_metadata(
+                        {"app_id": self.app_config.app_id, "app_type": CreditUsageAppType.AGENT}
+                    ):
                         tool_invoke_response, message_files, tool_invoke_meta = ToolEngine.agent_invoke(
                             session=session,
                             tool=tool_instance,

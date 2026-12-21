@@ -42,7 +42,7 @@ export function HostedCreditsWallet({
         </div>
         {canViewLedger && (
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             aria-expanded={expanded}
             aria-controls={ledgerId}

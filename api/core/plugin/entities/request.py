@@ -168,14 +168,23 @@ class RequestInvokeLLM(BaseRequestInvokeModel):
     stop: list[str] | None = Field(default_factory=list[str])
     stream: bool = False
     invocation_id: UUID | None = None
+    app_id: str | None = None
 
     model_config = ConfigDict(protected_namespaces=())
+
+    @field_validator("app_id", mode="before")
+    @classmethod
+    def optional_app_id(cls, value: object) -> str | None:
+        """Keep optional caller attribution for billing without rejecting malformed plugin input."""
+        return str(value) if isinstance(value, (str, UUID)) else None
 
     @property
     @override
     def credit_usage_metadata(self) -> dict[str, object]:
         """Supply a canonical ID for an explicit retry; omission lets billing identity be generated per call."""
         metadata = super().credit_usage_metadata
+        if self.app_id is not None:
+            metadata["app_id"] = self.app_id
         if self.invocation_id is not None:
             metadata["invocation_id"] = str(self.invocation_id)
         return metadata

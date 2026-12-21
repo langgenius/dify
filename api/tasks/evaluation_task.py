@@ -1444,7 +1444,10 @@ def _execute_evaluation_runner(
             try:
                 runner = _create_runner(EvaluationService.category_for_node_type(node_info.type), evaluation_instance)
                 # App targets currently admit only Workflow mode, and Snippets execute as Workflows.
-                with use_credit_usage_metadata({"app_type": CreditUsageAppType.WORKFLOW}):
+                metadata: dict[str, object] = {"app_type": CreditUsageAppType.WORKFLOW}
+                if run_data.target_type == EvaluationTargetType.APPS.value:
+                    metadata["app_id"] = run_data.target_id
+                with use_credit_usage_metadata(metadata):
                     evaluated = runner.evaluate_metrics(
                         node_run_result_list=node_run_results,
                         default_metric=default_metric,

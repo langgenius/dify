@@ -11,24 +11,29 @@ import pytest
 import redis
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.apps.agent_chat.app_runner import AgentChatAppRunner
 from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.apps.chat.app_runner import ChatAppRunner
+from core.app.apps.completion.app_config_manager import CompletionAppConfig
+from core.app.apps.completion.app_runner import CompletionAppRunner
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
+    CompletionAppGenerateEntity,
     CreditUsageCreatedBy,
     DifyRunContext,
     InvokeFrom,
     UserFrom,
+    build_dify_run_context,
 )
 from core.app.entities.queue_entities import QueueLLMChunkEvent, QueueMessageEndEvent
 from core.app.llm.model_access import DifyCredentialsProvider
 from core.app.llm.quota import HostedMeteredInvocationManager, reserve_model_quota_for_configuration
+from core.credit_usage import CreditUsageAppType
 from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity, ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
 from core.entities.provider_entities import (
@@ -50,8 +55,11 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.hosting_configuration import HostingConfiguration
+from core.llm_generator.entities import RuleGeneratePayload
 from core.llm_generator.llm_generator import LLMGenerator
 from core.logging.structured_formatter import StructuredJSONFormatter
+from core.memory.token_buffer_memory import PreparedHistory
+from core.model_context import use_credit_usage_metadata
 from core.model_manager import (
     HostedCreditFallbackModelInstance,
     LBModelManager,
@@ -66,7 +74,8 @@ from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
 from core.provider_manager import ProviderManager
-from core.workflow.node_runtime import DifyPreparedPollingLLM
+from core.workflow.node_factory import DifyNodeFactory
+from core.workflow.node_runtime import DifyPreparedLLM, DifyPreparedPollingLLM
 from enums import DeploymentEdition
 from events.event_handlers import update_provider_when_message_created
 from events.message_event import message_was_created
@@ -92,17 +101,25 @@ from graphon.model_runtime.model_providers.base.speech2text_model import Speech2
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
+from graphon.nodes.llm.node import LLMNode
+from graphon.nodes.parameter_extractor import ParameterExtractorNode
+from graphon.nodes.question_classifier import QuestionClassifierNode
+from graphon.runtime import InitParams, RuntimeState, VariablePool
 from models.account import Tenant
-from models.model import AppMode, Conversation, Message
+from models.model import App, AppMode, Conversation, Message
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.app_definition_query_service import AppRuntimeIdentity
 from services.billing_client import billing, transport
 from services.billing_service import BillingService
+from services.conversation_name_generator import DefaultModelConversationNameGenerator
 from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
+from services.entities.message_entities import MessageEndUser
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
+from services.file_adapters import build_file_service
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
+from services.message_suggested_questions_service import SuggestedQuestionsContext
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import (
@@ -110,6 +127,7 @@ from tests.helpers.unit.core.model_moderation_fixtures import (
     RecordingProviderManager,
     make_tenant_moderation_provider,
 )
+from tests.helpers.unit.services.tracing_ports import untraced_scopes
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -1068,6 +1086,7 @@ def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LB
 # raw plugin observer, generated client and HTTP transport. Only plugin I/O and
 # the remote Billing endpoint are replaced by deterministic local boundaries.
 _METERED_TENANT = "80554f0f-33ea-47b2-bc90-1279f861fce3"
+_METERED_APP = "71d41fbf-95df-4ae1-bba4-3926b8334512"
 _METERED_PROVIDER = "langgenius/openai/openai"
 _METERED_MODEL = "gpt-4o-mini"
 _PRICE_NOT_FOUND = "HOSTED_CREDITS_PRICE_NOT_FOUND"
@@ -1090,6 +1109,16 @@ class _HostedBillingHTTP:
     finish_overrides: dict[str, object] = field(default_factory=dict)
     finish_timeouts: int = 0
     before_finish: Callable[[], None] | None = None
+
+    @property
+    def prepare_meta(self) -> list[dict[str, str]]:
+        """Validate the captured HTTP requests and expose the metadata received by Billing."""
+        return [billing.PrepareHostedModelInvocationReq.model_validate(body).meta for body in self.prepares]
+
+    @property
+    def finish_meta(self) -> list[dict[str, str]]:
+        """Validate the captured settlements and expose their billing metadata."""
+        return [billing.FinishHostedModelInvocationReq.model_validate(body).meta for body in self.finishes]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Billing-Api-Secret-Key"] == "local-billing-test-secret"
@@ -1841,6 +1870,7 @@ def test_metered_finish_failure_propagates_only_without_original_error(
         _consume_metered(harness.instance, stream=stream)
     assert len(harness.billing.finishes) == 1
     invocation_id = harness.billing.prepares[0]["invocation_id"]
+    assert isinstance(invocation_id, str)
     assert invocation_id in caplog.text
     assert "Failed to finish hosted model invocation" in caplog.text
 
@@ -1989,6 +2019,34 @@ def test_metered_non_llm_keeps_fixed_credits(
     assert harness.billing.paths == ["/v1/quota/reserve", "/v1/quota/commit"]
 
 
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ({"app_id": f"  {_METERED_APP.upper()}\t"}, _METERED_APP),
+        ({"app_id": UUID(_METERED_APP)}, _METERED_APP),
+        (None, None),
+        ({}, None),
+        ({"app_id": None}, None),
+        ({"app_id": ""}, None),
+        ({"app_id": "   "}, None),
+        ({"app_id": str(UUID(int=0))}, None),
+        ({"app_id": UUID(int=0)}, None),
+        ({"app_id": "invalid"}, None),
+        ({"app_id": 42}, None),
+    ],
+)
+def test_metered_optional_app_attribution(
+    metered_harness: _HostedMeteredHarness, metadata: dict[str, object] | None, expected: str | None
+) -> None:
+    metered_harness.instance.invoke_llm([], stream=False, request_metadata=metadata)
+    (meta,) = metered_harness.billing.prepare_meta
+    if expected is None:
+        assert "app_id" not in meta
+    else:
+        assert meta["app_id"] == expected
+    assert metered_harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"]
+
+
 def test_metered_fresh_physical_calls_get_distinct_ids_when_metadata_invalid(
     metered_harness: _HostedMeteredHarness,
 ) -> None:
@@ -2005,9 +2063,17 @@ def test_metered_fresh_physical_calls_get_distinct_ids_when_metadata_invalid(
 def metered_app_entity(
     metered_harness: _HostedMeteredHarness,
     agent_generate_entity: AgentChatAppGenerateEntity,
+    agent_records: tuple[Conversation, Message],
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AgentChatAppGenerateEntity:
     instance = metered_harness.instance
+    conversation, message = agent_records
+    app = sqlite_session.get(App, conversation.app_id)
+    assert app is not None
+    app.id = conversation.app_id = message.app_id = agent_generate_entity.app_config.app_id = _METERED_APP
+    app.tenant_id = _METERED_TENANT
+    sqlite_session.commit()
     agent_generate_entity.app_config.tenant_id = _METERED_TENANT
     model = agent_generate_entity.model_conf
     model.model = _METERED_MODEL
@@ -2111,6 +2177,8 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
     match route:
         case "hosted":
             assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"]
+            (meta,) = harness.billing.prepare_meta
+            assert (meta["app_id"], meta["app_type"], meta["created_by"]) == (_METERED_APP, "chatbot", "app")
             assert harness.billing.finishes[0]["actual_output_tokens"] == "50"
         case "fallback":
             assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
@@ -2127,6 +2195,49 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
             assert harness.billing.legacy_commits[0]["actual_amount"] == 7
         case _:
             assert harness.billing.paths == ["/v1/quota/consume-capped"]
+
+
+@pytest.mark.usefixtures("agent_runtime_app")
+@pytest.mark.parametrize("stream", [False, True])
+def test_completion_attributes_metered_invocation_to_app(
+    metered_harness: _HostedMeteredHarness,
+    metered_app_entity: AgentChatAppGenerateEntity,
+    agent_records: tuple[Conversation, Message],
+    agent_queue_manager: MessageBasedAppQueueManager,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
+) -> None:
+    monkeypatch.setattr(
+        ProviderManager,
+        "get_provider_model_bundle",
+        metered_harness.manager._provider_manager.get_provider_model_bundle,
+    )
+    config = metered_app_entity.app_config
+    entity = CompletionAppGenerateEntity(
+        app_config=CompletionAppConfig(
+            app_id=config.app_id,
+            tenant_id=config.tenant_id,
+            app_mode=AppMode.COMPLETION,
+            app_model_config_from=config.app_model_config_from,
+            app_model_config_dict={},
+            model=config.model,
+            prompt_template=config.prompt_template,
+        ),
+        model_conf=metered_app_entity.model_conf,
+        invoke_from=metered_app_entity.invoke_from,
+        task_id=metered_app_entity.task_id,
+        user_id=metered_app_entity.user_id,
+        inputs={},
+        query="hello",
+        files=[],
+        stream=stream,
+    )
+    runner = CompletionAppRunner(knowledge_retrieval=make_knowledge_retriever())
+    runner.run(entity, agent_queue_manager, agent_records[1], sqlite_session)
+    (meta,) = metered_harness.billing.prepare_meta
+    assert (meta["app_id"], meta["app_type"], meta["created_by"]) == (_METERED_APP, "completion", "app")
+    assert len(metered_harness.billing.finishes) == 1
 
 
 @pytest.mark.usefixtures("agent_runtime_app")
@@ -2220,10 +2331,74 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
         assert [commit["actual_amount"] for commit in harness.billing.legacy_commits] == [7, 7]
         return
     assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"] * 2
+    assert [meta["app_id"] for meta in harness.billing.prepare_meta] == [_METERED_APP] * 2
+    assert all(meta["app_type"] == "agent" for meta in harness.billing.prepare_meta)
     ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
     assert len(set(ids)) == 2
     assert [payload["invocation_id"] for payload in harness.billing.finishes] == [str(item) for item in ids]
     assert [payload["actual_input_tokens"] for payload in harness.billing.finishes] == ["10", "21"]
+
+
+@pytest.mark.parametrize("app_type", [CreditUsageAppType.WORKFLOW, CreditUsageAppType.CHATFLOW])
+@pytest.mark.parametrize(
+    ("node_type", "options"),
+    [
+        (
+            "llm",
+            {
+                "prompt_template": [{"role": "user", "text": "hello"}],
+                "context": {"enabled": False, "variable_selector": []},
+            },
+        ),
+        ("parameter-extractor", {"query": ["sys", "query"], "parameters": [], "reasoning_mode": "prompt"}),
+        ("question-classifier", {"query_variable_selector": ["sys", "query"], "classes": []}),
+    ],
+)
+def test_workflow_llm_attributes_metered_invocation_to_app(
+    metered_harness: _HostedMeteredHarness,
+    app_type: CreditUsageAppType,
+    node_type: str,
+    options: dict[str, object],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = build_dify_run_context(
+        tenant_id=_METERED_TENANT,
+        app_id=_METERED_APP,
+        user_id="user",
+        user_from=UserFrom.ACCOUNT,
+        invoke_from=InvokeFrom.DEBUGGER,
+        app_type=app_type,
+    )
+    factory = DifyNodeFactory(
+        init_params=InitParams(workflow_id="workflow", graph_config={}, run_context=context, call_depth=0),
+        runtime_state=RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0),
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_file_service(session_factory=sqlite_session_factory),
+    )
+    monkeypatch.setattr(factory, "_build_model_instance_for_llm_node", lambda _data: metered_harness.instance)
+    node = factory.create_node(
+        {
+            "id": "node",
+            "data": {
+                "type": node_type,
+                "title": "Generation",
+                "model": {
+                    "provider": _METERED_PROVIDER,
+                    "name": _METERED_MODEL,
+                    "mode": "chat",
+                    "completion_params": {},
+                },
+                **options,
+            },
+        }
+    )
+    assert isinstance(node, (LLMNode, ParameterExtractorNode, QuestionClassifierNode))
+    prepared = node._model_instance
+    assert isinstance(prepared, DifyPreparedLLM)
+    prepared.invoke_llm(prompt_messages=[], model_parameters={}, tools=None, stop=None, stream=False)
+    (meta,) = metered_harness.billing.prepare_meta
+    assert (meta["app_id"], meta["app_type"], meta["created_by"]) == (_METERED_APP, app_type, "app")
 
 
 @pytest.mark.parametrize(
@@ -2243,7 +2418,9 @@ def test_workflow_polling_owns_one_admission_until_terminal(
     if termination == "legacy":
         config_overrides(HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:excluded")
     invocation_id = str(uuid4())
-    prepared = DifyPreparedPollingLLM(harness.instance, request_metadata={"invocation_id": invocation_id})
+    prepared = DifyPreparedPollingLLM(
+        harness.instance, request_metadata={"invocation_id": invocation_id, "app_id": _METERED_APP}
+    )
     usage = LLMUsage.from_metadata({"prompt_tokens": 20, "completion_tokens": 0})
     result = LLMResult(model=_METERED_MODEL, message=AssistantPromptMessage(content="done"), usage=usage)
     succeeded = LLMPollingResult(status=LLMPollingStatus.SUCCEEDED, result=result)
@@ -2262,6 +2439,7 @@ def test_workflow_polling_owns_one_admission_until_terminal(
         assert bool(credentials.get("__dify_strict_actual_usage__")) is (termination not in {"fallback", "legacy"})
         if termination != "legacy":
             assert harness.billing.prepares[0]["output_token_cap"] == "16384"
+            assert harness.billing.prepare_meta[0]["app_id"] == _METERED_APP
         return succeeded if termination == "immediate" else running
 
     def check(*, credentials: dict[str, object], **_kwargs: object) -> LLMPollingResult:
@@ -2318,7 +2496,7 @@ def test_agent_v2_gateway_bills_by_physical_invocation_id(metered_harness: _Host
         tenant_id=_METERED_TENANT,
         user_id="user",
         user_from="account",
-        app_id="app",
+        app_id=_METERED_APP,
         invoke_from="debugger",
         agent_mode="agent_app",
     )
@@ -2341,6 +2519,7 @@ def test_agent_v2_gateway_bills_by_physical_invocation_id(metered_harness: _Host
     )
     for _ in range(2):
         assert len(list(service.invoke(service.prepare(request)))) == 2
+    assert [meta["app_id"] for meta in harness.billing.prepare_meta] == [_METERED_APP] * 2
     ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
     assert len(set(ids)) == (1 if id_kind == "retry" else 2)
     if id_kind == "retry":
@@ -2348,10 +2527,15 @@ def test_agent_v2_gateway_bills_by_physical_invocation_id(metered_harness: _Host
     assert [payload["invocation_id"] for payload in harness.billing.finishes] == [str(item) for item in ids]
 
 
+@pytest.mark.parametrize("attribution", ["payload", "context", "absent", "invalid"])
 @pytest.mark.parametrize("structured", [False, True])
 @pytest.mark.parametrize("retry", [False, True])
 def test_plugin_backwards_invocation_bills_by_physical_invocation_id(
-    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch, structured: bool, retry: bool
+    metered_harness: _HostedMeteredHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    structured: bool,
+    retry: bool,
+    attribution: str,
 ) -> None:
     harness = metered_harness
     monkeypatch.setattr(
@@ -2360,29 +2544,64 @@ def test_plugin_backwards_invocation_bills_by_physical_invocation_id(
     tenant = Tenant(name="Hosted workspace")
     tenant.id = _METERED_TENANT
     invocation_id = uuid4() if retry else None
-    data = {"provider": _METERED_PROVIDER, "model": _METERED_MODEL, "mode": "chat", "invocation_id": invocation_id}
+    data: dict[str, object] = {
+        "provider": _METERED_PROVIDER,
+        "model": _METERED_MODEL,
+        "mode": "chat",
+        "invocation_id": invocation_id,
+    }
+    if attribution == "payload":
+        data["app_id"] = _METERED_APP
+    elif attribution == "invalid":
+        data["app_id"] = 42
     with pytest.raises(ValidationError, match="invocation_id"):
         RequestInvokeLLM.model_validate({**data, "invocation_id": "not-a-uuid"})
-    for _ in range(2):
-        if structured:
-            payload = RequestInvokeLLMWithStructuredOutput.model_validate(
-                {**data, "structured_output_schema": {"type": "object"}, "stream": True}
-            )
-            with pytest.raises(ValueError, match="parse"):
-                list(PluginModelBackwardsInvocation.invoke_llm_with_structured_output("user", tenant, payload))
-        else:
-            payload = RequestInvokeLLM.model_validate(data)
-            response = PluginModelBackwardsInvocation.invoke_llm("user", tenant, payload)
-            assert isinstance(response, Generator)
-            assert len(list(response)) == 1
+    with use_credit_usage_metadata({"app_id": _METERED_APP} if attribution == "context" else None):
+        for _ in range(2):
+            if structured:
+                payload = RequestInvokeLLMWithStructuredOutput.model_validate(
+                    {**data, "structured_output_schema": {"type": "object"}, "stream": True}
+                )
+                with pytest.raises(ValueError, match="parse"):
+                    list(PluginModelBackwardsInvocation.invoke_llm_with_structured_output("user", tenant, payload))
+            else:
+                payload = RequestInvokeLLM.model_validate(data)
+                response = PluginModelBackwardsInvocation.invoke_llm("user", tenant, payload)
+                assert isinstance(response, Generator)
+                assert len(list(response)) == 1
+    expected_app = _METERED_APP if attribution in {"payload", "context"} else None
+    assert [meta.get("app_id") for meta in harness.billing.prepare_meta] == [expected_app] * 2
     ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
     assert len(set(ids)) == (1 if retry else 2)
     if retry:
         assert ids == [invocation_id, invocation_id]
     assert [payload["invocation_id"] for payload in harness.billing.finishes] == [str(item) for item in ids]
-    assert all(payload["meta"]["created_by"] == "plugin_api" for payload in harness.billing.finishes)
+    assert all(meta["created_by"] == "plugin_api" for meta in harness.billing.finish_meta)
 
 
+@pytest.mark.parametrize("app_id", [None, _METERED_APP])
+def test_prompt_generator_only_attributes_an_associated_app(
+    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch, app_id: str | None
+) -> None:
+    monkeypatch.setattr(
+        ProviderManager,
+        "get_provider_model_bundle",
+        metered_harness.manager._provider_manager.get_provider_model_bundle,
+    )
+    args = RuleGeneratePayload.model_validate(
+        {
+            "instruction": "write a prompt",
+            "no_variable": True,
+            "model_config": {"provider": _METERED_PROVIDER, "name": _METERED_MODEL, "mode": "chat"},
+        }
+    )
+    LLMGenerator.generate_rule_config(_METERED_TENANT, args, app_id=app_id)
+    (meta,) = metered_harness.billing.prepare_meta
+    assert meta["created_by"] == "rule_config"
+    assert meta.get("app_id") == app_id
+
+
+@pytest.mark.usefixtures("agent_runtime_app")
 def test_title_and_suggested_questions_are_separate_auxiliary_invocations(
     metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2397,13 +2616,34 @@ def test_title_and_suggested_questions_are_separate_auxiliary_invocations(
         provider=DefaultModelProviderEntity(provider=_METERED_PROVIDER, label=schema.label),
     )
     monkeypatch.setattr(ProviderManager, "get_default_model", lambda *_args, **_kwargs: default_model)
-    assert LLMGenerator.generate_conversation_name(_METERED_TENANT, "hello", trace_scope=None) == "hello"
-    questions = SuggestedQuestionsGenerator._prepare_model(_METERED_TENANT)
-    assert questions is not None
-    SuggestedQuestionsGenerator._invoke(questions, "How can I get started?")
-    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"] * 2
-    assert len({payload["invocation_id"] for payload in harness.billing.prepares}) == 2
-    assert [payload["meta"]["created_by"] for payload in harness.billing.finishes] == [
+    assert (
+        LLMGenerator.generate_conversation_name(_METERED_TENANT, "hello", app_id=_METERED_APP, trace_scope=None)
+        == "hello"
+    )
+    scopes = untraced_scopes()
+    DefaultModelConversationNameGenerator(trace_scopes=scopes)(
+        tenant_id=_METERED_TENANT, app_id=_METERED_APP, conversation_id="conv", query="hello", app_mode="chat"
+    )
+    context = SuggestedQuestionsContext(
+        tenant_id=_METERED_TENANT,
+        app_id=_METERED_APP,
+        app_mode="chat",
+        message_id="msg",
+        conversation_id="conv",
+        actor=MessageEndUser(end_user_id="user"),
+        invoke_from="service-api",
+        config={},
+    )
+    with SuggestedQuestionsGenerator(trace_scopes=scopes).prepare(
+        context=context, instruction_prompt=None, model_config=None
+    ) as generate:
+        assert generate is not None
+        generate(PreparedHistory(prompts=()))
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"] * 3
+    assert len({payload["invocation_id"] for payload in harness.billing.prepares}) == 3
+    assert [meta["app_id"] for meta in harness.billing.prepare_meta] == [_METERED_APP] * 3
+    assert [meta["created_by"] for meta in harness.billing.finish_meta] == [
+        "conversation_name",
         "conversation_name",
         "suggested_questions",
     ]

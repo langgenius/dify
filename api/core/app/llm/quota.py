@@ -11,7 +11,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
@@ -58,6 +58,16 @@ from services.credit_pool_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_optional_uuid(value: object) -> str | None:
+    """Return a canonical nonzero UUID for optional attribution, or None for any unusable input."""
+    if isinstance(value, str):
+        try:
+            value = UUID(value.strip())
+        except ValueError:
+            return None
+    return str(value) if isinstance(value, UUID) and value.int != 0 else None
 
 
 class ModelQuotaReservationState(StrEnum):
@@ -224,7 +234,8 @@ class HostedMeteredInvocationManager:
 
         None requests fixed Credits only for an opted-in missing output rule
         or definitive missing price. Denials and all other errors propagate.
-        A successful reservation always requires Finish.
+        A successful reservation always requires Finish. Missing or invalid
+        app attribution never prevents an otherwise valid reservation.
         """
         configuration = self.instance.provider_model_bundle.configuration
         configuration.require_enabled_system_model(ModelType.LLM, self.instance.model_name)
@@ -248,6 +259,9 @@ class HostedMeteredInvocationManager:
             CREDIT_USAGE_APP_TYPE_META_KEY: normalize_credit_usage_app_type(metadata.get("app_type")).value,
             CREDIT_USAGE_CREATED_BY_META_KEY: normalize_credit_usage_created_by(metadata.get("created_by")).value,
         }
+        app_id = _normalize_optional_uuid(metadata.get("app_id"))
+        if app_id is not None:
+            meta["app_id"] = app_id
         prepared = PreparedHostedInvocation(
             tenant_id=configuration.tenant_id,
             invocation_id=request_id or str(uuid4()),

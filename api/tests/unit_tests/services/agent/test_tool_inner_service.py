@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from core.model_context import get_credit_usage_metadata
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import (
@@ -339,6 +340,7 @@ def test_invoke_uses_agent_tool_runtime_and_returns_observation(
     app = _persist_app(sqlite_session)
 
     def execute_tool(*, session: Session, **_kwargs: object) -> Generator[ToolInvokeMessage]:
+        assert get_credit_usage_metadata() == {"app_id": app.id}
         current_app = session.get_one(App, app.id)
         current_app.name = "intermediate tool commit"
         session.commit()

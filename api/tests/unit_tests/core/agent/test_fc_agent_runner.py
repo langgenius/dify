@@ -26,6 +26,7 @@ from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, Cr
 from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
+from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
@@ -644,6 +645,7 @@ class TestRunMethod:
         def invoke_tool(
             *, tool_parameters: dict[str, object], **_kwargs: object
         ) -> tuple[str | int, list[str], ToolInvokeMeta]:
+            assert get_credit_usage_metadata() == {"app_id": message.app_id, "app_type": CreditUsageAppType.AGENT}
             (pending,) = message.agent_thoughts_with_session(session=sqlite_session)
             records = pending.ordered_tool_calls
             assert records is not None

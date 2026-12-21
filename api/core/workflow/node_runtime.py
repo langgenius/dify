@@ -443,7 +443,7 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
                     prompt_messages=prompt_messages,
                     model_parameters=parameters,
                     tools=tools,
-                    request_metadata=self._request_metadata,
+                    request_metadata=self._model_instance._resolve_request_metadata(self._request_metadata),
                 )
                 if route is None:
                     admission = self._model_instance._prepare_invocation(self._request_metadata)
@@ -769,9 +769,9 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
             tool.clear_trace_session_id()
 
         try:
-            request_metadata = (
-                {"app_type": self._run_context.app_type} if self._run_context.app_type is not None else None
-            )
+            request_metadata: dict[str, object] = {"app_id": self._run_context.app_id}
+            if self._run_context.app_type is not None:
+                request_metadata["app_type"] = self._run_context.app_type
             with use_credit_usage_metadata(request_metadata):
                 session_maker = self._session_maker or session_factory.get_session_maker()
                 with session_maker.begin() as session:

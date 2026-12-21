@@ -155,7 +155,7 @@ export function HostedCreditsLedger() {
         >
           {t(($) => $['errors.unavailable'], { ns: 'billing' })}
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             onClick={() => {
               void (ledger.isFetchNextPageError ? ledger.fetchNextPage() : ledger.refetch())
@@ -202,7 +202,7 @@ export function HostedCreditsLedger() {
       )}
       {ledger.hasNextPage && (
         <Button
-          size="small"
+          size="sm"
           variant="secondary"
           className="self-start"
           disabled={ledger.isFetching}

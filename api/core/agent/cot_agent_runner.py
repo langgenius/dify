@@ -357,7 +357,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 tool_call_args = json.loads(tool_call_args)
 
         # invoke tool
-        with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
+        with use_credit_usage_metadata({"app_id": self.app_config.app_id, "app_type": CreditUsageAppType.AGENT}):
             tool_invoke_response, message_files, tool_invoke_meta = ToolEngine.agent_invoke(
                 session=session,
                 tool=tool_instance,
@@ -368,6 +368,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 invoke_from=self.application_generate_entity.invoke_from,
                 agent_tool_callback=self.agent_callback,
                 trace_scope=trace_scope,
+                app_id=self.app_config.app_id,
             )
         session.commit()
         session.close()
