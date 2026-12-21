@@ -29,7 +29,7 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final
+from typing import Any, Final, override
 
 import yaml
 from pydantic import ValidationError
@@ -51,6 +51,7 @@ from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
+from services.workflow.graph_completion import complete_graph
 
 type Folder = Mapping[str, bytes]
 
@@ -121,7 +122,12 @@ class FolderRefusedError(Exception):
 
 
 class _ReadableDumper(yaml.SafeDumper):
-    """Writes prompts and code as readable lines instead of one escaped string."""
+    """Writes prompts and code as readable lines instead of one escaped string, and never an alias: the package
+    reader refuses them, so a value used twice is written twice."""
+
+    @override
+    def ignore_aliases(self, data: object) -> bool:
+        return True
 
 
 def _represent_str(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
@@ -664,6 +670,22 @@ def package_of_folder(folder: Folder) -> PackedFolder:
 def _first_error(error: ValidationError) -> str:
     detail = error.errors()[0]
     return f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
+
+
+def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
+    """``sent`` with the values Dify manages in its graph filled in (``services.workflow.graph_completion``).
+
+    Precondition: both folders have a readable ``app.yaml``. A folder with nothing to fill in comes back as sent.
+    """
+    app = load_app_document(sent)
+    workflow = _mapping(app.get(_WORKFLOW_KEY))
+    graph = workflow.get(_GRAPH_KEY)
+    if not isinstance(graph, dict):
+        return dict(sent)
+    completed = complete_graph(graph, shown=_graph(load_app_document(current)))
+    if completed == graph:
+        return dict(sent)
+    return {**sent, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: completed}})}
 
 
 def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:

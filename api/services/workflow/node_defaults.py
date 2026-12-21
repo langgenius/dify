@@ -277,6 +277,25 @@ def fill_node_data(data: Mapping[str, Any]) -> dict[str, Any]:
     return complete_sub_models(node_data_type(node_type, node_class), filled)
 
 
+# Scaffold values that only stand in for a choice the author has to make.
+_AUTHORED_SCAFFOLD: Final = frozenset(
+    {"model", "prompt_template", "code", "outputs", "method", "url", "query_variable_selector", "output_type"}
+)
+
+
+def complete_new_node_data(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The data of a step nobody saved yet, with the settings a new step gets on the canvas.
+
+    A missing choice, such as the model or the prompt, stays missing so the graph check reports it.
+    """
+    settings = {
+        key: value
+        for key, value in generated_node_defaults(str(data.get("type", ""))).items()
+        if key not in _AUTHORED_SCAFFOLD
+    }
+    return fill_node_data({**settings, **data})
+
+
 def fill_graph(graph: Mapping[str, Any]) -> dict[str, Any]:
     nodes = graph.get("nodes")
     if not isinstance(nodes, list):

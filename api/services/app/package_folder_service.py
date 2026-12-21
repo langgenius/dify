@@ -2,7 +2,8 @@
 
 Export gives the app's draft as the folder of its package (``package_folder``), so an agent edits files instead
 of calling one operation per change. Check turns an edited folder back into a package and reports, without
-saving anything, every problem the package, its skills and its graph have, and what saving would change.
+saving anything, every problem the package, its skills and its graph have, and what saving would change. Both
+fill in what Dify manages first, so a folder need not carry it and nothing has to be read back after a save.
 Import runs the same check and saves a valid folder over the draft in place, keeping accounts, secrets,
 schedules and each Agent's history. Roster Agent steps stay links, shared skills stay read only, and a workflow
 called as a tool stays a reference.
@@ -29,6 +30,7 @@ from services.app.package_folder import (
     FolderProblem,
     FolderRefusedError,
     PackedFolder,
+    complete_folder,
     edit_problems,
     folder_changes,
     folder_of_package,
@@ -292,6 +294,7 @@ class AppPackageFolderService:
             return FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems]), None
         current = folder_of_package(current_package, like=sent_app)
         issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
+        folder = complete_folder(folder, current)
         packed: PackedFolder | None
         try:
             packed = package_of_folder(folder)

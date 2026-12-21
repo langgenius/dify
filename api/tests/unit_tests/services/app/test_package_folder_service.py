@@ -8,7 +8,15 @@ import yaml
 from machinery.context import RequestContext
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder import APP_FILE, ChangeKind, FolderChange, FolderProblem, dump_yaml, package_of_folder
+from services.app.package_folder import (
+    APP_FILE,
+    ChangeKind,
+    FolderChange,
+    FolderProblem,
+    complete_folder,
+    dump_yaml,
+    package_of_folder,
+)
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
@@ -19,6 +27,7 @@ from services.app.package_folder_service import (
     FolderNotExportableError,
     PackageSave,
 )
+from services.app_in_place import SavedApp
 from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
@@ -348,7 +357,54 @@ def test_import_saves_a_valid_changed_folder_as_its_package() -> None:
     assert result == FolderImport(
         check=FolderCheck(changes=[FolderChange(ChangeKind.CHANGED, "step Refund helper")], issues=[]), saved=True
     )
-    assert saves.saved == [package_of_folder(sent).package]
+    assert saves.saved == [package_of_folder(complete_folder(sent, _folder())).package]
+
+
+def _linked_app(*, filled: bool, title: str = "Order in") -> dict[str, bytes]:
+    """An app a webhook starts, as export shows it, or as an agent keeps it: without what Dify manages."""
+    hook = {"webhook_url": "", "webhook_debug_url": ""} if filled else {}
+    place = {"type": "custom", "position": {"x": 700.0, "y": 90.0}} if filled else {}
+    link = {"id": "e-1", "type": "custom", "sourceHandle": "source", "targetHandle": "target"} if filled else {}
+    app = yaml.safe_load(_app_yaml())
+    app["workflow"]["graph"] = {
+        "nodes": [
+            {"id": "hook", "data": {"type": "trigger-webhook", "title": title, **hook}, **place},
+            {**app["workflow"]["graph"]["nodes"][0], **place},
+        ],
+        "edges": [{"source": "hook", "target": "step-1", **link}],
+    }
+    return {**_folder(), APP_FILE: dump_yaml(app)}
+
+
+def test_a_folder_without_what_dify_manages_is_no_change() -> None:
+    service = _service(_Exports(folder=_linked_app(filled=True)))
+
+    assert service.check_folder(_CONTEXT, _APP_ID, _linked_app(filled=False)).changes == []
+
+
+def test_only_the_agents_own_edit_is_a_change_and_the_check_sees_the_filled_app() -> None:
+    graph = _GraphCheck()
+    service = _service(_Exports(folder=_linked_app(filled=True)), graph)
+
+    result = service.check_folder(_CONTEXT, _APP_ID, _linked_app(filled=False, title="New order"))
+
+    assert result.changes == [FolderChange(ChangeKind.CHANGED, "step New order")]
+    [hook, _] = yaml.safe_load(graph.checked[0])["workflow"]["graph"]["nodes"]
+    assert hook["position"] == {"x": 700.0, "y": 90.0}
+
+
+def test_a_folder_that_leaves_out_an_address_does_not_lose_the_saved_one() -> None:
+    shown = yaml.safe_load(_linked_app(filled=True)[APP_FILE])["workflow"]
+    stored = yaml.safe_load(_linked_app(filled=True)[APP_FILE])["workflow"]
+    stored["graph"]["nodes"][0]["data"]["webhook_url"] = "https://dify.test/hook/1"
+
+    sent = complete_folder(_linked_app(filled=False, title="New order"), _linked_app(filled=True))
+    saved = SavedApp(saved_workflow=stored, shown_workflow=shown, agents={}, jobs={}, token="t").workflow(
+        yaml.safe_load(sent[APP_FILE])["workflow"]
+    )
+
+    hook = saved["graph"]["nodes"][0]["data"]
+    assert (hook["title"], hook["webhook_url"]) == ("New order", "https://dify.test/hook/1")
 
 
 @pytest.mark.parametrize(

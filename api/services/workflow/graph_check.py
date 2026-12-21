@@ -287,7 +287,7 @@ _CHECKS: Final[tuple[Callable[[_Graph], Iterable[GraphIssue]], ...]] = (
 )
 
 
-def _shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
+def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
     """The shape every later check reads: a list of nodes, each a mapping with a string id and mapping data,
     and a list of edge mappings."""
     nodes = graph.get("nodes")
@@ -347,9 +347,9 @@ def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, An
     """
 
     def issues_for(graph: Mapping[str, Any]) -> list[GraphIssue]:
-        shape_issues = _shape_issues(graph)
-        if shape_issues:
-            return shape_issues
+        malformed = shape_issues(graph)
+        if malformed:
+            return malformed
         view, _ = _read_graph(graph)
         return [*_edge_issues(view), *_reference_issues(view)]
 
@@ -364,9 +364,9 @@ def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, An
 
 
 def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> list[GraphIssue]:
-    shape_issues = _shape_issues(graph)
-    if shape_issues:
-        return shape_issues
+    malformed = shape_issues(graph)
+    if malformed:
+        return malformed
     view, raw_nodes = _read_graph(graph)
     issues = list(_mode_issues(view, mode))
     issues.extend(issue for check in _CHECKS for issue in check(view))

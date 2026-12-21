@@ -16,6 +16,7 @@ from services.app.package_folder import (
     edit_problems,
     folder_changes,
     folder_of_package,
+    load_app_document,
     package_of_folder,
     path_problems,
     zip_folder,
@@ -716,3 +717,9 @@ def test_true_and_one_are_different_values() -> None:
     assert folder_changes(before, _edited(before, flag(True))) == [
         FolderChange(ChangeKind.CHANGED, "step Agent helper")
     ]
+
+
+def test_a_value_used_twice_is_written_so_the_package_reader_accepts_it() -> None:
+    shared = {"x": 1.0, "y": 2.0}
+
+    assert load_app_document({APP_FILE: dump_yaml({"a": shared, "b": shared})}) == {"a": shared, "b": shared}
