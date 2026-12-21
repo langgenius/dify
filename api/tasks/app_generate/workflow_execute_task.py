@@ -42,7 +42,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.flask_utils import set_login_user
 from libs.helper import to_timestamp
 from models.account import Account
-from models.enums import WorkflowRunTriggeredFrom
+from models.enums import AppStatus, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.app.availability import app_allows_use
@@ -707,12 +707,16 @@ def _resume_app_execution(
             return
 
         app_model = session.get(App, workflow_run.app_id)
-        if app_model is None or app_model.tenant_id != workflow_run.tenant_id:
+        # Quota disablement is enforced before Human Input submission enters a terminal state;
+        # once accepted, async resumption continues even if the App is disabled before delivery.
+        if (
+            app_model is None
+            or app_model.tenant_id != workflow_run.tenant_id
+            or app_model.status not in (AppStatus.NORMAL, AppStatus.DISABLED)
+        ):
             logger.info("App %s unavailable during resume", workflow_run.app_id)
             return
 
-        # Quota disablement is enforced before Human Input submission enters a terminal state;
-        # once accepted, async resumption continues even if the App is disabled before delivery.
         user = _resolve_user_for_run(session, workflow_run)
         if user is None:
             logger.warning("User %s not found for workflow run %s", workflow_run.created_by, workflow_run_id)
