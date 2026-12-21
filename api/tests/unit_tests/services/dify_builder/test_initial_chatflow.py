@@ -78,6 +78,7 @@ def test_recognition_ignores_automatic_model_and_canvas_initialization(initial_g
         ),
         (1, {"context": {"enabled": True, "variable_selector": ["knowledge", "result"]}}),
         (1, {"model": {"mode": "chat", "completion_params": {"temperature": 0.3}}}),
+        (1, {"model": {"mode": "chat", "completion_params": {"temperature": 0.7}}}),
         (1, {"model_selector": ["env", "model"]}),
         (1, {"vision": {"enabled": True}}),
         (1, {"retry_config": {"retry_enabled": True}}),

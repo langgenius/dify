@@ -1,4 +1,5 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
@@ -81,9 +82,28 @@ beforeEach(() => {
 })
 afterEach(() => toast.dismiss())
 
+it('names the drawer after adding a child chunk', () => {
+  render(
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
+  )
+  expect(
+    screen.getByRole('dialog', { name: 'datasetDocuments.segment.addChildChunk' }),
+  ).toBeInTheDocument()
+})
+
 it('rejects blank child content before sending the request', async () => {
   const user = userEvent.setup()
-  render(<NewChildSegmentModal {...props} />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
+  )
   await user.type(screen.getByRole('textbox'), '  ')
   await user.click(save())
   expect(toastErrorSpy).toHaveBeenCalledWith('datasetDocuments.segment.contentEmpty')
@@ -107,7 +127,13 @@ async function saveChildContent(user: ReturnType<typeof userEvent.setup>) {
 
 it('keeps the modal open and clears input after saving when add-another is checked', async () => {
   const user = userEvent.setup()
-  render(<NewChildSegmentModal {...props} />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
+  )
   await saveChildContent(user)
   expect(screen.getByRole('textbox')).toHaveValue('')
   expect(props.onCancel).not.toHaveBeenCalled()
@@ -115,32 +141,84 @@ it('keeps the modal open and clears input after saving when add-another is check
 
 it('closes the modal after saving when add-another is unchecked', async () => {
   const user = userEvent.setup()
-  render(<NewChildSegmentModal {...props} />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
+  )
   await user.click(screen.getByRole('checkbox', { name: 'datasetDocuments.segment.addAnother' }))
   await saveChildContent(user)
   expect(props.onCancel).toHaveBeenCalledOnce()
 })
 
-it('refreshes a full document after creation and opens the new child from the toast action', async () => {
+it('deduplicates full-doc child saves into one toast, opens the child from the action, and dismisses the toast', async () => {
   const user = userEvent.setup()
   mockParentMode = 'full-doc'
   mockFullScreen = true
   render(
     <>
       <AppToaster timeout={0} />
-      <NewChildSegmentModal {...props} />
+      <Sheet open>
+        <SheetContent>
+          <NewChildSegmentModal {...props} />
+        </SheetContent>
+      </Sheet>
     </>,
   )
   await user.type(screen.getByRole('textbox'), child.content)
   await user.click(save())
-  await waitFor(() => expect(props.onSave).toHaveBeenCalledWith())
-  await user.click(await screen.findByRole('button', { name: 'common.operation.view' }))
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(1))
+  await user.type(screen.getByRole('textbox'), 'Second child content')
+  await user.click(save())
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(2))
+  expect(props.onSave).toHaveBeenLastCalledWith()
+  expect(
+    await screen.findAllByRole('dialog', { name: 'datasetDocuments.segment.childChunkAdded' }),
+  ).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'common.operation.view' }))
   expect(props.viewNewlyAddedChildChunk).toHaveBeenCalledOnce()
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'datasetDocuments.segment.childChunkAdded' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(screen.queryByRole('button', { name: 'common.operation.view' })).not.toBeInTheDocument()
+})
+
+it('omits the view toast action in full-doc mode when viewNewlyAddedChildChunk is not provided', async () => {
+  const user = userEvent.setup()
+  mockParentMode = 'full-doc'
+  render(
+    <>
+      <AppToaster timeout={0} />
+      <Sheet open>
+        <SheetContent>
+          <NewChildSegmentModal
+            chunkId={props.chunkId}
+            onCancel={props.onCancel}
+            onSave={props.onSave}
+          />
+        </SheetContent>
+      </Sheet>
+    </>,
+  )
+  await user.type(screen.getByRole('textbox'), child.content)
+  await user.click(save())
+  expect(await screen.findByText('datasetDocuments.segment.childChunkAdded')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'common.operation.view' })).not.toBeInTheDocument()
 })
 
 it('cancels an edited draft without creating a child', async () => {
   const user = userEvent.setup()
-  render(<NewChildSegmentModal {...props} />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <NewChildSegmentModal {...props} />
+      </SheetContent>
+    </Sheet>,
+  )
   await user.type(screen.getByRole('textbox'), 'Draft')
   await user.click(screen.getByRole('button', { name: /common.operation.cancel/ }))
   expect(props.onCancel).toHaveBeenCalledOnce()

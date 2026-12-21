@@ -38,7 +38,7 @@ const AddBlock = ({ iterationNodeData }: AddBlockProps) => {
   const triggerElement = (
     <Button
       variant="secondary"
-      size="medium"
+      size="md"
       className="relative data-popup-open:bg-components-button-secondary-bg-hover"
     >
       <span aria-hidden="true" className="i-ri-add-line size-4" />

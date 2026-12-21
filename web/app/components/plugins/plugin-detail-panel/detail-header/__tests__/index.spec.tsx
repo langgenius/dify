@@ -112,7 +112,7 @@ const render = createNuqsTestRenderer((ui: ReactElement, enableMarketplace: bool
   seedModelProviderQueries(queryClient)
   return renderWithConsoleQuery(ui, {
     queryClient,
-    features: {},
+    features: { plugin_github_install_enabled: true },
     systemFeatures: { enable_marketplace: enableMarketplace },
   })
 })

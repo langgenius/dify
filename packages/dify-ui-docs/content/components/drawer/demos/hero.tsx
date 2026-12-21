@@ -15,7 +15,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 
 const details = [
   { label: 'App mode', value: 'Chatflow' },
-  { label: 'Model', value: 'gpt-4o' },
+  { label: 'Temperature', value: '0.7', tabular: true },
   { label: 'Knowledge bases', value: 'Product docs, Refund policy' },
   { label: 'Service endpoint', value: '/v1/chat-messages', mono: true },
   { label: 'Rate limit', value: '60 requests / min', tabular: true },

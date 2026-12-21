@@ -37,7 +37,7 @@ describe('CustomMetricEditorCard', () => {
       { queryClient },
     )
 
-    const selector = screen.getByRole('button', {
+    const selector = screen.getByRole('combobox', {
       name: 'evaluation.metrics.custom.workflowLabel',
     })
     expect(selector.textContent?.trim()).toBe('')

@@ -17,6 +17,7 @@ import { AutocompleteInlineCompletionDemo } from './demos/inline-completion'
 - Give the input an accessible name with `FieldLabel` inside a `Field`, or `aria-label` when the layout already labels it visually.
 - Pass `items` to the root so filtering and the list share one source. For groups, pass an array of `{ label, items }` objects and render them with `useAutocompleteFilteredItems`, `AutocompleteGroup` and `AutocompleteCollection`.
 - Use `AutocompleteClear` in the input group to clear the typed text. `AutocompleteTrigger` is optional and opens the suggestions without typing.
+- Set `size` on `AutocompleteInputGroup` (`sm`, `md`, or `lg`; `md` by default). `AutocompleteInput`, `AutocompleteClear`, and `AutocompleteTrigger` inherit it from the group; a part rendered outside `AutocompleteInputGroup` defaults to `md` and can be sized via `className`.
 - Keep `AutocompleteEmpty` when the empty state needs explanation, for example that the typed text is kept as entered. When omitting `AutocompleteEmpty`, add `data-empty:hidden` to `AutocompletePositioner` so an empty popup frame does not stay visible when nothing matches.
 - The popup follows the input group width and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
 

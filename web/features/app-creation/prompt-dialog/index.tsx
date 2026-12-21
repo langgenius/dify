@@ -151,7 +151,7 @@ function StarterContent({
                 <PromptModelGuide {...modelState}>
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost-accent"
                     className="gap-px px-1.5 leading-4"
                     disabled={

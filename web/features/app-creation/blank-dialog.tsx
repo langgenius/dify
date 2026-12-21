@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
 import { AppTypeLabel } from '@/app/components/app/type-selector'
@@ -42,12 +42,18 @@ export default function BlankAppDialog({
 }: BlankAppFormProps & Pick<DialogProps, 'open' | 'onOpenChange'>) {
   const nameInputRef = useRef<HTMLInputElement>(null)
   const loadingRef = useRef(false)
+  const preparingRef = useRef(false)
 
   return (
     <Dialog
       open={open}
+      disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && details.reason !== 'imperative-action' && loadingRef.current) {
+        if (
+          !nextOpen &&
+          details.reason !== 'imperative-action' &&
+          (loadingRef.current || preparingRef.current)
+        ) {
           details.cancel()
           return
         }
@@ -60,6 +66,7 @@ export default function BlankAppDialog({
           {...formProps}
           nameInputRef={nameInputRef}
           loadingRef={loadingRef}
+          preparingRef={preparingRef}
         />
       </DialogContent>
     </Dialog>
@@ -71,51 +78,67 @@ function BlankAppForm({
   onCreateTemplate,
   nameInputRef,
   loadingRef,
+  preparingRef,
 }: BlankAppFormProps & {
   nameInputRef: RefObject<HTMLInputElement | null>
   loadingRef: RefObject<boolean | null>
+  preparingRef: RefObject<boolean>
 }) {
   const { t } = useTranslation(['app'])
   const [mode, setMode] = useState(defaultMode)
+  const [isPreparing, setIsPreparing] = useState(false)
+  const handlePreparingChange = useCallback(
+    (preparing: boolean) => {
+      preparingRef.current = preparing
+      setIsPreparing(preparing)
+    },
+    [preparingRef],
+  )
+
   return (
     <AppCreationFlow loadingRef={loadingRef}>
-      {({ onCreateBlank, loading, error }) => (
-        <AppMetadataForm
-          operation="create"
-          title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-          appDetail={blankApp}
-          nameInputRef={nameInputRef}
-          isPending={loading}
-          error={error}
-          onSubmit={({ name, description, icon_type, icon, icon_background }) =>
-            onCreateBlank(mode, { name, description, icon_type, icon, icon_background })
-          }
-        >
-          <Select<AppType>
-            value={mode}
-            onValueChange={(value) => setMode(value ?? defaultMode)}
-            disabled={loading}
+      {({ onCreateBlank, loading, error }) => {
+        const busy = loading || isPreparing
+        return (
+          <AppMetadataForm
+            operation="create"
+            autoGenerateIcon
+            title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
+            appDetail={blankApp}
+            nameInputRef={nameInputRef}
+            isPending={loading}
+            onPreparingChange={handlePreparingChange}
+            error={error}
+            onSubmit={({ name, description, icon_type, icon, icon_background }) =>
+              onCreateBlank(mode, { name, description, icon_type, icon, icon_background })
+            }
           >
-            <SelectLabel>{t(($) => $['studio.filters.types'], { ns: 'app' })}</SelectLabel>
-            <SelectTrigger>
-              <SelectValue>
-                <AppTypeLabel type={mode} />
-              </SelectValue>
-              <SelectIcon />
-            </SelectTrigger>
-            <SelectContent>
-              {APP_TYPES.map((type) => (
-                <SelectItem key={type} value={type}>
-                  <AppTypeLabel type={type} />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button type="button" variant="ghost" disabled={loading} onClick={onCreateTemplate}>
-            {t(($) => $['newApp.menu.startFromTemplate'], { ns: 'app' })}
-          </Button>
-        </AppMetadataForm>
-      )}
+            <Select<AppType>
+              value={mode}
+              onValueChange={(value) => setMode(value ?? defaultMode)}
+              disabled={busy}
+            >
+              <SelectLabel>{t(($) => $['studio.filters.types'], { ns: 'app' })}</SelectLabel>
+              <SelectTrigger>
+                <SelectValue>
+                  <AppTypeLabel type={mode} />
+                </SelectValue>
+                <SelectIcon />
+              </SelectTrigger>
+              <SelectContent>
+                {APP_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    <AppTypeLabel type={type} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onCreateTemplate}>
+              {t(($) => $['newApp.menu.startFromTemplate'], { ns: 'app' })}
+            </Button>
+          </AppMetadataForm>
+        )
+      }}
     </AppCreationFlow>
   )
 }

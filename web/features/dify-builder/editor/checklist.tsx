@@ -17,7 +17,8 @@ import {
 export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
   const nodes = useNodes()
   const connections = useWorkflowConnections()
-  const { needWarningNodes, maxDepth } = useChecklist(nodes, connections)
+  const checklist = useChecklist(nodes, connections)
+  const { needWarningNodes } = checklist
   const available = useAtomValue(difyBuilderAvailableAtom)
   const generation = useAtomValue(difyBuilderCanvasRefreshGenerationAtom)
   const canStartFix = useAtomValue(difyBuilderCanStartFixAtom)
@@ -58,8 +59,7 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
   return (
     <ChecklistView
       {...props}
-      needWarningNodes={needWarningNodes}
-      maxDepth={maxDepth}
+      {...checklist}
       renderActions={(close) =>
         available &&
         errors.length > 0 && (
