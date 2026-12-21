@@ -58,3 +58,57 @@ describe('Agent history knowledge evidence', () => {
     ).toBeUndefined()
   })
 })
+
+describe('Agent preview call history', () => {
+  const message: MessageDetailResponse = {
+    id: 'answer',
+    conversation_id: 'conversation',
+    query: 'Check delivery',
+    answer: '',
+    inputs: {},
+    metadata: {},
+    message: [],
+    agent_thoughts: [],
+    message_files: [],
+    feedbacks: [],
+    from_source: 'console',
+    status: 'normal',
+    answer_tokens: 0,
+    message_tokens: 1,
+    provider_response_latency: 0,
+  }
+  const call = {
+    call_id: 'delivery',
+    target_kind: 'dify',
+    target_id: 'courier',
+    target_name: 'Shipping assistant',
+    target_icon: { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
+    status: 'succeeded',
+    status_details: { lifecycle_status: 'succeeded' },
+    created_at: '2026-12-18T02:55:37Z',
+    reply_state: 'received',
+  }
+
+  it('restores a call-only answer with the recorded target', () => {
+    const recorded = { ...message, agent_calls: [call] }
+    const [question] = getFormattedAgentDebugChatTree([recorded])
+    expect(question?.agent_calls).toBeUndefined()
+    expect(question?.children?.[0]).toMatchObject({
+      content: '',
+      agent_thoughts: [],
+      agent_calls: [call],
+      isError: false,
+    })
+  })
+
+  it.each([undefined, [], 'invalid', [null]])(
+    'leaves no activity for missing or invalid calls (%j)',
+    (agent_calls) => {
+      const recorded = { ...message, answer: 'Ordinary answer', agent_calls }
+      expect(getFormattedAgentDebugChatTree([recorded])[0]?.children?.[0]).toMatchObject({
+        content: 'Ordinary answer',
+        agent_calls: [],
+      })
+    },
+  )
+})

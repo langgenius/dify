@@ -376,7 +376,7 @@ export function AgentPreviewChatConversation({
                 message_id: props.item.id,
               }
             : undefined
-          return kind === 'temporary' ? (
+          return kind !== 'external' ? (
             <AgentCallActivity
               calls={calls}
               messageSource={messageSource}

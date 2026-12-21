@@ -159,6 +159,15 @@ An authorized reader SHALL receive a safe explanation of a known failure on the 
 - **WHEN** the Parent stops waiting or the child is cancelled without a confirmed failure
 - **THEN** the Call does not show a failure explanation
 
+### Requirement: Explain individual calls in Thinking
+
+Console Preview SHALL show each direct call using the target information supplied for that call.
+
+#### Scenario: Keep the called Agent visible
+
+- **WHEN** a Dify Agent is removed from the draft after a call
+- **THEN** its supplied name and icon remain visible in the current conversation
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

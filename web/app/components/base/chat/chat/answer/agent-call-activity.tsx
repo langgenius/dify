@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { consoleQuery } from '@/service/console'
+import { callIcon, readTextField } from './agent-call-presentation'
 
 type AgentMessageSource =
   GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData['path']
@@ -29,12 +30,6 @@ type AgentCallActivityProps = {
 function exchangeText(value: unknown) {
   if (value == null) return ''
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-}
-
-function readTextField(value: unknown, key: string) {
-  if (!value || typeof value !== 'object' || !(key in value)) return undefined
-  const field = (value as Record<string, unknown>)[key]
-  return typeof field === 'string' ? field : undefined
 }
 
 function fieldOrText(value: unknown, key: string) {
@@ -222,9 +217,11 @@ export function AgentCallActivity({
 
   const isTemporary = firstCall.target_kind === 'temporary'
   const isExternal = firstCall.target_kind === 'external'
+  const targetName =
+    firstCall.target_kind === 'dify' && readTextField(firstCall, 'target_name')?.trim()
   const displayName = isTemporary
     ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
-    : name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
+    : targetName || name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
   const isRunning = status === 'queued' || status === 'dispatching' || status === 'running'
   const runningLabel = () => t(($) => $['common.running'], { ns: 'workflow' })
@@ -253,7 +250,7 @@ export function AgentCallActivity({
               <span aria-hidden className="i-ri-robot-2-line size-4 shrink-0" />
             ) : (
               <AppIcon
-                icon={icon}
+                icon={isExternal ? icon : (callIcon(firstCall) ?? icon)}
                 shape="circle"
                 size="xs"
                 className="shrink-0"
