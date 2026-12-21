@@ -697,11 +697,6 @@
       "count": 1
     }
   },
-  "web/app/components/apps/creators-filter.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/app/components/apps/import-from-marketplace-template-modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
