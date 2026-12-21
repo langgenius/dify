@@ -728,7 +728,21 @@ const rootChildren: RouteObject[] = [
   },
 ]
 
-export const appRoutes: RouteObject[] = [
+function withCaseSensitiveRoutes(routes: RouteObject[]): RouteObject[] {
+  return routes.map((route) => {
+    const next: RouteObject =
+      route.path !== undefined && route.path !== '*' ? { ...route, caseSensitive: true } : route
+    if (next.children) {
+      return {
+        ...next,
+        children: withCaseSensitiveRoutes(next.children),
+      }
+    }
+    return next
+  })
+}
+
+export const appRoutes: RouteObject[] = withCaseSensitiveRoutes([
   {
     path: '/',
     Component: RootLayout,
@@ -741,7 +755,7 @@ export const appRoutes: RouteObject[] = [
       },
     ],
   },
-]
+])
 
 export function createAppRouter() {
   return createBrowserRouter(appRoutes, {

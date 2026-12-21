@@ -55,7 +55,7 @@ const appendFrameAncestors = (response: Response, frameOrigin: string) => {
 const wrapResponseWithFrameProtection = (response: Response, pathname: string) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
-    matchesPathSegment(pathname, CONSENT_PAGE_PATHS) ||
+    matchesPathSegment(pathname.toLowerCase(), CONSENT_PAGE_PATHS) ||
     (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
 
   if (preventEmbedding) {

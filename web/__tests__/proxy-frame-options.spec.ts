@@ -114,8 +114,11 @@ describe('proxy frame options', () => {
 
   it.each([
     '/device/code',
+    '/Device/code',
     '/account/mcp/authorize?client_id=agent-client',
+    '/account/MCP/authorize?client_id=agent-client',
     '/account/oauth/authorize?client_id=marketplace-client',
+    '/Account/OAuth/Authorize?client_id=marketplace-client',
   ])('should protect the consent page %s when global embedding is enabled', async (path) => {
     mockEnv.NEXT_PUBLIC_ALLOW_EMBED = true
     const response = await proxy(createRequest(`https://cloud.dify.ai${path}`))

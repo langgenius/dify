@@ -201,4 +201,20 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
       }
     },
   )
+
+  it('matches consent and application routes case-sensitively', () => {
+    for (const [canonicalPath, mixedCasePath] of [
+      ['/device', '/Device'],
+      ['/account/mcp/authorize', '/account/MCP/authorize'],
+      ['/account/oauth/authorize', '/Account/OAuth/Authorize'],
+      ['/account/knowledge-agent/authorize', '/account/Knowledge-Agent/authorize'],
+    ] as const) {
+      const canonicalMatches = matchRoutes(appRoutes, canonicalPath)
+      expect(canonicalMatches).not.toBeNull()
+      expect(canonicalMatches?.at(-1)?.route.path).not.toBe('*')
+
+      const mixedCaseMatches = matchRoutes(appRoutes, mixedCasePath)
+      expect(mixedCaseMatches?.at(-1)?.route.path).toBe('*')
+    }
+  })
 })
