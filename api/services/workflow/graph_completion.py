@@ -18,11 +18,18 @@ from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Final
 
-from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, TRIGGER_WEBHOOK_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
 from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES, Container, read_scopes
 from services.workflow.graph_check import is_canvas_note, shape_issues
-from services.workflow.node_defaults import complete_new_node_data, fill_node_data
+from services.workflow.graph_diff import DATA_UI_KEYS
+from services.workflow.kept_values import same_value
+from services.workflow.node_defaults import (
+    TOOL_NODE_VERSION,
+    complete_new_node_data,
+    current_shape,
+    fill_node_data,
+)
+from services.workflow.tool_credentials import ToolCredentialConfig
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
 
 _TARGET_HANDLE: Final = "target"
@@ -31,14 +38,38 @@ _HANDLE_KEYS: Final = frozenset({"sourceHandle", "targetHandle"})
 _EDGE_ID_PARTS: Final = ("source", "sourceHandle", "target", "targetHandle")
 _AUTHORED_GRAPH_KEYS: Final = frozenset({"nodes", "edges"})
 
-# Settings Dify makes and export shows blank or as they are; the save puts the stored value back under a blank one.
-_SERVER_SETTINGS: Final[Mapping[str, tuple[str, ...]]] = {
-    TRIGGER_WEBHOOK_NODE_TYPE: ("webhook_url", "webhook_debug_url"),
-    TRIGGER_PLUGIN_NODE_TYPE: ("subscription_id",),
-    BuiltinNodeTypes.ITERATION: ("start_node_id", "width", "height"),
-    BuiltinNodeTypes.LOOP: ("start_node_id", "width", "height"),
-}
-
+# What makes a saved step the same configuration, with what a step that does not say it has.
+_CONFIGURATION: Final = {"type": "", "version": "1", "agent_node_kind": ""}
+_WHERE_IT_RUNS: Final = frozenset({*INSIDE_MARKS, "container_id"})
+_PROVIDER_KEYS: Final = ("provider_type", "provider_id")
+_TOOL_KEYS: Final = (*_PROVIDER_KEYS, "tool_name", "tool_node_version")
+# What a tool step says about the one tool, or the one provider, it calls; another one has its own.
+_ABOUT_THE_TOOL: Final = frozenset(
+    {
+        "tool_label",
+        "tool_description",
+        "tool_parameters",
+        "tool_configurations",
+        "output_schema",
+        "paramSchemas",
+        "params",
+    }
+)
+_ABOUT_THE_PROVIDER: Final = frozenset(
+    {
+        "provider_name",
+        "provider_icon",
+        "provider_icon_dark",
+        "plugin_id",
+        "plugin_unique_identifier",
+        "is_team_authorization",
+        *ToolCredentialConfig.model_fields,
+    }
+)
+# Kept settings nobody has to look at again: the canvas's own, and what every step says about itself.
+_NOT_WORTH_NAMING: Final = frozenset(
+    {*DATA_UI_KEYS, *_CONFIGURATION, *_WHERE_IT_RUNS, "start_node_id", "width", "height"}
+)
 
 # The canvas's own measures (web/app/components/workflow/constants.ts, node-start.ts and node-resizer.tsx).
 _ORIGIN: Final = (80.0, 282.0)
@@ -57,7 +88,6 @@ _Node = dict[str, Any]
 # The defaults of a tool's inputs, by the part of the step they are written in.
 type ToolDefaults = Mapping[str, Mapping[str, Any]]
 type ToolDefaultsOf = Callable[[Mapping[str, Any]], ToolDefaults]
-_TOOL_VERSION_WITH_TYPED_INPUTS: Final = "2"
 
 
 def no_tool_defaults(_data: Mapping[str, Any]) -> ToolDefaults:
@@ -80,11 +110,14 @@ def complete_graph(
     saved = _Drawing.of(shown.get("nodes") or [], shown.get("edges") or [])
     owners = read_scopes(graph["nodes"]).owners
     nodes = [
-        _known_node(node, saved.nodes.get(node["id"]), moved=owners.get(node["id"]) != saved.owners.get(node["id"]))
-        for node in graph["nodes"]
+        _completed_node(node, saved.nodes.get(node["id"]), owner, saved.owners.get(node["id"]), tool_defaults)
+        for node, owner in ((node, owners.get(node["id"])) for node in graph["nodes"])
     ]
-    kinds = {node["id"]: CONTAINERS[_type_of(node)] for node in nodes if _type_of(node) in CONTAINERS}
-    nodes = [_completed_node(node, saved.nodes.get(node["id"]), owners, kinds, tool_defaults) for node in nodes]
+    kinds = {node["id"]: kind for node in nodes if (kind := CONTAINERS.get(_type_of(node)))}
+    nodes = [
+        node if same_value(node, saved.nodes.get(node["id"])) else _marked_inside(node, owners.get(node["id"]), kinds)
+        for node in nodes
+    ]
     drawing = _with_container_starts(_Drawing.of(nodes, graph.get("edges") or []), saved)
     # The canvas lays out an app saved without positions itself, so such a step is not Dify's to move here.
     _place(drawing, skip={node_id for node_id, node in saved.nodes.items() if not _has_position(node)})
@@ -130,47 +163,111 @@ def _type_of(node: Mapping[str, Any]) -> str:
     return str(node["data"].get("type", ""))
 
 
-def _known_node(node: _Node, saved: Mapping[str, Any] | None, *, moved: bool) -> _Node:
-    """The step with what Dify already knows about it: its place on the canvas and the settings Dify made.
-
-    A step ``moved`` into or out of a container keeps neither its place nor the marks of where it was.
-    """
-    if saved is None:
-        return node
-    dropped = {"data", "parentId", "position", "positionAbsolute"} if moved else {"data"}
-    kept = {key: copy.deepcopy(value) for key, value in saved.items() if key not in dropped}
-    server_keys = _SERVER_SETTINGS.get(_type_of(node), ()) if _type_of(node) == _type_of(saved) else ()
-    settings = {
-        key: copy.deepcopy(saved["data"][key])
-        for key in (*server_keys, *(() if moved else INSIDE_MARKS))
-        if key in saved["data"]
-    }
-    return {**kept, **node, "data": {**settings, **node["data"]}}
-
-
 def _completed_node(
     node: _Node,
     saved: Mapping[str, Any] | None,
-    owners: Mapping[str, str],
-    kinds: Mapping[str, Container],
+    owner: str | None,
+    saved_owner: str | None,
     tool_defaults: ToolDefaultsOf,
 ) -> _Node:
-    if node == saved or is_canvas_note(node):
+    """The step with what it leaves out: from its saved version, or as a new step gets it.
+
+    A step moved into or out of a container keeps neither its place nor the marks of where it was.
+    """
+    if saved is None:
+        wrapper, settings = node, None
+    else:
+        moved = owner != saved_owner
+        dropped = {"data", "parentId", "position", "positionAbsolute"} if moved else {"data"}
+        wrapper = {**{key: copy.deepcopy(value) for key, value in saved.items() if key not in dropped}, **node}
+        as_shown = {**wrapper, "data": {**saved["data"], **node["data"]}}
+        if not moved and same_value(as_shown, saved):
+            return copy.deepcopy(dict(saved))
+        settings = _kept_settings(node["data"], saved["data"], moved=moved)
+    if is_canvas_note(wrapper):
+        return {**wrapper, "data": {**(settings or {}), **node["data"]}}
+    data = _completed_data(node["data"], settings, tool_defaults)
+    kind = str(data.get("type", ""))
+    return {"type": START_CANVAS_TYPES.get(kind, _CANVAS_TYPE), **wrapper, "data": data}
+
+
+def _kept_settings(sent: Mapping[str, Any], saved: Mapping[str, Any], *, moved: bool) -> dict[str, Any] | None:
+    """The saved settings a step keeps where it leaves them out; None when it is another kind of step now."""
+    if _differs(sent, saved, _CONFIGURATION, _CONFIGURATION):
+        return None
+    dropped: frozenset[str] = _WHERE_IT_RUNS if moved else frozenset()
+    if saved.get("type") == BuiltinNodeTypes.TOOL and _differs(sent, saved, _TOOL_KEYS):
+        dropped |= _ABOUT_THE_TOOL
+    if saved.get("type") == BuiltinNodeTypes.TOOL and _differs(sent, saved, _PROVIDER_KEYS):
+        dropped |= _ABOUT_THE_PROVIDER
+    return {key: copy.deepcopy(value) for key, value in current_shape(saved).items() if key not in dropped}
+
+
+def _differs(
+    sent: Mapping[str, Any], saved: Mapping[str, Any], keys: Iterable[str], unsaid: Mapping[str, str] | None = None
+) -> bool:
+    """Whether ``sent`` says something else than ``saved`` about any of ``keys``; leaving one out says the same."""
+    default = unsaid or {}
+    return any(key in sent and sent[key] != saved.get(key, default.get(key)) for key in keys)
+
+
+def _completed_data(
+    sent: Mapping[str, Any], settings: Mapping[str, Any] | None, tool_defaults: ToolDefaultsOf
+) -> dict[str, Any]:
+    if settings is None:
+        data, untouched = complete_new_node_data(sent), {}
+    else:
+        written = {**settings, **current_shape({"type": settings.get("type"), **sent})}
+        # A setting still as shown stays as it is: filling inside it would hide that the save must keep its secrets.
+        untouched = {key: value for key, value in settings.items() if same_value(written[key], value)}
+        data = {**fill_node_data(written), **untouched}
+    if data.get("type") == BuiltinNodeTypes.TOOL and data.get("tool_node_version") == TOOL_NODE_VERSION:
+        defaults = {place: values for place, values in tool_defaults(data).items() if place not in untouched}
+        return _with_tool_defaults(data, defaults)
+    return data
+
+
+def _marked_inside(node: _Node, owner: str | None, kinds: Mapping[str, Container]) -> _Node:
+    if owner is None or is_canvas_note(node):
         return node
-    data = complete_new_node_data(node["data"]) if saved is None else fill_node_data(node["data"])
-    if data.get("type") == BuiltinNodeTypes.TOOL and data.get("tool_node_version") == _TOOL_VERSION_WITH_TYPED_INPUTS:
-        data = _with_tool_defaults(data, tool_defaults(data))
-    if saved is not None:
-        # A setting still as shown stays untouched: filling inside it would hide that the save must keep its secrets.
-        unchanged = {key for key, value in node["data"].items() if key in saved["data"] and saved["data"][key] == value}
-        data = {**data, **{key: node["data"][key] for key in unchanged}}
-    completed = {"type": START_CANVAS_TYPES.get(_type_of(node), _CANVAS_TYPE), **node, "data": data}
-    owner = owners.get(node["id"])
-    if owner is None:
-        return completed
-    data[kinds[owner].inside_key] = True
-    data[kinds[owner].owner_key] = owner
-    return {**completed, "parentId": owner}
+    marks = {kinds[owner].inside_key: True, kinds[owner].owner_key: owner}
+    return {**node, "parentId": owner, "data": {**node["data"], **marks}}
+
+
+def kept_settings(
+    sent: Mapping[str, Any], *, completed: Mapping[str, Any], shown: Mapping[str, Any]
+) -> dict[str, list[str]]:
+    """The settings each changed step left out and kept from its saved version, by step id.
+
+    Leaves out empty settings and those a new step gets as well, since nobody chose them. Preconditions:
+    ``completed`` is what ``complete_graph`` made of ``sent`` and ``shown``, and none of them is malformed.
+    """
+    written = {node["id"]: node["data"] for node in sent["nodes"]}
+    saved = {node["id"]: node["data"] for node in shown.get("nodes") or []}
+    changed = {
+        node["id"]: node["data"]
+        for node in completed["nodes"]
+        if node["id"] in written and node["id"] in saved and not same_value(node["data"], saved[node["id"]])
+    }
+    named = {
+        node_id: _chosen_before(data, written=written[node_id], saved=saved[node_id])
+        for node_id, data in changed.items()
+    }
+    return {node_id: names for node_id, names in named.items() if names}
+
+
+def _chosen_before(data: Mapping[str, Any], *, written: Mapping[str, Any], saved: Mapping[str, Any]) -> list[str]:
+    new = complete_new_node_data({"type": data.get("type"), **written})
+    return [
+        key
+        for key, value in data.items()
+        if key not in written
+        and key not in _NOT_WORTH_NAMING
+        and key in saved
+        and same_value(value, saved[key])
+        and value not in (None, "", [], {})
+        and not (key in new and same_value(value, new[key]))
+    ]
 
 
 def _with_tool_defaults(data: dict[str, Any], defaults: ToolDefaults) -> dict[str, Any]:

@@ -100,6 +100,8 @@ def node_data_type(node_type: str, node_class: type[Node]) -> type[BaseModel]:
 
 _LEGACY_IF_CASE_ID: Final = "true"
 _DEFAULT_LOGICAL_OPERATOR: Final = "and"
+_ENGINE_SWITCH: Final = "structured_output_switch_on"
+_EDITOR_SWITCH: Final = "structured_output_enabled"
 
 
 def _cases_from_legacy_conditions(data: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -114,10 +116,27 @@ def _cases_from_legacy_conditions(data: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**data, "cases": [case]}
 
 
+def _editors_structured_output_switch(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The engine reads an LLM step's switch under two names and lets the first win; the editor knows the second."""
+    if _ENGINE_SWITCH not in data:
+        return data
+    return {
+        **{key: value for key, value in data.items() if key != _ENGINE_SWITCH},
+        _EDITOR_SWITCH: data[_ENGINE_SWITCH],
+    }
+
+
 # Rewrites of old shapes to the one the editor reads, applied before the empty defaults.
 _NORMALIZERS: Final[Mapping[str, Callable[[Mapping[str, Any]], Mapping[str, Any]]]] = {
     BuiltinNodeTypes.IF_ELSE: _cases_from_legacy_conditions,
+    BuiltinNodeTypes.LLM: _editors_structured_output_switch,
 }
+
+
+def current_shape(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The step's settings under the names the editor uses today."""
+    normalize = _NORMALIZERS.get(str(data.get("type")))
+    return normalize(data) if normalize is not None else data
 
 
 def _single_model(candidates: Iterable[object]) -> type[BaseModel] | None:
@@ -173,9 +192,7 @@ def editor_defaults(data: Mapping[str, Any]) -> dict[str, Any]:
     node_type = data.get("type")
     if not isinstance(node_type, str):
         return dict(data)
-    normalize = _NORMALIZERS.get(node_type)
-    if normalize is not None:
-        data = normalize(data)
+    data = current_shape(data)
     empty = EDITOR_EMPTY.get(node_type, {})
     if node_type == BuiltinNodeTypes.HUMAN_INPUT and data.get("version") == HUMAN_INPUT_V2_VERSION:
         empty = {"user_actions": [], "inputs": []}

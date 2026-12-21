@@ -16,7 +16,7 @@ from models.model import App
 from models.workflow import Workflow
 from services.workflow.node_defaults import fill_node_data
 
-_DATA_UI_KEYS: Final = frozenset({"selected", "_connectedSourceHandleIds", "_connectedTargetHandleIds"})
+DATA_UI_KEYS: Final = frozenset({"selected", "_connectedSourceHandleIds", "_connectedTargetHandleIds"})
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def _data(node: Mapping[str, Any]) -> dict[str, Any]:
     data = node.get("data")
     if not isinstance(data, Mapping):
         return {}
-    return {k: v for k, v in fill_node_data(data).items() if k not in _DATA_UI_KEYS}
+    return {k: v for k, v in fill_node_data(data).items() if k not in DATA_UI_KEYS}
 
 
 def _change(node: Mapping[str, Any], fields: list[str] | None = None) -> NodeChange:

@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from services.workflow.graph_completion import complete_graph
+from core.workflow.node_factory import get_node_type_classes_mapping
+from services.workflow.graph_completion import complete_graph, kept_settings
 
 
 def _step(step_id: str, step_type: str = "template-transform", **wrapper: object) -> dict[str, object]:
@@ -331,6 +332,183 @@ def test_a_tool_input_left_out_gets_the_tools_default_and_a_written_one_stays() 
     )
     assert _by_id(completed)["old"] == old
     assert asked == ["new", "broken"]
+
+
+def _basic_depth(_data: Mapping[str, object]) -> dict[str, dict[str, object]]:
+    return {"tool_configurations": {"depth": "basic"}}
+
+
+_MODEL = {"provider": "p", "name": "m", "mode": "chat"}
+_WRITTEN: dict[str, dict[str, object]] = {
+    "http-request": {"method": "get", "url": "https://x"},
+    "llm": {"model": _MODEL, "prompt_template": [{"role": "system", "text": "x"}]},
+    "tool": {"provider_type": "builtin", "provider_id": "tavily", "tool_name": "search"},
+    "code": {"code": "x", "outputs": {}},
+    "knowledge-retrieval": {"query_variable_selector": ["start", "q"], "dataset_ids": []},
+    "question-classifier": {"model": _MODEL, "query_variable_selector": ["start", "q"], "classes": [{"id": "1"}]},
+    "if-else": {"logical_operator": "and", "conditions": [{"variable_selector": ["start", "q"]}]},
+    "loop": {"loop_count": 2, "logical_operator": "and"},
+    "human-input": {"form_content": "x"},
+}
+
+
+@pytest.mark.parametrize(
+    ("node_type", "version"),
+    [(node_type, version) for node_type, versions in get_node_type_classes_mapping().items() for version in versions],
+)
+def test_the_same_graph_sent_three_times_is_one_edit(node_type: str, version: str) -> None:
+    sent = _graph(
+        [_step("start", "start"), _step("a", node_type, data={"version": version, **_WRITTEN.get(node_type, {})})],
+        _link("start", "a"),
+    )
+
+    first = complete_graph(sent, shown={}, tool_defaults=_basic_depth)
+    second = complete_graph(sent, shown=first, tool_defaults=_basic_depth)
+    third = complete_graph(sent, shown=second, tool_defaults=_basic_depth)
+
+    assert first == second == third
+
+
+def test_an_edited_step_keeps_every_setting_it_leaves_out_and_a_setting_from_the_future() -> None:
+    model = {**_MODEL, "completion_params": {"temperature": 0.1}}
+    saved: dict[str, object] = {
+        "model": model,
+        "prompt_template": [],
+        "context": {"enabled": True},
+        "citations": {"on": True},
+    }
+    sent = _graph([_step("ask", "llm", data={"title": "Answer"})])
+
+    ask = _data(complete_graph(sent, shown=_graph([_saved("ask", 80.0, "llm", data=saved)])), "ask")
+
+    assert {key: ask[key] for key in saved} == saved
+    assert ask["title"] == "Answer"
+
+
+def test_a_step_of_another_type_starts_new() -> None:
+    shown = _graph([_saved("a", 80.0, "llm", data={"model": _MODEL, "vision": {"enabled": True}})])
+
+    completed = complete_graph(_graph([_step("a", "code", data={"code": "x"})]), shown=shown)
+
+    assert _data(completed, "a") == {
+        "type": "code",
+        "title": "a",
+        "code": "x",
+        "code_language": "python3",
+        "variables": [],
+    }
+    assert _positions(completed)["a"] == (80.0, 282.0)
+
+
+@pytest.mark.parametrize(
+    ("node_type", "saved", "sent", "result"),
+    [
+        (
+            "llm",
+            {"structured_output_switch_on": False},
+            {"structured_output_enabled": True},
+            {"structured_output_enabled": True},
+        ),
+        (
+            "llm",
+            {"structured_output_enabled": False},
+            {"structured_output_switch_on": True},
+            {"structured_output_enabled": True},
+        ),
+        (
+            "if-else",
+            {"cases": [{"case_id": "vip", "logical_operator": "and", "conditions": []}]},
+            {"conditions": [], "logical_operator": "or"},
+            {"cases": [{"case_id": "true", "logical_operator": "or", "conditions": []}]},
+        ),
+        (
+            "if-else",
+            {"conditions": [], "logical_operator": "or"},
+            {"cases": [{"case_id": "vip", "logical_operator": "and", "conditions": []}]},
+            {"cases": [{"case_id": "vip", "logical_operator": "and", "conditions": []}]},
+        ),
+    ],
+)
+def test_a_saved_setting_under_its_old_name_never_overrides_a_written_one(
+    node_type: str, saved: dict[str, object], sent: dict[str, object], result: dict[str, object]
+) -> None:
+    shown = _graph([_saved("a", 80.0, node_type, data=saved)])
+
+    data = _data(complete_graph(_graph([_step("a", node_type, data=sent)]), shown=shown), "a")
+
+    assert {key: data[key] for key in result} == result
+    assert "structured_output_switch_on" not in data
+
+
+_SAVED_TOOL: dict[str, object] = {
+    "provider_type": "builtin",
+    "provider_id": "tavily",
+    "provider_name": "tavily",
+    "plugin_id": "langgenius/tavily",
+    "credential_source": "end_user",
+    "tool_name": "search",
+    "tool_label": "Search",
+    "tool_node_version": "2",
+    "tool_parameters": {"query": {"type": "constant", "value": "x"}},
+    "tool_configurations": {"depth": {"type": "constant", "value": "deep"}},
+    "output_schema": {"properties": {"hits": {}}},
+    "retry_config": {"max_retries": 7},
+}
+
+
+def _tool_after(**sent: object) -> dict[str, object]:
+    shown = _graph([_saved("t", 80.0, "tool", data=_SAVED_TOOL)])
+    return _data(complete_graph(_graph([_step("t", "tool", data=sent)]), shown=shown, tool_defaults=_basic_depth), "t")
+
+
+def test_a_tool_step_keeps_the_tool_it_does_not_mention() -> None:
+    data = _tool_after(title="Find")
+
+    assert {key: data[key] for key in _SAVED_TOOL} == _SAVED_TOOL
+
+
+@pytest.mark.parametrize("sent", [{"tool_name": "extract"}, {"tool_name": "extract", "tool_configurations": {}}])
+def test_another_tool_gets_its_own_defaults_and_keeps_its_providers_account(sent: dict[str, object]) -> None:
+    data = _tool_after(**sent)
+
+    assert data["tool_configurations"] == {"depth": {"type": "constant", "value": "basic"}}
+    assert data["tool_parameters"] == {}
+    assert {"tool_label", "output_schema"}.isdisjoint(data)
+    assert (data["plugin_id"], data["credential_source"]) == ("langgenius/tavily", "end_user")
+    assert data["retry_config"] == {"max_retries": 7}
+
+
+def test_another_provider_keeps_nothing_of_the_old_ones_account() -> None:
+    data = _tool_after(provider_id="google", tool_name="search")
+
+    assert {"plugin_id", "provider_name", "credential_source", "output_schema"}.isdisjoint(data)
+
+
+def test_a_value_of_another_type_is_an_edit() -> None:
+    shown = _graph([_saved("a", 80.0, data={"limit": False})])
+
+    assert _data(complete_graph(_graph([_step("a", data={"limit": 0})]), shown=shown), "a")["limit"] == 0
+    assert complete_graph(_graph([_step("a", data={"limit": 0})]), shown=shown) != shown
+
+
+def test_only_the_chosen_settings_a_changed_step_left_out_are_named() -> None:
+    saved: dict[str, object] = {
+        "model": _MODEL,
+        "prompt_template": [],
+        "context": {"enabled": False, "variable_selector": []},
+        "memory": {},
+    }
+    shown = _graph(
+        [
+            _saved("ask", 80.0, "llm", data={**saved, "model_selector": ["env", "M"], "selected": True}),
+            _saved("same", 380.0, "llm", data={**saved, "model_selector": ["env", "M"]}),
+        ]
+    )
+    sent = _graph([_step("ask", "llm", data={"model": {**_MODEL, "name": "n"}}), _step("same", "llm"), _step("new")])
+
+    kept = kept_settings(sent, completed=complete_graph(sent, shown=shown), shown=shown)
+
+    assert kept == {"ask": ["model_selector"]}
 
 
 def test_a_connection_id_never_repeats() -> None:

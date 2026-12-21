@@ -31,6 +31,7 @@ class FolderIssueCode(StrEnum):
     STEP_UNREACHABLE = ("step_unreachable", IssueSeverity.WARNING, False)
     ACCOUNT_LOST = ("account_lost", IssueSeverity.WARNING, False)
     NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING, False)
+    SETTINGS_KEPT = ("settings_kept", IssueSeverity.WARNING, False)
     TOOL_DEFAULTS_UNKNOWN = ("tool_defaults_unknown", IssueSeverity.WARNING, False)
     OLDER_VERSION = ("older_version", IssueSeverity.WARNING, False)
     SAVE_UNFINISHED = ("save_unfinished", IssueSeverity.WARNING, False)

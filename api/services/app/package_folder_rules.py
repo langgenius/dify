@@ -6,7 +6,7 @@ reports only what is certain, and none of them stops a save. Publish and the rel
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
@@ -192,6 +192,19 @@ def _unreadable_part(graph: Mapping[str, Any], loc: tuple[str | int, ...], messa
     return GraphIssue(
         IssueCode.GRAPH_INVALID, f"{place}: {message}", node_id, (section, index if node_id is None else node_id, *path)
     )
+
+
+def kept_setting_issues(kept: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
+    """One warning for each changed step that left saved settings out; the reader knows whether they still fit."""
+    return [
+        _issue(
+            FolderIssueCode.SETTINGS_KEPT,
+            f"Step {node_id!r} was changed and leaves out {', '.join(names)}; the saved values were kept. "
+            "Check that they still fit, or write them",
+            node_id,
+        )
+        for node_id, names in kept.items()
+    ]
 
 
 def rule_issues(

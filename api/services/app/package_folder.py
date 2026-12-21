@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import mimetypes
 import posixpath
 import re
@@ -52,6 +51,7 @@ from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
 from services.workflow.graph_completion import ToolDefaultsOf, complete_graph, no_tool_defaults
+from services.workflow.kept_values import canonical
 
 type Folder = Mapping[str, bytes]
 
@@ -772,11 +772,6 @@ class _Subject:
     value: object
 
 
-def _canonical(value: object) -> str:
-    """A text form in which equal values are equal and ``True`` differs from ``1``."""
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=repr)
-
-
 def _put(found: dict[tuple[str, ...], _Subject], key: tuple[str, ...], subject: _Subject) -> None:
     """Add ``subject`` under ``key``, numbering repeats of one key so none hides another."""
     repeats = (key if index == 0 else (*key, str(index)) for index in range(len(found) + 1))
@@ -824,7 +819,7 @@ def _changes_between[K](before: Mapping[K, _Subject], after: Mapping[K, _Subject
         *(
             FolderChange(ChangeKind.CHANGED, subject.label)
             for key, subject in after.items()
-            if key in before and _canonical(before[key].value) != _canonical(subject.value)
+            if key in before and canonical(before[key].value) != canonical(subject.value)
         ),
         *(FolderChange(ChangeKind.ADDED, subject.label) for key, subject in after.items() if key not in before),
         *(FolderChange(ChangeKind.REMOVED, subject.label) for key, subject in before.items() if key not in after),
@@ -840,7 +835,7 @@ def folder_changes(before: Folder, after: Folder) -> list[FolderChange]:
     """
     before_app, after_app = load_app_document(before), load_app_document(after)
     changes = _changes_between(_subjects(before_app), _subjects(after_app))
-    if not changes and _canonical(before_app) != _canonical(after_app):
+    if not changes and canonical(before_app) != canonical(after_app):
         changes = [FolderChange(ChangeKind.CHANGED, APP_FILE)]
     files_before = {(path,): _Subject(path, _digest(data)) for path, data in before.items() if path != APP_FILE}
     files_after = {(path,): _Subject(path, _digest(data)) for path, data in after.items() if path != APP_FILE}

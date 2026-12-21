@@ -626,6 +626,26 @@ def test_an_outage_goes_unnoticed_when_no_tool_step_changed() -> None:
     assert FolderIssueCode.TOOL_DEFAULTS_UNKNOWN not in {issue.code for issue in check.issues}
 
 
+def test_a_changed_step_names_the_settings_it_left_out_and_kept() -> None:
+    saved = yaml.safe_load(_app_yaml())
+    llm: dict[str, object] = {
+        "type": "llm",
+        "title": "Ask",
+        "model": {"provider": "p", "name": "m", "mode": "chat"},
+        "prompt_template": [],
+    }
+    saved["workflow"]["graph"]["nodes"].append({"id": "ask", "data": {**llm, "model_selector": ["env", "MODEL"]}})
+    sent = yaml.safe_load(_app_yaml())
+    sent["workflow"]["graph"]["nodes"].append({"id": "ask", "data": {**llm, "title": "Answer"}})
+    service = _service(_Exports(folder={**_folder(), APP_FILE: dump_yaml(saved)}))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(sent)})
+
+    [kept] = [issue for issue in check.issues if issue.code == FolderIssueCode.SETTINGS_KEPT]
+    assert (kept.node_id, kept.severity, kept.stops_save) == ("ask", IssueSeverity.WARNING, False)
+    assert "leaves out model_selector;" in kept.message
+
+
 def _with_step(step: dict[str, object], *edges: dict[str, object]) -> dict[str, bytes]:
     app = yaml.safe_load(_app_yaml())
     app["workflow"]["graph"]["nodes"].append(step)

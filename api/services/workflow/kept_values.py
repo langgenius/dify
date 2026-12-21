@@ -13,6 +13,7 @@ an ambiguous position.
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
@@ -29,6 +30,15 @@ _IDENTITY: Final[Mapping[str, tuple[str, ...]]] = {
     "value": ("type", "provider_name", "tool_name"),
 }
 _ABSENT: Final = object()
+
+
+def canonical(value: object) -> str:
+    """A text form in which equal values are equal and ``True`` differs from ``1``."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=repr)
+
+
+def same_value(first: object, second: object) -> bool:
+    return canonical(first) == canonical(second)
 
 
 def _identity(key: str, item: object) -> tuple[object, ...]:
@@ -49,7 +59,7 @@ def keep_hidden(saved: Any, shown: Any, sent: Any, key: str = "") -> Any:
     """
     if saved is _ABSENT:
         return sent
-    if sent == shown:
+    if same_value(sent, shown):
         return copy.deepcopy(saved)
     if isinstance(saved, Mapping) and isinstance(shown, Mapping) and isinstance(sent, Mapping):
         return _keep_hidden_fields(saved, shown, sent, key)
@@ -87,8 +97,10 @@ def _match_items(shown: Sequence[Any], sent: Sequence[Any], key: str) -> dict[in
     """
     free = list(range(len(shown)))
     matches: dict[int, int] = {}
+    shown_forms = [canonical(item) for item in shown]
     for position, item in enumerate(sent):
-        found = next((index for index in free if shown[index] == item), None)
+        form = canonical(item)
+        found = next((index for index in free if shown_forms[index] == form), None)
         if found is not None:
             matches[position] = found
             free.remove(found)

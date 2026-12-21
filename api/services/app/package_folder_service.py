@@ -40,14 +40,20 @@ from services.app.package_folder import (
     zip_folder,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.app.package_folder_rules import KnowledgeBases, StepAccounts, rule_issues, unreadable_parts
+from services.app.package_folder_rules import (
+    KnowledgeBases,
+    StepAccounts,
+    kept_setting_issues,
+    rule_issues,
+    unreadable_parts,
+)
 from services.app_package_service import PackageValidation
 from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphReport, IssueSeverity
-from services.workflow.graph_completion import ToolDefaultsOf
+from services.workflow.graph_completion import ToolDefaultsOf, kept_settings
 
 _FOLDER_EXTENSION = ".zip"
 _PACKAGE_EXTENSION = ".ifpkg"
@@ -293,13 +299,17 @@ class AppPackageFolderService:
             return _Checked(refused, None, saved.token)
         current = folder_of_package(saved.package, like=sent_app)
         issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
-        unreadable = unreadable_parts(folder_graph(folder))
+        sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
+        unreadable = unreadable_parts(sent_graph)
         if not unreadable:
             try:
                 folder = complete_folder(folder, current, tool_defaults=self._tools.defaults_of(context))
             except StepToolsUnavailableError:
                 issues.append(_TOOL_DEFAULTS_UNKNOWN)
                 folder = complete_folder(folder, current)
+            issues.extend(
+                kept_setting_issues(kept_settings(sent_graph, completed=folder_graph(folder), shown=shown_graph))
+            )
         packed: PackedFolder | None
         try:
             packed = package_of_folder(folder)

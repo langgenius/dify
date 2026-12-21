@@ -48,6 +48,12 @@ def test_two_items_of_one_identity_that_changed_keep_nothing() -> None:
     assert keep_hidden(saved, shown, sent) == sent
 
 
+def test_a_value_of_another_type_is_not_the_one_that_was_shown() -> None:
+    kept = keep_hidden({"limit": False, "on": True}, {"limit": False, "on": True}, {"limit": 0, "on": 1})
+
+    assert [type(value) for value in kept.values()] == [int, int]
+
+
 @pytest.mark.parametrize("sent", [None, [], "text", 3])
 def test_a_value_of_another_shape_is_taken_as_sent(sent: object) -> None:
     assert keep_hidden({"credential_id": "acct"}, {}, sent) == sent
