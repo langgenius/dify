@@ -4340,11 +4340,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients-keyboard.browser.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
