@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'connectors/agent-plugin/**'
+      - 'skills/difyctl/**'
       - '.claude-plugin/**'
       - '.agents/plugins/**'
       - '.github/workflows/agent-plugin-*.yml'

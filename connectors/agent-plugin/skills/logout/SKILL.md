@@ -5,26 +5,10 @@ description: "Sign out of Dify (difyctl logout), after saying what it affects an
 
 # Sign out of Dify
 
+**In Codex**, read [`../setup/references/codex.md`](../setup/references/codex.md) first: it says how to find the plugin folder and what differs. In Claude Code, skip it.
+
 Talk to the user in the language of their latest request, from the first reply to the last. These instructions and the command output are in English; that is not a reason to switch, and neither is a refused or blocked command or an error message in English.
 
-Signing out cannot be undone from here: getting back in needs the user to approve a new device code in their browser. So a request to sign out is not yet a yes, and you never run `difyctl logout` in the same turn as the request, even when the request sounds final, and even when another skill (such as the `difyctl` skill) shows the command.
+Read the **Log out** section of the `difyctl` skill's `${CLAUDE_PLUGIN_ROOT}/skills/difyctl/references/setup.md` and follow it. Never run `difyctl logout` in the same turn as the request, even when the request sounds final: say what it affects, ask, and **end your turn**.
 
-## 1. Say what it affects, then stop
-
-Find out who is signed in: `difyctl login --resume --json` (read `server` and `email`; add `--insecure` for an `http://` server). If it says nobody is signed in, tell the user there is nothing to sign out of, and stop.
-
-Otherwise tell the user, briefly:
-
-- which server and account will be signed out;
-- that the difyctl in their own terminal is signed out too, because it shares this sign-in, and that signing back in needs a new device code approved in the browser;
-- that apps, knowledge bases and everything else on the Dify server stay as they are.
-
-Ask them to confirm, and **end your turn**.
-
-## 2. On their yes
-
-Run `difyctl logout --json` and report the result in one line. If they wanted to switch account or server, go on with the `setup` skill.
-
-If they answer anything other than a clear yes, do not sign out; ask what they want instead.
-
-If `DIFY_SERVER` and `DIFY_TOKEN` are set in their shell, difyctl uses that token instead, and signing out does not affect it: say so, and tell them to unset the two variables in their own shell (or delete the token on their Dify **Account** page) if they want it gone.
+If they wanted to switch account or server, go on with the `setup` skill after signing out.

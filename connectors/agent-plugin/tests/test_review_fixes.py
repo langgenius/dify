@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -125,8 +126,17 @@ class SkillText(unittest.TestCase):
     def test_new_app_retries_an_expired_sign_in_once(self):
         self.assertIn("run the same command once more", self.read("skills/new-app/SKILL.md"))
 
-    def test_sign_in_from_another_config_folder_is_kept(self):
-        self.assertIn("a sign-in from another folder leaves it alone", self.read("skills/setup/SKILL.md"))
+    def test_pointers_into_the_difyctl_skill_exist(self):
+        root_skill = ROOT.parents[1] / "skills/difyctl"
+        pages = set()
+        for path in (ROOT / "skills").rglob("*.md"):
+            pages.update(re.findall(r"skills/difyctl/([\w./-]+\.md)", path.read_text(encoding="utf-8")))
+        self.assertLessEqual({"SKILL.md", "references/setup.md", "references/app-mcp.md", "references/plugins.md"}, pages)
+        for page in pages:
+            self.assertTrue((root_skill / page).is_file(), page)
+        setup = (root_skill / "references/setup.md").read_text(encoding="utf-8")
+        for section in ("## Log in\n", "## Log out\n", "**With a token.**", "## Workspace\n"):
+            self.assertIn(section, setup)
 
     def test_doctor_says_it_finishes_a_pending_sign_in(self):
         text = self.read("skills/doctor/SKILL.md")

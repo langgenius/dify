@@ -16,9 +16,8 @@ Say in two or three lines: the workspace has no model set up yet, so apps can't 
 
 ## Set it up
 
-1. Find the provider plugin: `difyctl get marketplace plugin --query <provider> --category model --json`. Search results are ranked loosely ("openai" returns OpenAI-API-compatible before the official OpenAI plugin), so pick the row whose `plugin_id` is exactly the provider's official one, normally `langgenius/<provider>` (for example `langgenius/openai`, `langgenius/anthropic`, `langgenius/deepseek`). For OpenAI that is `langgenius/openai`, not `langgenius/openai_api_compatible`, which the search lists first. Show the user that plugin (name, author, `plugin_id`) and say it will be installed into their workspace. Install only on their yes: `difyctl install plugin --identifiers <identifier> --json`, then follow the `describe.plugin.task` hint until `status` is `success`. Skip this if `installed` is already true.
-2. `difyctl describe model_provider --provider <provider id> --json` to read `credential_form`.
-3. Give the user this command to run **in their own terminal**. It asks for each field without showing what they type and sends it straight to difyctl:
+1. Find and install the provider's plugin, and read its `credential_form`, as the `difyctl` skill's `${CLAUDE_PLUGIN_ROOT}/skills/difyctl/references/plugins.md` says. Show the user the plugin (name, author, `plugin_id`) and install it only on their yes.
+2. For the key, use this plugin's script instead of the console. Give the user this command to run **in their own terminal**. It asks for each field without showing what they type and sends it straight to difyctl:
 
    ```bash
    python3 "<plugin root>/scripts/set_model_key.py" --workspace <workspace id> --provider <provider id> --secret <secret field> [--secret <field>] [--plain <non-secret field>]
@@ -26,7 +25,7 @@ Say in two or three lines: the workspace has no model set up yet, so apps can't 
 
    `--workspace` is the id of the workspace you checked above (the one `difyctl describe workspace --json` showed, or the `DIFY_WORKSPACE_ID` you passed). It is required: the user's terminal does not have the `DIFY_WORKSPACE_ID` you used, so without it the key could go to another workspace. The script shows the workspace id before it asks for the key. Use `--secret` for fields of type `secret-input` and `--plain` for the rest (for example a base URL). Only required fields are needed. Write out the full command with the real plugin path, and on Windows the Python command that works there (`py -3`). Ask them to reply "done".
 
-4. Check again with `model_status.py`. If the key was rejected, the script printed the server's message; ask them to run it again.
+3. Check again with `model_status.py`. If the key was rejected, the script printed the server's message; ask them to run it again.
 
 ## If the script fails
 

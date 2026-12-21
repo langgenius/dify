@@ -51,22 +51,15 @@ Read `path`:
 
    Do not run `difyctl install skills`: this plugin already ships the same skill as `dify:difyctl`, and a second copy in `~/.claude/skills` would load twice.
 
-2. If `env_server_mismatch` is true, stop. Have the user select the intended environment in their shell. A new login cannot override conflicting environment credentials. If `env_token` from `detect` is true, the user has set `DIFY_SERVER` and `DIFY_TOKEN` in their shell (for CI or a headless machine). difyctl uses them and needs no login: run `difyctl get workspace --json` to confirm (a token has no workspace selected yet, so `describe workspace` cannot answer unless `DIFY_WORKSPACE_ID` is set), then go to item 4 of this list (pick a workspace). Never ask the user to paste a token into the chat; they set it in their own shell before starting Claude Code. On Dify 1.20 or later the token is a personal access token the user creates on their **Account** page in Dify, scoped to the workspaces they want; offer this when the user prefers it to a browser approval, or on a headless machine.
+2. If `env_server_mismatch` is true, stop. Have the user select the intended environment in their shell. A new login cannot override conflicting environment credentials.
 
-   Otherwise run `difyctl login --resume --json`. If it prints an `email` and its `server` is this server, check that the sign-in still works with `difyctl get workspace --json`: if that lists workspaces, skip to item 4 of this list. If it fails with `auth_expired`, or `server` is a different one, go on to item 3. When `server` is different, first tell the user that signing in here replaces that sign-in, and get a yes.
+3. Read the `difyctl` skill's `${CLAUDE_PLUGIN_ROOT}/skills/difyctl/references/setup.md` and follow its **Log in** section with this `<server>`, or its **With a token** paragraph when `env_token` from `detect` is true. Two things to add:
+   - **The link.** Pass the printed `verification_uri` through `server device-url <server> <verification_uri>` and give the user its `url`, never the raw one: under Docker the server often prints an internal address such as `http://127.0.0.1:3000/device`. If `rewritten` is true, add one line: the server's `CONSOLE_WEB_URL` should be set to the address they open Dify at.
+   - **Expired code.** `auth_expired` with a message like `code expired before authorization` means the code ran out before they approved it, not that an earlier sign-in expired. Say that in one line and get a new link and code without asking.
 
-3. `difyctl login --server <server> --no-browser --no-wait --json`. For a server at an `http://` address (a Dify on the user's own computer or network) add `--insecure`, here and on the `--resume` below; difyctl refuses plain http without it. Pass the printed `verification_uri` through `server device-url <server> <verification_uri>` and give the user its `url` (never the raw one: under Docker the server often prints an internal address such as `http://127.0.0.1:3000/device`) and the `user_code`. If `rewritten` is true, add one line: the server's `CONSOLE_WEB_URL` should be set to the address they open Dify at. Tell them the code works for 15 minutes (`expires_in` is in seconds), then ask them to approve and reply "done", and **end your turn**. Then run `difyctl login --resume --json` once. `status: pending` means not yet approved: say so and end the turn again. `auth_expired` with a message like `code expired before authorization` means the code ran out before they approved it, not that an earlier sign-in expired: say that in one line and run this item again for a new link and code, without asking. Add `--no-keyring` on machines without a lasting keychain (containers, remote boxes).
-4. `difyctl get workspace --json`. Reuse the intended workspace when already selected. For a temporary selection pass `DIFY_WORKSPACE_ID=<id>` on each command, including model checks. Only run `difyctl use workspace <id> --json` for a requested persistent change. Verify the id with `difyctl describe workspace --json` before writing. Stop on an ambiguous target or a failed check.
+4. Pick the workspace as its **Workspace** section says. Only pin one with `difyctl use workspace` when the user asks for a lasting change; otherwise put `DIFY_WORKSPACE_ID=<id>` on each command, including model checks. Check the choice with `difyctl describe workspace --json` before writing. Stop on an ambiguous target or a failed check.
 
-The `difyctl` skill's `references/setup.md` has the details.
-
-## Signing out
-
-Follow the `logout` skill: it says what signing out affects and waits for the user's yes before it runs `difyctl logout`.
-
-Each `DIFY_CONFIG_DIR` holds its own sign-in, shared by every difyctl that uses that folder. A new sign-in replaces the one in the same folder; a sign-in from another folder leaves it alone. For a different workspace, pass `DIFY_WORKSPACE_ID=<id>` on each command instead of signing in again. Older Dify servers keep one difyctl sign-in per account and computer: there, signing in again to the same server, even from a different `DIFY_CONFIG_DIR`, ends the earlier one, which then fails with `auth_expired`.
-
-To switch server or account, sign out and run this skill again.
+To sign out, or to switch server or account, use the `logout` skill first.
 
 ## 3. Check for a model
 
