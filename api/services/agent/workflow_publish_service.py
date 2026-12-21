@@ -10,7 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
+from core.workflow.nodes.agent_v2.validators import (
+    ValidatedWorkflowAgentNode,
+    WorkflowAgentNodeValidationError,
+    WorkflowAgentNodeValidator,
+)
 from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
@@ -21,7 +25,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
-    AgentSoulConfig,
     WorkflowNodeJobConfig,
     WorkflowOutputRoutes,
     WorkflowPreviousNodeOutputRef,
@@ -29,6 +32,7 @@ from models.agent_config_entities import (
 from models.workflow import Workflow
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.workflow.agent_bindings import load_binding_snapshot_ids, load_workflow_agent_bindings
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.prompt_mentions import (
     extract_workflow_node_output_selectors,
@@ -135,115 +139,46 @@ class WorkflowAgentPublishService:
 
     @classmethod
     def validate_agent_nodes_for_publish(cls, *, session: Session, draft_workflow: Workflow) -> None:
-        WorkflowAgentNodeValidator.validate_published_workflow(session=session, workflow=draft_workflow)
-        cls._validate_composer_configs_for_publish(session=session, draft_workflow=draft_workflow)
+        """Check the admitted draft using the same snapshot and job for graph and Composer validation.
+
+        Complete graph validation first so graph errors take precedence. Neither pass
+        changes the draft or pins the roster snapshot used by the later publish copy.
+        """
+        nodes = WorkflowAgentNodeValidator.validate_published_workflow(session=session, workflow=draft_workflow)
+        for node in nodes:
+            payload = ComposerSavePayload.model_construct(
+                variant=ComposerVariant.WORKFLOW,
+                save_strategy=ComposerSaveStrategy.NODE_JOB_ONLY,
+                soul_lock=ComposerSoulLockPayload(locked=False),
+                agent_soul=node.agent_soul,
+                node_job=node.node_job,
+            )
+            ComposerConfigValidator.validate_publish_payload(payload)
+            cls._require_config_asset_refs_resolved_for_publish(session=session, node=node)
 
     @classmethod
     def validate_agent_nodes_for_draft_sync(cls, *, session: Session, draft_workflow: Workflow) -> None:
         WorkflowAgentNodeValidator.validate_draft_workflow(session=session, workflow=draft_workflow)
 
-    @classmethod
-    def _validate_composer_configs_for_publish(cls, *, session: Session, draft_workflow: Workflow) -> None:
-        node_ids = {
-            node_id for node_id, _node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict)
-        }
-        if not node_ids:
-            return
-
-        bindings = session.scalars(
-            select(WorkflowAgentNodeBinding).where(
-                WorkflowAgentNodeBinding.tenant_id == draft_workflow.tenant_id,
-                WorkflowAgentNodeBinding.app_id == draft_workflow.app_id,
-                WorkflowAgentNodeBinding.workflow_id == draft_workflow.id,
-                WorkflowAgentNodeBinding.workflow_version == draft_workflow.version,
-                WorkflowAgentNodeBinding.node_id.in_(node_ids),
-            )
-        ).all()
-        for binding in bindings:
-            cls._validate_binding_composer_config_for_publish(session=session, binding=binding)
-
-    @classmethod
-    def _validate_binding_composer_config_for_publish(
-        cls,
-        *,
-        session: Session,
-        binding: WorkflowAgentNodeBinding,
-    ) -> None:
-        if not binding.agent_id:
-            return
-
-        agent = session.scalar(
-            select(Agent)
-            .where(
-                Agent.tenant_id == binding.tenant_id,
-                Agent.id == binding.agent_id,
-            )
-            .limit(1)
-        )
-        if agent is None:
-            return
-
-        snapshot_id = (
-            agent.active_config_snapshot_id
-            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-            else binding.current_snapshot_id
-        )
-        if snapshot_id is None:
-            return
-
-        snapshot = session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == binding.tenant_id,
-                AgentConfigSnapshot.agent_id == agent.id,
-                AgentConfigSnapshot.id == snapshot_id,
-            )
-            .limit(1)
-        )
-        if snapshot is None:
-            return
-
-        agent_soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
-        node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
-        payload = ComposerSavePayload.model_construct(
-            variant=ComposerVariant.WORKFLOW,
-            save_strategy=ComposerSaveStrategy.NODE_JOB_ONLY,
-            soul_lock=ComposerSoulLockPayload(locked=False),
-            agent_soul=agent_soul,
-            node_job=node_job,
-        )
-        ComposerConfigValidator.validate_publish_payload(payload)
-        cls._require_config_asset_refs_resolved_for_publish(
-            session=session,
-            binding=binding,
-            snapshot_id=snapshot_id,
-            agent_soul=agent_soul,
-        )
-
-    @classmethod
-    def _require_config_asset_refs_resolved_for_publish(
-        cls,
-        *,
-        session: Session,
-        binding: WorkflowAgentNodeBinding,
-        snapshot_id: str,
-        agent_soul: AgentSoulConfig,
-    ) -> None:
+    @staticmethod
+    def _require_config_asset_refs_resolved_for_publish(*, session: Session, node: ValidatedWorkflowAgentNode) -> None:
+        """Check a validated node's references against its own snapshot or raise with the node ID."""
         from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
         from services.skill_management_service import SkillManagementService
 
+        agent_soul = node.agent_soul
         mentions = parse_prompt_mentions(agent_soul.prompt.system_prompt)
         configured_skill_names = {item.name for item in agent_soul.config_skills if not item.is_missing}
         has_unresolved_skill_ref = any(
             mention.kind == MentionKind.SKILL and mention.ref_id not in configured_skill_names for mention in mentions
         )
-        if has_unresolved_skill_ref and binding.agent_id is not None:
+        if has_unresolved_skill_ref:
             configured_skill_names.update(
                 str(item["name"])
                 for item in SkillManagementService(session=session).list_runtime_agent_skills(
-                    tenant_id=binding.tenant_id,
-                    agent_id=binding.agent_id,
-                    config_snapshot_id=snapshot_id,
+                    tenant_id=node.tenant_id,
+                    agent_id=node.agent_id,
+                    config_snapshot_id=node.snapshot_id,
                 )
             )
         configured_file_names = {item.name for item in agent_soul.config_files if not item.is_missing}
@@ -258,7 +193,7 @@ class WorkflowAgentPublishService:
                 missing_refs.append(f"file_ref_dangling: file '{mention.label or ref_name}' is not configured.")
         if missing_refs:
             raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} has invalid Agent Soul config refs: {'; '.join(missing_refs)}"
+                f"Workflow Agent node {node.node_id} has invalid Agent Soul config refs: {'; '.join(missing_refs)}"
             )
 
     @classmethod
@@ -727,45 +662,41 @@ class WorkflowAgentPublishService:
 
         Preconditions: the caller holds the refreshed source draft row lock.
         Postconditions: fresh source jobs, including mode and generation, are
-        copied into the new version in the caller's transaction; concurrent
-        draft writers cannot change the graph/job pair before it commits.
+        copied into the new version in the caller's transaction. Roster snapshots
+        are read again at copy time. An unavailable roster Agent aborts the copy
+        and the caller owns rollback.
         """
         node_ids = {
             node_id for node_id, _node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict)
         }
         external_node_ids = {node_id for node_id, _data in iter_external_nodes(draft_workflow.graph_dict)}
         node_ids.update(external_node_ids)
-        if not node_ids:
-            return
-
-        bindings = session.scalars(
-            select(WorkflowAgentNodeBinding)
-            .where(
-                WorkflowAgentNodeBinding.tenant_id == draft_workflow.tenant_id,
-                WorkflowAgentNodeBinding.app_id == draft_workflow.app_id,
-                WorkflowAgentNodeBinding.workflow_id == draft_workflow.id,
-                WorkflowAgentNodeBinding.workflow_version == draft_workflow.version,
-                WorkflowAgentNodeBinding.node_id.in_(node_ids),
-            )
-            .execution_options(populate_existing=True)
-        ).all()
+        bindings = load_workflow_agent_bindings(session, workflow=draft_workflow, node_ids=node_ids, refresh=True)
         if not bindings:
             return
 
+        roster_bindings = {
+            node_id: binding
+            for node_id, binding in bindings.items()
+            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+            and binding.agent_id
+            and node_id not in external_node_ids
+        }
+        roster_snapshot_ids = load_binding_snapshot_ids(
+            session, tenant_id=draft_workflow.tenant_id, bindings=roster_bindings.values()
+        )
+
         copied_file_ids: set[str] = set()
-        for binding in bindings:
+        for node_id, binding in bindings.items():
             current_snapshot_id = binding.current_snapshot_id
-            if (
-                binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-                and binding.agent_id
-                and binding.node_id not in external_node_ids
-            ):
-                _, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
-                    session=session,
-                    draft_workflow=draft_workflow,
-                    node_id=binding.node_id,
-                    agent_id=binding.agent_id,
-                )
+            if node_id in roster_bindings:
+                current_snapshot_id = roster_snapshot_ids.get(node_id)
+                if current_snapshot_id is None:
+                    raise ValueError(
+                        f"Workflow Agent node {node_id} references an unavailable or unpublished roster agent."
+                    )
+                if not current_snapshot_id:
+                    raise ValueError(f"Workflow Agent node {node_id} roster agent has no active config snapshot.")
             copied = WorkflowAgentNodeBinding(
                 tenant_id=binding.tenant_id,
                 app_id=binding.app_id,
