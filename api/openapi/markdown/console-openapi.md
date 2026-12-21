@@ -17586,6 +17586,23 @@ Update a plugin endpoint
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/hosted-credits/apps
+**List only IDs and names for admitted metered readers, returning an empty page outside rollout**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after | query |  | No | string (uuid) |
+| limit | query |  | No | integer, <br>**Default:** 100 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [HostedCreditsAppsResponse](#hostedcreditsappsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /workspaces/current/hosted-credits/ledger
 **List metered ledger entries for the admitted workspace without changing its wallet**
 
@@ -17593,10 +17610,13 @@ Update a plugin endpoint
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| app_id | query | Nonzero application UUID, omit for all apps | No | string |
 | bucket | query |  | No | string, <br>**Available values:** "paid", "trial" |
 | cursor | query |  | No | string |
+| end_time | query | Inclusive RFC3339 end time | No | string |
 | entry_type | query |  | No | string, <br>**Available values:** "admin_adjust", "cycle_rollover_debt", "debt_offset", "grant", "invocation_commit", "test_grant" |
 | limit | query |  | No | integer, <br>**Default:** 20 |
+| start_time | query | Inclusive RFC3339 start time | No | string |
 
 #### Responses
 
@@ -32635,22 +32655,41 @@ Optional per-request overrides for an external knowledge provider.
 | tokens | integer |  | Yes |
 | word_count | integer |  | Yes |
 
+#### HostedCreditsAppQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| after | string |  | No |
+| limit | integer, <br>**Default:** 100 |  | No |
+
+#### HostedCreditsAppsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| apps | object |  | Yes |
+| next_cursor | string |  | Yes |
+
 #### HostedCreditsBucket
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | HostedCreditsBucket | string, <br>**Available values:** "paid", "trial" |  |  |
 
-#### HostedCreditsLedgerEntry
+#### HostedCreditsLedgerEntryResponse
+
+Only an app in the admitted workspace can contribute a name.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | amount_delta | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+| app_id | string |  | No |
+| app_name | string |  | No |
 | balance_after | [ProtoJSONInt64](#protojsonint64) |  | Yes |
 | bucket | [HostedCreditsBucket](#hostedcreditsbucket) |  | Yes |
 | created_at | dateTime |  | Yes |
 | cycle_id | string |  | Yes |
 | debt_offset_amount | [ProtoJSONInt64](#protojsonint64) |  | No |
+| detail_meta | object |  | No |
 | display_amount_delta | string |  | Yes |
 | display_balance_after | string |  | Yes |
 | display_debt_offset_amount | string |  | No |
@@ -32676,6 +32715,7 @@ Optional per-request overrides for an external knowledge provider.
 | actual_input_tokens | [ProtoJSONInt64](#protojsonint64) |  | No |
 | actual_output_tokens | [ProtoJSONInt64](#protojsonint64) |  | No |
 | actual_tier_index | integer |  | No |
+| app_id | string |  | No |
 | applied_input_rate | string |  | No |
 | applied_output_rate | string |  | No |
 | calculated_amount | [ProtoJSONInt64](#protojsonint64) |  | Yes |
@@ -32691,10 +32731,13 @@ Optional per-request overrides for an external knowledge provider.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| app_id | string | Nonzero application UUID, omit for all apps | No |
 | bucket | [HostedCreditsBucket](#hostedcreditsbucket) |  | No |
 | cursor | string |  | No |
+| end_time | string | Inclusive RFC3339 end time | No |
 | entry_type | [HostedCreditsLedgerEntryType](#hostedcreditsledgerentrytype) |  | No |
 | limit | integer, <br>**Default:** 20 |  | No |
+| start_time | string | Inclusive RFC3339 start time | No |
 
 #### HostedCreditsLedgerResponse
 
@@ -32702,7 +32745,7 @@ A page of ledger entries with exact amounts and an opaque pagination cursor.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| entries | [ [HostedCreditsLedgerEntry](#hostedcreditsledgerentry) ] |  | Yes |
+| entries | [ [HostedCreditsLedgerEntryResponse](#hostedcreditsledgerentryresponse) ] |  | Yes |
 | has_more | boolean |  | Yes |
 | next_cursor | string |  | Yes |
 
@@ -38345,9 +38388,11 @@ The exact v2 wallet for the Console alongside legacy credit totals.
 | display_effective_quota | string |  | Yes |
 | display_signed_balance | string |  | Yes |
 | effective_quota | string |  | Yes |
+| exhausted_at | string |  | No |
 | in_flight_reserved | string |  | Yes |
 | is_metered_v2 | boolean |  | Yes |
 | is_unlimited | boolean |  | Yes |
+| period_end | string |  | No |
 | signed_balance | string |  | Yes |
 | unit_version | string |  | Yes |
 

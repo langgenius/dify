@@ -1,5 +1,7 @@
 from typing import Literal
 
+from pydantic import Field
+
 from fields.base import ResponseModel
 from services.billing_client.billing import HostedCreditsBucket
 
@@ -19,3 +21,5 @@ class MeteredCreditBalanceResponse(ResponseModel):
     in_flight_reserved: str
     available_for_reserve: str
     is_unlimited: bool
+    exhausted_at: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    period_end: str | None = Field(default=None, exclude_if=lambda value: value is None)

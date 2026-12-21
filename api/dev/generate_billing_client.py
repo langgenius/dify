@@ -94,7 +94,9 @@ HOSTED_CREDIT_ENUMS = {
     "HostedCreditsLedgerEntry.source_type": "HostedCreditsLedgerSourceType",
 }
 # Gnostic does not emit the ledger's proto validation annotations on GET parameters.
-_LEDGER_OPTIONAL_QUERY_PARAMS = frozenset({"bucket", "entry_type", "limit", "cursor"})
+_LEDGER_OPTIONAL_QUERY_PARAMS = frozenset(
+    {"bucket", "entry_type", "limit", "cursor", "app_id", "start_time", "end_time"}
+)
 
 
 @dataclass(frozen=True)
@@ -461,6 +463,9 @@ def render_model(name: str, schema: JsonObject) -> list[str]:
         annotation = field_type(field, wire_name in required, f"{name}.{wire_name}")
         legacy_omittable = field.get("nullable") and (name, wire_name) in LEGACY_OMITTABLE_FIELDS
         default = "" if wire_name in required and not legacy_omittable else "None"
+        # Empty maps can be absent on older ledger responses during a rolling upgrade.
+        if (name, wire_name) == ("HostedCreditsLedgerEntry", "detail_meta"):
+            default = "Field(default_factory=dict)"
         if attribute != wire_name:
             arguments = ", ".join([*([default] if default else []), f"alias={json.dumps(wire_name)}"])
             lines.append(f"    {attribute}: {annotation} = Field({arguments})")

@@ -17,6 +17,9 @@ class MeteredCreditBalance:
     in_flight_reserved: str
     available_for_reserve: str
     is_unlimited: bool
+    # Absent for funded or unlimited wallets and for cycles without a scheduled reset, respectively.
+    exhausted_at: str | None = None
+    period_end: str | None = None
     unit_version: Literal["v2_micro_1e6"] = "v2_micro_1e6"
     is_metered_v2: Literal[True] = True
 

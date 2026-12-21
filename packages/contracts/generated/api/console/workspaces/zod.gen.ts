@@ -196,6 +196,14 @@ export const zEndpointUpdatePayload = z.object({
 })
 
 /**
+ * HostedCreditsAppsResponse
+ */
+export const zHostedCreditsAppsResponse = z.object({
+  apps: z.record(z.string(), z.string()),
+  next_cursor: z.string().nullable(),
+})
+
+/**
  * BillingOperationFailedError
  *
  * We couldn't complete this request. Please try again. If the problem persists, contact support.
@@ -3161,9 +3169,11 @@ export const zMeteredCreditBalanceResponse = z.object({
   display_effective_quota: z.string(),
   display_signed_balance: z.string(),
   effective_quota: z.string(),
+  exhausted_at: z.string().nullish(),
   in_flight_reserved: z.string(),
   is_metered_v2: z.literal(true),
   is_unlimited: z.boolean(),
+  period_end: z.string().nullish(),
   signed_balance: z.string(),
   unit_version: z.literal('v2_micro_1e6'),
 })
@@ -3215,6 +3225,7 @@ export const zHostedCreditsLedgerInvocation = z.object({
   actual_input_tokens: zProtoJsonInt64.nullish(),
   actual_output_tokens: zProtoJsonInt64.nullish(),
   actual_tier_index: z.int().nullish(),
+  app_id: z.string().nullish(),
   applied_input_rate: z.string().nullish(),
   applied_output_rate: z.string().nullish(),
   calculated_amount: zProtoJsonInt64,
@@ -3248,15 +3259,20 @@ export const zHostedCreditsLedgerSourceType = z.enum([
 ])
 
 /**
- * HostedCreditsLedgerEntry
+ * HostedCreditsLedgerEntryResponse
+ *
+ * Only an app in the admitted workspace can contribute a name.
  */
-export const zHostedCreditsLedgerEntry = z.object({
+export const zHostedCreditsLedgerEntryResponse = z.object({
   amount_delta: zProtoJsonInt64,
+  app_id: z.string().nullish(),
+  app_name: z.string().nullish(),
   balance_after: zProtoJsonInt64,
   bucket: zHostedCreditsBucket,
   created_at: z.iso.datetime(),
   cycle_id: z.string(),
   debt_offset_amount: zProtoJsonInt64.nullish(),
+  detail_meta: z.record(z.string(), z.string()).optional(),
   display_amount_delta: z.string(),
   display_balance_after: z.string(),
   display_debt_offset_amount: z.string().nullish(),
@@ -3275,7 +3291,7 @@ export const zHostedCreditsLedgerEntry = z.object({
  * A page of ledger entries with exact amounts and an opaque pagination cursor.
  */
 export const zHostedCreditsLedgerResponse = z.object({
-  entries: z.array(zHostedCreditsLedgerEntry),
+  entries: z.array(zHostedCreditsLedgerEntryResponse),
   has_more: z.boolean(),
   next_cursor: z.string(),
 })
@@ -7169,9 +7185,21 @@ export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTarge
 export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
   zEvaluationAssociatedTargetListResponse
 
+export const zGetWorkspacesCurrentHostedCreditsAppsQuery = z.object({
+  after: z.uuid().optional(),
+  limit: z.int().gte(1).lte(100).optional().default(100),
+})
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHostedCreditsAppsResponse = zHostedCreditsAppsResponse
+
 export const zGetWorkspacesCurrentHostedCreditsLedgerQuery = z.object({
+  app_id: z.string().optional(),
   bucket: z.enum(['paid', 'trial']).optional(),
   cursor: z.string().optional(),
+  end_time: z.string().optional(),
   entry_type: z
     .enum([
       'admin_adjust',
@@ -7183,6 +7211,7 @@ export const zGetWorkspacesCurrentHostedCreditsLedgerQuery = z.object({
     ])
     .optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
+  start_time: z.string().optional(),
 })
 
 /**

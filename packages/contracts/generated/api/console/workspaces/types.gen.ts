@@ -241,8 +241,15 @@ export type EvaluationAssociatedTargetListResponse = {
   items: Array<EvaluationAssociatedTargetResponse>
 }
 
+export type HostedCreditsAppsResponse = {
+  apps: {
+    [key: string]: string
+  }
+  next_cursor: string | null
+}
+
 export type HostedCreditsLedgerResponse = {
-  entries: Array<HostedCreditsLedgerEntry>
+  entries: Array<HostedCreditsLedgerEntryResponse>
   has_more: boolean
   next_cursor: string
 }
@@ -2094,13 +2101,18 @@ export type EvaluationAssociatedTargetResponse = {
   target_type: string
 }
 
-export type HostedCreditsLedgerEntry = {
+export type HostedCreditsLedgerEntryResponse = {
   amount_delta: ProtoJsonInt64
+  app_id?: string | null
+  app_name?: string | null
   balance_after: ProtoJsonInt64
   bucket: HostedCreditsBucket
   created_at: string
   cycle_id: string
   debt_offset_amount?: ProtoJsonInt64 | null
+  detail_meta?: {
+    [key: string]: string
+  }
   display_amount_delta: string
   display_balance_after: string
   display_debt_offset_amount?: string | null
@@ -2394,9 +2406,11 @@ export type MeteredCreditBalanceResponse = {
   display_effective_quota: string
   display_signed_balance: string
   effective_quota: string
+  exhausted_at?: string | null
   in_flight_reserved: string
   is_metered_v2: true
   is_unlimited: boolean
+  period_end?: string | null
   signed_balance: string
   unit_version: 'v2_micro_1e6'
 }
@@ -3112,6 +3126,7 @@ export type HostedCreditsLedgerInvocation = {
   actual_input_tokens?: ProtoJsonInt64 | null
   actual_output_tokens?: ProtoJsonInt64 | null
   actual_tier_index?: number | null
+  app_id?: string | null
   applied_input_rate?: string | null
   applied_output_rate?: string | null
   calculated_amount: ProtoJsonInt64
@@ -5374,12 +5389,38 @@ export type GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargets
 export type GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
   GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponses[keyof GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponses]
 
+export type GetWorkspacesCurrentHostedCreditsAppsData = {
+  body?: never
+  path?: never
+  query?: {
+    after?: string
+    limit?: number
+  }
+  url: '/workspaces/current/hosted-credits/apps'
+}
+
+export type GetWorkspacesCurrentHostedCreditsAppsErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsAppsError =
+  GetWorkspacesCurrentHostedCreditsAppsErrors[keyof GetWorkspacesCurrentHostedCreditsAppsErrors]
+
+export type GetWorkspacesCurrentHostedCreditsAppsResponses = {
+  200: HostedCreditsAppsResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsAppsResponse =
+  GetWorkspacesCurrentHostedCreditsAppsResponses[keyof GetWorkspacesCurrentHostedCreditsAppsResponses]
+
 export type GetWorkspacesCurrentHostedCreditsLedgerData = {
   body?: never
   path?: never
   query?: {
+    app_id?: string
     bucket?: 'paid' | 'trial'
     cursor?: string
+    end_time?: string
     entry_type?:
       | 'admin_adjust'
       | 'cycle_rollover_debt'
@@ -5388,6 +5429,7 @@ export type GetWorkspacesCurrentHostedCreditsLedgerData = {
       | 'invocation_commit'
       | 'test_grant'
     limit?: number
+    start_time?: string
   }
   url: '/workspaces/current/hosted-credits/ledger'
 }

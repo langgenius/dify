@@ -1,7 +1,11 @@
-from typing import Literal, assert_never
+import re
+from datetime import datetime
+from typing import Literal, Self, assert_never
+from uuid import UUID
 
 from flask_restx import Resource
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from werkzeug.exceptions import BadRequest
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -28,6 +32,7 @@ from models.account import TenantAccountRole
 from services.billing_client import billing
 from services.credit_pool_service import CreditPoolService
 from services.errors.billing import BillingUpstreamError, UnknownErrorReason
+from services.feature_service import FeatureService
 
 _BILLING_PORTAL_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
@@ -45,22 +50,74 @@ class BillingSubscriptionResponse(ResponseModel):
     url: str
 
 
+def _ledger_time(value: str) -> tuple[datetime, str]:
+    """Validate a zoned RFC3339 bound or raise 400. Preserve sub-microsecond ordering for Billing."""
+    match = re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.([0-9]+))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+        value,
+    )
+    if match:
+        try:
+            return datetime.fromisoformat(value), (match[1] or "")[6:9].ljust(3, "0")
+        except ValueError:
+            pass
+    raise BadRequest("Expected an RFC3339 timestamp with a timezone.")
+
+
 class HostedCreditsLedgerQuery(BaseModel):
     bucket: billing.HostedCreditsBucket | None = None
     entry_type: billing.HostedCreditsLedgerEntryType | None = None
     limit: int = Field(default=20, ge=1, le=100)
     cursor: str | None = None
+    app_id: str | None = Field(default=None, description="Nonzero application UUID, omit for all apps")
+    start_time: str | None = Field(default=None, description="Inclusive RFC3339 start time")
+    end_time: str | None = Field(default=None, description="Inclusive RFC3339 end time")
+
+    @model_validator(mode="after")
+    def validate_filters(self) -> Self:
+        """Reject invalid filters before upstream I/O and normalize an empty app selector to all apps."""
+        if self.app_id:
+            try:
+                app_id = UUID(self.app_id)
+            except ValueError as error:
+                raise BadRequest("Invalid app_id.") from error
+            if not app_id.int or str(app_id) != self.app_id.lower():
+                raise BadRequest("Expected a nonzero, hyphenated app UUID.")
+            self.app_id = str(app_id)
+        else:
+            self.app_id = None
+        start = _ledger_time(self.start_time) if self.start_time is not None else None
+        end = _ledger_time(self.end_time) if self.end_time is not None else None
+        if start and end and start > end:
+            raise BadRequest("start_time must not be after end_time.")
+        return self
+
+
+class HostedCreditsAppQuery(BaseModel):
+    after: UUID | None = None
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class HostedCreditsAppsResponse(ResponseModel):
+    apps: dict[str, str]
+    next_cursor: str | None
+
+
+class HostedCreditsLedgerEntryResponse(billing.HostedCreditsLedgerEntry, ResponseModel):
+    """Only an app in the admitted workspace can contribute a name."""
+
+    app_name: str | None = None
 
 
 class HostedCreditsLedgerResponse(ResponseModel):
     """A page of ledger entries with exact amounts and an opaque pagination cursor."""
 
-    entries: list[billing.HostedCreditsLedgerEntry]
+    entries: list[HostedCreditsLedgerEntryResponse]
     next_cursor: str
     has_more: bool
 
 
-register_schema_models(console_ns, SubscriptionQuery, HostedCreditsLedgerQuery)
+register_schema_models(console_ns, SubscriptionQuery, HostedCreditsLedgerQuery, HostedCreditsAppQuery)
 register_response_schema_models(
     console_ns,
     AnnualDiscountActiveErrorResponse,
@@ -70,6 +127,7 @@ register_response_schema_models(
     BillingInvoiceResponse,
     BillingSubscriptionResponse,
     HostedCreditsLedgerResponse,
+    HostedCreditsAppsResponse,
 )
 
 
@@ -195,6 +253,22 @@ class Invoices(Resource):
         return dump_response(BillingInvoiceResponse, data)
 
 
+@console_ns.route("/workspaces/current/hosted-credits/apps")
+class HostedCreditsAppsApi(Resource):
+    @console_ns.doc(params=query_params_from_model(HostedCreditsAppQuery))
+    @console_ns.response(200, "Success", console_ns.models[HostedCreditsAppsResponse.__name__])
+    @console_account_admission(allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES)
+    @model_validate(HostedCreditsAppQuery)
+    def get(self, args: HostedCreditsAppQuery, context: RequestContext):
+        """List only IDs and names for admitted metered readers, returning an empty page outside rollout."""
+        if not FeatureService.can_read_metered_hosted_credits(context.active_workspace_id):
+            return dump_response(HostedCreditsAppsResponse, {"apps": {}, "next_cursor": None})
+        apps, cursor = application_services().apps.console.ledger_app_page(
+            context, str(args.after) if args.after else None, args.limit
+        )
+        return dump_response(HostedCreditsAppsResponse, {"apps": apps, "next_cursor": cursor})
+
+
 @console_ns.route("/workspaces/current/hosted-credits/ledger")
 class HostedCreditsLedgerApi(Resource):
     @error_responses(BillingOperationFailedError, BillingUnavailableError)
@@ -211,7 +285,15 @@ class HostedCreditsLedgerApi(Resource):
                 entry_type=args.entry_type,
                 limit=args.limit,
                 cursor=args.cursor,
+                app_id=args.app_id,
+                start_time=args.start_time,
+                end_time=args.end_time,
             )
         except BillingUpstreamError as error:
             raise to_billing_request_error(error) from error
-        return dump_response(HostedCreditsLedgerResponse, page)
+        app_ids = {entry.app_id for entry in page.entries if entry.app_id}
+        names = application_services().apps.console.ledger_app_names(context, app_ids)
+        response = HostedCreditsLedgerResponse.model_validate(page)
+        for entry in response.entries:
+            entry.app_name = names.get(entry.app_id) if entry.app_id else None
+        return dump_response(HostedCreditsLedgerResponse, response)

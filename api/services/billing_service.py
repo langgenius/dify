@@ -256,7 +256,7 @@ class BillingService:
 
     @classmethod
     def get_hosted_credits_balance(cls, *, tenant_id: str, bucket: str) -> billing.GetHostedCreditsBalanceReply:
-        """Read the metered wallet without falling back to a legacy balance."""
+        """Return the validated wallet including its optional depletion time, propagating upstream failures."""
         return billing.hosted_credits_get_hosted_credits_balance(
             tenant_id=tenant_id, bucket=billing.HostedCreditsBucket(bucket)
         )
@@ -270,14 +270,28 @@ class BillingService:
         entry_type: billing.HostedCreditsLedgerEntryType | None,
         limit: int,
         cursor: str | None,
+        app_id: str | None = None,
+        start_time: str | None = None,
+        end_time: str | None = None,
     ) -> billing.ListHostedCreditsLedgerReply:
-        """Read one page for the admitted tenant and preserve its cursor and monetary precision."""
+        """Read one page for the admitted tenant, omitting absent filters across all buckets.
+
+        Reject inconsistent pages before any local application lookup. Times are inclusive RFC3339 bounds.
+        """
         page = billing.hosted_credits_list_hosted_credits_ledger(
-            tenant_id=tenant_id, bucket=bucket, entry_type=entry_type, limit=limit, cursor=cursor
+            tenant_id=tenant_id,
+            bucket=bucket,
+            entry_type=entry_type,
+            limit=limit,
+            cursor=cursor,
+            app_id=app_id or None,
+            start_time=start_time or None,
+            end_time=end_time or None,
         )
         if (
             any(
                 entry.tenant_id != tenant_id
+                or (app_id and entry.app_id != app_id)
                 or (bucket is not None and entry.bucket != bucket)
                 or (entry_type is not None and entry.entry_type != entry_type)
                 for entry in page.entries

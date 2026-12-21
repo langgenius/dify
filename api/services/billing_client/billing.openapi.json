@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "d46cc2b314fdbd1bc69c8077f7e4675e1d72fa2f",
+  "x-dify-saas-commit": "07dcc8e216743357da09a3ac6a3c801076300186",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -798,6 +798,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "app_id",
+            "in": "query",
+            "description": "Optional nonzero UUID. Omit or leave empty to include all applications.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start_time",
+            "in": "query",
+            "description": "Inclusive lower bound on created_at, in RFC3339.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "description": "Inclusive upper bound on created_at, in RFC3339.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1531,6 +1555,12 @@
           "display_debt_amount": {
             "nullable": true,
             "type": "string"
+          },
+          "exhausted_at": {
+            "nullable": true,
+            "type": "string",
+            "description": "First depletion of the current finite balance. Absent while funded or unlimited.",
+            "format": "date-time"
           }
         },
         "description": "available_for_reserve is max(0, signed_balance - in_flight_reserved) for\n finite balances; for unlimited wallets it is the safe integer cap minus reservations."
@@ -1680,7 +1710,8 @@
           "amount_delta",
           "balance_after",
           "display_amount_delta",
-          "display_balance_after"
+          "display_balance_after",
+          "detail_meta"
         ],
         "type": "object",
         "properties": {
@@ -1778,6 +1809,18 @@
           "display_debt_offset_amount": {
             "nullable": true,
             "type": "string"
+          },
+          "app_id": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          "detail_meta": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Display metadata for grants, rollovers, offsets and manual adjustments."
           }
         }
       },
@@ -1850,6 +1893,11 @@
           "applied_output_rate": {
             "nullable": true,
             "type": "string"
+          },
+          "app_id": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -2024,7 +2072,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "description": "Optional app_id must be a nonzero UUID when nonblank."
           }
         }
       },

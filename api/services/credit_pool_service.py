@@ -131,6 +131,8 @@ class CreditPoolService:
             in_flight_reserved=str(balance.in_flight_reserved),
             available_for_reserve=str(balance.available_for_reserve),
             is_unlimited=balance.is_unlimited,
+            exhausted_at=balance.exhausted_at.isoformat() if balance.exhausted_at else None,
+            period_end=balance.period_end.isoformat() if balance.period_end else None,
         )
 
     @classmethod
@@ -142,6 +144,9 @@ class CreditPoolService:
         entry_type: billing.HostedCreditsLedgerEntryType | None,
         limit: int,
         cursor: str | None,
+        app_id: str | None = None,
+        start_time: str | None = None,
+        end_time: str | None = None,
     ) -> billing.ListHostedCreditsLedgerReply:
         """Read a page for an admitted workspace, or return an empty page when the ledger is unavailable by rollout."""
         from services.billing_service import BillingService
@@ -150,7 +155,14 @@ class CreditPoolService:
         if FeatureService.can_read_metered_hosted_credits(tenant_id):
             try:
                 return BillingService.list_hosted_credits_ledger(
-                    tenant_id=tenant_id, bucket=bucket, entry_type=entry_type, limit=limit, cursor=cursor
+                    tenant_id=tenant_id,
+                    bucket=bucket,
+                    entry_type=entry_type,
+                    limit=limit,
+                    cursor=cursor,
+                    app_id=app_id or None,
+                    start_time=start_time or None,
+                    end_time=end_time or None,
                 )
             except billing.BillingHostedCreditsUpstreamInvalidResponseError as error:
                 if error.status_code != 404:
