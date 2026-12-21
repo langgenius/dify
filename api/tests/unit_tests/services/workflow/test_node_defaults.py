@@ -1,4 +1,6 @@
-from services.workflow.node_defaults import fill_graph, fill_node_data
+import pytest
+
+from services.workflow.node_defaults import complete_new_node_data, fill_graph, fill_node_data, generated_node_defaults
 
 
 def test_start_gets_empty_variables() -> None:
@@ -114,3 +116,24 @@ def test_a_field_with_two_names_is_not_written_twice() -> None:
     data = {"type": "knowledge-retrieval-v2", "title": "Look up", "metadata_filters": filters}
 
     assert fill_node_data(data)["metadata_filters"] == filters
+
+
+@pytest.mark.parametrize(
+    ("node_type", "choices"),
+    [
+        ("llm", {"model", "prompt_template"}),
+        ("knowledge-retrieval", {"query_variable_selector"}),
+        ("code", {"code", "outputs"}),
+        ("question-classifier", {"model"}),
+        ("http-request", {"method", "url"}),
+        ("variable-aggregator", {"output_type"}),
+        ("answer", set()),
+        ("tool", set()),
+    ],
+)
+def test_only_a_generated_step_gets_stand_ins_for_its_authors_choices(node_type: str, choices: set[str]) -> None:
+    generated, new = generated_node_defaults(node_type), complete_new_node_data({"type": node_type})
+
+    assert choices <= set(generated)
+    assert choices.isdisjoint(new)
+    assert set(generated) - choices <= set(new)
