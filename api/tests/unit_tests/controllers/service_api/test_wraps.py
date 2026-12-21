@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 import pytest
 from flask import Flask, g
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import Session, scoped_session
+from sqlalchemy import text
+from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from controllers.common.errors import UnauthorizedError
@@ -41,7 +42,7 @@ class _ResourceTokenApplicationServices:
     resource_access_tokens: object
 
 
-def _configure_current_app_mock(mock_current_app):
+def _configure_current_app_mock(mock_current_app: Mock) -> None:
     mock_current_app.login_manager = Mock()
     mock_current_app._get_current_object = Mock(return_value=Mock())
 
@@ -146,9 +147,20 @@ def app() -> Flask:
     return application
 
 
+class _SharedSessionMaker(sessionmaker[Session]):
+    """Return one already-open session from a sessionmaker-shaped factory."""
+
+    def __init__(self, session: Session) -> None:
+        super().__init__()
+        self._session = session
+
+    def __call__(self, **local_kw: object) -> Session:
+        return self._session
+
+
 def _session_proxy(session: Session) -> scoped_session[Session]:
     """Expose the real SQLite session through Flask-SQLAlchemy's callable shape."""
-    return scoped_session(lambda: session)
+    return scoped_session(_SharedSessionMaker(session))
 
 
 def _api_token(*, tenant_id: str, app_id: str | None = None, token_type: ApiTokenType) -> ApiToken:
@@ -262,7 +274,8 @@ class TestValidateAppToken:
         monkeypatch.setattr(wraps_module, "user_logged_in", signal)
 
         @validate_app_token
-        def protected_view(*, app_model: App) -> str:
+        def protected_view(*, app_model: App | None = None) -> str:
+            assert app_model is not None
             return app_model.id
 
         with (
@@ -337,7 +350,9 @@ class TestValidateAppToken:
         monkeypatch.setattr(wraps_module, "user_logged_in", signal)
 
         @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=fetch_from, required=True))
-        def protected_view(*, app_model: App, end_user: EndUser) -> tuple[App, EndUser]:
+        def protected_view(*, app_model: App | None = None, end_user: EndUser | None = None) -> tuple[App, EndUser]:
+            assert app_model is not None
+            assert end_user is not None
             return app_model, end_user
 
         with (
@@ -391,7 +406,8 @@ class TestValidateAppToken:
         sqlite_session.commit()
 
         @validate_app_token
-        def protected_view(*, app_model: App) -> str:
+        def protected_view(*, app_model: App | None = None) -> str:
+            assert app_model is not None
             return app_model.id
 
         with (
@@ -402,7 +418,9 @@ class TestValidateAppToken:
             assert protected_view() == app_model.id
 
         sqlite_session.expire_all()
-        assert sqlite_session.get(ResourceAccessToken, access_token.id).last_used_at is not None
+        reloaded_token = sqlite_session.get(ResourceAccessToken, access_token.id)
+        assert reloaded_token is not None
+        assert reloaded_token.last_used_at is not None
 
     @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
     def test_app_not_found_raises_forbidden(
@@ -426,13 +444,16 @@ class TestValidateAppToken:
 
     @patch("controllers.service_api.wraps.validate_and_get_api_token")
     @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
-    def test_app_status_abnormal_raises_forbidden(self, mock_validate_token, app: Flask, sqlite_session: Session):
+    def test_app_status_abnormal_raises_forbidden(
+        self, mock_validate_token: Mock, app: Flask, sqlite_session: Session
+    ) -> None:
         """Test that Forbidden is raised when app status is abnormal."""
         # Arrange
         app_model = _app_model(tenant_id=str(uuid.uuid4()))
         sqlite_session.add(app_model)
         sqlite_session.commit()
-        app_model.status = "abnormal"
+        sqlite_session.execute(text("UPDATE apps SET status = 'abnormal' WHERE id = :id"), {"id": app_model.id})
+        sqlite_session.commit()
         mock_validate_token.return_value = _api_token(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
@@ -440,7 +461,7 @@ class TestValidateAppToken:
         )
 
         @validate_app_token
-        def protected_view(**kwargs):
+        def protected_view(**kwargs: object) -> dict[str, bool]:
             return {"success": True}
 
         # Act & Assert
@@ -454,7 +475,9 @@ class TestValidateAppToken:
 
     @patch("controllers.service_api.wraps.validate_and_get_api_token")
     @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
-    def test_app_api_disabled_raises_forbidden(self, mock_validate_token, app: Flask, sqlite_session: Session):
+    def test_app_api_disabled_raises_forbidden(
+        self, mock_validate_token: Mock, app: Flask, sqlite_session: Session
+    ) -> None:
         """Test that Forbidden is raised when app API is disabled."""
         # Arrange
         app_model = _app_model(tenant_id=str(uuid.uuid4()), enable_api=False)
@@ -467,7 +490,7 @@ class TestValidateAppToken:
         )
 
         @validate_app_token
-        def protected_view(**kwargs):
+        def protected_view(**kwargs: object) -> dict[str, bool]:
             return {"success": True}
 
         # Act & Assert

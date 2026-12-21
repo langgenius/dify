@@ -73,6 +73,7 @@ from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
+from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
@@ -116,6 +117,7 @@ from services.entities.app_entities import (
     UpdateAppParams,
 )
 from services.entities.dsl_entities import Import, ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from tests.helpers.unit.config_override import apply_config_overrides
 
 """Unit coverage for console app controller contracts and response mapping."""
@@ -1362,6 +1364,25 @@ class Services:
 
 def invoke(resource: type[Resource], method: Callable[..., object], **kwargs: object) -> object:
     return inspect.unwrap(method)(resource(), CONTEXT, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [(AppStillDeployedError(), 409, "app_in_use"), (AppDeploymentCheckError(), 503, "app_deploy_unavailable")],
+)
+def test_delete_refuses_an_app_that_may_still_be_deployed(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception, status: int, code: str
+) -> None:
+    boundary = AppBoundary()
+
+    def refuse(_context: RequestContext, _app_id: str) -> None:
+        raise refusal
+
+    monkeypatch.setattr(boundary, "delete", refuse)
+    monkeypatch.setattr(controller, "application_services", lambda: Services(AppServices(boundary)))
+    with pytest.raises(BaseHTTPException) as refused:
+        invoke(controller.AppApi, controller.AppApi.delete, app_id=UUID(int=1))
+    assert (refused.value.code, refused.value.error_code) == (status, code)
 
 
 class TestConsoleAppApiCases:

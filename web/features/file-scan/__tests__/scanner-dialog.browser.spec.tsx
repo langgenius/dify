@@ -2,11 +2,12 @@ import type {
   FileScanProviderResponse,
   FileScanProviderTypeResponse,
 } from '@dify/contracts/api/console/file-scan/types.gen'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { FileScanProviderDialog } from '../scanner-dialog'
+import { FileScanProviderDialogContent } from '../scanner-dialog'
 
 // Provider ids are UUIDs in the contract.
 const scannerId = '00000000-0000-4000-8000-000000000001'
@@ -39,13 +40,13 @@ async function renderDialog(provider?: FileScanProviderResponse) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper()
   await render(
     <ConsoleProvider>
-      <FileScanProviderDialog
-        open
-        provider={provider}
-        providerTypes={providerTypes}
-        onOpenChange={vi.fn()}
-        onSaved={onSaved}
-      />
+      <Dialog open disablePointerDismissal>
+        <FileScanProviderDialogContent
+          provider={provider}
+          providerTypes={providerTypes}
+          onSaved={onSaved}
+        />
+      </Dialog>
     </ConsoleProvider>,
   )
   return { onSaved }

@@ -77,18 +77,11 @@ def mock_redis() -> MagicMock:
 
 
 @pytest.fixture
-def mock_time() -> Generator[MagicMock]:
-    """Mock time.time() for deterministic tests."""
-    with patch("time.time", return_value=1000.0, autospec=True) as mock:
-        yield mock
-
-
-@pytest.fixture
-def sample_generator() -> Callable[..., Generator[str]]:
+def sample_generator() -> Callable[[bool], Generator[str]]:
     """Sample generator for testing RateLimitGenerator."""
 
-    def _create_generator(items: list[str] | None = None, raise_error: bool = False) -> Generator[str]:
-        items = items or ["item1", "item2", "item3"]
+    def _create_generator(raise_error: bool) -> Generator[str]:
+        items = ["item1", "item2", "item3"]
         for item in items:
             if raise_error and item == "item2":
                 raise ValueError("Test error")

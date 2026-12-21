@@ -264,7 +264,7 @@ function AllStartBlocks({
                 {t(($) => $['nodes.startPlaceholder.noTriggersFound'], { ns: 'workflow' })}
               </div>
               <a
-                className={buttonVariants({ variant: 'ghost-accent', size: 'small' })}
+                className={buttonVariants({ variant: 'ghost-accent', size: 'sm' })}
                 href="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
                 target="_blank"
                 rel="noopener noreferrer"

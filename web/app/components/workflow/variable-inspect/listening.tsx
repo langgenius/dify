@@ -211,7 +211,7 @@ const Listening = ({ onStop, message }: ListeningProps) => {
         </div>
       )}
       <div>
-        <Button size="medium" className="px-3" variant="primary" onClick={onStop}>
+        <Button size="md" className="px-3" variant="primary" onClick={onStop}>
           <span aria-hidden className="i-custom-vender-line-mediaAndDevices-stop-circle size-4" />
           {t(($) => $['debug.variableInspect.listening.stopButton'], { ns: 'workflowDebug' })}
         </Button>

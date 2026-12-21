@@ -6,7 +6,7 @@ export function TextareaSizesDemo() {
     <div className="grid w-full max-w-80 gap-3">
       <Field name="noteSmall">
         <FieldLabel>Small</FieldLabel>
-        <Textarea size="small" placeholder="Add a note for reviewers…" />
+        <Textarea size="sm" placeholder="Add a note for reviewers…" />
       </Field>
       <Field name="noteMedium">
         <FieldLabel>Medium</FieldLabel>
@@ -14,7 +14,7 @@ export function TextareaSizesDemo() {
       </Field>
       <Field name="noteLarge">
         <FieldLabel>Large</FieldLabel>
-        <Textarea size="large" placeholder="Add a note for reviewers…" />
+        <Textarea size="lg" placeholder="Add a note for reviewers…" />
       </Field>
     </div>
   )

@@ -14,6 +14,7 @@ import type { KnowledgeVisibility } from './workflow'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
 import {
+  createDialogHandle,
   Dialog,
   DialogBackdrop,
   DialogPopup,
@@ -48,7 +49,7 @@ import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DatasetACLPermission, hasPermission } from '@/utils/permission'
-import { KnowledgeModelSetupDialog } from '../components/knowledge-model-setup-dialog'
+import { KnowledgeModelSetupDialogContent } from '../components/knowledge-model-setup-dialog'
 import { ModelCostNotice } from '../components/model-cost-notice'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { createRequestId } from '../request-id'
@@ -151,7 +152,7 @@ function CreateKnowledgeSession() {
   const preservePreviewOnUnmountRef = useRef(false)
   const [uploads, setUploads] = useState<QueuedUpload[]>([])
   const [createdKnowledge, setCreatedKnowledge] = useState<KnowledgeFsSpaceCreateResponse>()
-  const [modelSetupDialogOpen, setModelSetupDialogOpen] = useState(false)
+  const [modelSetupDialog] = useState(() => createDialogHandle())
   const models = useCreationModels()
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false)
   const [modelValidationAttempt, setModelValidationAttempt] = useState(0)
@@ -376,7 +377,7 @@ function CreateKnowledgeSession() {
         preservePreviewOnUnmountRef.current = true
       if (startMode === 'upload') {
         if (result.modelSetupRequired) {
-          setModelSetupDialogOpen(true)
+          modelSetupDialog.open(null)
           return
         }
         setUploading(true)
@@ -757,15 +758,15 @@ function CreateKnowledgeSession() {
           </aside>
         </DialogPopup>
       </DialogPortal>
-      <KnowledgeModelSetupDialog
-        open={modelSetupDialogOpen}
-        onOpenChange={setModelSetupDialogOpen}
-        onConfigure={() => {
-          setModelSetupDialogOpen(false)
-          if (createdKnowledge)
-            router.replace(newKnowledgeSettingsPath(createdKnowledge.control_space_id))
-        }}
-      />
+      <Dialog handle={modelSetupDialog}>
+        <KnowledgeModelSetupDialogContent
+          onConfigure={() => {
+            modelSetupDialog.close()
+            if (createdKnowledge)
+              router.replace(newKnowledgeSettingsPath(createdKnowledge.control_space_id))
+          }}
+        />
+      </Dialog>
     </Dialog>
   )
 }

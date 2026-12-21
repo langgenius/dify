@@ -11,12 +11,12 @@ import { useTextGeneration } from '@/app/components/base/text-generation/hooks'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { appCompletionMessagesSender } from '@/service/debug'
 import { AppSourceType } from '@/service/share'
 import { TransferMethod } from '@/types/app'
 import { promptVariablesToUserInputsForm } from '@/utils/model-config'
+import { useDebugEventSubscription } from '../hooks'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 
@@ -127,9 +127,11 @@ const TextGenerationItem = ({ modelAndParameter }: TextGenerationItemProps) => {
     })
   }
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) doSend(v.payload.message, v.payload.files)
+  useDebugEventSubscription((v) => {
+    if (typeof v !== 'string' && v.type === APP_CHAT_WITH_MULTIPLE_MODEL) {
+      const { message, files } = v.payload as { message: string; files?: Parameters<OnSend>[1] }
+      doSend(message, files)
+    }
   })
 
   return (

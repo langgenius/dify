@@ -55,13 +55,17 @@ type UnhandledEventError = {
   messageId?: string
 }
 
+export type AgentThoughtEvent = Omit<ThoughtItem, 'message_files'> & {
+  message_files?: string[] | null
+}
+
 /** Callbacks for Dify's chat, completion, workflow and pipeline event streams. */
 export type StreamCallbacks = {
   /** The request goes to the public WebApp API, whose sign-in errors redirect instead of reporting. */
   isPublicAPI?: boolean
   onData?: IOnData
   onReasoning?: (reasoningChunk: ReasoningChunkResponse) => void
-  onThought?: (thought: ThoughtItem) => void
+  onThought?: (thought: AgentThoughtEvent) => void
   onFile?: (file: VisionFile) => void
   onMessageEnd?: (messageEnd: MessageEnd) => void
   onMessageReplace?: IOnMessageReplace
