@@ -106,9 +106,9 @@ describe('Spinner', () => {
     it('has no axe violations across sizes, labelledby, and decorative icon in light and dark themes', async () => {
       await expectA11yThemes(() => (
         <div className="flex items-center gap-4">
-          <Spinner size="small" aria-label="Loading small preview" />
-          <Spinner size="medium" aria-label="Loading medium preview" />
-          <Spinner size="large" aria-label="Loading large preview" />
+          <Spinner size="sm" aria-label="Loading small preview" />
+          <Spinner size="md" aria-label="Loading medium preview" />
+          <Spinner size="lg" aria-label="Loading large preview" />
           <div className="flex items-center gap-2">
             <Spinner aria-labelledby="spinner-a11y-label" />
             <span id="spinner-a11y-label">Loading files</span>

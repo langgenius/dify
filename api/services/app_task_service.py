@@ -71,13 +71,6 @@ class AppTaskControlService:
         """
         return AppQueueManager.set_stop_flag(task_id, invoke_from, user_id, redis=self._redis_client)
 
-    def stop_message_task(self, *, task_id: str, caller_role: CreatorUserRole, caller_id: str) -> bool:
-        """Stop a chat, agent-chat or completion task, restricting end users to their own tasks."""
-        if caller_role == CreatorUserRole.END_USER:
-            return self.stop_task(task_id, InvokeFrom.OPENAPI, caller_id)
-        set_app_task_stop_flag(task_id, redis=self._redis_client)
-        return True
-
     def stop_workflow_run(
         self,
         *,

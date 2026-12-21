@@ -20,7 +20,6 @@ export type ConfigurationViewModel = {
   isAgent: boolean
   isAdvancedMode: boolean
   isBelowSm: boolean
-  isShowDebugPanel: boolean
   isShowHistoryModal: boolean
   isShowSelectDataSet: boolean
   modelConfig: ModelConfig
@@ -34,11 +33,9 @@ export type ConfigurationViewModel = {
   onConfirmUseGPT4: () => void
   onEnableMultipleModelDebug: () => void
   onFeaturesChange: OnFeaturesChange
-  onHideDebugPanel: () => void
   onModelChange: ComponentProps<typeof ModelParameterModal>['setModel']
   onMultipleModelConfigsChange: (multiple: boolean, modelConfigs: ModelAndParameter[]) => void
   onOpenAccountSettings: () => void
-  onOpenDebugPanel: () => void
   onSaveHistory: (
     data: DebugConfigurationValue['completionPromptConfig']['conversation_histories_role'],
   ) => void

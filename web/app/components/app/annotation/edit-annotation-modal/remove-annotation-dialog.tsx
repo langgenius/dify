@@ -59,7 +59,7 @@ export function RemoveAnnotationDialog({
         />
         {t(($) => $['editModal.removeThisCache'], { ns: 'appAnnotation' })}
       </AlertDialogTrigger>
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t(($) => $['feature.annotation.removeConfirm'], { ns: 'appDebug' })}

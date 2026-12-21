@@ -1164,21 +1164,8 @@ class PluginFetchPermissionApi(Resource):
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str):
-        permission = PluginPermissionService.get_permission(tenant_id, session=session)
-        if not permission:
-            return jsonable_encoder(
-                {
-                    "install_permission": TenantPluginInstallPermission.ADMINS,
-                    "debug_permission": TenantPluginDebugPermission.EVERYONE,
-                }
-            )
-
-        return jsonable_encoder(
-            {
-                "install_permission": permission.install_permission,
-                "debug_permission": permission.debug_permission,
-            }
-        )
+        permissions = PluginPermissionService.get_effective_permissions(tenant_id, session=session)
+        return jsonable_encoder({"install_permission": permissions.install, "debug_permission": permissions.debug})
 
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-options")

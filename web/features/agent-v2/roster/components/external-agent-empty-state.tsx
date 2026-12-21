@@ -46,7 +46,7 @@ export function ExternalAgentEmptyState({
           {onClearFilters && <p>{t(($) => $['roster.emptySearchDescription'])}</p>}
         </div>
         {onClearFilters ? (
-          <Button size="small" variant="secondary" onClick={onClearFilters}>
+          <Button size="sm" variant="secondary" onClick={onClearFilters}>
             {t(($) => $['roster.clearFilters'])}
           </Button>
         ) : (

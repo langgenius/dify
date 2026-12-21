@@ -113,7 +113,7 @@ const UploadDropzone = ({
           {acceptTypes.length > 0 && (
             <FileDropTrigger
               aria-describedby={tipId}
-              className="ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent"
+              className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
             >
               {t(($) => $['stepOne.uploader.browse'], { ns: 'datasetCreation' })}
             </FileDropTrigger>

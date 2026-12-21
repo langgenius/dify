@@ -142,7 +142,11 @@ class QAIndexProcessor(BaseIndexProcessor):
         session: Session,
     ) -> None:
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset, session=session)
+            vector = (
+                self._load_vector_factory(dataset, session)
+                if self._load_vector_factory is not None
+                else Vector(dataset, session=session)
+            )
             vector.create(documents)
             if multimodal_documents and dataset.is_multimodal:
                 vector.create_multimodal(multimodal_documents)

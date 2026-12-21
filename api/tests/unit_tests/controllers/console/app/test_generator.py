@@ -26,12 +26,13 @@ from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
 from models.workflow import Workflow
+from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
 from tests.helpers.unit.model_factories import make_workflow
 
 
 @dataclass
 class SuggestionServices:
-    workflow_suggestions: object
+    workflow_suggestions: WorkflowInstructionSuggestions
 
 
 def _persist_app(session: Session, *, tenant_id: str = "t1") -> App:
@@ -459,7 +460,7 @@ def test_workflow_generate_maps_invoke_error(app: Flask, monkeypatch: pytest.Mon
 
 
 def test_workflow_generate_accepts_advanced_chat_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The payload Literal must accept advanced-chat as well as workflow."""
+    """The payload enum must accept advanced-chat as well as workflow."""
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
 
@@ -578,7 +579,7 @@ def test_workflow_generate_accepts_auto_mode(app: Flask, monkeypatch: pytest.Mon
 
 
 def test_generate_instruction_suggestions_parses_and_cleans(
-    monkeypatch: pytest.MonkeyPatch, workflow_suggestions
+    monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Task 1c (i): a mocked default model returning a JSON array is parsed + cleaned."""
     from services.workflow.generation import suggestions as llm_gen_module
@@ -592,13 +593,15 @@ def test_generate_instruction_suggestions_parses_and_cleans(
         llm_gen_module.WorkflowInstructionSuggestions, "_build_suggestion_context", staticmethod(lambda _tenant: "")
     )
 
-    result = workflow_suggestions.generate_workflow_instruction_suggestions(tenant_id="t1", mode="workflow", count=4)
+    result = workflow_suggestions.generate_workflow_instruction_suggestions(
+        tenant_id="t1", mode=WorkflowGraphMode.WORKFLOW, count=4
+    )
 
     assert result == ["Summarize a URL", "Translate text"]
 
 
 def test_generate_instruction_suggestions_dedupes_and_caps(
-    monkeypatch: pytest.MonkeyPatch, workflow_suggestions
+    monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Whitespace / surrounding quotes are stripped, case-insensitive dupes dropped, capped to count."""
     from services.workflow.generation import suggestions as llm_gen_module
@@ -615,14 +618,14 @@ def test_generate_instruction_suggestions_dedupes_and_caps(
     )
 
     result = workflow_suggestions.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="advanced-chat", count=3
+        tenant_id="t1", mode=WorkflowGraphMode.ADVANCED_CHAT, count=3
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]
 
 
 def test_generate_instruction_suggestions_no_default_model_returns_empty(
-    monkeypatch: pytest.MonkeyPatch, workflow_suggestions
+    monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Task 1c (ii): a missing default model degrades to an empty list, never raising."""
 
@@ -633,22 +636,24 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(
 
     monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
 
-    result = workflow_suggestions.generate_workflow_instruction_suggestions(tenant_id="t1", mode="workflow")
+    result = workflow_suggestions.generate_workflow_instruction_suggestions(
+        tenant_id="t1", mode=WorkflowGraphMode.WORKFLOW
+    )
 
     assert result == []
 
 
 def test_workflow_instruction_suggestions_route_returns_list(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, workflow_suggestions
+    app: Flask, monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Task 1c (iii): the route wraps the generator output in {"suggestions": [...]}."""
     monkeypatch.setattr(generator_module, "application_services", lambda: SuggestionServices(workflow_suggestions))
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
-    captured: dict = {}
+    captured: dict[str, object] = {}
 
-    def _suggest(**kwargs):
+    def _suggest(**kwargs: object) -> list[str]:
         captured.update(kwargs)
         return ["Summarize a URL", "Translate text"]
 
@@ -662,13 +667,14 @@ def test_workflow_instruction_suggestions_route_returns_list(
         response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
-    assert captured["mode"] == "workflow"
+    assert captured["tenant_id"] == "t1"
+    assert captured["mode"] is WorkflowGraphMode.WORKFLOW
     assert captured["language"] == "French"
     assert captured["count"] == 3
 
 
 def test_workflow_instruction_suggestions_route_empty_is_valid_200(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, workflow_suggestions
+    app: Flask, monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Task 1c (iii): an empty list is a valid soft-fail response."""
     monkeypatch.setattr(generator_module, "application_services", lambda: SuggestionServices(workflow_suggestions))
