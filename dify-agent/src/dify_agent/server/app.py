@@ -38,6 +38,7 @@ from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.run_scheduler import RunScheduler
 from dify_agent.server.auth import create_bearer_token_dependency
+from dify_agent.server.logging_config import configure_agent_logging
 from dify_agent.server.observability import (
     configure_agent_observability,
     configure_application_observability,
@@ -59,6 +60,7 @@ from dify_agent.storage.redis_run_store import RedisRunStore
 def create_app(settings: ServerSettings | None = None) -> FastAPI:
     """Build the FastAPI app with one shared Redis store and local scheduler."""
     resolved_settings = settings or ServerSettings()
+    configure_agent_logging()
     state: dict[str, object] = {}
 
     def get_knowledge_store() -> RedisKnowledgeSessionStore:
