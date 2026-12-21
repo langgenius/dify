@@ -5006,7 +5006,7 @@ An MCP provider with every secret field already masked by the service.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | email | string |  | Yes |
-| invite_url | string |  | Yes |
+| invite_url | string | Null when the account joined at once and needs no link | Yes |
 | member_id | string |  | Yes |
 | result | string, <br>**Default:** success |  | No |
 | role | string |  | Yes |

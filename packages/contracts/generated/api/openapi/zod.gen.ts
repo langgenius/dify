@@ -1705,7 +1705,7 @@ export const zMemberInvitePayload = z.object({
  */
 export const zMemberInviteResponse = z.object({
   email: z.string(),
-  invite_url: z.string(),
+  invite_url: z.string().nullable(),
   member_id: z.string(),
   result: z.literal('success').optional().default('success'),
   role: z.string(),
