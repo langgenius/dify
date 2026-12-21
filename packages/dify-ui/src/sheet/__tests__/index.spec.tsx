@@ -85,6 +85,17 @@ function enableAnimations() {
   })
 }
 
+async function reduceMotion() {
+  const emulate = (value: 'reduce' | 'no-preference') =>
+    cdp().send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value }],
+    })
+  onTestFinished(async () => {
+    await emulate('no-preference')
+  })
+  await emulate('reduce')
+}
+
 async function widenViewport() {
   const { innerWidth, innerHeight } = window
   onTestFinished(() => page.viewport(innerWidth, innerHeight))
@@ -265,6 +276,7 @@ describe('Sheet', () => {
       await expect.poll(() => getSheet('Shipment').offsetWidth).toBe(480)
 
       await screen.rerender(<Layers layers={layers(2)} />)
+      expect(getSheet('Order').style.getPropertyValue('--sheet-frontmost-width')).toBe('640px')
       await expect.poll(() => getSheet('Order').offsetWidth).toBe(640)
       await expect.poll(() => getSheet('Shipment').offsetWidth).toBe(640)
       await expect.poll(() => getPeek('Order', 'Shipment')).toBe(14)
@@ -272,6 +284,30 @@ describe('Sheet', () => {
       await screen.rerender(<Layers layers={layers(1)} />)
       await expect.poll(() => getSheet('Order').offsetWidth).toBe(400)
       await expect.poll(() => getSheet('Order')).not.toHaveAttribute('data-resizing')
+    })
+
+    it('should keep a fractional content width while covered', async () => {
+      await widenViewport()
+      const width = 'w-[400.4px]'
+      const screen = await render(<Layers layers={[{ width }]} />)
+      const getContentWidth = () => getComputedStyle(getSheet('Order').firstElementChild!).width
+      const contentWidth = getContentWidth()
+      expect(Number.isInteger(Number.parseFloat(contentWidth))).toBe(false)
+
+      await screen.rerender(<Layers layers={[{ width }, {}]} />)
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-stacked')
+      expect(getContentWidth()).toBe(contentWidth)
+    })
+
+    it('should step back without moving or resizing visibly when reduced motion is preferred', async () => {
+      await reduceMotion()
+      await widenViewport()
+      await render(<Layers layers={[{ width: 'w-140' }, { width: 'w-100' }]} />)
+
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-stacked')
+      expect(getComputedStyle(getSheet('Order')).transitionProperty).toBe('opacity')
+      expect(getSheet('Order').offsetWidth).toBe(400)
+      expect(getPeek('Order', 'Shipment')).toBe(14)
     })
 
     it('should not animate a width change outside of a stack', async () => {
@@ -713,14 +749,7 @@ describe('Sheet', () => {
     })
 
     it('should fade in place without sliding when reduced motion is preferred', async () => {
-      await cdp().send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-      })
-      onTestFinished(async () => {
-        await cdp().send('Emulation.setEmulatedMedia', {
-          features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-        })
-      })
+      await reduceMotion()
       await widenViewport()
       const screen = await render(
         <Sheet open>

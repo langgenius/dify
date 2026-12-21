@@ -78,7 +78,14 @@ function useSheetStackItem({ contentRef, open, popupRef, side }: UseSheetStackIt
     const popup = popupRef.current
     const content = contentRef.current
     if (!covered || !popup || !content) return
-    setOwnWidth((current) => current ?? { popup: popup.offsetWidth, content: content.offsetWidth })
+    setOwnWidth(
+      (current) =>
+        current ?? {
+          popup: popup.offsetWidth,
+          // Keeps the fraction that `offsetWidth` rounds away, which would wrap text that just fits.
+          content: Number.parseFloat(getComputedStyle(content).width),
+        },
+    )
   }, [contentRef, covered, popupRef])
 
   useOpenChangeComplete({
@@ -161,16 +168,15 @@ function SheetStackItem({ children, popupProps, render, side, state }: SheetStac
     popupRef,
     side,
   })
-  const stacked = front !== null && state.transitionStatus !== 'starting'
 
   return useRender({
     render: typeof render === 'function' ? (props) => render(props, state) : render,
     ref: popupRef,
     props: {
       ...popupProps,
-      'data-stacked': stacked ? '' : undefined,
+      'data-stacked': front ? '' : undefined,
       'data-resizing': contentWidth === undefined ? undefined : '',
-      style: stacked
+      style: front
         ? {
             ...popupProps.style,
             '--sheet-frontmost-width': `${front.width}px`,
@@ -233,9 +239,9 @@ function SheetContent({ children, className, render, side = 'end', ...props }: S
             // Two steps always fit beside the frontmost sheet, even when it fills the viewport.
             '[--sheet-step:min(0.875rem,(100vw-var(--sheet-frontmost-width)-0.5rem)/2)]',
             'data-stacked:w-(--sheet-frontmost-width) data-stacked:translate-x-[calc(var(--sheet-direction)*var(--sheet-step)*var(--sheet-depth)*-1)] data-stacked:scale-[calc(1-0.05*var(--sheet-depth))]',
-            'data-[side=end]:origin-left data-[side=start]:origin-right rtl:data-[side=end]:origin-right rtl:data-[side=start]:origin-left',
-            'data-resizing:transition-[translate,scale,width,box-shadow] data-resizing:data-[side=end]:items-start data-resizing:data-[side=start]:items-end',
-            'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out motion-reduce:data-ending-style:translate-x-0 motion-reduce:data-ending-style:opacity-0 motion-reduce:data-resizing:transition-opacity motion-reduce:data-starting-style:translate-x-0 motion-reduce:data-starting-style:opacity-0',
+            'origin-[calc(50%-50%*var(--sheet-direction))]',
+            'data-resizing:data-[side=start]:items-end motion-safe:data-resizing:transition-[translate,scale,width,box-shadow]',
+            'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out motion-reduce:data-ending-style:translate-x-0 motion-reduce:data-ending-style:opacity-0 motion-reduce:data-starting-style:translate-x-0 motion-reduce:data-starting-style:opacity-0',
             modal && nestedDialogVeilClassName,
             resolveClassName(className, state),
           )

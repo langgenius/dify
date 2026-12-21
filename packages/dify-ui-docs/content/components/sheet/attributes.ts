@@ -26,7 +26,8 @@ export const attributes = {
       },
       {
         name: 'data-resizing',
-        reason: 'Animates the width until the sheet is back to its own after being stacked.',
+        reason:
+          'Animates the width from when a sheet is stacked on top until this one is back to its own.',
       },
       {
         name: '--sheet-frontmost-width',
