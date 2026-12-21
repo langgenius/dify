@@ -6,7 +6,7 @@ from datetime import datetime
 
 import httpx
 from cachetools.func import ttl_cache
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from configs import dify_config
 from enums import DeploymentEdition, WebAppAccessMode
@@ -23,6 +23,7 @@ from services.errors.enterprise import EnterpriseServiceError
 logger = logging.getLogger(__name__)
 
 DEFAULT_WORKSPACE_JOIN_TIMEOUT_SECONDS = 1.0
+APP_DELETABLE_TIMEOUT_SECONDS = 2.0
 # License status cache configuration
 LICENSE_STATUS_CACHE_KEY = "enterprise:license:status"
 VALID_LICENSE_CACHE_TTL = 600  # 10 minutes — valid licenses are stable
@@ -52,6 +53,12 @@ class WorkspacePermission(BaseModel):
         default=False,
         alias="allowOwnerTransfer",
     )
+
+
+class AppDeletability(BaseModel):
+    """Whether no environment runs the app. An answer that does not say so means one may."""
+
+    deletable: StrictBool = False
 
 
 class DefaultWorkspaceJoinResult(BaseModel):
@@ -244,6 +251,17 @@ class EnterpriseService:
         if "joined" not in data or "message" not in data:
             raise ValueError("Invalid response payload from enterprise default workspace API")
         return DefaultWorkspaceJoinResult.model_validate(data)
+
+    @classmethod
+    def is_app_deletable(cls, app_id: str) -> bool:
+        """Whether the app is deployed, or being deployed, to no environment."""
+        response = EnterpriseRequest.send_request(
+            "POST",
+            "/app-deploy/lifecycle/app-deletable",
+            json={"appId": app_id},
+            timeout=APP_DELETABLE_TIMEOUT_SECONDS,
+        )
+        return AppDeletability.model_validate(response).deletable
 
     @classmethod
     def get_app_sso_settings_last_update_time(cls) -> datetime:

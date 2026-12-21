@@ -44,7 +44,7 @@ from services.entities.dsl_entities import (
     dsl_app_mode,
     ensure_import_listed,
 )
-from services.errors.app import ConsoleAppNotFoundError
+from services.errors.app import AppStillDeployedError, ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,10 @@ class ConsoleAppAccess(Protocol):
     def access_modes(self, app_ids: list[str]) -> dict[str, str]: ...
 
     def access_mode(self, app_id: str) -> str | None: ...
+
+    def is_deployed(self, app_id: str) -> bool:
+        """Whether an environment runs the app; AppDeploymentCheckError when that cannot be told."""
+        ...
 
     def can_export_version(self, workspace_id: str) -> bool: ...
 
@@ -487,6 +491,16 @@ class ConsoleAppService:
         return result.app
 
     def delete(self, context: RequestContext, app_id: str) -> None:
+        """Delete an app of the workspace that no environment runs.
+
+        Raises:
+            ConsoleAppNotFoundError: The workspace has no such app; said before anything about its deployments.
+            AppStillDeployedError: The app is deployed, or being deployed, to an environment.
+            AppDeploymentCheckError: Whether it is deployed could not be determined; nothing is deleted.
+        """
+        self._apps.get_reference(context, app_id)
+        if self._access.is_deployed(app_id):
+            raise AppStillDeployedError
         deleted = self._lifecycle.delete(context, app_id)
         self._lifecycle.deleted(context, deleted)
 

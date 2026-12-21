@@ -87,6 +87,8 @@ class OpenApiErrorCode(StrEnum):
     MEMBER_LICENSE_EXCEEDED = "member_license_exceeded"
     HUMAN_INPUT_FORM_NOT_FOUND = "form_not_found"
     RECIPIENT_SURFACE_MISMATCH = "recipient_surface_mismatch"
+    APP_IN_USE = "app_in_use"
+    APP_DEPLOY_UNAVAILABLE = "app_deploy_unavailable"
     AGENT_ACCESS_DISABLED = "agent_access_disabled"
     KNOWLEDGE_BASE_AGENT_ACCESS_BLOCKED = "knowledge_base_agent_access_blocked"
     KNOWLEDGE_FS_ACCESS_DENIED = "knowledge_fs_access_denied"
@@ -355,6 +357,19 @@ class RecipientSurfaceMismatch(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.RECIPIENT_SURFACE_MISMATCH
     description = "This form's recipient can't be submitted via the OpenAPI surface."
     hint = "Action it through its channel (web app or console)."
+
+
+class AppInUse(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_IN_USE
+    description = "The app is deployed, or being deployed, to one or more environments."
+    hint = "Undeploy it from every environment before deleting the app."
+
+
+class AppDeployUnavailable(OpenApiError):  # noqa: N818
+    code = 503
+    error_code = OpenApiErrorCode.APP_DEPLOY_UNAVAILABLE
+    description = "Cannot verify the deployment status of this resource right now. Please try again later."
 
 
 class WorkspaceAgentAccessDisabledError(OpenApiError):

@@ -13,6 +13,7 @@ from werkzeug.exceptions import NotFound, ServiceUnavailable
 
 from constants.oauth_bearer import SubjectType, TokenType
 from controllers.common.fields import SimpleResultResponse
+from controllers.openapi._errors import OpenApiError
 from controllers.openapi._models import (
     MAX_PAGE_LIMIT,
     AppDescribeResponse,
@@ -33,7 +34,12 @@ from models.model import AppMode
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.query_service import AppDescription, AppDiscoveryEntry, AppDiscoveryQuery, AppListLogin
 from services.entities.app_entities import AppListParams, AppSummary
-from services.errors.app import AppDiscoveryNotFoundError, PermittedAppsUnavailableError
+from services.errors.app import (
+    AppDeploymentCheckError,
+    AppDiscoveryNotFoundError,
+    AppStillDeployedError,
+    PermittedAppsUnavailableError,
+)
 from tests.helpers.unit.controllers.openapi._mode_constants import LISTABLE_MODES, NON_LISTABLE_MODES
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -180,6 +186,28 @@ def test_delete_delegates_to_the_console_service(
 
     assert result == SimpleResultResponse(result="success")
     assert calls == [(ctx, app_id)]
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [(AppStillDeployedError(), 409, "app_in_use"), (AppDeploymentCheckError(), 503, "app_deploy_unavailable")],
+)
+def test_delete_refuses_an_app_that_may_still_be_deployed(
+    app: Flask,
+    app_query_services: ControllerTestServices,
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: Exception,
+    status: int,
+    code: str,
+) -> None:
+    def refuse(_ctx: RequestContext, _app_id: str) -> None:
+        raise refusal
+
+    monkeypatch.setattr(app_query_services.apps.console, "delete", refuse)
+    api = AppDescribeApi()
+    with app.test_request_context(), pytest.raises(OpenApiError) as refused:
+        _handler(api.delete)(api, _request_context(), str(uuid.uuid4()))
+    assert (refused.value.code, refused.value.error_code) == (status, code)
 
 
 def test_delete_translates_a_missing_app_to_404(

@@ -7,6 +7,7 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+import httpx
 import pytest
 import yaml
 from blinker import Namespace
@@ -47,6 +48,7 @@ from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAcce
 from services.app.export_service import AppExportService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
+from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.entities.app_entities import (
     AppExportOptions,
@@ -60,6 +62,8 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
 )
+from services.errors.app import AppDeploymentCheckError
+from services.errors.enterprise import EnterpriseServiceError
 from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
@@ -467,6 +471,62 @@ def test_only_cloud_version_export_consults_workspace_plan(
     gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
     assert gateway.can_export_version("workspace") is allowed
     assert calls == (["workspace"] if edition == DeploymentEdition.CLOUD else [])
+
+
+@pytest.mark.parametrize(
+    ("answer", "deployed"),
+    [
+        ({"deletable": True}, False),
+        ({"deletable": False, "reason": "deployed"}, True),
+        ({}, True),
+        (None, AppDeploymentCheckError),
+        ({"deletable": "yes"}, AppDeploymentCheckError),
+        (EnterpriseServiceError("down", status_code=500), AppDeploymentCheckError),
+        (httpx.ReadTimeout("slow"), AppDeploymentCheckError),
+    ],
+)
+def test_enterprise_decides_whether_an_app_is_deployed(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    answer: object,
+    deployed: bool | type[Exception],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    asked: list[tuple[str, str, object]] = []
+
+    def send(method: str, endpoint: str, *, json: object, timeout: float) -> object:
+        assert timeout <= 2
+        asked.append((method, endpoint, json))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", send)
+    gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
+
+    if isinstance(deployed, bool):
+        assert gateway.is_deployed("app-1") is deployed
+    else:
+        with pytest.raises(deployed):
+            gateway.is_deployed("app-1")
+    assert asked == [("POST", "/app-deploy/lifecycle/app-deletable", {"appId": "app-1"})]
+
+
+@pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.CLOUD])
+def test_only_enterprise_deploys_apps(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    edition: DeploymentEdition,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Only Enterprise is asked about deployments")
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", unexpected)
+    assert EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members).is_deployed("app-1") is False
 
 
 def test_access_mode_batch_validates_completeness(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:

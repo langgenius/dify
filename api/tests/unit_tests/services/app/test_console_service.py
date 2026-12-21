@@ -87,7 +87,7 @@ from services.entities.dsl_entities import (
     PackagedWorkflowTool,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import AppImportListModeMismatchError
+from services.errors.app import AppDeploymentCheckError, AppImportListModeMismatchError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -150,6 +150,7 @@ class Permissions:
 @dataclass
 class Access:
     paid: bool = True
+    deployed: bool | Exception = False
     calls: list[tuple[object, ...]] = field(default_factory=list)
 
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -181,6 +182,12 @@ class Access:
     def access_mode(self, app_id: str) -> str | None:
         del app_id
         return "private"
+
+    def is_deployed(self, app_id: str) -> bool:
+        self.calls.append(("deployed", app_id))
+        if isinstance(self.deployed, Exception):
+            raise self.deployed
+        return self.deployed
 
     def can_export_version(self, workspace_id: str) -> bool:
         self.calls.append(("paid", workspace_id))
@@ -322,6 +329,37 @@ def ports() -> Ports:
         lifecycle=Lifecycle(),
     )
     return service, apps, access, transfers, creators
+
+
+@pytest.mark.parametrize(
+    ("deployed", "refusal"),
+    [(True, AppStillDeployedError), (AppDeploymentCheckError(), AppDeploymentCheckError)],
+    ids=["still deployed", "cannot tell"],
+)
+def test_an_app_that_may_still_be_deployed_is_not_deleted(
+    ports: Ports, deployed: bool | AppDeploymentCheckError, refusal: type[Exception]
+) -> None:
+    service, _, access, _, _ = ports
+    access.deployed = deployed
+
+    # ``Lifecycle.delete`` fails the test when it is reached.
+    with pytest.raises(refusal):
+        service.delete(CONTEXT, "app")
+    assert access.calls == [("deployed", "app")]
+
+
+def test_deleting_an_app_of_another_workspace_says_nothing_about_its_deployments(
+    ports: Ports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, apps, access, _, _ = ports
+
+    def missing(_context: RequestContext, _app_id: str) -> AppReference:
+        raise ConsoleAppNotFoundError("App not found")
+
+    monkeypatch.setattr(apps, "get_reference", missing)
+    with pytest.raises(ConsoleAppNotFoundError):
+        service.delete(CONTEXT, "app")
+    assert access.calls == []
 
 
 def _admit_imports(access: Access) -> list[str]:

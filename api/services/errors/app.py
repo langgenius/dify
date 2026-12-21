@@ -5,6 +5,14 @@ class ConsoleAppNotFoundError(Exception):
     pass
 
 
+class AppStillDeployedError(Exception):
+    """The app is deployed, or being deployed, to an environment, which would lose its source."""
+
+
+class AppDeploymentCheckError(Exception):
+    """Whether the app is still deployed could not be determined."""
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
