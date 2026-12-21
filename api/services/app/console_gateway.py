@@ -229,15 +229,25 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
 
     @override
     def initialize_created_app(self, context: RequestContext, app_id: str) -> None:
-        if dify_config.RBAC_ENABLED:
-            rbac_service.RBACService.AppAccess.replace_whitelist(
-                context.active_workspace_id,
-                context.account_id,
-                app_id,
-                rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=True),
-            )
+        if not dify_config.RBAC_ENABLED:
+            return
+        auto_include = dify_config.RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS
+        rbac_service.RBACService.AppAccess.replace_whitelist(
+            context.active_workspace_id,
+            context.account_id,
+            app_id,
+            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=auto_include),
+        )
+        if auto_include:
             initialize_created_app_rbac_access_task.delay(
                 context.active_workspace_id, context.account_id, app_id=app_id
+            )
+        else:
+            rbac_service.try_sync_creator_access_policy_member_bindings(
+                context.active_workspace_id,
+                context.account_id,
+                rbac_contracts.RBACResourceType.APP,
+                app_id,
             )
 
     @override
