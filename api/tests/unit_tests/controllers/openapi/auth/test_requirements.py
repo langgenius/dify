@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from functools import singledispatch
+from types import SimpleNamespace
 from typing import Final
 from unittest.mock import patch
 
@@ -15,13 +16,13 @@ import pytest
 from flask import Flask
 from flask_login import LoginManager, user_logged_in
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden, ImATeapot, NotFound
+from werkzeug.exceptions import Forbidden, HTTPException, ImATeapot, NotFound, ServiceUnavailable
 from werkzeug.routing import Rule
 from werkzeug.test import TestResponse
 
 import controllers.openapi.auth.data as auth_data_module
 from app_factory import create_flask_app_with_configs
-from constants.oauth_bearer import Scope, TokenType
+from constants.oauth_bearer import Scope, SubjectType, TokenType
 from controllers.common import bearer_rate_limit
 from controllers.common.rbac import (
     AgentBehindApp,
@@ -50,10 +51,12 @@ from controllers.openapi.app_info import AgentServiceApiApi, ServiceApiApi
 from controllers.openapi.auth import subjects
 from controllers.openapi.auth.context import RouteContractError
 from controllers.openapi.auth.requirements import (
+    PRIVATE_APP_ACCESS_HINT,
     SET_AGENT_WEBAPP_ACCESS_OP,
     SET_WEBAPP_ACCESS_OP,
     CheckAppAccess,
     CheckAppApiEnabled,
+    CheckAppDescribeAccess,
     CheckAppMode,
     CheckAppQuota,
     CheckDocumentsUploadQuota,
@@ -73,10 +76,11 @@ from controllers.openapi.auth.requirements import (
     assert_license_valid,
 )
 from controllers.openapi.auth.spec import EndpointSpec
-from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from controllers.openapi.human_input_form import CheckFormSurface
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
+from extensions.application_services.app import AppServices
 from extensions.ext_application_services import ApplicationServices
 from libs.hashing import sha256_hex
 from models import AppMode as _requirements_AppMode
@@ -85,18 +89,27 @@ from models.enums import EndUserType
 from models.model import App, EndUser
 from models.model import AppMode as _auth_matrix_AppMode
 from models.oauth import OAuthAccessToken
-from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
-from services.enterprise.enterprise_service import WebAppAccessMode as _requirements_WebAppAccessMode
+from services.app.run_access import (
+    AppLogin,
+    AppTarget,
+    MemberAppAccessRefusedError,
+    OutsideAppAccessRefusedError,
+)
+from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.feature_entities import (
     LicenseStatus,
     SystemFeatureModel,
 )
+from services.errors.enterprise import EnterpriseServiceError
 from services.system_feature_service import SystemFeatureService
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.openapi.auth._world import (
+    ACCOUNT_ID,
     APP_ID,
     CLIENT_ID,
     GRANT_ACCESS_SERVICES,
+    TENANT_ID,
     TOKEN_ID,
     account_subject,
     make_account,
@@ -114,8 +127,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
 )
 
 FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features"
-WEBAPP_AUTH = "controllers.openapi.auth.requirements.EnterpriseService.WebAppAuth"
-ACCESS_MODE = f"{WEBAPP_AUTH}.get_app_access_mode_by_id"
+REQUIREMENT_SERVICES = "controllers.openapi.auth.requirements.application_services"
 ENFORCE_RBAC = "controllers.openapi.auth.requirements.enforce_rbac_checks"
 APP_FETCH = "controllers.openapi.auth.loaders.AppService.get_app_by_id"
 
@@ -313,73 +325,72 @@ class TestRequirementsCases:
                     CheckWorkspaceRole(self.admin_only).run(subject, ctx, sqlite_session)
 
     class TestCheckAppAccess:
-        @pytest.fixture(autouse=True)
-        def _enterprise(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-
-        def test_no_ops_outside_enterprise(
-            self, sqlite_session: Session, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            """The named guard for the CE contract: the access-mode service is never
-            reached at all. Dropping the early return is otherwise only caught
-            incidentally, by an unrelated test that happens not to stub it.
-            """
-            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-            monkeypatch.setattr(ACCESS_MODE, never_reached)
-            persist(sqlite_session, make_app())
-            subject = account_subject()
-
-            CheckAppAccess().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
+        """The rules live in `services.app.run_access`; this pins what the check asks and how it answers refusals."""
 
         @pytest.mark.parametrize(
-            ("settings", "failure"),
-            [
-                (webapp_settings("a-mode-this-build-has-never-heard-of"), None),
-                (None, ValueError("enterprise said no")),
-            ],
-            ids=["unknown mode", "service error"],
+            ("check", "rule"),
+            [(CheckAppAccess(), "require_run"), (CheckAppDescribeAccess(), "require_describe")],
+            ids=["run", "describe"],
         )
-        def test_rejects_an_access_mode_it_could_not_load(
-            self, sqlite_session: Session, settings: WebAppSettings | None, failure: Exception | None
+        @pytest.mark.parametrize(
+            ("subject", "login"),
+            [
+                (account_subject(), AppLogin(kind=SubjectType.ACCOUNT, account_id=ACCOUNT_ID)),
+                (sso_subject(), AppLogin(kind=SubjectType.EXTERNAL_SSO, account_id=None)),
+            ],
+            ids=["member", "outside sso"],
+        )
+        def test_asks_the_shared_rules_for_this_login_and_app(
+            self,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
+            app_services: AppServices,
+            check: Requirement,
+            rule: str,
+            subject: Subject,
+            login: AppLogin,
         ) -> None:
             persist(sqlite_session, make_app())
-            subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            asked: list[tuple[AppLogin, AppTarget]] = []
+            monkeypatch.setattr(app_services.run_access, rule, lambda who, app: asked.append((who, app)))
+            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: SimpleNamespace(apps=app_services))
 
-            with patch(FEATURES, return_value=system_features(webapp_auth=True)):
-                with patch(ACCESS_MODE, return_value=settings, side_effect=failure):
-                    with pytest.raises(Forbidden, match="app or access mode not loaded"):
-                        CheckAppAccess().run(subject, ctx, sqlite_session)
+            check.run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
 
-        def test_refuses_a_private_app_when_the_user_cannot_be_resolved(self, sqlite_session: Session) -> None:
-            persist(sqlite_session, make_app())
-            subject = account_subject(account_id=None)
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            assert asked == [(login, AppTarget(workspace_id=TENANT_ID, app_id=APP_ID))]
 
-            with patch(FEATURES, return_value=system_features(webapp_auth=True)):
-                with patch(ACCESS_MODE, return_value=webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value)):
-                    with pytest.raises(Forbidden, match="cannot resolve user for private app check"):
-                        CheckAppAccess().run(subject, ctx, sqlite_session)
-
-        def test_refuses_a_private_app_with_a_typed_error_whose_hint_names_both_access_ops(
-            self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+        @pytest.mark.parametrize(
+            ("refusal", "answer", "message"),
+            [
+                (MemberAppAccessRefusedError(), PrivateAppAccessDenied, PrivateAppAccessDenied.description),
+                (OutsideAppAccessRefusedError(), Forbidden, "subject_not_allowed_for_access_mode"),
+                (WebAppAccessUnavailableError(), ServiceUnavailable, "could not be checked"),
+            ],
+            ids=["member", "outside sso", "no answer"],
+        )
+        def test_maps_each_refusal_to_its_http_answer(
+            self,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
+            app_services: AppServices,
+            refusal: Exception,
+            answer: type[HTTPException],
+            message: str,
         ) -> None:
+            def refuse(_login: AppLogin, _app: AppTarget) -> None:
+                raise refusal
+
             persist(sqlite_session, make_app())
             subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
-            monkeypatch.setattr(FEATURES, lambda: system_features(webapp_auth=False))
-            monkeypatch.setattr(ACCESS_MODE, lambda **_: webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value))
-            monkeypatch.setattr(f"{WEBAPP_AUTH}.is_user_allowed_to_access_webapp", lambda **_: False)
+            monkeypatch.setattr(app_services.run_access, "require_run", refuse)
+            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: SimpleNamespace(apps=app_services))
 
-            with pytest.raises(PrivateAppAccessDenied) as refused:
-                CheckAppAccess().run(subject, ctx, sqlite_session)
+            with pytest.raises(answer, match=message):
+                CheckAppAccess().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
 
-            assert refused.value.code == 403
-            assert refused.value.error_code == OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
-            assert refused.value.hint is not None
-            assert SET_WEBAPP_ACCESS_OP in refused.value.hint
-            assert SET_AGENT_WEBAPP_ACCESS_OP in refused.value.hint
-            assert refused.value.hints is None
+        def test_a_refused_member_is_told_which_ops_change_web_access(self) -> None:
+            assert SET_WEBAPP_ACCESS_OP in PRIVATE_APP_ACCESS_HINT
+            assert SET_AGENT_WEBAPP_ACCESS_OP in PRIVATE_APP_ACCESS_HINT
 
 
 """The /openapi/v1 allow/deny matrix, and a snapshot of the generated document.
@@ -387,9 +398,8 @@ class TestRequirementsCases:
 The matrix is derived from what actually runs, not from what a route declares: a
 route's own requirements are merged with the fixed ones its subject's pipeline
 carries, a `CheckWorkspaceRole` applies only where RBAC is off and a `CheckRBACPermission` only where it is on,
-and `CheckAppAccess` applies the private-app check whether
-or not `webapp_auth.enabled` gates the ACL. Reading declarations alone under-counts
-every one of those.
+and `CheckAppAccess` picks its rule by the login kind. Reading declarations alone
+under-counts every one of those.
 
 Requests run through the real Flask blueprint with the real router, the real
 pipeline and real database rows. The only substitutions are at process seams the
@@ -408,10 +418,7 @@ RBAC permission, and `files.upload-rbac_on_denied` is the row that says so.
 Admission is observed as HTTP 418: a `user_logged_in` receiver raises `ImATeapot`
 at the moment the pipeline mounts the caller, which is after every requirement has
 passed and before the view body runs. That keeps a row from depending on whether a
-view could complete (several stream SSE or invoke a workflow). One route mounts no
-caller — `permitted_external.list` resolves no end user because it carries no
-`app_id` — so its admission row says so and asserts the view's own 200 instead.
-
+view could complete (several stream SSE or invoke a workflow).
 Two answers in the table are worth reading twice, because they are what the code
 does rather than what a route's declaration suggests:
 
@@ -455,7 +462,6 @@ class Trait(StrEnum):
     APP_SCOPED = auto()
     ACCOUNT_PRIMARY = auto()
     EXTERNAL_REACHABLE = auto()
-    ENTERPRISE_ONLY = auto()
 
 
 class Case(StrEnum):
@@ -469,22 +475,17 @@ class Case(StrEnum):
     APP_API_DISABLED = auto()
     UNKNOWN_APP = auto()
     FOREIGN_WORKSPACE_QUERY = auto()
-    EDITION_NOT_ENTERPRISE = auto()
     LICENSE_INVALID = auto()
     EE_LICENSE_INVALID = auto()
-    EE_ACCOUNT_PUBLIC = auto()
-    EE_ACCOUNT_SSO_VERIFIED = auto()
-    EE_ACCOUNT_PRIVATE_ALL = auto()
-    EE_ACCOUNT_PRIVATE_PERMITTED = auto()
-    EE_ACCOUNT_PRIVATE_REFUSED = auto()
-    EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF = auto()
-    EE_ACCOUNT_MODE_UNRESOLVED = auto()
+    EE_ACCOUNT_OWNER_OFF_LIST = auto()
+    EE_ACCOUNT_LOW_ROLE_ON_LIST = auto()
+    EE_ACCOUNT_LOW_ROLE_OFF_LIST = auto()
+    EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE = auto()
     EE_EXTERNAL_PUBLIC = auto()
     EE_EXTERNAL_SSO_VERIFIED = auto()
     EE_EXTERNAL_PRIVATE_ALL = auto()
     EE_EXTERNAL_PRIVATE = auto()
-    EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF = auto()
-    EE_EXTERNAL_MODE_UNRESOLVED = auto()
+    EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE = auto()
     RBAC_ON_LOW_ROLE = auto()
     RBAC_ON_DENIED = auto()
 
@@ -519,7 +520,7 @@ class Expect:
 
 @dataclass(frozen=True, slots=True)
 class Scenario:
-    """The world a case runs in. `edition=None` means the route's native edition."""
+    """The world a case runs in. `edition=None` means Community."""
 
     bearer: Bearer
     edition: DeploymentEdition | None = None
@@ -528,8 +529,9 @@ class Scenario:
     unknown_app: bool = False
     foreign_workspace_query: bool = False
     webapp_auth: bool = False
-    access_mode: _auth_matrix_WebAppAccessMode | None = _auth_matrix_WebAppAccessMode.PUBLIC
-    private_app_permitted: bool = True
+    access_mode: _auth_matrix_WebAppAccessMode = _auth_matrix_WebAppAccessMode.PUBLIC
+    web_access_admits: bool = True
+    web_access_answers: bool = True
     license_status: LicenseStatus = LicenseStatus.ACTIVE
     rbac_enabled: bool = False
     rbac_allows: bool = True
@@ -545,9 +547,8 @@ DENY_ROLE = Expect(403, "insufficient workspace role")
 DENY_API_DISABLED = Expect(403, ServiceApiDisabled.description)
 DENY_UNKNOWN_APP = Expect(404, "app not found")
 DENY_ACCESS_MODE = Expect(403, "subject_not_allowed_for_access_mode")
-DENY_MODE_UNRESOLVED = Expect(403, "app or access mode not loaded")
+DENY_WEB_ACCESS_UNAVAILABLE = Expect(503)
 DENY_PRIVATE_APP = Expect(403, PrivateAppAccessDenied.description)
-DENY_EDITION = Expect(404, note="endpoint-level edition gate, raised before the bearer is read")
 DENY_LICENSE = Expect(403, "license_invalid")
 DENY_RBAC = Expect(403, note="bare werkzeug Forbidden from enforce_rbac_checks")
 ADMIT_NO_RBAC_PERMISSION = Expect(
@@ -565,10 +566,6 @@ ADMIT_NO_WORKSPACE_ROLE = Expect(
 ADMIT_NO_LICENCE_GATE = Expect(
     ADMITTED,
     note="pins a check this route does NOT have: the licence is dead and the route still admits",
-)
-ADMIT_NO_MOUNT = Expect(
-    200,
-    note="external subject mounts no caller on an app-less route, so admission shows as the view's own 200",
 )
 
 
@@ -630,7 +627,7 @@ ROUTES: tuple[Route, ...] = (
         "apps.describe",
         "GET",
         "/apps/{app_id}",
-        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     ),
     Route(
         "apps.delete",
@@ -1404,18 +1401,6 @@ ROUTES: tuple[Route, ...] = (
         "/apps/{app_id}/runs/{run_id}/events",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     ),
-    Route(
-        "permitted_external.list",
-        "GET",
-        "/permitted-external-apps",
-        frozenset({Trait.EXTERNAL_REACHABLE, Trait.ENTERPRISE_ONLY}),
-    ),
-    Route(
-        "permitted_external.describe",
-        "GET",
-        "/permitted-external-apps/{app_id}",
-        frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE, Trait.ENTERPRISE_ONLY}),
-    ),
 )
 
 
@@ -1432,22 +1417,17 @@ CASE_REQUIRES: dict[Case, frozenset[Trait]] = {
     Case.APP_API_DISABLED: frozenset({Trait.APP_SCOPED}),
     Case.UNKNOWN_APP: frozenset({Trait.APP_SCOPED}),
     Case.FOREIGN_WORKSPACE_QUERY: frozenset({Trait.APP_SCOPED}),
-    Case.EDITION_NOT_ENTERPRISE: frozenset({Trait.ENTERPRISE_ONLY}),
     Case.LICENSE_INVALID: frozenset(),
     Case.EE_LICENSE_INVALID: frozenset(),
-    Case.EE_ACCOUNT_PUBLIC: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_SSO_VERIFIED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_ALL: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
     Case.EE_EXTERNAL_PUBLIC: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_SSO_VERIFIED: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_PRIVATE_ALL: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_PRIVATE: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.RBAC_ON_LOW_ROLE: frozenset({Trait.ACCOUNT_PRIMARY}),
     Case.RBAC_ON_DENIED: frozenset({Trait.ACCOUNT_PRIMARY}),
 }
@@ -1464,55 +1444,21 @@ SCENARIOS: dict[Case, Scenario] = {
     Case.APP_API_DISABLED: Scenario(bearer=Bearer.PRIMARY, app_api_enabled=False),
     Case.UNKNOWN_APP: Scenario(bearer=Bearer.PRIMARY, unknown_app=True),
     Case.FOREIGN_WORKSPACE_QUERY: Scenario(bearer=Bearer.PRIMARY, foreign_workspace_query=True),
-    Case.EDITION_NOT_ENTERPRISE: Scenario(bearer=Bearer.PRIMARY, edition=DeploymentEdition.COMMUNITY),
     Case.LICENSE_INVALID: Scenario(bearer=Bearer.PRIMARY, license_status=LicenseStatus.EXPIRED),
     Case.EE_LICENSE_INVALID: Scenario(
         bearer=Bearer.PRIMARY, edition=DeploymentEdition.ENTERPRISE, license_status=LicenseStatus.EXPIRED
     ),
-    Case.EE_ACCOUNT_PUBLIC: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PUBLIC,
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: Scenario(
+        bearer=Bearer.ACCOUNT_MEMBER, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_admits=False
     ),
-    Case.EE_ACCOUNT_SSO_VERIFIED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.SSO_VERIFIED,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: Scenario(
+        bearer=Bearer.ACCOUNT_LOW_ROLE, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_admits=True
     ),
-    Case.EE_ACCOUNT_PRIVATE_ALL: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE_ALL,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: Scenario(
+        bearer=Bearer.ACCOUNT_LOW_ROLE, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_admits=False
     ),
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=True,
-    ),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=False,
-    ),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=False,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=False,
-    ),
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=None,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: Scenario(
+        bearer=Bearer.ACCOUNT_MEMBER, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_answers=False
     ),
     Case.EE_EXTERNAL_PUBLIC: Scenario(
         bearer=Bearer.EXTERNAL,
@@ -1538,18 +1484,11 @@ SCENARIOS: dict[Case, Scenario] = {
         webapp_auth=True,
         access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
     ),
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: Scenario(
-        bearer=Bearer.EXTERNAL,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=False,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=False,
-    ),
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: Scenario(
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: Scenario(
         bearer=Bearer.EXTERNAL,
         edition=DeploymentEdition.ENTERPRISE,
         webapp_auth=True,
-        access_mode=None,
+        web_access_answers=False,
     ),
     Case.RBAC_ON_LOW_ROLE: Scenario(bearer=Bearer.ACCOUNT_LOW_ROLE, rbac_enabled=True, rbac_allows=True),
     Case.RBAC_ON_DENIED: Scenario(bearer=Bearer.ACCOUNT_MEMBER, rbac_enabled=True, rbac_allows=False),
@@ -1610,19 +1549,15 @@ _DUAL_SUBJECT_RUN: dict[Case, Expect] = {
     Case.APP_API_DISABLED: DENY_API_DISABLED,
     Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
     Case.FOREIGN_WORKSPACE_QUERY: ADMIT,
-    Case.EE_ACCOUNT_PUBLIC: ADMIT,
-    Case.EE_ACCOUNT_SSO_VERIFIED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_ALL: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: DENY_PRIVATE_APP,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_PRIVATE_APP,
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: DENY_MODE_UNRESOLVED,
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: DENY_PRIVATE_APP,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: DENY_WEB_ACCESS_UNAVAILABLE,
     Case.EE_EXTERNAL_PUBLIC: ADMIT,
     Case.EE_EXTERNAL_SSO_VERIFIED: ADMIT,
     Case.EE_EXTERNAL_PRIVATE_ALL: DENY_ACCESS_MODE,
     Case.EE_EXTERNAL_PRIVATE: DENY_ACCESS_MODE,
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_PRIVATE_APP,
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: DENY_MODE_UNRESOLVED,
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: DENY_WEB_ACCESS_UNAVAILABLE,
     Case.RBAC_ON_DENIED: DENY_RBAC,
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
 }
@@ -1630,13 +1565,11 @@ _DUAL_SUBJECT_RUN: dict[Case, Expect] = {
 # The job routes skip the web-access check: a job is found only by its owner, and a draft test has no web access.
 _JOB: dict[Case, Expect] = {
     **_DUAL_SUBJECT_RUN,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: ADMIT,
     Case.EE_EXTERNAL_PRIVATE_ALL: ADMIT,
     Case.EE_EXTERNAL_PRIVATE: ADMIT,
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: ADMIT,
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: ADMIT,
     Case.RBAC_ON_DENIED: ADMIT,
 }
 
@@ -1651,13 +1584,10 @@ _ACCOUNT_READER_APP: dict[Case, Expect] = {
     Case.APP_API_DISABLED: DENY_API_DISABLED,
     Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
     Case.FOREIGN_WORKSPACE_QUERY: ADMIT,
-    Case.EE_ACCOUNT_PUBLIC: ADMIT,
-    Case.EE_ACCOUNT_SSO_VERIFIED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_ALL: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: ADMIT,
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: ADMIT,
     Case.RBAC_ON_DENIED: DENY_RBAC,
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
 }
@@ -1665,6 +1595,8 @@ _ACCOUNT_READER_APP: dict[Case, Expect] = {
 _ACCOUNT_EDITOR_APP: dict[Case, Expect] = {
     **_ACCOUNT_READER_APP,
     Case.LOW_ROLE: DENY_ROLE,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: DENY_ROLE,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: DENY_ROLE,
     Case.RBAC_ON_LOW_ROLE: ADMIT,
 }
 
@@ -1678,7 +1610,6 @@ _WEBAPP_ACCESS_EDITOR: dict[Case, Expect] = {
     Case.MEMBER: DENY_NEEDS_WEBAPP_EE,
     Case.APP_API_DISABLED: DENY_NEEDS_WEBAPP_EE,
     Case.FOREIGN_WORKSPACE_QUERY: DENY_NEEDS_WEBAPP_EE,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_NEEDS_WEBAPP_EE,
     Case.RBAC_ON_LOW_ROLE: DENY_NEEDS_WEBAPP_EE,
 }
 
@@ -1764,7 +1695,13 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "webapp.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
     "webapp.reset": dict(_ACCOUNT_EDITOR_SETTINGS),
     "webapp_access.describe": dict(_WEBAPP_ACCESS_EDITOR),
-    "apps.describe": dict(_ACCOUNT_READER_APP),
+    # Whoever may run an app may read it: outside Enterprise web access admits every member, RBAC answer or not.
+    "apps.describe": {
+        **_DUAL_SUBJECT_RUN,
+        Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: ADMIT,
+        Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: ADMIT,
+        Case.RBAC_ON_DENIED: ADMIT,
+    },
     "apps.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
     "app_api_keys.list": dict(_ACCOUNT_EDITOR_SETTINGS),
     "app_api_keys.create": dict(_ACCOUNT_EDITOR_SETTINGS),
@@ -1793,34 +1730,6 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "files.upload": {
         **_DUAL_SUBJECT_RUN,
         Case.RBAC_ON_DENIED: ADMIT_NO_RBAC_PERMISSION,
-    },
-    "permitted_external.list": {
-        Case.MEMBER: ADMIT_NO_MOUNT,
-        Case.WRONG_SUBJECT: DENY_WRONG_SUBJECT,
-        Case.INSUFFICIENT_SCOPE: DENY_SCOPE,
-        # An account bearer answers on the subject axis here, before scope or
-        # membership: this route's CheckSubject allows only ExternalSsoSubject.
-        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_WRONG_SUBJECT,
-        Case.EDITION_NOT_ENTERPRISE: DENY_EDITION,
-    },
-    "permitted_external.describe": {
-        Case.MEMBER: ADMIT,
-        Case.WRONG_SUBJECT: DENY_WRONG_SUBJECT,
-        Case.INSUFFICIENT_SCOPE: DENY_SCOPE,
-        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_WRONG_SUBJECT,
-        Case.EDITION_NOT_ENTERPRISE: DENY_EDITION,
-        Case.APP_API_DISABLED: DENY_API_DISABLED,
-        Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
-        Case.FOREIGN_WORKSPACE_QUERY: Expect(
-            ADMITTED,
-            note="a foreign ?workspace_id= is ignored on every app-scoped route (spec 2.9)",
-        ),
-        Case.EE_EXTERNAL_PUBLIC: ADMIT,
-        Case.EE_EXTERNAL_SSO_VERIFIED: ADMIT,
-        Case.EE_EXTERNAL_PRIVATE_ALL: DENY_ACCESS_MODE,
-        Case.EE_EXTERNAL_PRIVATE: DENY_ACCESS_MODE,
-        Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_PRIVATE_APP,
-        Case.EE_EXTERNAL_MODE_UNRESOLVED: DENY_MODE_UNRESOLVED,
     },
 }
 """One representative per distinct declared requirement tuple; `DECLARED` pins the rest."""
@@ -1905,11 +1814,11 @@ _REQ_DSL_APP = (
     CheckWorkspaceRole(_EDITOR_UP),
 )
 _REQ_APP_DESCRIBE = (
-    CheckSubject(allowed=_ACCOUNT),
+    CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_READ),
-    CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
+    CheckAppDescribeAccess(),
 )
 _REQ_RUN = (
     CheckSubject(allowed=_ACCOUNT_OR_EXTERNAL),
@@ -1986,16 +1895,6 @@ _REQ_FILES = (
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
-    CheckAppAccess(),
-)
-_REQ_EXTERNAL_LIST = (
-    CheckSubject(allowed=(ExternalSsoSubject,)),
-    CheckScope(Scope.APPS_READ_PERMITTED_EXTERNAL),
-)
-_REQ_EXTERNAL_DESCRIBE = (
-    CheckSubject(allowed=(ExternalSsoSubject,)),
-    CheckAppApiEnabled(),
-    CheckScope(Scope.APPS_READ_PERMITTED_EXTERNAL),
     CheckAppAccess(),
 )
 
@@ -2109,7 +2008,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "account.sessions.revoke_self": _REQ_ACCOUNT_FULL,
     "get.account.session": _REQ_ACCOUNT_FULL,
     "account.sessions.revoke_one": _REQ_ACCOUNT_FULL,
-    "apps.describe": (CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)), *_REQ_APP_DESCRIBE[1:]),
+    "apps.describe": _REQ_APP_DESCRIBE,
     "apps.delete": (
         CheckSubject(allowed=_ACCOUNT),
         CheckWorkspaceMember(),
@@ -2434,8 +2333,6 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "human_input_form.get": _REQ_RUN_FORM,
     "human_input_form.submit": _REQ_RUN_FORM,
     "workflow_events.stream": _REQ_RUN,
-    "permitted_external.list": _REQ_EXTERNAL_LIST,
-    "permitted_external.describe": _REQ_EXTERNAL_DESCRIBE,
 }
 """Every route's `@endpoint(requirements=...)`, in declared order. A route that
 shares a tuple with a `MATRIX` representative is covered by that representative's
@@ -2490,24 +2387,6 @@ def _system_features(
     features.webapp_auth.enabled = webapp_auth
     features.license.status = license_status
     return features
-
-
-@dataclass(frozen=True, slots=True)
-class _WebAppSettings:
-    access_mode: str
-
-
-def _access_mode_settings(access_mode: _auth_matrix_WebAppAccessMode | None) -> _WebAppSettings | None:
-    if access_mode is None:
-        return None
-    return _WebAppSettings(access_mode=access_mode.value)
-
-
-def _webapp_account() -> Account:
-    """The account an external-SSO subject's email resolves to for the private-app check."""
-    row = Account(name="external", email="external@example.com", avatar="", status=AccountStatus.ACTIVE)
-    row.id = str(uuid.uuid4())
-    return row
 
 
 def _end_user(_type: EndUserType, tenant_id: str, app_id: str, user_id: str | None = None) -> EndUser:
@@ -2588,9 +2467,7 @@ def _run_case(
     sessions: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestResponse:
-    edition = scenario.edition or (
-        DeploymentEdition.ENTERPRISE if Trait.ENTERPRISE_ONLY in route.traits else DeploymentEdition.COMMUNITY
-    )
+    edition = scenario.edition or DeploymentEdition.COMMUNITY
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition, RBAC_ENABLED=scenario.rbac_enabled)
     monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
     if scenario.narrow_scopes:
@@ -2604,7 +2481,7 @@ def _run_case(
     features = _system_features(
         edition=edition, webapp_auth=scenario.webapp_auth, license_status=scenario.license_status
     )
-    settings = _access_mode_settings(scenario.access_mode)
+    web_access_failure = None if scenario.web_access_answers else EnterpriseServiceError("enterprise is down")
 
     headers: dict[str, str] = {CATALOG_HEADER: catalog_for(app)[1]}
     bearer = _bearer_for(route, scenario)
@@ -2614,13 +2491,19 @@ def _run_case(
     with ExitStack() as stack:
         stack.enter_context(patch.object(SystemFeatureService, "get_public_system_features", return_value=features))
         stack.enter_context(
-            patch.object(EnterpriseService.WebAppAuth, "get_app_access_mode_by_id", return_value=settings)
+            patch.object(
+                EnterpriseService.WebAppAuth,
+                "get_app_access_mode_by_id",
+                return_value=webapp_settings(scenario.access_mode.value),
+                side_effect=web_access_failure,
+            )
         )
         stack.enter_context(
             patch.object(
                 EnterpriseService.WebAppAuth,
                 "is_user_allowed_to_access_webapp",
-                return_value=scenario.private_app_permitted,
+                return_value=scenario.web_access_admits,
+                side_effect=web_access_failure,
             )
         )
         stack.enter_context(
@@ -2644,12 +2527,9 @@ def _run_case(
                 return_value=scenario.rbac_allows,
             )
         )
+        # The composition root binds this to the edition; these services were composed for Community.
         stack.enter_context(
-            patch.object(
-                services.accounts.identity,
-                "get_account_by_email",
-                return_value=_webapp_account(),
-            )
+            patch.object(services.webapp_access, "_webapp_auth_enabled", edition is DeploymentEdition.ENTERPRISE)
         )
         client = app.test_client()
         return contextvars.copy_context().run(
@@ -2938,8 +2818,6 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("post", "/apps/{app_id}/draft/advanced-chat/nodes/{node_id}:run"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/apps/workflow"): frozenset({"201", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/apps/advanced-chat"): frozenset({"201", "422", "default"}),
-    ("get", "/permitted-external-apps"): frozenset({"200", "422", "default"}),
-    ("get", "/permitted-external-apps/{app_id}"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces/{workspace_id}"): frozenset({"200", "default"}),
     ("post", "/workspaces/{workspace_id}:switch"): frozenset({"200", "default"}),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import override
 from unittest.mock import patch
 
@@ -37,10 +38,11 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject, Subject
 from enums import DeploymentEdition
+from extensions.application_services.app import AppServices
 from machinery.context import AppRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED
+from services.app.run_access import AppLogin, AppTarget, OutsideAppAccessRefusedError
 from services.app_service import AppService
-from services.enterprise.enterprise_service import WebAppAccessMode
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
@@ -55,13 +57,10 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     never_reached,
     persist,
     sso_subject,
-    system_features,
-    webapp_settings,
 )
 
 MOUNT = "controllers.openapi.auth.pipelines._mount_flask_login"
 FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features"
-ACCESS_MODE = "controllers.openapi.auth.requirements.EnterpriseService.WebAppAuth.get_app_access_mode_by_id"
 
 
 def _published_auth() -> AuthContext | None:
@@ -234,11 +233,11 @@ def test_the_requirements_that_share_a_datum_fetch_it_once(
 
 
 @pytest.mark.parametrize(
-    ("requirements", "enable_api", "webapp_auth", "message"),
+    ("requirements", "enable_api", "message"),
     [
-        ((CheckSubject(allowed=[AccountSubject]),), True, False, "unsupported_token_type"),
-        ((CheckAppApiEnabled(),), False, False, ServiceApiDisabled.description),
-        ((CheckAppAccess(),), True, True, "subject_not_allowed_for_access_mode"),
+        ((CheckSubject(allowed=[AccountSubject]),), True, "unsupported_token_type"),
+        ((CheckAppApiEnabled(),), False, ServiceApiDisabled.description),
+        ((CheckAppAccess(),), True, "subject_not_allowed_for_access_mode"),
     ],
     ids=["wrong subject (FIRST)", "api disabled (EARLY)", "webapp acl (NORMAL)"],
 )
@@ -246,10 +245,10 @@ def test_a_refused_sso_request_never_creates_an_end_user(
     app: Flask,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
+    app_services: AppServices,
     config_overrides: Callable[..., None],
     requirements: tuple[Requirement, ...],
     enable_api: bool,
-    webapp_auth: bool,
     message: str,
 ) -> None:
     """`ResolveCaller` mints an `EndUser` row, so it has to run after every
@@ -260,14 +259,20 @@ def test_a_refused_sso_request_never_creates_an_end_user(
     persist(sqlite_session, make_app(enable_api=enable_api), make_tenant())
     monkeypatch.setattr(MOUNT, never_reached)
     monkeypatch.setattr("controllers.openapi.auth.subjects.application_services", never_reached)
+
+    def refuse(_login: AppLogin, _app: AppTarget) -> None:
+        raise OutsideAppAccessRefusedError
+
+    monkeypatch.setattr(app_services.run_access, "require_run", refuse)
+    monkeypatch.setattr(
+        "controllers.openapi.auth.requirements.application_services", lambda: SimpleNamespace(apps=app_services)
+    )
     subject = sso_subject()
     ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
 
     with app.test_request_context(f"/openapi/v1/apps/{APP_ID}:run", headers=_current_catalog(app)):
-        with patch(FEATURES, return_value=system_features(webapp_auth=webapp_auth)):
-            with patch(ACCESS_MODE, return_value=webapp_settings(WebAppAccessMode.PRIVATE_ALL.value)):
-                with pytest.raises(HTTPException, match=message):
-                    _run(ExternalSsoPipeline(), subject, ctx, sqlite_session, requirements=requirements)
+        with pytest.raises(HTTPException, match=message):
+            _run(ExternalSsoPipeline(), subject, ctx, sqlite_session, requirements=requirements)
 
     assert ctx._caller is None
 

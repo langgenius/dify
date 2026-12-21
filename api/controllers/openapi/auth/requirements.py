@@ -9,7 +9,7 @@ Per-request caching belongs in `loaders.py`, which stores into `Context`.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from enum import IntEnum
 from typing import ClassVar, Final, override
 
@@ -49,19 +49,25 @@ from controllers.openapi.auth.loaders import (
     route_has_app,
     route_has_workspace,
 )
-from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from enums import CloudPlan, DeploymentEdition
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from models import AppMode
 from models.account import TenantAccountRole, TenantPluginInstallPermission
-from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
+from services.app.run_access import (
+    AppLogin,
+    AppTarget,
+    MemberAppAccessRefusedError,
+    OutsideAppAccessRefusedError,
+)
 from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.plugin.plugin_permission_service import PluginPermissionService
 from services.system_feature_service import SystemFeatureService
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 _DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST})
 
@@ -383,47 +389,34 @@ class CheckFileTransfersEnabled(Requirement):
         require_file_transfers()
 
 
-class CheckAppAccess(Requirement):
-    """Run-scope comes from the declaration site, so it is not re-checked here.
+def _require_app_access(require: Callable[[AppLogin, AppTarget], None], subject: Subject, ctx: Context) -> None:
+    """Ask the shared access rules, which pick a rule by login kind, and map their refusals."""
+    app = load_app(ctx)
+    login = AppLogin(kind=subject.subject_type, account_id=str(subject.account_id) if subject.account_id else None)
+    try:
+        require(login, AppTarget(workspace_id=str(app.tenant_id), app_id=app.id))
+    except MemberAppAccessRefusedError as error:
+        raise PrivateAppAccessDenied(hint=PRIVATE_APP_ACCESS_HINT) from error
+    except OutsideAppAccessRefusedError as error:
+        raise Forbidden("subject_not_allowed_for_access_mode") from error
+    except WebAppAccessUnavailableError as error:
+        raise ServiceUnavailable("The app's web access could not be checked. Please try again later.") from error
 
-    The ACL is gated on `webapp_auth.enabled` and the private-app check is not:
-    the asymmetry is deliberate, not an oversight.
-    """
+
+class CheckAppAccess(Requirement):
+    """Whether this login may run the app."""
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if isinstance(subject, ResourceAccessSubject):
-            return
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return
-        access_mode = self._access_mode(load_app(ctx).id)
-        if SystemFeatureService.get_public_system_features().webapp_auth.enabled:
-            self._assert_mode_allowed(subject, access_mode)
-        if access_mode == WebAppAccessMode.PRIVATE:
-            self._assert_private_app_permission(subject, ctx, session)
+        _require_app_access(application_services().apps.run_access.require_run, subject, ctx)
 
-    def _access_mode(self, app_id: str) -> WebAppAccessMode | None:
-        try:
-            settings = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=app_id)
-            if settings is None:
-                return None
-            return WebAppAccessMode(settings.access_mode)
-        except ValueError:
-            return None
 
-    def _assert_mode_allowed(self, subject: Subject, access_mode: WebAppAccessMode | None) -> None:
-        if access_mode is None:
-            raise Forbidden("app or access mode not loaded")
-        if access_mode not in subject.webapp_modes:
-            raise Forbidden("subject_not_allowed_for_access_mode")
+class CheckAppDescribeAccess(Requirement):
+    """Whether this login may read the app's detail."""
 
-    def _assert_private_app_permission(self, subject: Subject, ctx: Context, session: Session) -> None:
-        user_id = subject.webapp_user_id(session)
-        if user_id is None:
-            raise Forbidden("cannot resolve user for private app check")
-        app_id = load_app(ctx).id
-        if not EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp(user_id=user_id, app_id=app_id):
-            raise PrivateAppAccessDenied(hint=PRIVATE_APP_ACCESS_HINT)
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        _require_app_access(application_services().apps.run_access.require_describe, subject, ctx)
 
 
 class ResolveCaller(Requirement):

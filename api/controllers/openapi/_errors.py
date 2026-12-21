@@ -667,7 +667,7 @@ class PrivateAppAccessDenied(OpenApiError):  # noqa: N818
 
     code = 403
     error_code = OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
-    description = "This app's web access is private, and this login is not on its list."
+    description = "Neither this login's workspace permissions nor the app's web access let it use this app."
 
 
 class SkillsDisabled(OpenApiError):  # noqa: N818

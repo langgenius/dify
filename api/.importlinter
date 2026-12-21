@@ -3631,3 +3631,19 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:app-run-access-boundary]
+name = App run access rules are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.app.run_access
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    services.enterprise
+    sqlalchemy
+    werkzeug

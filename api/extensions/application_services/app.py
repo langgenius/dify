@@ -29,7 +29,7 @@ from services.agent.workspace_skills import WorkspaceSkillReader
 from services.api_token_service import ApiTokenCache
 from services.app.api_key_service import AppApiKeyService
 from services.app.audio import provider_gateway as audio_provider_gateway
-from services.app.audio.service import AppAudioService, AudioUserAccess
+from services.app.audio.service import AppAudioService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppService
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
@@ -38,6 +38,8 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.run_access import AppRunAccessService
+from services.app.run_access_gateway import MemberAppPermissions
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
@@ -49,6 +51,7 @@ from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
+from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow.dsl_import import DslImportService
 
 
@@ -59,6 +62,7 @@ class AppServices:
     exports: AppExportService
     dsl_imports: DslImportService
     discovery: AppDiscoveryService
+    run_access: AppRunAccessService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
     triggers: AppTriggerStore
@@ -98,7 +102,7 @@ def build_app_services(
     agent_repository: AgentAppRepository,
     repository: ConsoleAppRepository,
     definitions: AppDefinitionQueryRepository,
-    webapp_access: AudioUserAccess,
+    webapp_access: WebAppAccessQueryService,
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
 ) -> AppServices:
@@ -114,6 +118,7 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    workspaces = WorkspaceRepository(database_client)
     return AppServices(
         audio=AppAudioService(
             apps=repository,
@@ -129,8 +134,11 @@ def build_app_services(
         dsl_imports=DslImportService(store=DslImportRepository(session_factory=database_client)),
         discovery=AppDiscoveryService(
             apps=repository,
-            workspaces=WorkspaceRepository(database_client),
+            workspaces=workspaces,
             access=EnterpriseAppDiscoveryAccess(),
+        ),
+        run_access=AppRunAccessService(
+            console=MemberAppPermissions(apps=repository, workspaces=workspaces), web=webapp_access
         ),
         console=ConsoleAppService(
             apps=repository,

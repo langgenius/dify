@@ -17,16 +17,14 @@ from controllers.openapi._models import (
     MAX_PAGE_LIMIT,
     AppDescribeResponse,
     AppListResponse,
-    PermittedExternalAppsListQuery,
-    PermittedExternalAppsListResponse,
 )
 from controllers.openapi._models import (
     AppDescribeQuery as _app_discovery_AppDescribeQuery,
 )
 from controllers.openapi.apps import AppDescribeApi, AppListApi, AppListQuery
 from controllers.openapi.apps import AppDescribeQuery as _app_describe_query_AppDescribeQuery
-from controllers.openapi.apps_permitted_external import PermittedExternalAppDescribeApi, PermittedExternalAppsListApi
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from libs.pagination import PaginatedResult
 from machinery.context import AppRequestContext, RequestContext
@@ -97,12 +95,16 @@ class Endpoint[T](Protocol):
     __handler__: Callable[..., T]
 
 
-@pytest.mark.parametrize("api", [AppDescribeApi(), PermittedExternalAppDescribeApi()])
-def test_describe_passes_admitted_scope_and_projects_response(
+@pytest.mark.parametrize(
+    ("token_type", "reads_settings"),
+    [(TokenType.OAUTH_ACCOUNT, True), (TokenType.OAUTH_EXTERNAL_SSO, False), (TokenType.RESOURCE_ACCESS, False)],
+)
+def test_describe_projects_the_app_and_hints_settings_only_to_members(
     app: Flask,
     app_query_services: ControllerTestServices,
     monkeypatch: pytest.MonkeyPatch,
-    api: AppDescribeApi | PermittedExternalAppDescribeApi,
+    token_type: TokenType,
+    reads_settings: bool,
 ) -> None:
     context = AppRequestContext(tenant_id="workspace-id", app_id="app-id")
     calls: list[tuple[AppRequestContext, set[str] | None]] = []
@@ -114,10 +116,16 @@ def test_describe_passes_admitted_scope_and_projects_response(
         )
 
     monkeypatch.setattr(app_query_services.apps.discovery, "describe", describe)
-    with app.test_request_context():
-        result = cast(Endpoint[AppDescribeResponse], api.get).__handler__(
-            api, context, "app-id", query=_app_discovery_AppDescribeQuery.model_validate({"fields": "info"})
-        )
+    api = AppDescribeApi()
+    reset_token = set_auth_ctx(make_auth(token_type))
+    try:
+        with app.test_request_context():
+            result = cast(Endpoint[AppDescribeResponse], api.get).__handler__(
+                api, context, "app-id", query=_app_discovery_AppDescribeQuery.model_validate({"fields": "info"})
+            )
+    finally:
+        reset_auth_ctx(reset_token)
+    assert bool(result.hints) is reads_settings
     assert calls == [(context, {"info"})]
     assert result.info is not None
     assert result.info.id == "app-id"
@@ -125,37 +133,20 @@ def test_describe_passes_admitted_scope_and_projects_response(
     assert result.input_schema is None
 
 
-@pytest.mark.parametrize("api", [AppDescribeApi(), PermittedExternalAppDescribeApi()])
 def test_describe_translates_disappearing_app_to_404(
     app: Flask,
     app_query_services: ControllerTestServices,
     monkeypatch: pytest.MonkeyPatch,
-    api: AppDescribeApi | PermittedExternalAppDescribeApi,
 ) -> None:
     def missing(*_args: object) -> AppDescription:
         raise AppDiscoveryNotFoundError("app not found")
 
     monkeypatch.setattr(app_query_services.apps.discovery, "describe", missing)
     context = AppRequestContext(tenant_id="workspace-id", app_id="app-id")
+    api = AppDescribeApi()
     with app.test_request_context(), pytest.raises(NotFound, match="app not found"):
         cast(Endpoint[AppDescribeResponse], api.get).__handler__(
             api, context, "app-id", query=_app_discovery_AppDescribeQuery()
-        )
-
-
-def test_external_failure_is_translated_at_http_boundary(
-    app: Flask,
-    app_query_services: ControllerTestServices,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unavailable(*_args: object) -> None:
-        raise PermittedAppsUnavailableError("permitted_apps_unavailable")
-
-    monkeypatch.setattr(app_query_services.apps.discovery, "list_permitted_apps", unavailable)
-    api = PermittedExternalAppsListApi()
-    with app.test_request_context(), pytest.raises(ServiceUnavailable, match="permitted_apps_unavailable"):
-        cast(Endpoint[PermittedExternalAppsListResponse], api.get).__handler__(
-            api, query=PermittedExternalAppsListQuery()
         )
 
 

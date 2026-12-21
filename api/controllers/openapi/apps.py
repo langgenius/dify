@@ -10,7 +10,7 @@ from uuid import UUID
 from flask_restx import Resource
 from werkzeug.exceptions import NotFound, ServiceUnavailable
 
-from constants.oauth_bearer import Scope
+from constants.oauth_bearer import Scope, SubjectType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.errors import ForbiddenError
 from controllers.common.fields import SimpleResultResponse
@@ -40,10 +40,12 @@ from controllers.openapi.app_webapp import (
     WorkflowWebAppApi,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import get_auth_ctx
 from controllers.openapi.auth.loaders import route_has_workspace
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppApiEnabled,
+    CheckAppDescribeAccess,
     CheckRBACPermission,
     CheckScope,
     CheckSubject,
@@ -109,11 +111,11 @@ class AppDescribeApi(Resource):
             ),
         ),
         requirements=(
-            CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
+            CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
             CheckAppApiEnabled(),
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_READ),
-            CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
+            CheckAppDescribeAccess(),
         ),
         query=AppDescribeQuery,
         returns=(200, AppDescribeResponse, "App description"),
@@ -124,7 +126,8 @@ class AppDescribeApi(Resource):
         except AppDiscoveryNotFoundError as exc:
             raise NotFound(str(exc)) from exc
         response = build_app_describe_response(result, query.fields)
-        response.hints = settings_hints(result.app.id, result.app.mode)
+        if get_auth_ctx().subject_type is SubjectType.ACCOUNT:
+            response.hints = settings_hints(result.app.id, result.app.mode)
         return response
 
     @endpoint(

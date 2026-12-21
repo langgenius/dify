@@ -129,10 +129,6 @@ class AppListResponse(PaginationEnvelope[AppListRow]):
     pass
 
 
-class PermittedExternalAppsListResponse(PaginationEnvelope[AppListRow]):
-    pass
-
-
 class AppInfo(BaseModel):
     id: str
     name: str
@@ -533,15 +529,6 @@ class DeviceLookupQuery(BaseModel):
 
 class DeviceMutateRequest(BaseModel):
     user_code: str
-
-
-class PermittedExternalAppsListQuery(PageQuery):
-    """Strict (extra='forbid')."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mode: AppTypeFilter = None
-    name: str | None = Field(None, max_length=200)
 
 
 # Closed enum for invite/update-role payloads. Owner is intentionally not

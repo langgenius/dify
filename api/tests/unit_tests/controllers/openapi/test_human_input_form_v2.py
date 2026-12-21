@@ -18,7 +18,7 @@ from core.human_input_v2.resolved_form import ParagraphInput, ResolvedForm, User
 from core.human_input_v2.shared.values import ContactId, TenantId
 from core.workflow.nodes.human_input.enums import ButtonStyle, HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import Initiator
-from enums import DeploymentEdition, WebAppAccessMode
+from enums import DeploymentEdition
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models import Account, App
@@ -289,10 +289,6 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
         lambda: SystemFeatureModel(
             deployment_edition=DeploymentEdition.ENTERPRISE, agent_tracing_api_collection_enabled=False
         ),
-    )
-    monkeypatch.setattr(
-        "controllers.openapi.auth.requirements.CheckAppAccess._access_mode",
-        lambda _self, _app_id: WebAppAccessMode.PUBLIC,
     )
     email = "external@example.com"
     with sqlite_session_factory.begin() as session:
