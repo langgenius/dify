@@ -54,6 +54,20 @@ async function writeTree(root: string, files: Files): Promise<number> {
   return targets.length
 }
 
+/** Moves everything in `staging` up into the empty `folder`, or nothing. */
+async function publish(staging: string, folder: string): Promise<void> {
+  const moved: string[] = []
+  try {
+    for (const name of await readdir(staging)) {
+      await rename(join(staging, name), join(folder, name))
+      moved.push(name)
+    }
+  } catch (cause) {
+    for (const name of moved) await rename(join(folder, name), join(staging, name))
+    throw cause
+  }
+}
+
 /**
  * Unpacks a zip into a new or empty folder and returns the number of files. The tree is staged inside the
  * folder first: a half-written folder could be sent back later, and the server would read its gaps as deletions.
@@ -66,7 +80,7 @@ export async function unpackInto(folder: string, zip: Uint8Array): Promise<numbe
     await assertEmpty(folder)
     staging = await mkdtemp(join(folder, STAGING_PREFIX))
     const count = await writeTree(staging, files)
-    for (const name of await readdir(staging)) await rename(join(staging, name), join(folder, name))
+    await publish(staging, folder)
     return count
   } catch (cause) {
     if (cause instanceof BaseError) throw cause
