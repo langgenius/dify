@@ -1,7 +1,8 @@
 import json
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import TypedDict, Unpack
+from typing import TypedDict, Unpack, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,12 +22,23 @@ from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     CreditUsageCreatedBy,
+    InvokeFrom,
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
+from core.tools.__base.tool import Tool
+from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import (
+    ToolEntity,
+    ToolIdentity,
+    ToolInvokeMessage,
+    ToolParameter,
+    ToolProviderType,
+)
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
@@ -592,6 +604,169 @@ class TestHandleInvokeActionExtended:
         assert response == "ok"
         assert message_file_ids == ["file1"]
         assert published_events == [QueueMessageFileEvent(message_file_id="file1")]
+
+
+class _StubRuntimeTool(Tool):
+    invocations: list[dict[str, object]]
+
+    def __init__(self, entity: ToolEntity, runtime: ToolRuntime) -> None:
+        super().__init__(entity=entity, runtime=runtime)
+        self.invocations = []
+
+    def tool_provider_type(self) -> ToolProviderType:
+        return ToolProviderType.BUILT_IN
+
+    @override
+    def _invoke(
+        self,
+        session: Session,
+        user_id: str,
+        tool_parameters: Mapping[str, object],
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+    ) -> Generator[ToolInvokeMessage]:
+        del session, user_id, conversation_id, app_id, message_id
+        self.invocations.append(dict(tool_parameters))
+        yield self.create_text_message("ok")
+
+
+def _make_stub_tool(name: str, param_names: Sequence[str]) -> _StubRuntimeTool:
+    parameters = [
+        ToolParameter.get_simple_instance(
+            name=param_name,
+            llm_description=param_name,
+            typ=ToolParameter.ToolParameterType.STRING,
+            required=False,
+        )
+        for param_name in param_names
+    ]
+    entity = ToolEntity(
+        identity=ToolIdentity(author="author", name=name, label=I18nObject(en_US=name), provider="provider"),
+        parameters=parameters,
+    )
+    runtime = ToolRuntime(tenant_id="tenant", invoke_from=InvokeFrom.DEBUGGER)
+    return _StubRuntimeTool(entity=entity, runtime=runtime)
+
+
+class TestHandleInvokeActionMalformedArguments:
+    @pytest.mark.parametrize("param_names", [(), ("a", "b")])
+    @pytest.mark.parametrize(
+        "raw_input",
+        [
+            "[1, 2]",
+            "null",
+            "123",
+            "true",
+            "{bad",
+            "plain text",
+            "[" * 2000,
+        ],
+    )
+    def test_returns_error_observation_for_non_object_or_malformed_string(
+        self,
+        runner: DummyRunner,
+        param_names: tuple[str, ...],
+        raw_input: str,
+    ) -> None:
+        runner.application_generate_entity.invoke_from = InvokeFrom.DEBUGGER
+        tool = _make_stub_tool("target_tool", param_names)
+        action = AgentScratchpadUnit.Action(action_name="target_tool", action_input=raw_input)
+
+        response, meta = runner._handle_invoke_action(
+            runner.session,
+            action,
+            {"target_tool": tool},
+            [],
+            trace_scope=None,
+        )
+
+        assert "tool_parameters should be a dict" in response
+        assert meta.error == response
+        assert tool.invocations == []
+
+    @pytest.mark.parametrize(
+        ("raw_input", "expected_value"),
+        [
+            ("hello", "hello"),
+            ("2026", "2026"),
+            ("true", "true"),
+            ("[1, 2]", "[1, 2]"),
+            ('{"query": "hi"}', "hi"),
+        ],
+    )
+    def test_single_llm_parameter_tool_preserves_string_and_dict_inputs(
+        self,
+        runner: DummyRunner,
+        sqlite_engine: Engine,
+        monkeypatch: pytest.MonkeyPatch,
+        raw_input: str,
+        expected_value: str,
+    ) -> None:
+        @dataclass(eq=False, repr=False)
+        class _DatabaseBinding:
+            engine: Engine
+
+        monkeypatch.setattr("core.tools.tool_engine.db", _DatabaseBinding(sqlite_engine))
+        runner.application_generate_entity.invoke_from = InvokeFrom.DEBUGGER
+        tool = _make_stub_tool("search", ("query",))
+        action = AgentScratchpadUnit.Action(action_name="search", action_input=raw_input)
+
+        response, meta = runner._handle_invoke_action(
+            runner.session,
+            action,
+            {"search": tool},
+            [],
+            trace_scope=None,
+        )
+
+        assert response == "ok"
+        assert meta.error is None
+        assert tool.invocations == [{"query": expected_value}]
+
+    def test_run_recovers_after_non_object_action_input(
+        self,
+        runner: DummyRunner,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        assert runner.app_config.agent is not None
+        runner.app_config.agent.max_iteration = 2
+        runner.application_generate_entity.invoke_from = InvokeFrom.DEBUGGER
+
+        tool = _make_stub_tool("multi_tool", ("a", "b"))
+        prompt_tool = PromptMessageTool(name="multi_tool", description="Two-arg tool", parameters={})
+        monkeypatch.setattr(runner, "_init_prompt_tools", lambda: ({"multi_tool": tool}, [prompt_tool]))
+
+        rounds = iter(
+            [
+                [AgentScratchpadUnit.Action(action_name="multi_tool", action_input="[1, 2]")],
+                [AgentScratchpadUnit.Action(action_name="Final Answer", action_input="recovered")],
+            ]
+        )
+
+        def fake_handle_react_stream_output(
+            chunks: Iterable[LLMResultChunk],
+            usage_dict: dict[str, LLMUsage | None],
+            *,
+            result: LLMResultAccumulator | None = None,
+        ) -> list[AgentScratchpadUnit.Action]:
+            del chunks, usage_dict, result
+            return next(rounds)
+
+        monkeypatch.setattr(
+            "core.agent.cot_agent_runner.CotAgentOutputParser.handle_react_stream_output",
+            fake_handle_react_stream_output,
+        )
+
+        message = _make_message()
+        results = list(runner.run(runner.session, message, "query", {}))
+
+        assert tool.invocations == []
+        assert len(runner._current_thoughts) == 2
+        observation_content = runner._current_thoughts[1].content
+        assert isinstance(observation_content, str)
+        assert "Observation: tool_parameters should be a dict" in observation_content
+        assert results[-1].delta.message.content == "recovered"
 
 
 class TestFillInputsEdgeCases:
