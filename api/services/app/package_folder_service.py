@@ -69,14 +69,56 @@ class AppPackageValidator(Protocol):
         ...
 
 
+class FolderIssueCode(StrEnum):
+    # Annotation-only names are not members; they declare what `__new__` attaches.
+    severity: IssueSeverity
+
+    FOLDER_INVALID = ("folder_invalid", IssueSeverity.ERROR)
+    PACKAGE_INVALID = ("package_invalid", IssueSeverity.ERROR)
+    SKILL_INVALID = ("skill_invalid", IssueSeverity.ERROR)
+    APP_UNREADABLE = ("app_unreadable", IssueSeverity.ERROR)
+    SAVE_FAILED = ("save_failed", IssueSeverity.ERROR)
+    NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING)
+    OLDER_VERSION = ("older_version", IssueSeverity.WARNING)
+    SAVE_UNFINISHED = ("save_unfinished", IssueSeverity.WARNING)
+
+    def __new__(cls, value: str, severity: IssueSeverity) -> FolderIssueCode:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.severity = severity
+        return member
+
+
+@dataclass(frozen=True)
+class FolderIssue:
+    """One problem with an edited folder. ``path`` is the folder file it is about, absent for the whole package."""
+
+    code: FolderIssueCode | IssueCode
+    message: str
+    path: str | None
+    node_id: str | None = None
+    loc: tuple[str | int, ...] = field(default_factory=tuple)
+
+    @property
+    def severity(self) -> IssueSeverity:
+        return self.code.severity
+
+    @classmethod
+    def of_graph(cls, issue: GraphIssue) -> FolderIssue:
+        return cls(code=issue.code, message=issue.message, path=APP_FILE, node_id=issue.node_id, loc=issue.loc)
+
+    @classmethod
+    def of_problem(cls, problem: FolderProblem) -> FolderIssue:
+        return cls(code=FolderIssueCode.FOLDER_INVALID, message=problem.message, path=problem.path)
+
+
 @dataclass(frozen=True)
 class PackageSave:
-    """What saving a package in place did. ``error`` is absent when it saved; ``warnings`` name what the saved
-    app still needs connected, such as a new tool's account; ``unfinished`` names steps after the save that failed."""
+    """What saving a package in place did. ``error`` is absent when it saved; ``warnings`` name what is left to do,
+    such as connecting a new tool's account, or a step after the save that failed."""
 
     error: str | None
-    warnings: tuple[str, ...]
-    unfinished: tuple[str, ...]
+    warnings: tuple[FolderIssue, ...]
 
 
 class AppPackageSaves(Protocol):
@@ -109,48 +151,6 @@ class FolderNotExportableError(Exception):
     def __init__(self, problems: list[FolderProblem]) -> None:
         super().__init__("; ".join(f"{problem.path}: {problem.message}" for problem in problems))
         self.problems = problems
-
-
-class FolderIssueCode(StrEnum):
-    # Annotation-only names are not members; they declare what `__new__` attaches.
-    severity: IssueSeverity
-
-    FOLDER_INVALID = ("folder_invalid", IssueSeverity.ERROR)
-    PACKAGE_INVALID = ("package_invalid", IssueSeverity.ERROR)
-    SKILL_INVALID = ("skill_invalid", IssueSeverity.ERROR)
-    APP_UNREADABLE = ("app_unreadable", IssueSeverity.ERROR)
-    SAVE_FAILED = ("save_failed", IssueSeverity.ERROR)
-    NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING)
-    SAVE_UNFINISHED = ("save_unfinished", IssueSeverity.WARNING)
-
-    def __new__(cls, value: str, severity: IssueSeverity) -> FolderIssueCode:
-        member = str.__new__(cls, value)
-        member._value_ = value
-        member.severity = severity
-        return member
-
-
-@dataclass(frozen=True)
-class FolderIssue:
-    """One problem with an edited folder. ``path`` is the folder file it is about, absent for the whole package."""
-
-    code: FolderIssueCode | IssueCode
-    message: str
-    path: str | None
-    node_id: str | None = None
-    loc: tuple[str | int, ...] = field(default_factory=tuple)
-
-    @property
-    def severity(self) -> IssueSeverity:
-        return self.code.severity
-
-    @classmethod
-    def of_graph(cls, issue: GraphIssue) -> FolderIssue:
-        return cls(code=issue.code, message=issue.message, path=APP_FILE, node_id=issue.node_id, loc=issue.loc)
-
-    @classmethod
-    def of_problem(cls, problem: FolderProblem) -> FolderIssue:
-        return cls(code=FolderIssueCode.FOLDER_INVALID, message=problem.message, path=problem.path)
 
 
 @dataclass(frozen=True)
@@ -257,9 +257,7 @@ class AppPackageFolderService:
             return FolderImport(check=check, saved=False)
         result = self._save(context, app_id, packed.package, attempts=_SAVE_ATTEMPTS)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
-        connect = [FolderIssue(FolderIssueCode.NEEDS_CONNECTING, warning, APP_FILE) for warning in result.warnings]
-        unfinished = [FolderIssue(FolderIssueCode.SAVE_UNFINISHED, step, None) for step in result.unfinished]
-        saved_check = FolderCheck(changes=check.changes, issues=[*check.issues, *failed, *connect, *unfinished])
+        saved_check = FolderCheck(changes=check.changes, issues=[*check.issues, *failed, *result.warnings])
         return FolderImport(check=saved_check, saved=result.error is None)
 
     def _save(self, context: RequestContext, app_id: str, package: bytes, *, attempts: int) -> PackageSave:

@@ -45,7 +45,8 @@ from services.app import console_gateway
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
-from services.app.package_folder_service import PackageSave
+from services.app.package_folder import APP_FILE
+from services.app.package_folder_service import FolderIssue, FolderIssueCode, PackageSave
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
@@ -55,6 +56,7 @@ from services.entities.app_entities import (
 )
 from services.entities.dsl_entities import (
     DRAFT_FOLLOW_UP_FAILED,
+    OLDER_DSL_VERSION_WARNING_CODE,
     AppDslExportData,
     AppImportPackage,
     AppImportParams,
@@ -1076,6 +1078,12 @@ def test_inherit_access_preserves_copy_contract(
 
 _NEEDS_AUTH = "Agent tool 'post' requires authorization."
 _NOT_ARCHIVED = "The draft was saved, but the Agents it no longer uses could not be archived."
+_OLDER = "The DSL is version 0.6.0, older than this server's 0.7.0."
+_SAVE_WARNINGS = (
+    FolderIssue(FolderIssueCode.NEEDS_CONNECTING, _NEEDS_AUTH, APP_FILE),
+    FolderIssue(FolderIssueCode.SAVE_UNFINISHED, _NOT_ARCHIVED, None),
+    FolderIssue(FolderIssueCode.OLDER_VERSION, _OLDER, APP_FILE),
+)
 
 
 class _NoRecommendedSources:
@@ -1109,12 +1117,12 @@ def _package_saves(factory: sessionmaker[Session]) -> AppTransferGateway:
     [
         pytest.param(
             ImportStatus.COMPLETED,
-            PackageSave(error=None, warnings=(_NEEDS_AUTH,), unfinished=(_NOT_ARCHIVED,)),
+            PackageSave(error=None, warnings=_SAVE_WARNINGS),
             id="saved",
         ),
         pytest.param(
             ImportStatus.FAILED,
-            PackageSave(error="Skill 'research' can't be read", warnings=(_NEEDS_AUTH,), unfinished=(_NOT_ARCHIVED,)),
+            PackageSave(error="Skill 'research' can't be read", warnings=_SAVE_WARNINGS),
             id="failed",
         ),
     ],
@@ -1140,6 +1148,7 @@ def test_saving_a_package_imports_it_in_place_and_commits_only_a_save(
         warnings = [
             DslImportWarning(code="tool", path="agent", message=_NEEDS_AUTH),
             DslImportWarning(code=DRAFT_FOLLOW_UP_FAILED, path="workflow", message=_NOT_ARCHIVED),
+            DslImportWarning(code=OLDER_DSL_VERSION_WARNING_CODE, path="version", message=_OLDER),
         ]
         return Import(id="import-1", status=status, error=expected.error or "", warnings=warnings)
 

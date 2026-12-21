@@ -106,7 +106,7 @@ class _GraphCheck:
 class _Saves:
     """Records each package saved; answers with ``result``, after raising DraftChangedError ``conflicts`` times."""
 
-    result: PackageSave = field(default_factory=lambda: PackageSave(error=None, warnings=(), unfinished=()))
+    result: PackageSave = field(default_factory=lambda: PackageSave(error=None, warnings=()))
     conflicts: int = 0
     saved: list[bytes] = field(default_factory=list)
 
@@ -381,38 +381,20 @@ def test_a_warning_alone_does_not_stop_a_save() -> None:
     assert result.saved is True
 
 
-def test_a_failed_save_is_an_error_and_what_needs_connecting_or_did_not_finish_is_a_warning() -> None:
+def test_a_failed_save_is_an_error_and_what_the_save_left_to_do_is_a_warning() -> None:
+    left_to_do = FolderIssue(FolderIssueCode.NEEDS_CONNECTING, "Agent tool 'post' requires authorization.", APP_FILE)
     failed = _import(
         _folder(title="Refund helper"),
-        _Saves(result=PackageSave(error="Skill 'research' can't be read", warnings=(), unfinished=())),
+        _Saves(result=PackageSave(error="Skill 'research' can't be read", warnings=())),
     )
-    connect = _import(
-        _folder(title="Refund helper"),
-        _Saves(
-            result=PackageSave(
-                error=None,
-                warnings=("Agent tool 'post' requires authorization.",),
-                unfinished=("The draft was saved, but the Agents it no longer uses could not be archived.",),
-            )
-        ),
-    )
+    saved = _import(_folder(title="Refund helper"), _Saves(result=PackageSave(error=None, warnings=(left_to_do,))))
 
     assert failed.saved is False
     assert failed.check.issues == [FolderIssue(FolderIssueCode.SAVE_FAILED, "Skill 'research' can't be read", None)]
-    assert connect.saved is True
-    assert connect.check.issues == [
-        FolderIssue(FolderIssueCode.NEEDS_CONNECTING, "Agent tool 'post' requires authorization.", APP_FILE),
-        FolderIssue(
-            FolderIssueCode.SAVE_UNFINISHED,
-            "The draft was saved, but the Agents it no longer uses could not be archived.",
-            None,
-        ),
-    ]
-    assert [issue.severity for issue in [*failed.check.issues, *connect.check.issues]] == [
-        IssueSeverity.ERROR,
-        IssueSeverity.WARNING,
-        IssueSeverity.WARNING,
-    ]
+    assert failed.check.valid is False
+    assert saved.saved is True
+    assert saved.check.issues == [left_to_do]
+    assert saved.check.valid is True
 
 
 def test_a_save_another_save_overtook_is_tried_again() -> None:

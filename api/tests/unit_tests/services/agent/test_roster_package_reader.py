@@ -1542,7 +1542,7 @@ def test_manifest_requires_workspace_skill_dsl_metadata(mutation: str) -> None:
 
     manifest = _manifest(skill_payload=_skill_archive(), file_payload=b"pdf-content")
     app = _package_app()
-    manifest.skills[0].scope = "workspace"
+    manifest.skills[0].scope = PackageSkillScope.WORKSPACE
     app.package.soul.config_skills = []
     descriptor = AgentPackageWorkspaceSkill(
         name="research", display_name="Research", description="Research skill.", priority=3
