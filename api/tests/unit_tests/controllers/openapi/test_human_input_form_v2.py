@@ -46,7 +46,7 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from services.entities.feature_entities import SystemFeatureModel
-from tests.helpers.unit.controllers.openapi.auth._world import seed_token
+from tests.helpers.unit.controllers.openapi.auth._world import SIGNED_IN_AT, outside_sso_last_changed, seed_token
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 
@@ -290,6 +290,7 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
             deployment_edition=DeploymentEdition.ENTERPRISE, agent_tracing_api_collection_enabled=False
         ),
     )
+    outside_sso_last_changed(monkeypatch, SIGNED_IN_AT)
     email = "external@example.com"
     with sqlite_session_factory.begin() as session:
         end_user = EndUser(
@@ -312,6 +313,7 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
         account_id=None,
         client_id="difyctl",
         token_id=uuid4(),
+        signed_in_at=SIGNED_IN_AT,
         expires_at=None,
     )
     headers = {**admitted_bearer.headers, "Authorization": f"Bearer {seed_token(sqlite_session_factory, token)}"}
