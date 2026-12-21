@@ -10,6 +10,13 @@ const call = {
   reply_state: 'received',
 }
 
+const gap = {
+  reason: 'parent_input_unavailable',
+  completed_work: 'Stock checked',
+  missing_input: 'Delivery address',
+  artifacts: [{ name: 'stock.csv' }],
+}
+
 it.each([
   { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
   { icon_type: 'image', icon: null, icon_url: '/files/icon?signature=example' },
@@ -32,6 +39,23 @@ it.each([
   expect(restored).not.toHaveProperty('extra')
 })
 
+it.each(['parent_input_unavailable', 'parent_input_timeout', 'parent_input_unconfirmed'])(
+  'preserves the %s projection without inferring it from a later business reply',
+  (reason) => {
+    const input_gap = { ...gap, reason }
+    const output = JSON.stringify(input_gap)
+    const [first, next] = readHistoryAgentCalls({
+      agent_calls: [
+        { ...call, target_kind: 'temporary', input_gap, output },
+        { ...call, call_id: 'call-2', previous_call_id: call.call_id, output },
+      ],
+    })
+    expect(first).toMatchObject({ input_gap, output })
+    expect(next?.output).toBe(output)
+    expect(next).not.toHaveProperty('input_gap')
+  },
+)
+
 it('skips invalid calls and discards malformed optional fields without losing the exchange', () => {
   const calls = readHistoryAgentCalls({
     agent_calls: [
@@ -40,13 +64,15 @@ it('skips invalid calls and discards malformed optional fields without losing th
         ...call,
         target_name: 42,
         target_icon: { icon_type: 'vector', icon: 'box' },
+        input_gap: { ...gap, reason: 'unknown' },
         output: '42 boxes',
       },
     ],
   })
   expect(calls).toHaveLength(1)
   expect(calls[0]).toMatchObject({ ...call, output: '42 boxes' })
-  for (const field of ['target_name', 'target_icon']) expect(calls[0]).not.toHaveProperty(field)
+  for (const field of ['target_name', 'target_icon', 'input_gap'])
+    expect(calls[0]).not.toHaveProperty(field)
 })
 
 it.each([

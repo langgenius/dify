@@ -41,6 +41,19 @@ const historyCall = zCallLogSummary.extend({
   }).shape,
   target_name: z.string().optional().catch(undefined),
   target_icon: targetIcon.optional().catch(undefined),
+  input_gap: z
+    .object({
+      reason: z.enum([
+        'parent_input_timeout',
+        'parent_input_unavailable',
+        'parent_input_unconfirmed',
+      ]),
+      completed_work: z.string(),
+      missing_input: z.string(),
+      artifacts: z.array(z.json()),
+    })
+    .optional()
+    .catch(undefined),
 })
 
 export function readHistoryAgentCalls(message: unknown) {
@@ -49,13 +62,17 @@ export function readHistoryAgentCalls(message: unknown) {
   return message.agent_calls.flatMap((value: unknown) => {
     const result = historyCall.safeParse(value)
     if (!result.success) return []
-    const { target_name, target_icon, ...call } = result.data
+    const { target_name, target_icon, input_gap, ...call } = result.data
     const hasTarget = call.target_kind === 'dify' && call.status !== 'not_executed'
+    // Only trust the server's per-call projection. Business output may contain identical JSON.
+    const hasGap =
+      call.target_kind !== 'external' && call.status_details.lifecycle_status === 'succeeded'
     return [
       {
         ...call,
         ...(hasTarget && target_name && { target_name }),
         ...(hasTarget && target_icon && { target_icon }),
+        ...(hasGap && input_gap && { input_gap }),
       },
     ]
   })

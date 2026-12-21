@@ -89,14 +89,21 @@ describe('Agent preview call history', () => {
     reply_state: 'received',
   }
 
-  it('restores a call-only answer with the recorded target', () => {
-    const recorded = { ...message, agent_calls: [call] }
+  it('restores a call-only answer with the recorded target and input gap', () => {
+    const input_gap = {
+      reason: 'parent_input_unavailable',
+      completed_work: 'Confirmed stock',
+      missing_input: 'Delivery address',
+      artifacts: [],
+    }
+    const delivery = { ...call, input_gap, output: JSON.stringify(input_gap) }
+    const recorded = { ...message, agent_calls: [delivery] }
     const [question] = getFormattedAgentDebugChatTree([recorded])
     expect(question?.agent_calls).toBeUndefined()
     expect(question?.children?.[0]).toMatchObject({
       content: '',
       agent_thoughts: [],
-      agent_calls: [call],
+      agent_calls: [delivery],
       isError: false,
     })
   })

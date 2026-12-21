@@ -2,7 +2,7 @@ import type {
   CallLogSummary,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { ComponentProps, PropsWithChildren } from 'react'
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -21,6 +21,7 @@ import workflow from '@/i18n/locales/en-US/workflow.json'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
+import { SubagentCallDetail } from '../subagent-calls/call-detail'
 import TracingPanel from '../tracing-panel'
 import {
   analyst,
@@ -136,7 +137,11 @@ const fake = setupFakeApi({
   },
 })
 
-async function renderTracing(props: ComponentProps<typeof TracingPanel>) {
+function renderTracing(props: ComponentProps<typeof TracingPanel>) {
+  return renderWithProviders(<TracingPanel {...props} />)
+}
+
+async function renderWithProviders(ui: ReactNode) {
   await page.viewport(1000, 800)
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
   onTestFinished(() => queryClient.clear())
@@ -167,7 +172,7 @@ async function renderTracing(props: ComponentProps<typeof TracingPanel>) {
     )
   }
 
-  return await render(<TracingPanel {...props} />, { wrapper: Wrapper })
+  return await render(ui, { wrapper: Wrapper })
 }
 
 // spec: agent-v2-conversation-runtime/show-only-the-selected-call-failure
@@ -442,4 +447,19 @@ it('updates a subagent call in place during editor preview and enriches it after
   expect(draft.byCallId.files.byFileId.get).toHaveBeenCalledExactlyOnceWith({
     params: { ...draftParams, call_id: streamedResult.call_id, file_id: draftFileId },
   })
+})
+
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it('preserves the original Workflow output of a call with an input gap', async () => {
+  const gap = {
+    reason: 'parent_input_timeout',
+    completed_work: 'Checked stock',
+    missing_input: 'Batch',
+    artifacts: [],
+  }
+  const detail = { ...successfulCall, input_gap: gap, output: [gap] }
+  const screen = await renderWithProviders(<SubagentCallDetail detail={detail} />)
+  await expect
+    .element(screen.getByRole('code').filter({ hasText: 'parent_input_timeout' }))
+    .toBeVisible()
 })

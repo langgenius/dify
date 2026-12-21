@@ -169,6 +169,13 @@ Console Preview and the published Web App SHALL show each direct call using the 
 - **THEN** its supplied name and icon remain visible in the current conversation
 - **AND** a published Web App reader can see the supplied identity without access to the candidate directory
 
+#### Scenario: Distinguish a missing input from business output
+
+- **WHEN** a child ends with a confirmed input gap
+- **THEN** Thinking shows the reason, missing information, completed work and any artifacts once
+- **AND** a continuation without a gap displays its own output even if it resembles a gap
+- **AND** Workflow logs retain the original output
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

@@ -49,8 +49,15 @@ it('keeps the called Agent across preview candidate changes', async () => {
 })
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
-it('reopens WebApp history with each direct call’s snapshot, without a candidate lookup', async () => {
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it('reopens WebApp history with each direct call’s snapshot and gap, without a candidate lookup', async () => {
   onTestFinished(guardUnexpectedFetch())
+  const gap = {
+    reason: 'parent_input_unavailable',
+    missing_input: 'Delivery address',
+    completed_work: 'Confirmed that all items are in stock.',
+    artifacts: [],
+  }
   const stock = {
     ...snapshot,
     input: { task: 'Check stock for order PO-2048.' },
@@ -63,6 +70,8 @@ it('reopens WebApp history with each direct call’s snapshot, without a candida
     target_name: 'Shipping assistant',
     target_icon: { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
     input: { task: 'Estimate shipping time.' },
+    input_gap: gap,
+    output: JSON.stringify(gap),
   }
   const item = chatItem({ agent_calls: [stock, shipping], agent_thoughts: [] })
   await renderChatOwner(
@@ -75,4 +84,68 @@ it('reopens WebApp history with each direct call’s snapshot, without a candida
   await expect.element(shippingTrigger.getByText('🚚')).toBeVisible()
   await stockTrigger.click()
   await expect.element(page.getByText(stock.output)).toBeVisible()
+  await expect.element(page.getByText(/Missing information/)).not.toBeInTheDocument()
+  await shippingTrigger.click()
+  await expect.element(page.getByText('Missing information: Delivery address')).toBeVisible()
+  await expect
+    .element(page.getByText('Completed: Confirmed that all items are in stock.'))
+    .toBeVisible()
+  await expect.element(page.getByText(/parent_input_unavailable/)).not.toBeInTheDocument()
+})
+
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it.each([
+  [
+    'parent_input_unavailable',
+    'Not completed: the parent agent couldn’t provide the required information',
+  ],
+  ['parent_input_timeout', 'Not completed: timed out waiting for the parent agent'],
+  ['parent_input_unconfirmed', 'Not completed: couldn’t confirm a reply from the parent agent'],
+])('shows %s once and preserves identical business JSON on continuation', async (reason, label) => {
+  const gap = {
+    reason,
+    missing_input: 'Which batch?',
+    completed_work: 'Checked stock',
+    artifacts: reason === 'parent_input_timeout' ? [{ name: 'report.csv' }] : [],
+  }
+  const output = JSON.stringify(gap)
+  const first = {
+    ...call,
+    target_kind: 'temporary' as const,
+    task_name: 'Batch check',
+    input_gap: gap,
+    output:
+      reason === 'parent_input_timeout'
+        ? [gap]
+        : reason === 'parent_input_unconfirmed'
+          ? gap
+          : output,
+    messages: [
+      {
+        sequence: 1,
+        created_at: call.created_at,
+        role: 'subagent' as const,
+        type: 'progress' as const,
+        payload: { text: output },
+      },
+    ],
+  }
+  const next = {
+    ...call,
+    target_kind: first.target_kind,
+    task_name: first.task_name,
+    previous_call_id: first.call_id,
+    call_id: 'call-2',
+    output,
+  }
+  const item = chatItem({ agent_calls: [first, next] })
+  await renderChatOwner(<AgentRosterResponseContent item={item} />)
+  await page.getByRole('button', { name: 'Thinking' }).click()
+  await page.getByRole('button', { name: 'Batch check' }).click()
+  await expect.element(page.getByText(label)).toBeVisible()
+  await expect.element(page.getByText('Missing information: Which batch?')).toBeVisible()
+  await expect.element(page.getByText('Completed: Checked stock')).toBeVisible()
+  expect(page.getByText('Artifacts', { exact: true }).elements()).toHaveLength(gap.artifacts.length)
+  expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
+  await expect.element(page.getByText(output, { exact: true })).toBeVisible()
 })

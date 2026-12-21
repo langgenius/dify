@@ -9,10 +9,12 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useQuery } from '@tanstack/react-query'
+import { isEqual } from 'es-toolkit/predicate'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { consoleQuery } from '@/service/console'
+import { AgentCallInputGap } from './agent-call-input-gap'
 import { callIcon, readTextField } from './agent-call-presentation'
 
 type AgentMessageSource =
@@ -39,7 +41,18 @@ function fieldOrText(value: unknown, key: string) {
     : exchangeText(value)
 }
 
-function getExchangeMessages(call: ConsoleCallLogDetail, output: string) {
+// A streamed JSON reply may have different formatting from the final structured output.
+// Only the explicit gap marker allows replacing that reply with the gap explanation.
+function repeatsGap(text: string, gap: object) {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isEqual(Array.isArray(value) && value.length === 1 ? value[0] : value, gap)
+  } catch {
+    return false
+  }
+}
+
+function getExchangeMessages(call: ConsoleCallLogDetail, output: string, gap?: object) {
   const messages = call.messages ?? []
   if (call.target_kind === 'external') return messages
 
@@ -63,7 +76,7 @@ function getExchangeMessages(call: ConsoleCallLogDetail, output: string) {
   if (
     last?.type === 'progress' &&
     typeof last.payload === 'string' &&
-    output.trim() === last.payload.trim()
+    (output.trim() === last.payload.trim() || (gap && repeatsGap(last.payload, gap)))
   )
     entries.pop()
 
@@ -163,9 +176,14 @@ export function AgentCallExchange({
   messageSource?: AgentMessageSource
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
+  const gap =
+    'input_gap' in call && call.input_gap && typeof call.input_gap === 'object'
+      ? call.input_gap
+      : undefined
   const input = fieldOrText(call.input, 'task')
   const output = recorded ? fieldOrText(call.output, 'text') : exchangeText(call.output)
 
+  const messages = getExchangeMessages(call, output, gap)
   return (
     <div className="flex flex-col gap-1">
       {call.status === 'failed' && !!call.error_message?.trim() && (
@@ -182,7 +200,7 @@ export function AgentCallExchange({
           text={input}
         />
       )}
-      {getExchangeMessages(call, output).map((message) => (
+      {messages.map((message) => (
         <div
           key={message.sequence}
           className={cn(message.role === 'parent' && 'mt-1.5 border-t border-divider-subtle pt-2')}
@@ -190,7 +208,7 @@ export function AgentCallExchange({
           <AgentCallMessage message={message} />
         </div>
       ))}
-      <ExchangeText text={output} />
+      {gap ? <AgentCallInputGap gap={gap} /> : <ExchangeText text={output} />}
       {!!call.files?.length &&
         (messageSource ? (
           <AgentMessageFiles source={messageSource} call={call} />

@@ -1783,6 +1783,12 @@ describe('useChatWithHistory', () => {
         status_details: { lifecycle_status: 'stopped' },
         output: 'Partial result',
       }
+      const gap = {
+        reason: 'parent_input_unavailable',
+        missing_input: 'Delivery address',
+        completed_work: 'Confirmed stock',
+        artifacts: [],
+      }
       const shipping = {
         ...recorded,
         call_id: 'shipping-call',
@@ -1791,6 +1797,8 @@ describe('useChatWithHistory', () => {
         target_icon: { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
         status: 'succeeded',
         status_details: { lifecycle_status: 'succeeded' },
+        input_gap: gap,
+        output: JSON.stringify(gap),
       }
       mockFetchChatList.mockResolvedValue({
         data: [
