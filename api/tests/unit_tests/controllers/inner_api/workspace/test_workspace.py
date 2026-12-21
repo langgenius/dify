@@ -10,6 +10,7 @@ import pytest
 from flask import Flask
 from flask.typing import ResponseReturnValue
 from flask_restx import Api, Resource
+from pydantic import ValidationError
 from redis import Redis
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import UnprocessableEntity
@@ -28,7 +29,12 @@ from services.errors.workspace import (
     WorkspaceOwnerNotFoundError,
     WorkspacesLimitExceededError,
 )
-from services.workspace.contracts import CreatedWorkspace, WorkspaceMembership
+from services.workspace.contracts import (
+    CreatedWorkspace,
+    WorkspaceMembership,
+    WorkspaceOwnerByAccount,
+    WorkspaceOwnerByEmail,
+)
 from services.workspace.provisioning_service import WorkspaceProvisioningService
 from services.workspace.service import WorkspaceQueryService, WorkspaceService
 
@@ -152,9 +158,28 @@ class TestWorkspaceCases:
             assert body["tenant"]["encrypt_public_key"] == "public-key"
             assert body["tenant"]["custom_config"] == {"remove_webapp_brand": True}
         else:
-            provisioning.create.assert_called_once_with(name="Test", owner_email="owner@example.com")
+            provisioning.create.assert_called_once_with(name="Test", owner=WorkspaceOwnerByEmail("owner@example.com"))
             assert "encrypt_public_key" not in body["tenant"]
             assert "custom_config" not in body["tenant"]
+
+    @staticmethod
+    def test_owner_account_id_names_the_owner_directly(app: Flask, provisioning: Mock) -> None:
+        provisioning.create.return_value = CreatedWorkspace(
+            "w1", "Test", "sandbox", "normal", datetime(2026, 1, 1), None, None, {}
+        )
+        owner_id = "11111111-1111-4111-8111-111111111111"
+        with app.test_request_context(method="POST", json={"name": "Test", "owner_account_id": owner_id}):
+            unwrap(controller.EnterpriseWorkspace.post)(controller.EnterpriseWorkspace())
+        provisioning.create.assert_called_once_with(name="Test", owner=WorkspaceOwnerByAccount(owner_id))
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "owner",
+        [{}, {"owner_email": "owner@example.com", "owner_account_id": "11111111-1111-4111-8111-111111111111"}],
+    )
+    def test_create_needs_exactly_one_owner_reference(owner: dict[str, str]) -> None:
+        with pytest.raises(ValidationError, match="exactly one of owner_email and owner_account_id"):
+            controller.WorkspaceCreatePayload.model_validate({"name": "Test"} | owner)
 
     @staticmethod
     def test_ownerless_create_keeps_empty_custom_config_object(app: Flask, provisioning: Mock) -> None:

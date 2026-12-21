@@ -5,7 +5,7 @@ from typing import override
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.account import AccountIntegrate
+from models.account import Account, AccountIntegrate
 from services.account_ports import AccountIntegrationRepository
 from services.entities.account_entities import AccountIntegrationSnapshot
 
@@ -34,8 +34,11 @@ class SQLAlchemyAccountIntegrationRepository(AccountIntegrationRepository):
             return [AccountIntegrationSnapshot(provider=row.provider, created_at=row.created_at) for row in rows]
 
     @override
-    def link(self, account_id: str, *, provider: str, open_id: str) -> None:
+    def link(self, account_id: str, *, expected_email: str, provider: str, open_id: str) -> bool:
         with self._session_factory.begin() as session:
+            email = session.scalar(select(Account.email).where(Account.id == account_id).with_for_update())
+            if email != expected_email:
+                return False
             integration = session.scalar(
                 select(AccountIntegrate)
                 .where(
@@ -53,6 +56,7 @@ class SQLAlchemyAccountIntegrationRepository(AccountIntegrationRepository):
                         encrypted_token="",
                     )
                 )
-                return
+                return True
             integration.open_id = open_id
             integration.encrypted_token = ""
+            return True

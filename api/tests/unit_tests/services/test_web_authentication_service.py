@@ -34,12 +34,14 @@ class AccountRepositoryFake:
     def find_for_authentication(self, email: str) -> AccountAuthenticationSnapshot | None:
         return self.accounts.get(email) or self.accounts.get(email.lower())
 
-    def update_password(self, account_id: str, password: AccountPasswordDigest) -> AccountSnapshot | None:
+    def reset_forgotten_password(
+        self, account_id: str, password: AccountPasswordDigest, *, expected_email: str
+    ) -> AccountSnapshot | None:
         self.updated = (account_id, password)
         if not self.update_succeeds:
             return None
         account = next((account for account in self.accounts.values() if account.id == account_id), None)
-        if account is None:
+        if account is None or account.email.lower() != expected_email.lower():
             return None
         return AccountSnapshot(
             id=account.id,
@@ -246,6 +248,22 @@ def test_password_login_audits_rejected_credentials(
         service_fixture.service.login_with_password(request_context(), email=email, password=password)
 
     assert service_fixture.audit.failures == [(email, reason, "127.0.0.1")]
+
+
+def test_password_login_refuses_a_closed_account_as_missing(service_fixture: ServiceFixture) -> None:
+    account = service_fixture.accounts.accounts["user@example.com"]
+    service_fixture.accounts.accounts["user@example.com"] = AccountAuthenticationSnapshot(
+        id=account.id,
+        email=account.email,
+        status="closed",
+        password_hash=account.password_hash,
+        password_salt=account.password_salt,
+    )
+
+    with pytest.raises(WebAuthenticationFailedError):
+        service_fixture.service.login_with_password(request_context(), email="user@example.com", password="Valid1234")
+
+    assert service_fixture.audit.failures[0][1] == LoginFailureReason.ACCOUNT_NOT_FOUND
 
 
 def test_password_login_rejects_banned_account(service_fixture: ServiceFixture) -> None:

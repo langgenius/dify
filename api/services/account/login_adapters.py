@@ -278,7 +278,7 @@ class SQLAlchemyAccountRefreshPreparationGateway(AccountRefreshPreparationGatewa
             if mode == LoginMode.END_USER
             else self._accounts.load_identity(account_id, now=now)
         )
-        if account is None:
+        if account is None or account.status == AccountStatus.CLOSED:
             return RefreshAccountStatus.NOT_FOUND
         if account.status == AccountStatus.BANNED:
             return RefreshAccountStatus.BANNED

@@ -40,6 +40,7 @@ from controllers.console.billing.error import (
     to_billing_request_error,
 )
 from controllers.console.error import (
+    AccountBannedError,
     AccountInFreezeError,
     AccountNotFound,
     EducationActivateFailedError,
@@ -299,6 +300,8 @@ class AccountInitApi(Resource):
             raise InvalidInvitationCodeError() from error
         except account_errors.AccountNotFoundError as error:
             raise AccountNotFound() from error
+        except account_errors.AccountBannedError as error:
+            raise AccountBannedError() from error
 
         return SimpleResultResponse(result="success").model_dump(mode="json")
 

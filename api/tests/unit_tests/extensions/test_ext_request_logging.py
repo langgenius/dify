@@ -342,10 +342,18 @@ class TestRequestFinishedInfoAccessLine:
 
 
 @pytest.mark.usefixtures("enable_request_logging")
-def test_binding_lookup_keeps_only_access_metadata(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/inner/api/knowledge-fs/tidb-binding",
+        "/inner/api/enterprise/accounts",
+        "/inner/api/enterprise/accounts/11111111-1111-4111-8111-111111111111",
+        "/inner/api/enterprise/accounts/11111111-1111-4111-8111-111111111111:resetPassword",
+    ],
+)
+def test_credential_paths_keep_only_access_metadata(caplog: pytest.LogCaptureFixture, path: str) -> None:
     app = Flask(__name__)
     init_app(app)
-    path = "/inner/api/knowledge-fs/tidb-binding"
 
     @app.post(path)
     def credentials() -> dict[str, str]:

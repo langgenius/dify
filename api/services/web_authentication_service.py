@@ -2,6 +2,7 @@
 
 from typing import Never, Protocol
 
+from domain.accounts.account_status import AccountState
 from enums import WebAppAccessMode
 from machinery.context import RequestContext
 from services.account_ports import AccountPasswordHasher
@@ -21,7 +22,9 @@ _BANNED_ACCOUNT_STATUS = "banned"
 class WebAuthenticationAccountRepository(Protocol):
     def find_for_authentication(self, email: str) -> AccountAuthenticationSnapshot | None: ...
 
-    def update_password(self, account_id: str, password: AccountPasswordDigest) -> AccountSnapshot | None: ...
+    def reset_forgotten_password(
+        self, account_id: str, password: AccountPasswordDigest, *, expected_email: str
+    ) -> AccountSnapshot | None: ...
 
 
 class WebAuthenticationTokenGateway(Protocol):
@@ -308,7 +311,7 @@ class WebAuthenticationService:
         if account is None:
             raise WebAuthenticationFailedError
         password = self._passwords.hash(new_password)
-        if self._accounts.update_password(account.id, password) is None:
+        if self._accounts.reset_forgotten_password(account.id, password, expected_email=account.email) is None:
             raise WebAuthenticationFailedError
 
     def _ensure_active_account(
@@ -317,6 +320,9 @@ class WebAuthenticationService:
         account: AccountAuthenticationSnapshot,
         normalized_email: str,
     ) -> None:
+        """A closed account signs in like a missing one; a banned account is told it is banned."""
+        if account.status == AccountState.CLOSED:
+            self._fail_login(context, normalized_email, LoginFailureReason.ACCOUNT_NOT_FOUND)
         if account.status == _BANNED_ACCOUNT_STATUS:
             self._audit.login_failed(
                 email=normalized_email,

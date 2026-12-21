@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from flask_restx import Resource
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleMessageResponse
@@ -22,11 +22,28 @@ from services.errors.workspace import (
     WorkspaceOwnerNotFoundError,
     WorkspacesLimitExceededError,
 )
+from services.workspace.contracts import WorkspaceOwnerByAccount, WorkspaceOwnerByEmail, WorkspaceOwnerReference
 
 
 class WorkspaceCreatePayload(BaseModel):
+    """Exactly one owner reference. ``owner_account_id`` names an account the caller already resolved;
+    ``owner_email`` picks the first account with that exact email."""
+
     name: str
-    owner_email: str
+    owner_email: str | None = None
+    owner_account_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _one_owner_reference(self) -> "WorkspaceCreatePayload":
+        if (self.owner_email is None) == (self.owner_account_id is None):
+            raise ValueError("Provide exactly one of owner_email and owner_account_id.")
+        return self
+
+    def owner(self) -> WorkspaceOwnerReference:
+        if self.owner_account_id is not None:
+            return WorkspaceOwnerByAccount(account_id=str(self.owner_account_id))
+        assert self.owner_email is not None
+        return WorkspaceOwnerByEmail(email=self.owner_email)
 
 
 class WorkspaceOwnerlessPayload(BaseModel):
@@ -107,7 +124,7 @@ class EnterpriseWorkspace(Resource):
     def post(self):
         args = validate_request(WorkspaceCreatePayload)
         try:
-            tenant = application_services().workspaces.provisioning.create(name=args.name, owner_email=args.owner_email)
+            tenant = application_services().workspaces.provisioning.create(name=args.name, owner=args.owner())
         except WorkspaceOwnerNotFoundError:
             return {"message": "owner account not found."}, 404
         except WorkspacesLimitExceededError as exc:

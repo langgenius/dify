@@ -109,7 +109,7 @@ def test_email_collision_is_checked_before_capacity(account_domain: AccountDomai
     account_domain.accounts.create_account("first@example.com", "First", "en-US")
     account_domain.policy.has_account_capacity.return_value = False
     with pytest.raises(AccountNormalizedEmailAlreadyInUseError):
-        account_domain.accounts.create_account("First@example.com", "Second", "en-US", check_normalized_email=True)
+        account_domain.accounts.create_account("First@example.com", "Second", "en-US")
 
 
 @pytest.mark.parametrize("timezone", [None, "Asia/Singapore"])

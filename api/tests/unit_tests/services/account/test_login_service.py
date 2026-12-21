@@ -210,11 +210,9 @@ class FakeAccountProvisioning:
         interface_language: str,
         timezone: str,
         ip_address: str,
-        check_normalized_email: bool,
         status: str,
         initialized: bool,
     ) -> AccountSnapshot:
-        assert check_normalized_email
         self.account_only_calls.append({"email": email, "status": status, "initialized": initialized})
         return AccountSnapshot(
             id="end-user-account",
@@ -447,6 +445,7 @@ def test_password_login_issues_session_and_resets_failures() -> None:
     assert dependencies.accounts.completions == [
         PasswordLoginCompletion(
             account_id="account-1",
+            verified_password_hash="hash",
             password=None,
             activate_pending_account=False,
             initialized_at=None,
@@ -492,6 +491,7 @@ def test_invitation_login_sets_missing_password() -> None:
     assert dependencies.accounts.completions == [
         PasswordLoginCompletion(
             account_id="account-1",
+            verified_password_hash=None,
             password=AccountPasswordDigest(password_hash="hashed:password123", password_salt="salt"),
             activate_pending_account=True,
             initialized_at=LOGIN_TIME,
@@ -888,6 +888,29 @@ def test_email_code_login_applies_turnstile_switches(
     ).login_with_email_code(_email_code_command(turnstile_token=turnstile_token))
 
     assert dependencies.human.calls == expected_calls
+
+
+def test_email_code_send_to_a_closed_account_is_unchanged() -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="closed")]
+
+    token = dependencies.service().send_email_code(
+        EmailCodeSendCommand(email="user@example.com", language=None, turnstile_token=None, ip_address="127.0.0.1")
+    )
+
+    assert token == "email-token"
+    assert dependencies.audit.failures == []
+
+
+def test_email_code_login_refuses_a_closed_account_as_missing() -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="closed")]
+
+    with pytest.raises(account_errors.AccountNotFoundError):
+        dependencies.service().login_with_email_code(_email_code_command())
+
+    assert dependencies.audit.failures == [("user@example.com", LoginFailureReason.ACCOUNT_NOT_FOUND, "127.0.0.1")]
+    assert dependencies.sessions.issued == []
 
 
 def test_email_code_login_rejects_banned_account() -> None:

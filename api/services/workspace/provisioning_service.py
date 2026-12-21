@@ -17,7 +17,15 @@ from services.errors.workspace import (
     WorkspacePostCommitNotificationError,
     WorkspacesLimitExceededError,
 )
-from services.workspace.contracts import CreatedWorkspace, WorkspaceActivation, WorkspaceCreation, WorkspaceMembership
+from services.workspace.contracts import (
+    CreatedWorkspace,
+    WorkspaceActivation,
+    WorkspaceCreation,
+    WorkspaceMembership,
+    WorkspaceOwnerByAccount,
+    WorkspaceOwnerByEmail,
+    WorkspaceOwnerReference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -171,13 +179,22 @@ class WorkspaceProvisioningService:
             first_workspace_after_joining=first_workspace_after_joining,
         )
 
-    def create(self, *, name: str, owner_email: str | None = None) -> CreatedWorkspace:
+    def create(self, *, name: str, owner: WorkspaceOwnerReference | None = None) -> CreatedWorkspace:
+        """Create a workspace, owned by the referenced account when ``owner`` is given.
+
+        Raises ``WorkspaceOwnerNotFoundError`` when the referenced account does not exist and
+        ``WorkspacesLimitExceededError`` when an owned workspace exceeds capacity.
+        """
         owner_id = None
-        if owner_email is not None:
-            owner = self._owners.find_first_by_email(owner_email)
-            if owner is None:
+        if owner is not None:
+            match owner:
+                case WorkspaceOwnerByEmail(email=email):
+                    found = self._owners.find_first_by_email(email)
+                case WorkspaceOwnerByAccount(account_id=account_id):
+                    found = self._owners.get(account_id)
+            if found is None:
                 raise WorkspaceOwnerNotFoundError()
-            owner_id = owner.id
+            owner_id = found.id
             if not self._policies.has_workspace_capacity():
                 raise WorkspacesLimitExceededError()
         workspace = self._create(name=name, owner_id=owner_id, enforce_capacity=owner_id is not None)
@@ -270,7 +287,6 @@ class WorkspaceProvisioningService:
             interface_theme="light",
             timezone=timezone,
             ip_address=ip_address,
-            check_normalized_email=True,
         )
         self._create(name=f"{name}'s Workspace", owner_id=account.id, enforce_capacity=True, account=account)
         self._effects.join_default_workspace(account.id)

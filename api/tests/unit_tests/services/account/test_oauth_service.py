@@ -16,6 +16,7 @@ from services.account_errors import (
     InvalidOAuthInvitationError,
     InvalidOAuthProviderError,
     OAuthAccountBannedError,
+    OAuthAccountNotFoundError,
     OAuthIdentityLockUnavailableError,
     OAuthInvitationAccountMismatchError,
     OAuthRegistrationError,
@@ -108,6 +109,9 @@ class FakeAccounts:
     def update_password(self, account_id: str, password: object) -> NoReturn:
         raise AssertionError((account_id, password))
 
+    def reset_forgotten_password(self, account_id: str, password: object, *, expected_email: str) -> NoReturn:
+        raise AssertionError((account_id, password, expected_email))
+
     def initialize(
         self,
         account_id: str,
@@ -134,6 +138,7 @@ class FakeIntegrations:
     account_ids_by_identity: dict[tuple[str, str], str] = field(default_factory=dict)
     identity_lookups: list[tuple[str, str]] = field(default_factory=list)
     links: list[tuple[str, str, str]] = field(default_factory=list)
+    emails_changed_before_link: dict[str, str] = field(default_factory=dict)
 
     def find_account_id(self, *, provider: str, open_id: str) -> str | None:
         self.identity_lookups.append((provider, open_id))
@@ -142,12 +147,17 @@ class FakeIntegrations:
     def list_for_account(self, account_id: str) -> NoReturn:
         raise AssertionError(account_id)
 
-    def link(self, account_id: str, *, provider: str, open_id: str) -> None:
+    def link(self, account_id: str, *, expected_email: str, provider: str, open_id: str) -> bool:
+        current = self.accounts.stored.get(account_id) or self.accounts.email_account
+        current_email = self.emails_changed_before_link.get(account_id, current.email if current else expected_email)
+        if current_email != expected_email:
+            return False
         self.links.append((account_id, provider, open_id))
         self.account_ids_by_identity[(provider, open_id)] = account_id
         account = self.accounts.get(account_id) or self.accounts.email_account
         if account is not None:
             self.accounts.email_account = account
+        return True
 
 
 @dataclass
@@ -801,6 +811,28 @@ def test_stale_invitation_is_rejected() -> None:
     assert harness.invitations.resolutions == ["invite-token"]
     assert harness.integrations.identity_lookups == []
     assert harness.registration.registrations == []
+
+
+def test_closed_account_signs_in_like_a_missing_one() -> None:
+    harness = _harness()
+    _bind_identity(harness, _account(status="closed"))
+
+    with pytest.raises(OAuthAccountNotFoundError):
+        harness.service.complete_authorization(_command())
+
+    assert harness.integrations.links == []
+
+
+def test_binding_is_not_recreated_after_a_concurrent_email_change() -> None:
+    harness = _harness()
+    account = _account()
+    _bind_identity(harness, account)
+    harness.integrations.emails_changed_before_link[account.id] = "renamed@example.com"
+
+    with pytest.raises(OAuthAccountNotFoundError):
+        harness.service.complete_authorization(_command())
+
+    assert harness.integrations.links == []
 
 
 def test_banned_account_is_rejected_before_writes() -> None:

@@ -224,3 +224,20 @@ class WorkspaceActivation:
 
     workspace_id: str | None
     first_workspace_created_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceOwnerByEmail:
+    """The owner is the first account whose email matches exactly (legacy callers)."""
+
+    email: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceOwnerByAccount:
+    """The owner is the account with this id, resolved by the caller."""
+
+    account_id: str
+
+
+type WorkspaceOwnerReference = WorkspaceOwnerByEmail | WorkspaceOwnerByAccount

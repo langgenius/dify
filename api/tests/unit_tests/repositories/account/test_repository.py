@@ -19,11 +19,13 @@ from models.account import (
 from models.model import UploadFile
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from services.account.contracts import AccountCreation
 from services.account_email import normalize_email
-from services.account_errors import AvatarFileNotFoundError
+from services.account_errors import AccountNormalizedEmailAlreadyInUseError, AvatarFileNotFoundError
 from services.entities.account_entities import (
     AccountEmailResetStatus,
     AccountInitialization,
+    AccountInitializationStatus,
     AccountPasswordDigest,
     AccountProfileChanges,
 )
@@ -433,6 +435,7 @@ def test_account_repository_sets_invitation_login_password(
     updated = repository.complete_password_login(
         PasswordLoginCompletion(
             account_id="account-1",
+            verified_password_hash=None,
             password=AccountPasswordDigest(password_hash="login-hash", password_salt="login-salt"),
             activate_pending_account=True,
             initialized_at=initialized_at,
@@ -624,8 +627,8 @@ def test_account_integration_repository_upserts_provider_binding(
     _persist_account(sqlite_session)
     repository = SQLAlchemyAccountIntegrationRepository(sqlite_session_factory)
 
-    repository.link("account-1", provider="github", open_id="first-user")
-    repository.link("account-1", provider="github", open_id="second-user")
+    assert repository.link("account-1", expected_email="account@example.com", provider="github", open_id="first-user")
+    assert repository.link("account-1", expected_email="account@example.com", provider="github", open_id="second-user")
 
     sqlite_session.expire_all()
     integrations = list(sqlite_session.query(AccountIntegrate).all())
@@ -633,6 +636,21 @@ def test_account_integration_repository_upserts_provider_binding(
     assert integrations[0].account_id == "account-1"
     assert integrations[0].provider == "github"
     assert integrations[0].open_id == "second-user"
+
+
+# spec: account-email-identity/ee-changing-an-email-beyond-letter-case-drops-linked-sign-ins
+@pytest.mark.parametrize("account_id", ["account-1", "missing"])
+def test_account_integration_link_refuses_an_account_whose_email_changed(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], account_id: str
+) -> None:
+    _persist_account(sqlite_session)
+
+    linked = SQLAlchemyAccountIntegrationRepository(sqlite_session_factory).link(
+        account_id, expected_email="previous@example.com", provider="github", open_id="user"
+    )
+
+    assert linked is False
+    assert sqlite_session.query(AccountIntegrate).count() == 0
 
 
 def test_account_repository_initializes_account_and_consumes_invitation_atomically(
@@ -799,3 +817,129 @@ def test_email_change_rejects_own_current_address_and_keeps_integrations(
     assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
     sqlite_session.expire_all()
     assert sqlite_session.query(AccountIntegrate).filter_by(account_id="account-1").count() == 1
+
+
+# spec: account-email-identity/a-ban-outlasts-sign-in-onboarding-and-invitations
+@pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED])
+def test_sign_in_and_onboarding_never_revive_a_disabled_account(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], status: AccountStatus
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.status = status
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    prepared = repository.prepare_session(
+        "account-1",
+        AccountSessionPreparation(
+            logged_in_at=datetime(2026, 12, 17), ip_address="203.0.113.10", activate_pending_account=True
+        ),
+    )
+    initialized = repository.initialize(
+        "account-1",
+        AccountInitialization(
+            interface_language="en-US", interface_theme="light", timezone="UTC", initialized_at=datetime(2026, 12, 17)
+        ),
+        invitation_code=None,
+        workspace_id=None,
+    )
+
+    assert prepared is False
+    assert initialized.status == AccountInitializationStatus.ACCOUNT_DISABLED
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert (persisted.status, persisted.last_login_ip, persisted.initialized_at) == (status, None, None)
+
+
+@pytest.mark.parametrize(
+    ("existing", "normalized", "requested"),
+    [
+        ("account@example.com", True, "ACCOUNT@example.com"),
+        ("john.doe@gmail.com", True, "johndoe+new@googlemail.com"),
+        ("Legacy@Example.com", False, "legacy@example.com"),
+    ],
+)
+# spec: account-email-identity/every-new-account-needs-an-unused-address
+def test_every_account_creation_refuses_an_address_in_use(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    existing: str,
+    normalized: bool,
+    requested: str,
+) -> None:
+    account = Account(
+        name="Existing", email=existing, normalized_email=normalize_email(existing) if normalized else None
+    )
+    sqlite_session.add(account)
+    sqlite_session.commit()
+
+    with pytest.raises(AccountNormalizedEmailAlreadyInUseError):
+        SQLAlchemyAccountRepository(sqlite_session_factory).create(
+            AccountCreation(
+                email=requested, name="New", interface_language="en-US", interface_theme="light", timezone="UTC"
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "stored_password", "verified_password"),
+    [
+        (AccountStatus.BANNED, "verified-hash", "verified-hash"),
+        (AccountStatus.ACTIVE, "admin-replaced-hash", "verified-hash"),
+        (AccountStatus.PENDING, "admin-set-hash", None),
+    ],
+)
+def test_password_login_refuses_a_banned_account_or_a_password_changed_after_verification(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    status: AccountStatus,
+    stored_password: str,
+    verified_password: str | None,
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.status = status
+    account.password = stored_password
+    account.password_salt = "stored-salt"
+    sqlite_session.commit()
+
+    completed = SQLAlchemyAccountRepository(sqlite_session_factory).complete_password_login(
+        PasswordLoginCompletion(
+            account_id="account-1",
+            verified_password_hash=verified_password,
+            password=AccountPasswordDigest(password_hash="login-hash", password_salt="login-salt"),
+            activate_pending_account=False,
+            initialized_at=None,
+        )
+    )
+
+    assert completed is False
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert (persisted.status, persisted.password) == (status, stored_password)
+
+
+@pytest.mark.parametrize(
+    ("expected_email", "reset"),
+    [("ACCOUNT@example.com", True), ("previous@example.com", False)],
+)
+def test_forgotten_password_reset_requires_the_verified_address(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], expected_email: str, reset: bool
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.password = "admin-set-hash"
+    account.password_salt = "admin-set-salt"
+    sqlite_session.commit()
+
+    result = SQLAlchemyAccountRepository(sqlite_session_factory).reset_forgotten_password(
+        "account-1",
+        AccountPasswordDigest(password_hash="reset-hash", password_salt="reset-salt"),
+        expected_email=expected_email,
+    )
+
+    assert (result is not None) is reset
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.password == ("reset-hash" if reset else "admin-set-hash")

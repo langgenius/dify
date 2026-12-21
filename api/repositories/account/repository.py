@@ -5,13 +5,15 @@ from datetime import datetime
 from typing import override
 from uuid import UUID
 
-from sqlalchemy import and_, case, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
 from core.human_input_v2.shared import AccountId
+from domain.accounts.account_status import AccountState, StatusTransition, is_disabled, plan_status_transition
+from domain.accounts.email_change import EmailChangeKind, classify_email_change
 from enums.account import TenantAccountRole
-from libs.datetime_utils import ensure_naive_utc
+from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from models.account import (
     Account,
     AccountIntegrate,
@@ -25,10 +27,25 @@ from models.account import (
 from models.model import UploadFile
 from repositories.account.avatar import eligible_avatar_file_conditions, owned_avatar_file_conditions
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
+from repositories.workspace.member_resources import hand_off_removed_member_resources, lock_workspace_owner
 from services.account.contracts import AccountCreation
 from services.account.login_service import ConsoleAuthAccountRepository
+from services.account.managed_service import (
+    LoginCompletion,
+    LoginCompletionStatus,
+    ManagedAccountChange,
+    ManagedAccountDeletion,
+    ManagedAccountRecord,
+    ManagedAccountStore,
+    ManagedAccountWrite,
+)
 from services.account_email import normalize_email
-from services.account_errors import AccountNormalizedEmailAlreadyInUseError, AvatarFileNotFoundError
+from services.account_errors import (
+    AccountIsWorkspaceOwnerError,
+    AccountNormalizedEmailAlreadyInUseError,
+    AccountNotFoundError,
+    AvatarFileNotFoundError,
+)
 from services.account_ports import AccountAvatarQuery, AccountRepository
 from services.account_profile_service import AccountProfileStore
 from services.entities.account_entities import (
@@ -66,6 +83,7 @@ class SQLAlchemyAccountRepository(
     ConsoleAuthAccountRepository,
     AccountProfileStore,
     AccountAvatarQuery,
+    ManagedAccountStore,
 ):
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -249,14 +267,12 @@ class SQLAlchemyAccountRepository(
 
     @staticmethod
     def add(creation: AccountCreation, *, session: Session) -> Account:
-        """Share account insertion with aggregate repositories without owning their commit."""
-        if (
-            creation.check_normalized_email
-            and session.scalar(
-                select(Account.id).where(Account.normalized_email == normalize_email(creation.email)).limit(1)
-            )
-            is not None
-        ):
+        """Share account insertion with aggregate repositories without owning their commit.
+
+        Raises ``AccountNormalizedEmailAlreadyInUseError`` when any
+        account already holds the email identity.
+        """
+        if _email_held_by_other(session, creation.email, account_id=None):
             raise AccountNormalizedEmailAlreadyInUseError("An account with an equivalent email already exists.")
         account = Account(
             name=creation.name,
@@ -281,7 +297,7 @@ class SQLAlchemyAccountRepository(
     @override
     def activate_pending(self, account_id: str, *, initialized_at: datetime) -> None:
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            account = _lock_account(session, account_id)
             if account is None or account.status != AccountStatus.PENDING:
                 return
             account.status = AccountStatus.ACTIVE
@@ -332,9 +348,15 @@ class SQLAlchemyAccountRepository(
 
     @override
     def complete_password_login(self, completion: PasswordLoginCompletion) -> bool:
+        """Refuse without writing when the account is missing or banned, or its stored password changed
+        after the login verified it."""
         with self._session_factory.begin() as session:
-            account = session.get(Account, completion.account_id)
-            if account is None:
+            account = _lock_account(session, completion.account_id)
+            if (
+                account is None
+                or account.status == AccountStatus.BANNED
+                or account.password != completion.verified_password_hash
+            ):
                 return False
             if completion.password is not None:
                 account.password = completion.password.password_hash
@@ -347,16 +369,16 @@ class SQLAlchemyAccountRepository(
 
     @override
     def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool:
+        """Record a sign-in; refuse a missing, banned or closed account without writing."""
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
-            if account is None:
-                return False
-            account.last_login_at = preparation.logged_in_at
-            account.last_login_ip = preparation.ip_address
-            if preparation.activate_pending_account and account.status == AccountStatus.PENDING:
-                account.status = AccountStatus.ACTIVE
-            session.flush()
-            return True
+            status, _ = _record_login(
+                session,
+                account_id,
+                logged_in_at=preparation.logged_in_at,
+                ip_address=preparation.ip_address,
+                activate_pending=preparation.activate_pending_account,
+            )
+            return status == LoginCompletionStatus.COMPLETED
 
     @override
     def update_profile(self, account_id: str, changes: AccountProfileChanges) -> AccountSnapshot | None:
@@ -471,6 +493,19 @@ class SQLAlchemyAccountRepository(
             return self._to_snapshot(account)
 
     @override
+    def reset_forgotten_password(
+        self, account_id: str, password: AccountPasswordDigest, *, expected_email: str
+    ) -> AccountSnapshot | None:
+        with self._session_factory.begin() as session:
+            account = _lock_account(session, account_id)
+            if account is None or account.email.lower() != expected_email.lower():
+                return None
+            account.password = password.password_hash
+            account.password_salt = password.password_salt
+            session.flush()
+            return self._to_snapshot(account)
+
+    @override
     def initialize(
         self,
         account_id: str,
@@ -480,11 +515,13 @@ class SQLAlchemyAccountRepository(
         workspace_id: str | None,
     ) -> AccountInitializationResult:
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            account = _lock_account(session, account_id)
             if account is None:
                 return AccountInitializationResult(status=AccountInitializationStatus.ACCOUNT_NOT_FOUND)
             if account.status == AccountStatus.ACTIVE:
                 return AccountInitializationResult(status=AccountInitializationStatus.ALREADY_INITIALIZED)
+            if is_disabled(AccountState(account.status.value)):
+                return AccountInitializationResult(status=AccountInitializationStatus.ACCOUNT_DISABLED)
 
             if invitation_code is not None:
                 invitation = session.scalar(
@@ -518,16 +555,6 @@ class SQLAlchemyAccountRepository(
         with self._session_factory() as session:
             return _email_in_use(session, email, account_id=account_id)
 
-    def set_email(self, account_id: str, email: str) -> None:
-        with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
-            if account is None:
-                from services.account_errors import AccountNotFoundError
-
-                raise AccountNotFoundError()
-            account.email = email
-            account.normalized_email = normalize_email(email)
-
     @override
     def has_active_email(self, email: str) -> bool:
         normalized = email.strip().lower()
@@ -553,7 +580,7 @@ class SQLAlchemyAccountRepository(
         new_email: str,
     ) -> AccountEmailResetResult:
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            account = _lock_account(session, account_id)
             if account is None:
                 return AccountEmailResetResult(status=AccountEmailResetStatus.ACCOUNT_NOT_FOUND)
             if account.email.lower() != expected_old_email.lower():
@@ -569,6 +596,134 @@ class SQLAlchemyAccountRepository(
                 status=AccountEmailResetStatus.UPDATED,
                 account=self._to_snapshot(account),
             )
+
+    @override
+    def provision(self, creation: AccountCreation) -> ManagedAccountRecord:
+        with self._session_factory.begin() as session:
+            return _to_managed_record(self.add(creation, session=session))
+
+    @override
+    def apply_changes(self, account_id: str, write: ManagedAccountWrite) -> ManagedAccountChange:
+        with self._session_factory.begin() as session:
+            account = _lock_account(session, account_id)
+            if account is None:
+                raise AccountNotFoundError()
+            previous_email = account.email
+            if write.email is not None:
+                kind = classify_email_change(account.email, write.email)
+                if kind != EmailChangeKind.UNCHANGED and _email_held_by_other(
+                    session, write.email, account_id=account_id
+                ):
+                    raise AccountNormalizedEmailAlreadyInUseError("An account with an equivalent email already exists.")
+                if kind != EmailChangeKind.UNCHANGED:
+                    account.email = write.email
+                    account.normalized_email = normalize_email(write.email)
+                if kind == EmailChangeKind.ADDRESS:
+                    session.execute(delete(AccountIntegrate).where(AccountIntegrate.account_id == account_id))
+            if write.status is not None:
+                transition = plan_status_transition(AccountState(account.status.value), write.status)
+                if transition in {StatusTransition.ACTIVATE, StatusTransition.RESTORE}:
+                    account.status = AccountStatus.ACTIVE
+                if transition == StatusTransition.ACTIVATE and account.initialized_at is None:
+                    account.initialized_at = naive_utc_now()
+                if transition == StatusTransition.BAN:
+                    account.status = AccountStatus.BANNED
+            if write.name is not None:
+                account.name = write.name
+            if write.interface_language is not None:
+                account.interface_language = write.interface_language
+            if write.timezone is not None:
+                account.timezone = write.timezone
+            if write.password is not None:
+                account.password = write.password.password_hash
+                account.password_salt = write.password.password_salt
+            session.flush()
+            session.refresh(account)
+            return ManagedAccountChange(account=_to_managed_record(account), previous_email=previous_email)
+
+    @override
+    def complete_login(self, account_id: str, *, logged_in_at: datetime, ip_address: str) -> LoginCompletion:
+        with self._session_factory.begin() as session:
+            status, account = _record_login(
+                session, account_id, logged_in_at=logged_in_at, ip_address=ip_address, activate_pending=True
+            )
+            if account is None or status != LoginCompletionStatus.COMPLETED:
+                return LoginCompletion(status=status, account=None)
+            if account.initialized_at is None:
+                account.initialized_at = logged_in_at
+            session.flush()
+            session.refresh(account)
+            return LoginCompletion(status=status, account=_to_managed_record(account))
+
+    @override
+    def delete(self, account_id: str) -> ManagedAccountDeletion:
+        with self._session_factory.begin() as session:
+            account = _lock_account(session, account_id)
+            if account is None:
+                raise AccountNotFoundError()
+            # Lock order matches member removal (workspace, then memberships). The account lock already
+            # keeps new memberships out, because membership writers lock the account first. The first
+            # read only picks the workspaces to lock; memberships removed meanwhile drop out of the reload.
+            candidate_workspace_ids = session.scalars(
+                select(TenantAccountJoin.tenant_id).where(TenantAccountJoin.account_id == account_id)
+            ).all()
+            session.execute(
+                select(Tenant.id).where(Tenant.id.in_(candidate_workspace_ids)).order_by(Tenant.id).with_for_update()
+            )
+            memberships = session.execute(
+                select(TenantAccountJoin.tenant_id, TenantAccountJoin.role)
+                .where(TenantAccountJoin.account_id == account_id)
+                .order_by(TenantAccountJoin.tenant_id)
+                .with_for_update()
+            ).all()
+            if any(role == TenantAccountRole.OWNER for _, role in memberships):
+                raise AccountIsWorkspaceOwnerError()
+            workspace_ids = tuple(workspace_id for workspace_id, _ in memberships)
+            record = _to_managed_record(account)
+            for workspace_id in workspace_ids:
+                owner_id = lock_workspace_owner(session, workspace_id)
+                # An ownerless workspace has no one to receive the member's resources; they stay as they are.
+                if owner_id is not None:
+                    hand_off_removed_member_resources(
+                        session,
+                        workspace_id=workspace_id,
+                        account_id=account_id,
+                        owner_id=owner_id,
+                        actor_account_id=None,
+                    )
+            session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id))
+            session.execute(delete(AccountIntegrate).where(AccountIntegrate.account_id == account_id))
+            session.delete(account)
+            return ManagedAccountDeletion(account=record, workspace_ids=workspace_ids)
+
+    @override
+    def resolve(self, email: str) -> ManagedAccountRecord | None:
+        oldest_first = (Account.created_at.asc(), Account.id.asc())
+        with self._session_factory() as session:
+            account = next(
+                (
+                    found
+                    for match in (
+                        Account.email == email,
+                        Account.normalized_email == normalize_email(email),
+                        func.lower(Account.email) == email.lower(),
+                    )
+                    if (found := session.scalar(select(Account).where(match).order_by(*oldest_first).limit(1)))
+                    is not None
+                ),
+                None,
+            )
+            return _to_managed_record(account) if account is not None else None
+
+    @override
+    def find_matching_ids(self, email: str) -> Sequence[str]:
+        with self._session_factory() as session:
+            rows = {
+                row
+                for match in _same_email_matches(email)
+                for row in session.execute(select(Account.created_at, Account.id).where(match)).tuples()
+            }
+            return tuple(account_id for _, account_id in sorted(rows))
 
     @staticmethod
     def _to_snapshot(account: Account) -> AccountSnapshot:
@@ -600,19 +755,79 @@ class SQLAlchemyAccountRepository(
         )
 
 
+def _lock_account(session: Session, account_id: str) -> Account | None:
+    """Load the account under a row lock so status and email checks hold until the commit."""
+    return session.scalar(select(Account).where(Account.id == account_id).with_for_update())
+
+
+def _same_email_matches(email: str) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """The two ways an account holds ``email``'s identity, indexed match first.
+
+    The first matches the exact address or the same normalized email. The second matches a
+    letter-case variant on an account whose normalized_email is not filled yet; it has no index, so
+    callers run it only after the first.
+    """
+    return (
+        or_(Account.email == email, Account.normalized_email == normalize_email(email)),
+        and_(Account.normalized_email.is_(None), func.lower(Account.email) == email.lower()),
+    )
+
+
+def _email_held_by_other(session: Session, email: str, *, account_id: str | None) -> bool:
+    """Whether an account other than ``account_id`` holds the email identity; None checks every account."""
+    candidates = select(Account.id)
+    if account_id is not None:
+        candidates = candidates.where(Account.id != account_id)
+    return any(session.scalar(candidates.where(match).limit(1)) is not None for match in _same_email_matches(email))
+
+
 def _email_in_use(session: Session, email: str, *, account_id: str) -> bool:
-    """Match the caller's own current address in any letter case, or another account with the exact
-    address, the same normalized email or, while its normalized_email is not filled yet, a case variant.
+    """Self-service rule: the caller's own current address in any letter case is in use, and so is any
+    address another account holds.
 
     The caller's row is compared in Python so a case-insensitive database collation cannot change the
-    result, and the indexed matches run before the unindexed case-insensitive fallback.
+    result.
     """
     current_email = session.scalar(select(Account.email).where(Account.id == account_id))
     if current_email is not None and current_email.lower() == email.lower():
         return True
-    others = select(Account.id).where(Account.id != account_id)
-    indexed_match = or_(Account.email == email, Account.normalized_email == normalize_email(email))
-    if session.scalar(others.where(indexed_match).limit(1)) is not None:
-        return True
-    legacy_case_match = and_(Account.normalized_email.is_(None), func.lower(Account.email) == email.lower())
-    return session.scalar(others.where(legacy_case_match).limit(1)) is not None
+    return _email_held_by_other(session, email, account_id=account_id)
+
+
+def _record_login(
+    session: Session, account_id: str, *, logged_in_at: datetime, ip_address: str, activate_pending: bool
+) -> tuple[LoginCompletionStatus, Account | None]:
+    """Record a sign-in under the account's row lock.
+
+    A banned or closed account is refused without writing, so a ban that commits first always wins.
+    """
+    account = _lock_account(session, account_id)
+    if account is None:
+        return LoginCompletionStatus.NOT_FOUND, None
+    if account.status == AccountStatus.BANNED:
+        return LoginCompletionStatus.BANNED, account
+    if account.status == AccountStatus.CLOSED:
+        return LoginCompletionStatus.CLOSED, account
+    account.last_login_at = logged_in_at
+    account.last_login_ip = ip_address
+    if activate_pending and account.status == AccountStatus.PENDING:
+        account.status = AccountStatus.ACTIVE
+    session.flush()
+    return LoginCompletionStatus.COMPLETED, account
+
+
+def _to_managed_record(account: Account) -> ManagedAccountRecord:
+    return ManagedAccountRecord(
+        id=account.id,
+        name=account.name,
+        email=account.email,
+        status=account.status.value,
+        interface_language=account.interface_language,
+        timezone=account.timezone,
+        created_at=account.created_at,
+        updated_at=account.updated_at,
+        last_active_at=account.last_active_at,
+        initialized_at=account.initialized_at,
+        last_login_at=account.last_login_at,
+        last_login_ip=account.last_login_ip,
+    )

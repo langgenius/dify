@@ -16,7 +16,6 @@ class AccountCreation:
     timezone: str
     password: AccountPasswordDigest | None = None
     ip_address: str | None = None
-    check_normalized_email: bool = False
     status: str = "active"
     initialized_at: datetime | None = None
     id: str = field(default_factory=lambda: str(uuid4()))

@@ -362,3 +362,28 @@ class ResetPasswordEmailRateLimitError(AccountApplicationError):
     def __init__(self, retry_after_minutes: int) -> None:
         super().__init__(retry_after_minutes)
         self.retry_after_minutes = retry_after_minutes
+
+
+class InvalidManagedAccountFieldError(AccountApplicationError):
+    """An administrator supplied a value the account cannot hold; ``field`` names the input."""
+
+    def __init__(self, field: str, description: str) -> None:
+        super().__init__(description)
+        self.field = field
+        self.description = description
+
+
+class AccountStatusTransitionError(AccountApplicationError):
+    """The requested status cannot be reached from the account's current status."""
+
+
+class AccountBannedError(AccountApplicationError):
+    """The account is banned and cannot sign in."""
+
+
+class AccountClosedError(AccountApplicationError):
+    """The account is closed and cannot sign in."""
+
+
+class AccountIsWorkspaceOwnerError(AccountApplicationError):
+    """The account owns a workspace and cannot be deleted until ownership moves."""

@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager, suppress
 from datetime import datetime
 from typing import Protocol
 
+from domain.accounts.account_status import AccountState
 from services.account_email import normalize_email
 from services.account_errors import (
     AccountEmailDomainSuspendedError,
@@ -151,7 +152,10 @@ class AccountOAuthService:
 
         self._ensure_account_can_login(account)
         identity_claim.ensure_owned()
-        self._integrations.link(account.id, provider=command.provider, open_id=identity.id)
+        if not self._integrations.link(
+            account.id, expected_email=account.email, provider=command.provider, open_id=identity.id
+        ):
+            raise OAuthAccountNotFoundError
         identity_claim.ensure_owned()
         with self._account_claims.acquire_account(account.id) as account_claim:
             if command.mode == LoginMode.CONSOLE:
@@ -233,11 +237,19 @@ class AccountOAuthService:
             raise InvalidOAuthInvitationError
         if self._normalize_email(invitation.account_email) != self._normalize_email(identity.email):
             raise OAuthInvitationAccountMismatchError(invite_token)
+        if invitation.account_status == AccountState.CLOSED:
+            raise OAuthAccountNotFoundError
         if invitation.account_status == _BANNED_ACCOUNT_STATUS:
             raise OAuthAccountBannedError
 
         identity_claim.ensure_owned()
-        self._integrations.link(invitation.account_id, provider=command.provider, open_id=identity.id)
+        if not self._integrations.link(
+            invitation.account_id,
+            expected_email=invitation.account_email,
+            provider=command.provider,
+            open_id=identity.id,
+        ):
+            raise OAuthAccountNotFoundError
         identity_claim.ensure_owned()
         with self._account_claims.acquire_account(invitation.account_id) as account_claim:
             if not self._memberships.has_active_membership(invitation.account_id):
@@ -296,6 +308,8 @@ class AccountOAuthService:
 
     @staticmethod
     def _ensure_account_can_login(account: AccountSnapshot) -> None:
+        if account.status == AccountState.CLOSED:
+            raise OAuthAccountNotFoundError
         if account.status == _BANNED_ACCOUNT_STATUS:
             raise OAuthAccountBannedError
 

@@ -40,7 +40,11 @@ class LoginInvitation:
 
 @dataclass(frozen=True, slots=True)
 class PasswordLoginCompletion:
+    """``verified_password_hash`` is the stored hash the password was checked against, or None when
+    an invitation sets the first password; the login completes only while it is still stored."""
+
     account_id: str
+    verified_password_hash: str | None
     password: AccountPasswordDigest | None
     activate_pending_account: bool
     initialized_at: datetime | None

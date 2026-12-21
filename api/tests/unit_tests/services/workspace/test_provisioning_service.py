@@ -38,7 +38,7 @@ from services.errors.workspace import (
     WorkspacesLimitExceededError,
 )
 from services.workspace import gateways
-from services.workspace.contracts import CreatedWorkspace, WorkspaceCreation
+from services.workspace.contracts import CreatedWorkspace, WorkspaceCreation, WorkspaceOwnerByEmail
 from services.workspace.gateways import WorkspaceProvisioningEffectsGateway
 from services.workspace.provisioning_service import (
     WorkspaceCreationPolicy,
@@ -79,10 +79,10 @@ def test_owner_lookup_is_exact_and_tolerates_duplicate_emails(sqlite_session_fac
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
     gateway = create_autospec(WorkspaceProvisioningStore, instance=True)
     service = _service(owners=repository, provisioning=gateway)
-    service.create(name="Test", owner_email="owner@example.com")
+    service.create(name="Test", owner=WorkspaceOwnerByEmail("owner@example.com"))
     assert gateway.provision.call_args.kwargs["owner_id"] in owner_ids
     with pytest.raises(WorkspaceOwnerNotFoundError):
-        service.create(name="Test", owner_email="OWNER@example.com")
+        service.create(name="Test", owner=WorkspaceOwnerByEmail("OWNER@example.com"))
     assert gateway.provision.call_count == 1
 
 
@@ -118,7 +118,7 @@ def test_missing_owner_is_rejected_before_creation() -> None:
     gateway = create_autospec(WorkspaceProvisioningStore, instance=True)
     service = _service(owners=owners, provisioning=gateway)
     with pytest.raises(WorkspaceOwnerNotFoundError):
-        service.create(name="Test", owner_email="owner@example.com")
+        service.create(name="Test", owner=WorkspaceOwnerByEmail("owner@example.com"))
     gateway.provision.assert_not_called()
 
 
@@ -134,7 +134,7 @@ def test_create_delegation(owner_email: str | None) -> None:
     result = CreatedWorkspace("w", "Test", "sandbox", "normal", None, None, None, {})
     gateway.provision.return_value = result
     service = _service(owners=owners, provisioning=gateway, policies=policies, quota_guard=quota_guard)
-    assert service.create(name="Test", owner_email=owner_email) is result
+    assert service.create(name="Test", owner=WorkspaceOwnerByEmail(owner_email) if owner_email else None) is result
     assert gateway.provision.call_args.kwargs["owner_id"] == (OWNER.id if owner_email else None)
     if owner_email is None:
         owners.find_first_by_email.assert_not_called()
@@ -287,7 +287,7 @@ def test_creation_reuses_defaults_and_emits_one_event(
         emitted.append(tenant.id)
 
     signal.connect(record)
-    result = adapter.create(name="Created", owner_email="owner@example.com" if with_owner else None)
+    result = adapter.create(name="Created", owner=WorkspaceOwnerByEmail("owner@example.com") if with_owner else None)
     assert result.name == "Created"
     assert result.encrypt_public_key == "public-key"
     assert emitted == [result.id]
@@ -326,7 +326,7 @@ def test_missing_owner_cannot_create_or_emit(
 
     signal.connect(record)
     with pytest.raises(WorkspaceOwnerNotFoundError):
-        adapter.create(name="Absent", owner_email="missing@example.com")
+        adapter.create(name="Absent", owner=WorkspaceOwnerByEmail("missing@example.com"))
     with sqlite_session_factory() as session:
         assert session.scalar(select(Tenant.id)) is None
     assert emitted == []

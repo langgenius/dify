@@ -10,4 +10,3 @@ not listed here is referenced by at least one test (`spec: account-email-identit
 
 | Scenario                                                                   | Status   | Note                                                                                                                                                             |
 | -------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| EE - Accounts written by Dify Enterprise are found by equivalent addresses | untested | Dify Enterprise produces the outcome and verifies it in its own repository: its normalizer runs against a byte-identical copy of the published acceptance cases. |
