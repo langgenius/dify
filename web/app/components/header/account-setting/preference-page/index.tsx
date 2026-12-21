@@ -57,6 +57,9 @@ export default function PreferencePage() {
       },
     }),
   )
+  const pendingTimezone = updateProfile.isPending
+    ? updateProfile.variables.body.timezone
+    : undefined
   const themeItems = themeOptions.map((option) => ({
     value: option.value,
     label: t(($) => $[option.labelKey], { ns: 'common' }),
@@ -120,7 +123,7 @@ export default function PreferencePage() {
       <Field>
         <TimezoneSelect
           label={t(($) => $['language.timezone'], { ns: 'common' })}
-          value={userProfile.timezone}
+          value={pendingTimezone ?? userProfile.timezone}
           readOnly={updateProfile.isPending}
           onValueChange={(timezone) => updateProfile.mutate({ body: { timezone } })}
         />
