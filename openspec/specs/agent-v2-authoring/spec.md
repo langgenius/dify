@@ -28,6 +28,27 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **THEN** the editor reports the failure instead of showing publication success
 - **AND** the newer edits remain in the editor and are eligible for autosave
 
+### Requirement: Configure Call agents within a Workflow node
+
+The Workflow editor SHALL show the published Call agents of a linked Agent read-only. A new inline Agent or a copy SHALL own its callable Agents and temporary Agent setting independently of the source.
+
+#### Scenario: Inspect a linked Agent
+
+- **GIVEN** a linked Agent has unpublished changes
+- **WHEN** the editor opens the Agent from the node
+- **THEN** the editor shows the published configuration and its callable Agents without controls to change them
+
+#### Scenario: Edit a copy without changing its source
+
+- **WHEN** an editor removes a callable Agent and changes the temporary Agent setting on a copy
+- **THEN** reopening the node shows the saved settings and preserves existing prompt mentions
+- **AND** the source Agent remains unchanged
+
+#### Scenario: Mention a callable Agent in a Workflow
+
+- **WHEN** the editor selects an Agent from the node's prompt suggestions
+- **THEN** the prompt contains the mention and the node includes the callable Agent once
+
 ### Requirement: Recover from a failed Agent detail request
 
 The editor SHALL distinguish a transient detail request failure from an unavailable Agent or an explicit access denial.

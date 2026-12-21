@@ -102,6 +102,7 @@ export function AgentRosterDetailDialogContent({
                 size="md"
                 className="min-w-0 flex-1 px-3"
                 loading={isCopyPending}
+                disabled={!onMakeCopy}
                 onClick={onMakeCopy}
               >
                 <span aria-hidden className="i-ri-file-copy-2-line size-4 shrink-0" />

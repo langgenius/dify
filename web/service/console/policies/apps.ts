@@ -734,6 +734,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
           nodes: {
             byNodeId: {
               agentComposer: {
+                callAgents: {
+                  references: {
+                    get: { queryOptions: { staleTime: 0 } },
+                  },
+                },
                 put: {
                   mutationOptions: {
                     onSuccess: async (composerState, variables, _onMutateResult, context) => {
@@ -744,6 +749,19 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                       if (context.client.isFetching({ queryKey: composerKey, exact: true }))
                         await context.client.cancelQueries({ queryKey: composerKey, exact: true })
                       context.client.setQueryData(composerKey, composerState)
+                    },
+                    onSettled: (_data, error, { params }, _result, { client }) => {
+                      const draft = consoleQuery.apps.byAppId.workflows.draft
+                      if (error && getHttpErrorStatus(error) !== 409) return
+                      void invalidateQueryKeys(
+                        client,
+                        [
+                          draft.nodes.byNodeId.agentComposer.callAgents.references.get.queryKey({
+                            input: { params },
+                          }),
+                        ],
+                        { exact: true },
+                      )
                     },
                   },
                 },

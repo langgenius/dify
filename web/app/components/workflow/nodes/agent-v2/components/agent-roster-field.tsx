@@ -77,6 +77,7 @@ export type AgentRosterFieldProps = {
   agent?: AgentAppDetailWithSite
   agentId?: string
   canOpenPanel?: boolean
+  readOnly?: boolean
   errorMessage?: string
   isLoading?: boolean
   isInlineSetup?: boolean
@@ -93,6 +94,7 @@ export function AgentRosterField({
   agent,
   agentId,
   canOpenPanel = true,
+  readOnly = false,
   errorMessage,
   isPending = false,
   isLoading = false,
@@ -124,31 +126,36 @@ export function AgentRosterField({
         >
           {t(($) => $['nodes.agent.roster.label'], { ns: 'workflow' })}
         </span>
-        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={isPending}
-                className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+        {!readOnly && (
+          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={isPending}
+                  className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                />
+              }
+            >
+              {t(($) => $['nodes.agent.roster.change'], { ns: 'workflowAgent' })}
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              className="w-92 max-w-[calc(100vw-2rem)] overflow-visible"
+            >
+              <PopoverTitle className="sr-only">
+                {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
+              </PopoverTitle>
+              <WorkflowAgentSelectorContent
+                onSelect={onChange}
+                onSelectExternal={onSelectExternal}
+                onStartFromScratch={onStartFromScratch}
+                onRequestClose={() => setPickerOpen(false)}
               />
-            }
-          >
-            {t(($) => $['nodes.agent.roster.change'], { ns: 'workflowAgent' })}
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-92 max-w-[calc(100vw-2rem)] overflow-visible">
-            <PopoverTitle className="sr-only">
-              {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
-            </PopoverTitle>
-            <WorkflowAgentSelectorContent
-              onSelect={onChange}
-              onSelectExternal={onSelectExternal}
-              onStartFromScratch={onStartFromScratch}
-              onRequestClose={() => setPickerOpen(false)}
-            />
-          </PopoverContent>
-        </Popover>
+            </PopoverContent>
+          </Popover>
+        )}
       </div>
       {errorMessage ? (
         <div

@@ -17,16 +17,15 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { skipToken, useQuery } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConnectExternalAgentDialog } from '@/features/agent-v2/roster/components/connect-external-agent'
-import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
 import { CallAgentDetailsDialogContent } from './details-dialog'
 import { CallAgentPicker } from './picker'
+import { useCallAgentReferences } from './queries'
 import { CallAgentRow } from './row'
 
 export function AgentCallAgents({
@@ -55,12 +54,8 @@ export function AgentCallAgents({
   const [pendingChange, setPendingChange] = useState<{ targetId?: string }>()
   const [error, setError] = useState<string>()
   const describeError = useRequestErrorDescriber()
-  const references = useQuery(
-    consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
-      input:
-        canReadReferences && candidates.length > 0 ? { params: { agent_id: agentId } } : skipToken,
-      meta: { errorToast: false },
-    }),
+  const references = useCallAgentReferences(
+    canReadReferences && candidates.length > 0 ? agentId : undefined,
   )
   const referencesByTarget = new Map(
     references.data?.items.map((item) => [`${item.target.kind}:${item.target.id}`, item]),
@@ -221,7 +216,7 @@ export function AgentCallAgents({
             description={t(($) => $['agentDetail.configure.callAgents.empty.description'])}
           />
         )}
-        {references.isError && !references.data && (
+        {references.isError && (
           <div className="mt-1 flex items-center gap-2">
             <p role="status" className="system-xs-regular text-text-tertiary">
               {t(($) => $['roster.loadingError'], { ns: 'agentRoster' })}

@@ -22,7 +22,7 @@ import { Kbd } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useClipboard } from 'foxact/use-clipboard'
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import {
@@ -54,6 +54,7 @@ import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature
 import { agentKnowledgeFsEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { consoleQuery } from '@/service/console'
 import { useAgentOrchestrateAddActions } from '../add-actions-context'
+import { useCallAgentReferences } from '../call-agents/queries'
 import { useCallAgentPresentation } from '../call-agents/use-agent-presentation'
 import { AgentConfigureTipContent } from '../common/tip-content'
 import {
@@ -469,19 +470,8 @@ export function AgentPromptEditor({
   const { t } = useTranslation(['agentV2', 'workflowAgent'])
   const readOnly = useAgentOrchestrateReadOnly()
   const callAgentCandidates = callAgents?.candidates
-  const { data: disabledExternalIds } = useQuery(
-    consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
-      input:
-        callAgents?.canReadReferences &&
-        callAgents.candidates.some(({ kind }) => kind === 'external')
-          ? { params: { agent_id: callAgents.agentId } }
-          : skipToken,
-      meta: { errorToast: false },
-      select: ({ items }) =>
-        items
-          .filter(({ target, state }) => target.kind === 'external' && state === 'disabled')
-          .map(({ target }) => target.id.toLowerCase()),
-    }),
+  const { data: references } = useCallAgentReferences(
+    callAgents?.canReadReferences && callAgents.candidates.length ? callAgents.agentId : undefined,
   )
   const { data: enableSkill } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -926,8 +916,13 @@ export function AgentPromptEditor({
           ({ agent_id }) => agent_id.toLowerCase() === token.id,
         )
         if (!candidate) return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'])
-        if (candidate.kind === 'external' && disabledExternalIds?.includes(token.id))
+        const reference = references?.items.find(
+          ({ target }) => target.kind === candidate.kind && target.id.toLowerCase() === token.id,
+        )
+        if (reference?.state === 'disabled')
           return t(($) => $['agentDetail.configure.prompt.agentDisabled'])
+        if (reference && reference.state !== 'available')
+          return t(($) => $['agentDetail.access.status.unavailable'])
         return undefined
       }
 
@@ -952,7 +947,7 @@ export function AgentPromptEditor({
       if (token.kind === 'tool' || token.kind === 'tool-all')
         return getProviderToolFromToken(token, tools) ? undefined : warning
     },
-    [callAgentCandidates, configuredReferenceIds, disabledExternalIds, t, tools],
+    [callAgentCandidates, configuredReferenceIds, references, t, tools],
   )
 
   useLayoutEffect(() => {

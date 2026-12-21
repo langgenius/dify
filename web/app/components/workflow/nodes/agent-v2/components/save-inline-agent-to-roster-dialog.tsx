@@ -37,6 +37,7 @@ type SaveInlineAgentToRosterDialogProps = Required<Pick<DialogProps, 'open' | 'o
   resource: Extract<EditorResource, { kind: 'app' | 'snippet' }>
   initialAgent: AgentComposerAgentResponse
   nodeId: string
+  expectedConfigRevision?: string
   onSaved: (agentId: string) => void
 }
 
@@ -120,6 +121,7 @@ export function SaveInlineAgentToRosterDialog({
   resource,
   initialAgent,
   nodeId,
+  expectedConfigRevision,
   open,
   onOpenChange,
   onSaved,
@@ -149,6 +151,7 @@ export function SaveInlineAgentToRosterDialog({
     const body = {
       variant: 'workflow' as const,
       save_strategy: 'save_to_roster' as const,
+      expected_config_revision: expectedConfigRevision,
       new_agent_name: formValues.name.trim(),
       description: formValues.description.trim(),
       role: formValues.role.trim(),
