@@ -2062,7 +2062,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "knowledge_fs.tree": _REQ_KNOWLEDGE_FS_READ,
     "knowledge_fs.grep": _REQ_KNOWLEDGE_FS_READ,
     "knowledge_fs.find": _REQ_KNOWLEDGE_FS_READ,
-    "knowledge_fs.diff": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.diff": (*_REQ_KNOWLEDGE_FS_READ, CheckKnowledgeRateLimit()),
     "knowledge_fs.cat": _REQ_KNOWLEDGE_FS_READ,
     "knowledge_fs.stat": _REQ_KNOWLEDGE_FS_READ,
     "describe.account": _REQ_ACCOUNT_FULL,

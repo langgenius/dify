@@ -281,7 +281,7 @@ class CheckAppQuota(Requirement):
 
 class CheckKnowledgeRateLimit(Requirement):
     """The cloud knowledge-base request rate limit the service API applies to
-    dataset and document writes. Inert outside Cloud. Each check counts a
+    dataset and document writes and to a comparison of two entries. Inert outside Cloud. Each check counts a
     request against the workspace, so it ranks last."""
 
     rank = Rank.LAST

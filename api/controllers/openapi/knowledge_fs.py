@@ -38,7 +38,11 @@ from controllers.openapi._errors import (
     KnowledgeFsUnavailableError,
 )
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.requirements import WORKSPACE_READ_GUARDS, CheckKnowledgeBaseOpenToAgents
+from controllers.openapi.auth.requirements import (
+    WORKSPACE_READ_GUARDS,
+    CheckKnowledgeBaseOpenToAgents,
+    CheckKnowledgeRateLimit,
+)
 from core.db.session_factory import session_factory
 from fields.base import ResponseModel
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
@@ -782,7 +786,7 @@ class KnowledgeFsEntryCompareApi(Resource):
                 },
             ),
         ),
-        requirements=_READ_GUARDS,
+        requirements=(*_READ_GUARDS, CheckKnowledgeRateLimit()),
         body=KnowledgeFSEntryComparePayload,
         returns=(200, KnowledgeFSEntryComparisonResponse, "Agent Knowledge Base entry comparison"),
     )
