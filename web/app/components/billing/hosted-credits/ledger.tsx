@@ -12,19 +12,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { queryOptions, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getFallbackTimezone, useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { activityLabels } from './activity'
 import { creditBounds } from './dates'
 import { LedgerRow } from './ledger-row'
 import { PeriodFilter } from './period-filter'
 
 const workspace = consoleQuery.workspaces.current
-const allApps = workspace.hostedCredits.apps.get
+const appNamesKey = workspace.hostedCredits.apps.get.key({ type: 'query' })
 const activityTypes = Object.keys(activityLabels) as HostedCreditsLedgerEntryType[]
 
 type Filters = {
@@ -39,7 +40,7 @@ function AppFilter({ app, onChange }: { app: string; onChange: (id: string) => v
   const { t } = useTranslation(['billing', 'common'])
   const apps = useQuery(
     queryOptions({
-      queryKey: allApps.key({ type: 'query' }),
+      queryKey: appNamesKey,
       refetchOnMount: 'always',
       meta: { errorToast: false },
       queryFn: async ({ signal }) => {
@@ -100,6 +101,7 @@ function AppFilter({ app, onChange }: { app: string; onChange: (id: string) => v
 
 export function HostedCreditsLedger() {
   const { t } = useTranslation(['billing', 'common', 'workflow'])
+  const queryClient = useQueryClient()
   const zone = useDisplayTimezone() ?? getFallbackTimezone()
   const today = dayjs().tz(zone).format('YYYY-MM-DD')
   const [filters, setFilters] = useState(defaults)
@@ -140,6 +142,7 @@ export function HostedCreditsLedger() {
     void summary.refetch()
     void credits.refetch()
     void ledger.refetch()
+    void invalidateQueryKeys(queryClient, [appNamesKey], { exact: true })
   }
   const entries = ledger.data?.pages.flatMap((page) => page.entries) ?? []
   const activityItems = [

@@ -185,7 +185,7 @@ async function renderProvider({
   )
 }
 
-it('pushes usage in the same tab, refreshes both balances on entry and refresh, and returns to the provider list', async () => {
+it('pushes usage in the same tab, refreshes both balances and the app selector, and returns to providers', async () => {
   await renderProvider({ initial: createMeteredBalanceFixture() })
   const current = fake.console.workspaces.current
   await expect.element(view).toBeVisible()
@@ -202,10 +202,29 @@ it('pushes usage in the same tab, refreshes both balances on entry and refresh, 
   )
   expect(current.summary.get).toHaveBeenCalledOnce()
   expect(current.modelProviders.credits.get).toHaveBeenCalledOnce()
+  const selector = page.getByRole('combobox', { name: 'App' })
+  await expect.element(selector).toBeEnabled()
+  expect(current.hostedCredits.apps.get).toHaveBeenCalledTimes(2)
+  fake.use({
+    console: {
+      workspaces: {
+        current: {
+          hostedCredits: {
+            apps: { get: () => ({ apps: { [secondId]: 'Renamed app' }, next_cursor: null }) },
+          },
+        },
+      },
+    },
+  })
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect.poll(() => current.hostedCredits.ledger.get.mock.calls.length).toBe(2)
   expect(current.summary.get).toHaveBeenCalledTimes(2)
   expect(current.modelProviders.credits.get).toHaveBeenCalledTimes(2)
+  expect(current.hostedCredits.apps.get).toHaveBeenCalledTimes(3)
+  await selector.click()
+  await expect.element(page.getByRole('option', { name: 'Renamed app' })).toBeVisible()
+  await expect.element(page.getByRole('option', { name: 'Chat' })).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
   await page.getByRole('button', { name: 'Model Provider' }).click()
   await expect.element(view).toBeVisible()
   await expect.element(table).not.toBeInTheDocument()

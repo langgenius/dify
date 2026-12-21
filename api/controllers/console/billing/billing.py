@@ -4,7 +4,7 @@ from typing import Literal, Self, assert_never
 from uuid import UUID
 
 from flask_restx import Resource
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_serializer, model_validator
 from werkzeug.exceptions import BadRequest
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
@@ -35,6 +35,19 @@ from services.errors.billing import BillingUpstreamError, UnknownErrorReason
 from services.feature_service import FeatureService
 
 _BILLING_PORTAL_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+_LEDGER_DETAIL_KEYS = frozenset(
+    {
+        "source",
+        "reason",
+        "from_period_start",
+        "from_period_end",
+        "from_cycle_id",
+        "legacy_limit",
+        "legacy_used",
+        "legacy_remaining",
+        "plan",
+    }
+)
 
 
 class SubscriptionQuery(BaseModel):
@@ -53,7 +66,8 @@ class BillingSubscriptionResponse(ResponseModel):
 def _ledger_time(value: str) -> tuple[datetime, str]:
     """Validate a zoned RFC3339 bound or raise 400. Preserve sub-microsecond ordering for Billing."""
     match = re.fullmatch(
-        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.([0-9]+))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+        r"(?:\.([0-9]{1,9}))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
         value,
     )
     if match:
@@ -107,6 +121,13 @@ class HostedCreditsLedgerEntryResponse(billing.HostedCreditsLedgerEntry, Respons
     """Only an app in the admitted workspace can contribute a name."""
 
     app_name: str | None = None
+
+    @field_serializer("detail_meta")
+    def serialize_detail_meta(self, metadata: dict[str, str]) -> dict[str, str]:
+        """Expose only nonblank display fields from Billing. Invocation metadata is caller-controlled."""
+        if self.entry_type == billing.HostedCreditsLedgerEntryType.INVOCATION_COMMIT:
+            return {}
+        return {key: value for key, value in metadata.items() if key in _LEDGER_DETAIL_KEYS and value.strip()}
 
 
 class HostedCreditsLedgerResponse(ResponseModel):

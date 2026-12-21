@@ -566,8 +566,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
 
     @override
     def app_name_page(self, tenant_id: str, after: str | None, limit: int) -> dict[str, str]:
-        """Return one bounded page of workspace apps, including agents but excluding internal universal apps."""
-        stmt = select(App.id, App.name).where(App.tenant_id == tenant_id, App.is_universal.is_(False))
+        """Page Studio's regular apps and public Agent Apps, excluding internal runtime apps before pagination."""
+        stmt = select(App.id, App.name).where(
+            App.tenant_id == tenant_id,
+            App.is_universal.is_(False),
+            sa.or_(App.mode != AppMode.AGENT, self._agent_app_exists_filter(tenant_id)),
+        )
         if after:
             stmt = stmt.where(App.id > after)
         with self._session_factory() as session:

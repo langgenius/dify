@@ -18,6 +18,7 @@ from extensions.ext_login import DifyLoginManager
 from libs.helper import dump_response
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode
 from services.billing_client import transport
 from services.billing_service import BillingService
@@ -116,6 +117,40 @@ def _entry(tenant: str = TENANT) -> dict[str, object]:
             "applied_output_rate": "0.600000",
         },
     }
+
+
+def test_ledger_only_serializes_nonblank_display_metadata_for_non_invocations(
+    admitted_workspace: tuple[Flask, Account], billing_reply: Callable[[httpx.Response], list[httpx.Request]]
+) -> None:
+    app, _ = admitted_workspace
+    allowed = {
+        "source": "allowance",
+        "reason": "renewal",
+        "from_period_start": "2026-11-01T00:00:00Z",
+        "from_period_end": "2026-12-01T00:00:00Z",
+        "from_cycle_id": str(uuid4()),
+        "legacy_limit": "100",
+        "legacy_used": "0",
+        "legacy_remaining": "100",
+        "plan": "team",
+    }
+    extra = {**allowed, "internal_secret": "x"}
+    entries = [
+        {**_entry(), "entry_type": "grant", "invocation": None, "detail_meta": extra},
+        {**_entry(), "detail_meta": extra},
+        {
+            **_entry(),
+            "entry_type": "admin_adjust",
+            "invocation": None,
+            "detail_meta": {"source": "", "reason": "  ", "internal_secret": "x"},
+        },
+    ]
+    billing_reply(httpx.Response(200, json={"entries": entries, "next_cursor": "", "has_more": False}))
+
+    response = app.test_client().get(LEDGER_URL)
+    assert response.status_code == 200
+    assert response.json is not None
+    assert [entry["detail_meta"] for entry in response.json["entries"]] == [allowed, {}, {}]
 
 
 def test_ledger_uses_admitted_tenant_and_preserves_filters_cursor_and_invocation(
@@ -405,6 +440,8 @@ def test_console_wallet_keeps_legacy_shape_and_preserves_exact_debt(
         {"start_time": "2026-12-01T12:00:00+00:60"},
         {"start_time": CREATED_AT, "end_time": "2026-12-01T12:00:00+01:00"},
         {"start_time": "2026-12-01T12:00:00.000000001Z", "end_time": CREATED_AT},
+        {"end_time": "2026-12-01T12:00:00.1234567890Z"},
+        {"start_time": "2026-12-01T12:00:00.0000000001Z", "end_time": CREATED_AT},
     ],
 )
 def test_ledger_rejects_invalid_usage_filters(
@@ -413,7 +450,11 @@ def test_ledger_rejects_invalid_usage_filters(
     filters: dict[str, str],
 ) -> None:
     app, _ = admitted_workspace
-    requests = billing_reply(httpx.Response(404))
+    requests = billing_reply(
+        httpx.Response(
+            400, json={"code": 400, "reason": "HOSTED_CREDITS_INVALID_REQUEST", "message": "Invalid filters"}
+        )
+    )
     assert app.test_client().get(LEDGER_URL, query_string=filters).status_code == 400
     assert requests == []
 
@@ -424,7 +465,11 @@ def test_ledger_forwards_inclusive_bounds_and_requires_the_filtered_app(
 ) -> None:
     app, _ = admitted_workspace
     app_id = str(uuid4())
-    filters = {"start_time": "2026-12-01T20:00:00+08:00", "end_time": CREATED_AT, "app_id": app_id}
+    filters = {
+        "start_time": "2026-12-01T20:00:00.0+08:00",
+        "end_time": "2026-12-01T12:00:00.000000000Z",
+        "app_id": app_id,
+    }
     entry = {**_entry(), "app_id": app_id}
     requests = billing_reply(httpx.Response(200, json={"entries": [entry], "next_cursor": "", "has_more": False}))
     client = app.test_client()
@@ -483,6 +528,9 @@ def test_app_selector_pages_all_workspace_modes_without_foreign_apps(
         sqlite_session.add(
             App(id=app_id, name=mode.value, tenant_id=tenant, mode=mode, enable_site=True, enable_api=True)
         )
+    sqlite_session.add(
+        Agent(tenant_id=TENANT, name="Public", scope=AgentScope.ROSTER, source=AgentSource.AGENT_APP, app_id=ids[2])
+    )
     sqlite_session.commit()
     client = app.test_client()
     assert client.get(APPS_URL, query_string={"limit": 1, "tenant_id": OTHER_TENANT}).json == {
@@ -495,3 +543,49 @@ def test_app_selector_pages_all_workspace_modes_without_foreign_apps(
     }
     config_overrides(HOSTED_CREDITS_METERED_TENANT_IDS=OTHER_TENANT)
     assert client.get(APPS_URL).json == {"apps": {}, "next_cursor": None}
+
+
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+def test_app_selector_hides_workflow_backing_app_but_ledger_keeps_its_name(
+    admitted_workspace: tuple[Flask, Account],
+    sqlite_session: Session,
+    billing_reply: Callable[[httpx.Response], list[httpx.Request]],
+    status: AgentStatus,
+) -> None:
+    app, _ = admitted_workspace
+    hidden_id, workflow_id = sorted([str(uuid4()), str(uuid4())])
+    sqlite_session.add_all(
+        [
+            App(
+                id=hidden_id, name="Runtime", tenant_id=TENANT, mode=AppMode.AGENT, enable_site=False, enable_api=False
+            ),
+            App(
+                id=workflow_id,
+                name="Workflow",
+                tenant_id=TENANT,
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            ),
+            Agent(
+                tenant_id=TENANT,
+                name="Local agent",
+                scope=AgentScope.WORKFLOW_ONLY,
+                source=AgentSource.WORKFLOW,
+                status=status,
+                app_id=workflow_id,
+                backing_app_id=hidden_id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    client = app.test_client()
+    assert client.get(APPS_URL, query_string={"limit": 1}).json == {
+        "apps": {workflow_id: "Workflow"},
+        "next_cursor": None,
+    }
+    entry = {**_entry(), "app_id": hidden_id}
+    billing_reply(httpx.Response(200, json={"entries": [entry], "next_cursor": "", "has_more": False}))
+    response = client.get(LEDGER_URL)
+    assert response.json is not None
+    assert response.json["entries"][0]["app_name"] == "Runtime"
