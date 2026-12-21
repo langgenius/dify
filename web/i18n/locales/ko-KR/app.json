@@ -280,7 +280,7 @@
   "noAccessResourcePermission": "이 리소스에 액세스할 권한이 없습니다",
   "noUserInputNode": "사용자 입력 노드가 없습니다",
   "notPublishedYet": "앱이 아직 출시되지 않았습니다",
-  "openInExplore": "왼쪽 Web App 열기",
+  "openInExplore": "게시된 앱에서 열기",
   "publishApp.notSet": "설정되지 않음",
   "removeOriginal": "원본 앱 제거하기",
   "structOutput.configure": "설정",

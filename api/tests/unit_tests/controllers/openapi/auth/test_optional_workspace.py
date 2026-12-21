@@ -135,7 +135,7 @@ def test_a_personal_token_naming_a_workspace_has_it_authorized(
 
 # The ops whose apps:read check an external SSO login can reach. Every other op that checks apps:read refuses the
 # login at its subject check, which runs first, so carrying the scope makes no other op callable.
-SSO_APPS_READ_OPS: frozenset[str] = frozenset({"get.console_app"})
+SSO_APPS_READ_OPS: frozenset[str] = frozenset({"get.console_app", "describe.console_app"})
 
 
 def test_apps_read_admits_an_external_sso_login_only_where_pinned() -> None:

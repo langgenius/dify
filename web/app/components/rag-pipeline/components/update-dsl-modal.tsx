@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -18,12 +19,13 @@ import { useUpdateDSLModal } from '../hooks/use-update-dsl-modal'
 import VersionMismatchModal from './version-mismatch-modal'
 
 type UpdateDSLModalProps = {
+  children?: ReactNode
   onCancel: () => void
   onBackup: () => void
   onImport?: () => void
 }
 
-const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) => {
+const UpdateDSLModal = ({ children, onCancel, onBackup, onImport }: UpdateDSLModalProps) => {
   const { t } = useTranslation(['app', 'common', 'workflow'])
   const {
     currentFile,
@@ -90,12 +92,16 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
               {t(($) => $['common.overwriteAndImport'], { ns: 'workflow' })}
             </Button>
           </DialogFooter>
+          {children}
         </DialogContent>
       </Dialog>
       <VersionMismatchModal
         isShow={showErrorModal}
         versions={versions}
-        onClose={() => setShowErrorModal(false)}
+        onClose={() => {
+          setShowErrorModal(false)
+          onCancel()
+        }}
         onConfirm={onUpdateDSLConfirm}
       />
     </>

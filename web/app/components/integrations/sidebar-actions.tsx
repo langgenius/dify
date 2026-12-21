@@ -1,153 +1,101 @@
 'use client'
 
-import type { ReactNode } from 'react'
-import type { PermissionSettingKey } from './permission-quick-panel'
-import type {
-  Permissions,
-  PermissionType,
-  PluginCategoryEnum,
-} from '@/app/components/plugins/types'
+import type { IntegrationSection } from './routes'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import DebugInfo from '@/app/components/plugins/plugin-page/debug-info'
 import InstallPluginMenu from '@/app/components/plugins/plugin-page/install-plugin-menu'
 import PluginTasks from '@/app/components/plugins/plugin-page/plugin-tasks'
+import { getPluginCategoryBySection } from './hooks/use-integration-nav'
+import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { PermissionQuickPanel } from './permission-quick-panel'
-import {
-  integrationSidebarInactiveNavItemClassName,
-  integrationSidebarNavItemClassName,
-} from './sidebar-nav-item-styles'
 
-type PermissionTooltipWrapperProps = {
-  children: ReactNode
-  className?: string
-  content: string
-  show: boolean
-}
-
-function PermissionTooltipWrapper({
-  children,
-  className,
-  content,
-  show,
-}: PermissionTooltipWrapperProps) {
-  const trigger = (
-    <span className={cn('inline-flex', className)}>
-      {children}
-      {show && <span className="sr-only">{content}</span>}
-    </span>
-  )
-
-  if (!show) return trigger
-
-  return (
-    <Tooltip>
-      <TooltipTrigger render={trigger} />
-      <TooltipContent side="bottom">{content}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-export function IntegrationSidebarActions({
-  canManagement,
-  installContextCategory,
-  onSwitchToMarketplace,
-}: {
-  canManagement: boolean
-  installContextCategory?: PluginCategoryEnum
+type IntegrationInstallActionsProps = {
+  isAtLeastMd?: boolean
   onSwitchToMarketplace: () => void
-}) {
+  section: IntegrationSection
+}
+
+export function IntegrationInstallActions({
+  isAtLeastMd = true,
+  onSwitchToMarketplace,
+  section,
+}: IntegrationInstallActionsProps) {
   const { t } = useTranslation(['plugin'])
-
-  return (
-    <IntegrationSidebarInstallActions
-      canManagement={canManagement}
-      installContextCategory={installContextCategory}
-      installLabel={t(($) => $.installAction, { ns: 'plugin' })}
-      permissionTooltip={t(($) => $['privilege.noInstallPermissionTooltip'], { ns: 'plugin' })}
-      onSwitchToMarketplace={onSwitchToMarketplace}
-    />
-  )
-}
-
-function IntegrationSidebarInstallActions({
-  canManagement,
-  installContextCategory,
-  installLabel,
-  permissionTooltip,
-  onSwitchToMarketplace,
-}: {
-  canManagement: boolean
-  installContextCategory?: PluginCategoryEnum
-  installLabel: string
-  permissionTooltip: string
-  onSwitchToMarketplace: () => void
-}) {
+  const { canInstallPlugin } = useIntegrationPermissions(section)
   const actionRowRef = useRef<HTMLDivElement>(null)
+  if (!canInstallPlugin) return null
+
+  const installLabel = t(($) => $.installAction, { ns: 'plugin' })
+  const installContextCategory = getPluginCategoryBySection(section)
 
   return (
-    <div ref={actionRowRef} className="flex w-full shrink-0 items-center">
-      <PermissionTooltipWrapper
-        show={!canManagement}
-        content={permissionTooltip}
-        className="min-w-0 flex-1"
-      >
-        <InstallPluginMenu
-          disabled={!canManagement}
-          rootClassName="w-full"
-          triggerVariant="primary"
-          triggerClassName="h-8 min-w-0 justify-start gap-2 px-2.5 py-2 system-sm-medium transition-[width] data-popup-open:bg-components-button-primary-bg-hover"
-          triggerLabel={installLabel}
-          popupClassName="w-[200px]"
-          installContextCategory={installContextCategory}
-          showTriggerArrow={false}
-          onSwitchToMarketplaceTab={onSwitchToMarketplace}
-        />
-      </PermissionTooltipWrapper>
+    <div ref={actionRowRef} className="flex shrink-0 items-center md:mt-0.5 md:w-46">
+      <InstallPluginMenu
+        rootClassName="shrink-0 md:min-w-0 md:flex-1"
+        triggerVariant="primary"
+        triggerClassName="h-8 w-auto shrink-0 gap-1.5 px-2.5 py-0 system-xs-semibold whitespace-nowrap data-popup-open:bg-components-button-primary-bg-hover md:w-full md:min-w-0 md:justify-start md:gap-2 md:py-2 md:system-sm-medium md:transition-[width]"
+        triggerLabel={installLabel}
+        popupAlign={isAtLeastMd ? 'start' : 'end'}
+        popupClassName="w-50"
+        installContextCategory={installContextCategory}
+        showTriggerArrow={false}
+        onSwitchToMarketplaceTab={onSwitchToMarketplace}
+      />
       <PluginTasks animatedSlot anchor={() => actionRowRef.current} />
     </div>
   )
 }
 
-const sidebarUtilityActionClassName = cn(
-  integrationSidebarNavItemClassName,
-  integrationSidebarInactiveNavItemClassName,
-  'justify-start border-none bg-transparent shadow-none',
-)
+const utilityActionTriggerClassName =
+  "relative h-8 min-w-8 shrink-0 gap-1 rounded-lg px-2 text-text-tertiary transition-colors duration-150 ease-out hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-[''] md:w-full md:justify-start md:gap-2 md:border-none md:bg-transparent md:py-1 md:ps-2 md:pe-1 md:text-start md:system-sm-medium md:text-components-menu-item-text md:shadow-none md:-outline-offset-2 md:hover:text-components-menu-item-text-hover md:data-popup-open:text-components-menu-item-text-hover pointer-coarse:md:after:content-none"
 
-export function IntegrationSidebarUtilityActions({
-  canDebugger,
-  permission,
-  showPermissionQuickPanel,
-  permissionUpdatePending = false,
-  onPermissionChange,
-}: {
-  canDebugger: boolean
-  permission?: Permissions
-  showPermissionQuickPanel: boolean
-  permissionUpdatePending?: boolean
-  onPermissionChange: (key: PermissionSettingKey, value: PermissionType) => void
-}) {
+type IntegrationUtilityActionsProps = {
+  isAtLeastMd?: boolean
+  section?: IntegrationSection
+}
+
+export function IntegrationUtilityActions({
+  isAtLeastMd = true,
+  section = 'provider',
+}: IntegrationUtilityActionsProps) {
   const { t } = useTranslation(['plugin'])
+  const {
+    canDebugger,
+    handlePermissionChange,
+    isPermissionUpdatePending,
+    permission,
+    showPermissionQuickPanel,
+  } = useIntegrationPermissions(section)
+
+  const showPermissions = showPermissionQuickPanel && Boolean(permission)
+  if (!canDebugger && !showPermissions) return null
+
   const debugLabel = t(($) => $['debugInfo.title'], { ns: 'plugin' })
   const permissionsLabel = t(($) => $['privilege.permissions'], { ns: 'plugin' })
 
   return (
-    <div className="flex w-46 shrink-0 flex-col gap-px pt-2 pb-2.5 empty:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 empty:hidden md:w-46 md:flex-col md:items-stretch md:gap-px md:pt-2 md:pb-2.5">
       {canDebugger && (
         <DebugInfo
+          popoverSide={isAtLeastMd ? 'top' : 'bottom'}
+          popoverAlign={isAtLeastMd ? 'start' : 'end'}
           triggerVariant="ghost"
-          triggerClassName={sidebarUtilityActionClassName}
+          triggerClassName={utilityActionTriggerClassName}
           triggerContent={
             <>
-              <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center justify-center md:size-5"
+              >
                 <span className="i-ri-bug-line size-4" />
               </span>
-              <span className="min-w-0 flex-1 truncate text-start" title={debugLabel}>
+              <span
+                className="max-md:sr-only md:min-w-0 md:flex-1 md:truncate md:text-start"
+                title={debugLabel}
+              >
                 {debugLabel}
               </span>
             </>
@@ -158,24 +106,29 @@ export function IntegrationSidebarUtilityActions({
         <Popover>
           <PopoverTrigger
             render={
-              <Button variant="ghost" className={sidebarUtilityActionClassName}>
-                <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
+              <Button variant="ghost" className={utilityActionTriggerClassName}>
+                <span
+                  aria-hidden="true"
+                  className="flex shrink-0 items-center justify-center md:size-5"
+                >
                   <span className="i-ri-equalizer-2-line size-4" />
                 </span>
-                <span className="min-w-0 truncate">{permissionsLabel}</span>
+                <span className="max-md:sr-only md:min-w-0 md:truncate" title={permissionsLabel}>
+                  {permissionsLabel}
+                </span>
               </Button>
             }
           />
           <PopoverContent
-            side="top"
-            align="start"
+            side={isAtLeastMd ? 'top' : 'bottom'}
+            align={isAtLeastMd ? 'start' : 'end'}
             sideOffset={4}
             className="border-0 bg-transparent p-0 shadow-none"
           >
             <PermissionQuickPanel
               permission={permission}
-              disabled={permissionUpdatePending}
-              onChange={onPermissionChange}
+              disabled={isPermissionUpdatePending}
+              onChange={handlePermissionChange}
             />
           </PopoverContent>
         </Popover>

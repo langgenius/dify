@@ -4,6 +4,7 @@ import type {
   AgentComposerAgentResponse,
   WorkflowAgentComposerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
 import type { ResolvedAutoAvatarPayload } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
@@ -11,6 +12,7 @@ import type { AgentFormValues } from '@/features/agent-v2/roster/components/agen
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -31,12 +33,10 @@ import {
 import { AgentFormFields } from '@/features/agent-v2/roster/components/agent-form-fields'
 import { consoleQuery } from '@/service/console'
 
-type SaveInlineAgentToRosterDialogProps = {
+type SaveInlineAgentToRosterDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   resource: Extract<EditorResource, { kind: 'app' | 'snippet' }>
   initialAgent: AgentComposerAgentResponse
   nodeId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onSaved: (agentId: string) => void
 }
 
@@ -45,7 +45,6 @@ type SaveInlineAgentToRosterFormSessionProps = {
   nameInputRef: Ref<HTMLInputElement>
   pending: boolean
   onPreparingChange: (preparing: boolean) => void
-  onCancel: () => void
   onSubmit: (formValues: AgentFormValues, icon: ResolvedAutoAvatarPayload) => void
 }
 
@@ -54,7 +53,6 @@ function SaveInlineAgentToRosterFormSession({
   nameInputRef,
   pending,
   onPreparingChange,
-  onCancel,
   onSubmit,
 }: SaveInlineAgentToRosterFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
@@ -106,9 +104,9 @@ function SaveInlineAgentToRosterFormSession({
           autoAvatarAction={autoAvatarAction}
         />
         <DialogFooter>
-          <Button type="button" className="min-w-18" onClick={onCancel} disabled={busy}>
+          <DialogClose disabled={busy} render={<Button type="button" className="min-w-18" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
           <Button type="submit" variant="primary" className="min-w-18" loading={busy}>
             {tCommon(($) => $['operation.save'])}
           </Button>
@@ -127,6 +125,7 @@ export function SaveInlineAgentToRosterDialog({
   onSaved,
 }: SaveInlineAgentToRosterDialogProps) {
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const actionsRef = useRef<DialogActions>(null)
   const preparingRef = useRef(false)
   const [isPreparingIcon, setIsPreparingIcon] = useState(false)
   const appSaveToRosterMutation = useMutation(
@@ -161,7 +160,7 @@ export function SaveInlineAgentToRosterDialog({
         if (binding?.binding_type !== 'roster_agent' || !binding.agent_id) return
 
         onSaved(binding.agent_id)
-        onOpenChange(false)
+        actionsRef.current?.close()
       },
     }
 
@@ -196,6 +195,7 @@ export function SaveInlineAgentToRosterDialog({
   return (
     <Dialog
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
         if (
           !nextOpen &&
@@ -205,7 +205,7 @@ export function SaveInlineAgentToRosterDialog({
           details.cancel()
           return
         }
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, details)
       }}
       disablePointerDismissal
     >
@@ -215,7 +215,6 @@ export function SaveInlineAgentToRosterDialog({
           nameInputRef={nameInputRef}
           pending={isBusy}
           onPreparingChange={handlePreparingChange}
-          onCancel={() => onOpenChange(false)}
           onSubmit={handleSubmit}
         />
       </DialogContent>
