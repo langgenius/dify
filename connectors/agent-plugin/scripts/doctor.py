@@ -8,7 +8,6 @@ a pending sign-in the user already approved and saves its token. Prints one JSON
 
 usage: doctor.py [server-url]
 """
-
 import json
 import os
 import pathlib
@@ -96,10 +95,8 @@ def check_workspace(report, difyctl, resume, resume_error):
             return
         saved = find(resume, "server") or find(resume, "host")
         if not saved or saved.rstrip("/") != report["server"].rstrip("/"):
-            problems.append(
-                f"difyctl is signed in to {saved or 'an unknown server'}, not to this server: run "
-                "/dify:setup with this server's URL to switch"
-            )
+            problems.append(f"difyctl is signed in to {saved or 'an unknown server'}, not to this server: run "
+                            "/dify:setup with this server's URL to switch")
             return
 
     # A token has no selected workspace unless DIFY_WORKSPACE_ID names one, so `describe workspace`
@@ -111,11 +108,7 @@ def check_workspace(report, difyctl, resume, resume_error):
     if error or not (unselected or find(ws, "id")):
         detail = error or "missing workspace id"
         if "auth_expired" in detail or "HTTP 401" in detail or (env_token and detail.startswith("input_invalid")):
-            hint = (
-                "DIFY_TOKEN is not accepted by this server: create a new one in Dify."
-                if env_token
-                else "Sign in again with /dify:setup."
-            )
+            hint = "DIFY_TOKEN is not accepted by this server: create a new one in Dify." if env_token else "Sign in again with /dify:setup."
         elif detail in ("config_permission_denied", "EPERM", "EACCES"):
             hint = "Check config folder permissions and sandbox access."
         else:
@@ -136,29 +129,16 @@ def check_workspace(report, difyctl, resume, resume_error):
         report["models"]["complete"] = False
         return
     shown = [f"{m.get('provider')}/{m.get('model')}" for m in models.get("active") or []][:20]
-    report["models"] = {
-        "active_count": models["active_count"],
-        "complete": True,
-        "active": shown,
-        "active_not_shown": max(0, models["active_count"] - len(shown)),
-    }
+    report["models"] = {"active_count": models["active_count"], "complete": True, "active": shown,
+                        "active_not_shown": max(0, models["active_count"] - len(shown))}
 
 
 def main():
     server_arg = sys.argv[1] if len(sys.argv) > 1 else None
-    report = {
-        "plugin_version": None,
-        "difyctl": None,
-        "server": None,
-        "path": None,
-        "signed_in": False,
-        "account": None,
-        "workspace": None,
-        "models": {"active_count": None, "active": []},
-        "problems": [],
-        "runtime": None,
-        "old_keys_file": None,
-    }
+    report = {"plugin_version": None, "difyctl": None, "server": None, "path": None,
+              "signed_in": False, "account": None, "workspace": None,
+              "models": {"active_count": None, "active": []}, "problems": [], "runtime": None,
+              "old_keys_file": None}
     problems = report["problems"]
 
     # First: is this the user's own computer? In a cloud sandbox nothing on their computer is reachable,
@@ -182,22 +162,17 @@ def main():
     status = difyctl_setup.status()
     report["difyctl"] = status
     if (status or {}).get("error"):
-        hint = (
-            ": a sandbox is blocking its config folder; run this again outside the sandbox, with the user's approval"
-            if "EPERM" in status["error"] or os.environ.get("CODEX_SANDBOX")
-            else ""
-        )
+        hint = (": a sandbox is blocking its config folder; run this again outside the sandbox, with the user's approval"
+                if "EPERM" in status["error"] or os.environ.get("CODEX_SANDBOX") else "")
         problems.append(f"difyctl is installed but could not run{hint}. Its error: {status['error']}")
     difyctl = (status or {}).get("path") if (status or {}).get("installed") else None
     # An old difyctl (0.x) has no `install skills` and signs in with `auth login`, so every sign-in
     # check below would fail and point at the wrong cause. Ask for the upgrade first, as setup does.
     outdated = bool(difyctl) and not status.get("error") and not status.get("skill_install_supported")
     number = re.search(r"\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?", str((status or {}).get("version") or ""))
-    upgrade_first = (
-        f"difyctl {number.group(0) + ' ' if number else ''}is too old for this plugin: upgrade it first "
-        "(run /dify:setup, which upgrades it and then signs you in; or run scripts/difyctl_setup.py install). "
-        "Sign-in was not checked, because this version signs in differently"
-    )
+    upgrade_first = (f"difyctl {number.group(0) + ' ' if number else ''}is too old for this plugin: upgrade it first "
+                     "(run /dify:setup, which upgrades it and then signs you in; or run scripts/difyctl_setup.py install). "
+                     "Sign-in was not checked, because this version signs in differently")
 
     # Which server: argument, else DIFY_SERVER, else the one difyctl is signed in to (below), else ask.
     server = server_arg or os.environ.get("DIFY_SERVER")
@@ -212,11 +187,9 @@ def main():
         if outdated:
             problems.append(upgrade_first)
         if remote:
-            problems.append(
-                "no Dify is set up in this cloud session. That is expected: the user's own setup "
-                "lives on their computer. Only connect here if they want to use Dify Cloud or a Dify "
-                "with a public URL (/dify:setup)"
-            )
+            problems.append("no Dify is set up in this cloud session. That is expected: the user's own setup "
+                            "lives on their computer. Only connect here if they want to use Dify Cloud or a Dify "
+                            "with a public URL (/dify:setup)")
         else:
             problems.append("no server known: run /dify:setup, or pass the server URL")
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -229,40 +202,23 @@ def main():
         return
     report["server"] = detect.get("server")
     report["path"] = detect.get("path")
-    report["detect"] = {
-        k: detect.get(k)
-        for k in (
-            "cloud",
-            "edition",
-            "openapi",
-            "openapi_version",
-            "env_token",
-            "env_server_mismatch",
-            "console_reachable",
-        )
-    }
+    report["detect"] = {k: detect.get(k) for k in ("cloud", "edition", "openapi", "openapi_version", "env_token", "env_server_mismatch", "console_reachable")}
 
     if detect.get("network_blocked"):
         problems.append(detect.get("next"))
     elif detect.get("path") is None:
         if remote:
-            problems.append(
-                f"{report['server']} cannot be reached from this cloud sandbox. If it is on the user's "
-                "computer or network, that is expected; use Claude Code on their computer for it"
-            )
+            problems.append(f"{report['server']} cannot be reached from this cloud sandbox. If it is on the user's "
+                            "computer or network, that is expected; use Claude Code on their computer for it")
         elif any((detect.get("http_status") or {}).values()):
             problems.append(detect.get("next"))  # the server answered, but not as a usable Dify
         else:
             problems.append("No response. Check network and sandbox access, the server address and availability.")
     elif detect.get("path") == "difyctl":
         if not difyctl:
-            problems.append(
-                "difyctl is not installed in this cloud sandbox (the one on the user's computer is not "
-                "visible here): /dify:setup can install a separate copy here if they want to use this server "
-                "from this session"
-                if remote
-                else "difyctl is not installed: run /dify:setup to install it"
-            )
+            problems.append("difyctl is not installed in this cloud sandbox (the one on the user's computer is not "
+                            "visible here): /dify:setup can install a separate copy here if they want to use this server "
+                            "from this session" if remote else "difyctl is not installed: run /dify:setup to install it")
         elif outdated:
             problems.append(upgrade_first)
         else:
@@ -274,31 +230,17 @@ def main():
     # Setup can only install the difyctl this plugin was built with, so that is the only version to ask for.
     cver = (report["difyctl"] or {}).get("version")
     pinned = difyctl_setup.RELEASE.version if difyctl_setup.RELEASE else None
-    if (
-        difyctl
-        and not outdated
-        and pinned
-        and version_tuple(cver or "")
-        and version_tuple(cver) < version_tuple(pinned)
-    ):
-        problems.append(
-            f"difyctl {cver} is older than the version this plugin is tested with ({pinned}): "
-            "run /dify:setup, or scripts/difyctl_setup.py install, to upgrade"
-        )
+    if difyctl and not outdated and pinned and version_tuple(cver or "") and version_tuple(cver) < version_tuple(pinned):
+        problems.append(f"difyctl {cver} is older than the version this plugin is tested with ({pinned}): "
+                        "run /dify:setup, or scripts/difyctl_setup.py install, to upgrade")
 
     if report["signed_in"] and report["models"].get("active_count") == 0:
-        problems.append(
-            "the workspace has no active LLM, so apps cannot run: add a model provider now. Claude installs the "
-            "provider's official plugin (for OpenAI: langgenius/openai) and you type its API key in your own terminal; "
-            "follow skills/setup/references/models.md"
-        )
+        problems.append("the workspace has no active LLM, so apps cannot run: add a model provider now. Claude installs the "
+                        "provider's official plugin (for OpenAI: langgenius/openai) and you type its API key in your own terminal; "
+                        "follow skills/setup/references/models.md")
 
     # Versions before 0.8.0 saved app and Knowledge API keys here. The plugin no longer reads it.
-    old = (
-        pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
-        / "dify-claude-plugin"
-        / "keys.json"
-    )
+    old = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "dify-claude-plugin" / "keys.json"
     if old.is_file():
         report["old_keys_file"] = str(old)
 

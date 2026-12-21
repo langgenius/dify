@@ -7,7 +7,6 @@ writes its decision to $GITHUB_OUTPUT and a summary to $GITHUB_STEP_SUMMARY.
 
 usage: resolve.py [--release-tag X.Y.Z] [--rollback-to VERSION] [--dry-run]
 """
-
 import argparse
 import enum
 import json
@@ -29,15 +28,15 @@ PUBLISHED_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?")
 
 
 class Kind(enum.Enum):
-    RELEASE = "release"  # a Dify release, from cli-release.yml
-    FIX = "fix"  # a run by hand: build main with the newest release's difyctl
+    RELEASE = "release"    # a Dify release, from cli-release.yml
+    FIX = "fix"            # a run by hand: build main with the newest release's difyctl
     ROLLBACK = "rollback"  # a run by hand: republish an earlier published version
-    CHECK = "check"  # a pull request: build and test, never publish
+    CHECK = "check"        # a pull request: build and test, never publish
 
 
 class Action(enum.Enum):
     PUBLISH = "publish"
-    SKIP = "skip"  # nothing to do; the run stays green
+    SKIP = "skip"      # nothing to do; the run stays green
     REFUSE = "refuse"  # the request makes no sense; the run fails
 
 
@@ -82,11 +81,7 @@ def plan(kind, published, tag=None, dry_run=False):
     release = parse_tag(tag)
     if release < FIRST_PLUGIN_RELEASE:
         if dry_run:
-            return Plan(
-                Action.PUBLISH,
-                tag,
-                f"dry run: {tag} predates {fmt(FIRST_PLUGIN_RELEASE)}, so this run only builds and tests",
-            )
+            return Plan(Action.PUBLISH, tag, f"dry run: {tag} predates {fmt(FIRST_PLUGIN_RELEASE)}, so this run only builds and tests")
         action = Action.SKIP if kind is Kind.RELEASE else Action.REFUSE
         return Plan(action, None, f"{tag} is older than {fmt(FIRST_PLUGIN_RELEASE)}, the first release with the plugin")
     if published is None or release > published.release:
@@ -136,7 +131,6 @@ def kind_of(event_name, rollback_to):
 
 
 # ---------- reading GitHub and git ----------
-
 
 def sh(*cmd):
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip()
@@ -199,11 +193,7 @@ def main():
         stable_head = remote_head(f"refs/heads/{STABLE_BRANCH}")
         history = stable_history(stable_head)
         published = parse_published(history[0][1]) if history else None
-        tag = (
-            a.release_tag
-            if kind is Kind.RELEASE
-            else (None if kind is Kind.ROLLBACK else newest_release(env["GITHUB_REPOSITORY"]))
-        )
+        tag = a.release_tag if kind is Kind.RELEASE else (None if kind is Kind.ROLLBACK else newest_release(env["GITHUB_REPOSITORY"]))
         rollback_commit = ""
         source_commit = env["GITHUB_SHA"]
         if kind is Kind.ROLLBACK:
@@ -214,62 +204,32 @@ def main():
             tag = json.loads(sh("git", "show", f"{rollback_commit}:{RELEASE_FILE}"))["version"]
             source_commit = rollback_commit
         decision = plan(kind, published, tag, a.dry_run)
-        allowed, why = may_publish(
-            kind,
-            {
-                "repository": env["GITHUB_REPOSITORY"],
-                "ref": env["GITHUB_REF"],
-                "sha": env["GITHUB_SHA"],
-                "action": payload.get("action"),
-                "event_tag": (payload.get("release") or {}).get("tag_name"),
-                "release_tag": a.release_tag,
-                "main_head": remote_head(MAIN_REF) if kind in (Kind.FIX, Kind.ROLLBACK) else None,
-            },
-            a.dry_run,
-        )
+        allowed, why = may_publish(kind, {
+            "repository": env["GITHUB_REPOSITORY"], "ref": env["GITHUB_REF"], "sha": env["GITHUB_SHA"],
+            "action": payload.get("action"), "event_tag": (payload.get("release") or {}).get("tag_name"),
+            "release_tag": a.release_tag, "main_head": remote_head(MAIN_REF) if kind in (Kind.FIX, Kind.ROLLBACK) else None,
+        }, a.dry_run)
     except (ValueError, KeyError, subprocess.CalledProcessError) as e:
         sys.exit(f"resolve failed: {e}")
     if decision.action is Action.REFUSE:
         sys.exit(f"refused: {decision.reason}")
     build = decision.action is Action.PUBLISH
     publish, why = publishes(decision, allowed, why)
-    write(
-        "GITHUB_OUTPUT",
-        [
-            f"build={str(build).lower()}",
-            f"publish={str(publish).lower()}",
-            f"version={decision.version or ''}",
-            f"difyctl_tag={tag or ''}",
-            f"rollback_commit={rollback_commit}",
-            f"source_commit={source_commit}",
-            f"stable_head={stable_head or ''}",
-        ],
-    )
-    write(
-        "GITHUB_STEP_SUMMARY",
-        [
-            "### Agent plugin",
-            "",
-            f"- Run: {kind.value}, {decision.action.value} ({decision.reason})",
-            f"- New version: {decision.version or 'none'}",
-            f"- difyctl from Dify release: {tag}",
-            f"- Source commit: {source_commit}",
-            f"- Published now: {fmt(published.release, published.fixes) if published else 'nothing yet'}",
-            f"- Publishes: {'yes' if publish else 'no'} ({why})",
-        ],
-    )
-    print(
-        json.dumps(
-            {
-                "kind": kind.value,
-                "action": decision.action.value,
-                "version": decision.version,
-                "difyctl_tag": tag,
-                "publish": publish,
-                "why": why,
-            }
-        )
-    )
+    write("GITHUB_OUTPUT", [f"build={str(build).lower()}", f"publish={str(publish).lower()}",
+                            f"version={decision.version or ''}", f"difyctl_tag={tag or ''}",
+                            f"rollback_commit={rollback_commit}", f"source_commit={source_commit}",
+                            f"stable_head={stable_head or ''}"])
+    write("GITHUB_STEP_SUMMARY", [
+        "### Agent plugin", "",
+        f"- Run: {kind.value}, {decision.action.value} ({decision.reason})",
+        f"- New version: {decision.version or 'none'}",
+        f"- difyctl from Dify release: {tag}",
+        f"- Source commit: {source_commit}",
+        f"- Published now: {fmt(published.release, published.fixes) if published else 'nothing yet'}",
+        f"- Publishes: {'yes' if publish else 'no'} ({why})",
+    ])
+    print(json.dumps({"kind": kind.value, "action": decision.action.value, "version": decision.version,
+                      "difyctl_tag": tag, "publish": publish, "why": why}))
 
 
 if __name__ == "__main__":

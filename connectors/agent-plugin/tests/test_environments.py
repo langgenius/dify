@@ -1,5 +1,4 @@
 """Offline tests. No real credentials, accounts, config files or network."""
-
 import contextlib
 import io
 import json
@@ -64,9 +63,8 @@ class Environments(unittest.TestCase):
 
     def test_valid_env_does_not_inherit_saved_account(self):
         self.report["detect"]["env_token"] = True
-        with patch.object(doctor, "query", return_value=({"id": "A", "name": "team"}, None)), patch.object(
-            doctor, "py", return_value=({"complete": True, "active_count": 2}, None)
-        ):
+        with patch.object(doctor, "query", return_value=({"id":"A","name":"team"}, None)), \
+             patch.object(doctor, "py", return_value=({"complete":True,"active_count":2},None)):
             self.check()
         self.assertEqual(self.report["account"], "DIFY_TOKEN")
         self.assertTrue(self.report["signed_in"])
@@ -74,9 +72,8 @@ class Environments(unittest.TestCase):
 
     def test_host_fallback_and_partial_results(self):
         self.login = {"host": CLOUD + "/", "email": "test@example.org"}
-        with patch.object(doctor, "query", return_value=({"id": "A"}, None)), patch.object(
-            doctor, "py", return_value=({"complete": False, "active_count": 0}, None)
-        ):
+        with patch.object(doctor, "query", return_value=({"id":"A"}, None)), \
+             patch.object(doctor, "py", return_value=({"complete":False,"active_count":0},None)):
             self.check()
         self.assertTrue(self.report["signed_in"])
         self.assertIsNone(self.report["models"].get("active_count"))
@@ -84,7 +81,7 @@ class Environments(unittest.TestCase):
 
     def test_workspace_failures(self):
         for error in ("auth_expired (HTTP 401)", "EPERM", "timeout", "access_denied (HTTP 403)"):
-            with patch.object(doctor, "query", return_value=(None, error)), patch.object(doctor, "py") as models:
+            with patch.object(doctor, "query", return_value=(None,error)), patch.object(doctor,"py") as models:
                 self.check()
                 self.assertFalse(self.report["signed_in"])
                 self.assertIn(error, self.report["problems"][-1])
@@ -92,39 +89,38 @@ class Environments(unittest.TestCase):
 
     def test_wrong_workspace(self):
         os.environ["DIFY_WORKSPACE_ID"] = "B"
-        with patch.object(doctor, "query", return_value=({"id": "A"}, None)), patch.object(doctor, "py") as models:
+        with patch.object(doctor, "query", return_value=({"id":"A"},None)), patch.object(doctor,"py") as models:
             self.check()
             self.assertFalse(self.report["signed_in"])
             models.assert_not_called()
 
     def test_error_envelopes(self):
-        err = json.dumps({"error": {"code": "auth_expired", "message": "private fixture", "http_status": 401}})
-        for stdout, stderr, code in ((err, "", 0), (err, "", 4), ("", err, 4)):
-            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
-                self.assertEqual(cli_result.query([]), (None, "auth_expired (HTTP 401)"))
+        err = json.dumps({"error":{"code":"auth_expired","message":"private fixture","http_status":401}})
+        for stdout, stderr, code in ((err,"",0), (err,"",4), ("",err,4)):
+            with patch.object(subprocess,"run",return_value=subprocess.CompletedProcess([],code,stdout,stderr)):
+                self.assertEqual(cli_result.query([]), (None,"auth_expired (HTTP 401)"))
 
     def models(self, *responses):
-        with patch.object(sys, "argv", ["model_status.py", "--difyctl", "fake"]), patch.object(
-            model_status, "query", side_effect=responses
-        ):
+        with patch.object(sys,"argv",["model_status.py","--difyctl","fake"]), \
+             patch.object(model_status,"query",side_effect=responses):
             return capture(model_status.main)
 
     def test_no_retry_auth_failure(self):
-        result = self.models((None, "auth_expired (HTTP 401)"))
+        result = self.models((None,"auth_expired (HTTP 401)"))
         self.assertIsNone(result["active_count"])
         self.assertFalse(result["complete"])
 
     def test_pagination(self):
-        first = {"data": [{"status": "active"}], "has_more": True}
-        last = {"data": [{"status": "active"}], "has_more": False}
-        self.assertEqual(self.models((first, None), (last, None))["active_count"], 2)
-        self.assertFalse(self.models((first, None), (None, "timeout"))["complete"])
-        self.assertEqual(self.models((None, "exit 2"), (last, None))["active_count"], 1)
+        first = {"data":[{"status":"active"}],"has_more":True}
+        last = {"data":[{"status":"active"}],"has_more":False}
+        self.assertEqual(self.models((first,None),(last,None))["active_count"],2)
+        self.assertFalse(self.models((first,None),(None,"timeout"))["complete"])
+        self.assertEqual(self.models((None,"exit 2"),(last,None))["active_count"],1)
 
     def test_instructions(self):
         # Our own skills carry these rules; skills/difyctl is an unmodified upstream copy that a sync replaces.
-        self.assertIn("references/build-workflow.md", (ROOT / "skills/new-app/SKILL.md").read_text())
-        self.assertIn("difyctl describe workspace --json", (ROOT / "skills/setup/SKILL.md").read_text())
+        self.assertIn("references/build-workflow.md", (ROOT/"skills/new-app/SKILL.md").read_text())
+        self.assertIn("difyctl describe workspace --json", (ROOT/"skills/setup/SKILL.md").read_text())
 
     def test_not_logged_in_and_wrong_server_are_named(self):
         doctor.check_workspace(self.report, "difyctl", None, "not_logged_in")
@@ -134,29 +130,20 @@ class Environments(unittest.TestCase):
         self.assertIn(LOCAL, self.report["problems"][-1])
 
     def test_unexpected_model_response_is_unknown(self):
-        self.assertIsNone(self.models(({"unexpected": []}, None))["active_count"])
-        self.assertEqual(self.models(({"data": []}, None))["active_count"], 0)
+        self.assertIsNone(self.models(({"unexpected": []},None))["active_count"])
+        self.assertEqual(self.models(({"data":[]},None))["active_count"],0)
         first = {"data": [], "has_more": True}
-        self.assertFalse(self.models((first, None), ({}, None))["complete"])
+        self.assertFalse(self.models((first,None),({},None))["complete"])
 
     def test_isolated_model_helper(self):
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(ROOT / "scripts/model_status.py"),
-                "--difyctl",
-                str(ROOT / "tests/missing-difyctl"),
-            ],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(json.loads(result.stdout)["error"], "FileNotFoundError")
+        result = subprocess.run([sys.executable, "-I", "-B", str(ROOT/"scripts/model_status.py"),
+                                 "--difyctl", str(ROOT/"tests/missing-difyctl")],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode,1)
+        self.assertEqual(json.loads(result.stdout)["error"],"FileNotFoundError")
 
     def test_timeout_and_malformed_output(self):
-        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired([], 1)):
-            self.assertEqual(cli_result.query([]), (None, "timeout"))
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "invalid", "")):
-            self.assertEqual(cli_result.query([]), (None, "invalid JSON"))
+        with patch.object(subprocess,"run",side_effect=subprocess.TimeoutExpired([],1)):
+            self.assertEqual(cli_result.query([]),(None,"timeout"))
+        with patch.object(subprocess,"run",return_value=subprocess.CompletedProcess([],0,"invalid","")):
+            self.assertEqual(cli_result.query([]),(None,"invalid JSON"))

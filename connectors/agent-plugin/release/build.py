@@ -10,7 +10,6 @@
 
 Standard library only, the same in CI and on a developer's computer.
 """
-
 import argparse
 import json
 import pathlib
@@ -76,8 +75,7 @@ def build(skill_dir, release, plugin_version, out):
     shutil.copytree(ROOT, plugin, ignore=shutil.ignore_patterns(*LEFT_OUT))
     shutil.copytree(skill_dir, plugin / "skills" / "difyctl")
     (plugin / "scripts" / difyctl_setup.RELEASE_FILE.name).write_text(
-        json.dumps(release._asdict(), indent=2) + "\n", encoding="utf-8"
-    )
+        json.dumps(release._asdict(), indent=2) + "\n", encoding="utf-8")
     write_version(plugin, plugin_version)
     return plugin
 
@@ -94,9 +92,7 @@ def download_skill(release, tmp):
     """Install this computer's difyctl into tmp, check its SHA-256, and return the skill it writes."""
     target = difyctl_setup.target()
     exe = pathlib.Path(tmp) / difyctl_setup.EXE
-    difyctl_setup.fetch(
-        f"{difyctl_setup.RELEASES}/{release.version}/{difyctl_setup.asset_name(release.version, target)}", exe
-    )
+    difyctl_setup.fetch(f"{difyctl_setup.RELEASES}/{release.version}/{difyctl_setup.asset_name(release.version, target)}", exe)
     if difyctl_setup.sha256(exe) != release.sha256[target]:
         raise ValueError(f"checksum mismatch for the {target} difyctl")
     exe.chmod(0o755)
@@ -121,11 +117,8 @@ def main():
         else:
             with tempfile.TemporaryDirectory() as tmp:
                 sums = pathlib.Path(tmp) / "checksums.txt"
-                difyctl_setup.fetch(
-                    f"{difyctl_setup.RELEASES}/{a.release_tag}/difyctl-v{a.release_tag}-checksums.txt",
-                    sums,
-                    progress=False,
-                )
+                difyctl_setup.fetch(f"{difyctl_setup.RELEASES}/{a.release_tag}/difyctl-v{a.release_tag}-checksums.txt",
+                                    sums, progress=False)
                 release = parse_checksums(sums.read_text(encoding="utf-8"), a.release_tag)
                 plugin = build(download_skill(release, tmp), release, a.plugin_version or a.release_tag, a.out)
     except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as e:

@@ -12,7 +12,6 @@ next to this script. Installing never follows "latest" and never runs a download
 Standard library only. Every command prints one JSON object on stdout; progress
 goes to stderr.
 """
-
 import argparse
 import hashlib
 import json
@@ -34,10 +33,8 @@ RELEASE_FILE = pathlib.Path(__file__).resolve().parent / "difyctl_release.json"
 TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "windows-x64")
 STABLE_VERSION = re.compile(r"\d+\.\d+\.\d+")
 SHA256 = re.compile(r"[0-9a-f]{64}")
-UNBUILT = (
-    "this is an unbuilt copy of the plugin (no difyctl_release.json): install the released plugin, "
-    "or build a local copy with release/build.py"
-)
+UNBUILT = ("this is an unbuilt copy of the plugin (no difyctl_release.json): install the released plugin, "
+           "or build a local copy with release/build.py")
 WINDOWS = os.name == "nt"
 EXE = "difyctl.exe" if WINDOWS else "difyctl"
 
@@ -86,7 +83,6 @@ def log(msg):
 
 # ---------- where difyctl lives ----------
 
-
 def default_dir():
     """The folder the official installers use, so a difyctl from either is found."""
     if os.environ.get("DIFYCTL_INSTALL_DIR"):
@@ -114,7 +110,8 @@ def candidates():
 
 def on_path(folder):
     want = os.path.normcase(os.path.abspath(str(folder)))
-    return any(os.path.normcase(os.path.abspath(p)) == want for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+    return any(os.path.normcase(os.path.abspath(p)) == want
+               for p in os.environ.get("PATH", "").split(os.pathsep) if p)
 
 
 def find():
@@ -166,18 +163,10 @@ def status(path=None):
         found_on_path = on_path(pathlib.Path(path).parent)
     else:
         path, found_on_path = find()
-    report = {
-        "installed": bool(path),
-        "path": path,
-        "on_path": found_on_path,
-        "version": None,
-        "pinned": RELEASE.version if RELEASE else None,
-        "release_error": RELEASE_ERROR,
-        "is_pinned": False,
-        "skill_install_supported": False,
-        "error": None,
-        "install_dir": str(default_dir()),
-    }
+    report = {"installed": bool(path), "path": path, "on_path": found_on_path, "version": None,
+              "pinned": RELEASE.version if RELEASE else None, "release_error": RELEASE_ERROR,
+              "is_pinned": False, "skill_install_supported": False, "error": None,
+              "install_dir": str(default_dir())}
     if not path:
         report["next"] = "not installed: run difyctl_setup.py install"
         return report
@@ -195,30 +184,22 @@ def status(path=None):
 
 # ---------- install ----------
 
-
 def target():
     system = platform.system()
     machine = platform.machine().lower()
     arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
     osname = {"Darwin": "darwin", "Linux": "linux", "Windows": "windows"}.get(system)
     if not osname or not arch or (osname == "windows" and arch != "x64"):
-        out(
-            {
-                "installed": False,
-                "error": f"no difyctl build for {system} {machine}",
-                "hint": "difyctl is published for macOS (Intel, Apple Silicon), Linux (x64, ARM64) and Windows x64",
-            },
-            1,
-        )
+        out({"installed": False, "error": f"no difyctl build for {system} {machine}",
+             "hint": "difyctl is published for macOS (Intel, Apple Silicon), Linux (x64, ARM64) and Windows x64"}, 1)
     return f"{osname}-{arch}"
 
 
 def fetch(url, dest, progress=True):
     """Download url to dest. Falls back to curl when Python has no CA certificates (python.org builds on macOS)."""
     try:
-        with urllib.request.urlopen(
-            urllib.request.Request(url, headers={"User-Agent": "dify-claude-plugin"}), timeout=60
-        ) as r, open(dest, "wb") as f:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "dify-claude-plugin"}),
+                                    timeout=60) as r, open(dest, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             done, step = 0, 0
             while True:
@@ -293,16 +274,11 @@ def install(folder):
     first = shutil.which("difyctl")
     if first and os.path.normcase(os.path.abspath(first)) != os.path.normcase(os.path.abspath(dest)):
         report["shadowed_by"] = first
-        report["next"] = (
-            f"installed {dest}, but another difyctl at {first} comes first on PATH. "
-            f"Remove that one, or call {dest} by its full path."
-        )
+        report["next"] = (f"installed {dest}, but another difyctl at {first} comes first on PATH. "
+                          f"Remove that one, or call {dest} by its full path.")
     if not on_path(folder):
-        report["path_hint"] = (
-            f'add {folder} to PATH: [Environment]::SetEnvironmentVariable("Path", $env:Path + ";{folder}", "User") in PowerShell, then open a new terminal'
-            if WINDOWS
-            else f"add {folder} to PATH: echo 'export PATH=\"{folder}:$PATH\"' >> ~/.zshrc (or ~/.bashrc), then open a new terminal"
-        )
+        report["path_hint"] = (f'add {folder} to PATH: [Environment]::SetEnvironmentVariable("Path", $env:Path + ";{folder}", "User") in PowerShell, then open a new terminal'
+                               if WINDOWS else f'add {folder} to PATH: echo \'export PATH="{folder}:$PATH"\' >> ~/.zshrc (or ~/.bashrc), then open a new terminal')
     return report
 
 
