@@ -81,21 +81,42 @@ def test_batch_fetch_plugin_manifests_returns_empty_for_empty_input(mocker: Mock
     post_mock.assert_not_called()
 
 
+def _listed(plugin_id: str) -> dict[str, object]:
+    org, _, name = plugin_id.partition("/")
+    return {
+        "name": name,
+        "org": org,
+        "plugin_id": plugin_id,
+        "icon": "icon.svg",
+        "label": {"en_US": name},
+        "brief": {"en_US": name},
+        "resource": {"memory": 1},
+        "latest_version": "1.0.0",
+        "latest_package_identifier": f"{plugin_id}:1.0.0@checksum",
+        "status": "active",
+        "deprecated_reason": "",
+        "alternative_plugin_id": "",
+    }
+
+
 def test_batch_fetch_plugin_manifests_validates_and_returns_plugins(mocker: MockerFixture) -> None:
-    response = _response({"data": {"plugins": [{"id": "p1"}, {"id": "p2"}]}})
+    response = _response({"data": {"plugins": [_listed("acme/p1"), _listed("acme/p2")]}})
     check_status = mocker.spy(response, "raise_for_status")
     post_mock = mocker.patch("core.helper.marketplace.httpx.post", return_value=response)
-    validate_mock = mocker.patch(
-        "core.helper.marketplace.MarketplacePluginDeclaration.model_validate",
-        side_effect=["manifest-1", "manifest-2"],
-    )
 
-    result = batch_fetch_plugin_manifests(["p1", "p2"])
+    result = batch_fetch_plugin_manifests(["acme/p1", "acme/p2"])
 
-    assert result == ["manifest-1", "manifest-2"]
+    assert [manifest.plugin_id for manifest in result] == ["acme/p1", "acme/p2"]
     post_mock.assert_called_once()
-    assert validate_mock.call_count == 2
     check_status.assert_called_once()
+
+
+@pytest.mark.parametrize("payload", [{}, {"data": None}, {"data": {"plugins": None}}, {"data": {"plugins": [{}]}}])
+def test_an_odd_batch_answer_is_a_value_error(mocker: MockerFixture, payload: dict[str, object]) -> None:
+    mocker.patch("core.helper.marketplace.httpx.post", return_value=_response(payload))
+
+    with pytest.raises(ValueError, match="_MarketplaceBatchResponse"):
+        batch_fetch_plugin_manifests(["acme/p1"])
 
 
 def test_record_install_plugin_event_posts_and_checks_status(mocker: MockerFixture) -> None:

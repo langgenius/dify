@@ -127,6 +127,7 @@ from services.workflow.agent_package_import import (
 from services.workflow.graph_check import refused_node_types
 from services.workflow.graph_diff import draft_token
 from services.workflow.http_keys import without_typed_key
+from services.workflow.step_accounts import without_accounts
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
 
@@ -142,14 +143,6 @@ def _dataset_ids(node_data: Mapping[str, Any]) -> list[str]:
     """The knowledge bases a retrieval step names; an unfinished step may hold anything there."""
     dataset_ids = node_data.get("dataset_ids")
     return [item for item in dataset_ids if isinstance(item, str)] if isinstance(dataset_ids, list) else []
-
-
-def _agent_strategy_tools(node_data: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The tools a strategy Agent step is given; an unfinished step may hold anything there."""
-    parameters = node_data.get("agent_parameters")
-    tools = parameters.get("tools") if isinstance(parameters, Mapping) else None
-    value = tools.get("value") if isinstance(tools, Mapping) else None
-    return [tool for tool in value if isinstance(tool, dict)] if isinstance(value, list) else []
 
 
 def initialize_imported_app_creator_access(result: Import, *, tenant_id: str, account_id: str) -> None:
@@ -1306,7 +1299,8 @@ class AppDslService:
         else:
             export_data.pop("site", None)
 
-        return AppDslExportData(app_model.tenant_id, export_data, dependencies, token)
+        # A copy to edit goes back into the same workspace, so it needs no plugin list and no daemon to make one.
+        return AppDslExportData(app_model.tenant_id, export_data, [] if for_editing else dependencies, token)
 
     @staticmethod
     def serialize_export_data(prepared: AppDslExportData) -> str:
@@ -1404,16 +1398,11 @@ class AppDslService:
                     cls.encrypt_dataset_id(dataset_id=dataset_id, tenant_id=app_model.tenant_id)
                     for dataset_id in _dataset_ids(node_data)
                 ]
-            # filter credential id from tool node
-            if not include_secret and data_type == BuiltinNodeTypes.TOOL:
-                node_data.pop("credential_id", None)
-                node_data.pop("test_credential_id", None)
-            # filter credential id from agent node
-            if not include_secret and data_type == BuiltinNodeTypes.AGENT:
-                for tool in _agent_strategy_tools(node_data):
-                    tool.pop("credential_id", None)
+            if not include_secret or data_type == TRIGGER_PLUGIN_NODE_TYPE:
+                node_data = without_accounts(node_data)
             if for_editing:
-                node["data"] = without_typed_key(node_data)
+                node_data = without_typed_key(node_data)
+            node["data"] = node_data
             if data_type == TRIGGER_SCHEDULE_NODE_TYPE and not for_editing:
                 # override the config with the default config
                 node_data["config"] = TriggerScheduleNode.get_default_config()["config"]
@@ -1421,9 +1410,6 @@ class AppDslService:
                 # clear the webhook_url
                 node_data["webhook_url"] = ""
                 node_data["webhook_debug_url"] = ""
-            if data_type == TRIGGER_PLUGIN_NODE_TYPE:
-                # clear the subscription_id
-                node_data["subscription_id"] = ""
 
         export_data["workflow"] = workflow_dict
         dependencies = cls._extract_dependencies_from_workflow(workflow)

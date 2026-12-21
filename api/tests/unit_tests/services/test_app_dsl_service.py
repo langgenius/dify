@@ -2234,3 +2234,32 @@ def test_only_an_export_for_editing_hides_a_typed_http_key(
 
     assert exported(for_editing=False) == "typed-key"
     assert exported(for_editing=True) == ""
+
+
+def test_an_export_for_editing_hides_every_address_and_account_a_shared_one_hides(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    nodes: list[dict[str, object]] = [
+        {
+            "id": "hook",
+            "data": {"type": "trigger-webhook", "webhook_url": "https://x/w", "webhook_debug_url": "https://x/d"},
+        },
+        {"id": "plugin", "data": {"type": "trigger-plugin", "subscription_id": "sub-1"}},
+        {"id": "tool", "data": {"type": "tool", "credential_id": "cred-1", "test_credential_id": "cred-2"}},
+        {
+            "id": "agent",
+            "data": {
+                "type": "agent",
+                "agent_parameters": {"tools": {"value": [{"tool_name": "search", "credential_id": "cred-3"}]}},
+            },
+        },
+    ]
+
+    exported = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, for_editing=True)
+
+    assert exported == [
+        {"type": "trigger-webhook", "webhook_url": "", "webhook_debug_url": ""},
+        {"type": "trigger-plugin", "subscription_id": ""},
+        {"type": "tool"},
+        {"type": "agent", "agent_parameters": {"tools": {"value": [{"tool_name": "search"}]}}},
+    ]

@@ -5550,6 +5550,8 @@ def test_declares_variable():
     assert WorkflowGenerator._declares_variable(llm_so, "structured_output") is True
     assert WorkflowGenerator._declares_variable(llm_so, "json_var") is False
     assert WorkflowGenerator._declares_variable(llm_so, "other_var") is False
+    switched_off = {"data": {**llm_so["data"], "structured_output_enabled": "false"}}
+    assert WorkflowGenerator._declares_variable(switched_off, "structured_output") is False
 
     # Code node
     assert (

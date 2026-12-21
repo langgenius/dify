@@ -1,6 +1,6 @@
 import io
 import zipfile
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import pytest
@@ -206,6 +206,9 @@ class _Plugins:
     """The workspace has every plugin except ``absent``; None when it cannot be asked."""
 
     absent: Collection[str] | None = ()
+
+    def ships(self, tool_provider: str) -> bool:
+        return tool_provider == "time"
 
     def missing(self, context: RequestContext, plugin_ids: Collection[str]) -> Collection[str] | None:
         assert context == _CONTEXT
@@ -894,19 +897,70 @@ def test_the_folder_names_the_account_of_a_step_and_a_save_leaves_the_name_out()
     assert b"Team key" not in folder_of_package(package)[APP_FILE]
 
 
-@pytest.mark.parametrize("line", ["Another key (12345678)", ["x"]])
-def test_an_account_written_into_the_folder_changes_nothing_and_says_so(line: object) -> None:
-    service = _service(
-        _Exports(folder=_searching()),
-        sign_ins=_SignIns(accounts={"search": _TEAM_KEY}),
-    )
+def _edited(folder: Mapping[str, bytes], *, without: Sequence[str] = (), **settings: object) -> dict[str, bytes]:
+    """``folder`` with settings of its last step changed, and those in ``without`` left out."""
+    app = yaml.safe_load(folder[APP_FILE])
+    node = app["workflow"]["graph"]["nodes"][-1]
+    node["data"] = {key: value for key, value in {**node["data"], **settings}.items() if key not in without}
+    return {**folder, APP_FILE: dump_yaml(app)}
 
-    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_exported(service), line))
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        pytest.param({"account": "sk-pasted-key"}, id="another line"),
+        pytest.param({"account": {"key": "sk-pasted-key"}}, id="odd line"),
+        pytest.param({"credential_id": "sk-pasted-key"}, id="account id"),
+        pytest.param({"test_credential_id": "sk-pasted-key"}, id="test account id"),
+    ],
+)
+def test_an_account_written_into_the_folder_changes_nothing_and_says_so(settings: dict[str, object]) -> None:
+    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, _edited(_exported(service), **settings))
 
     assert check.changes == []
     [issue] = check.issues
     assert (issue.code, issue.node_id) == (FolderIssueCode.ACCOUNT_IGNORED, "search")
-    assert "It keeps 'Team key (a041330f)'" in issue.message
+    assert "sk-pasted-key" not in issue.message
+
+
+def test_a_step_that_leaves_out_its_type_still_never_saves_its_account_line() -> None:
+    saves = _Saves()
+    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}), saves=saves)
+    untyped = _edited(_exported(service), without=["type"])
+
+    assert service.check_folder(_CONTEXT, _APP_ID, untyped) == FolderCheck(changes=[], issues=[])
+    assert service.import_folder(_CONTEXT, _APP_ID, _edited(untyped, title="Look up", credential_id="c-1")).saved
+    [package] = saves.saved
+    saved_app = folder_of_package(package)[APP_FILE]
+    assert b"Look up" in saved_app
+    assert b"Team key" not in saved_app
+    assert b"c-1" not in saved_app
+
+
+def test_a_new_trigger_step_cannot_choose_a_subscription() -> None:
+    trigger: dict[str, object] = {
+        "type": "trigger-plugin",
+        "title": "New issue",
+        "provider_id": "acme/github/github",
+        "plugin_id": "acme/github",
+        "event_name": "issue",
+        "subscription_id": "sub-1",
+    }
+    check = _service(_Exports(folder=_folder())).check_folder(
+        _CONTEXT, _APP_ID, _with_step({"id": "issue", "data": trigger})
+    )
+
+    assert (FolderIssueCode.ACCOUNT_IGNORED, "issue") in [(issue.code, issue.node_id) for issue in check.issues]
+
+
+def test_another_list_of_plugins_is_no_change() -> None:
+    folder = _folder()
+    app = yaml.safe_load(folder[APP_FILE])
+    sent = {**folder, APP_FILE: dump_yaml({**app, "dependencies": [{"type": "marketplace"}]})}
+
+    assert _service(_Exports(folder=folder)).check_folder(_CONTEXT, _APP_ID, sent).changes == []
 
 
 def test_an_empty_account_line_is_one_left_out() -> None:
@@ -922,10 +976,7 @@ def test_a_copied_step_does_not_get_the_account_its_copy_names() -> None:
 
     check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_with_step({"id": "copy", "data": _SEARCH}), _LINE))
 
-    assert [issue.message for issue in check.issues if issue.code is FolderIssueCode.ACCOUNT_IGNORED] == [
-        "Step 'copy' says it uses the account 'Team key (a041330f)', but a folder cannot choose an account. It has "
-        "none of its own; a person can connect another one in Dify"
-    ]
+    assert [i.node_id for i in check.issues if i.code is FolderIssueCode.ACCOUNT_IGNORED] == ["copy"]
 
 
 def test_each_step_and_agent_that_needs_a_missing_plugin_is_an_error_that_can_be_saved() -> None:

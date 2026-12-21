@@ -27,6 +27,14 @@ def download_plugin_pkg(plugin_unique_identifier: str) -> bytes:
     return download_with_size_limit(get_plugin_pkg_url(plugin_unique_identifier), dify_config.PLUGIN_MAX_PACKAGE_SIZE)
 
 
+class _MarketplaceBatch(BaseModel):
+    plugins: list[MarketplacePluginDeclaration]
+
+
+class _MarketplaceBatchResponse(BaseModel):
+    data: _MarketplaceBatch
+
+
 def batch_fetch_plugin_manifests(
     plugin_ids: list[str], *, timeout: float = MARKETPLACE_TIMEOUT
 ) -> Sequence[MarketplacePluginDeclaration]:
@@ -42,7 +50,7 @@ def batch_fetch_plugin_manifests(
     )
     response.raise_for_status()
 
-    return [MarketplacePluginDeclaration.model_validate(plugin) for plugin in response.json()["data"]["plugins"]]
+    return _MarketplaceBatchResponse.model_validate_json(response.content).data.plugins
 
 
 def batch_fetch_plugin_by_ids(plugin_ids: list[str]) -> list[dict[str, Any]]:

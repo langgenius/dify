@@ -141,6 +141,13 @@ def test_a_model_that_declares_no_price_or_context_size_shows_none() -> None:
     assert (row.price, row.context_size) == (None, None)
 
 
+@pytest.mark.parametrize("declared", ["128k", True, -1, 0, None])
+def test_an_odd_context_size_is_none_and_never_breaks_the_list(declared: object) -> None:
+    odd = _model("odd", model_properties={ModelPropertyKey.CONTEXT_SIZE: declared})
+
+    assert [row.context_size for row in model_rows([odd, _model("fine")], words="", language=None)] == [None, None]
+
+
 def test_rows_without_a_node_model_when_not_llm_or_no_mode() -> None:
     embedding = _model("embed", model_type=ModelType.TEXT_EMBEDDING, model_properties={ModelPropertyKey.MODE: "chat"})
     no_mode = _model("plain")

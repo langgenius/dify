@@ -47,6 +47,7 @@ from controllers.openapi._models import (
 from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
+from core.app.llm.model_access import declared_context_size
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomModelConfiguration
@@ -204,7 +205,7 @@ def model_rows(models: Iterable[ModelWithProviderEntity], *, words: str, languag
             label=localized(m.label, language),
             status=str(m.status),
             features=[str(f) for f in m.features or []],
-            context_size=m.model_properties.get(ModelPropertyKey.CONTEXT_SIZE),
+            context_size=declared_context_size(m.model_properties),
             price=ModelPrice.of(m.pricing) if m.pricing else None,
             node_model=LlmModelBlock(provider=m.provider.provider, name=m.model, mode=str(mode))
             if m.model_type == ModelType.LLM and (mode := m.model_properties.get(ModelPropertyKey.MODE))

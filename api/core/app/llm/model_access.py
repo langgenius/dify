@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -142,6 +143,14 @@ class ModelRuntimeProfile:
     supported_modalities: list[DifyModelModality]
 
 
+def declared_context_size(properties: Mapping[ModelPropertyKey, object]) -> int | None:
+    """The most tokens a model reads at once; None when its plugin declares none, or something else than a size."""
+    size = properties.get(ModelPropertyKey.CONTEXT_SIZE)
+    if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+        return None
+    return size
+
+
 def resolve_model_runtime_profile(
     *,
     run_context: DifyRunContext,
@@ -156,9 +165,7 @@ def resolve_model_runtime_profile(
     """
     model_instance = DifyModelFactory(run_context=run_context).init_model_instance(provider_name, model_name)
     schema = model_instance.get_model_schema()
-    context_window = schema.model_properties.get(ModelPropertyKey.CONTEXT_SIZE)
-    if isinstance(context_window, bool) or not isinstance(context_window, int) or context_window <= 0:
-        context_window = None
+    context_window = declared_context_size(schema.model_properties)
     modalities: dict[ModelFeature, DifyModelModality] = {
         ModelFeature.VISION: "vision",
         ModelFeature.AUDIO: "audio",

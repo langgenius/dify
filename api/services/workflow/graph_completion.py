@@ -186,8 +186,8 @@ def _completed_node(
         dropped = {"data", "parentId", "position", "positionAbsolute"} if moved else {"data"}
         wrapper = {**{key: copy.deepcopy(value) for key, value in saved.items() if key not in dropped}, **node}
         known = current_shape(saved["data"])
-        as_shown = {**wrapper, "data": {**known, **current_shape(sent)}}
-        if not moved and same_value(as_shown, {**saved, "data": known}):
+        as_shown = {**wrapper, "data": with_blank_key({**known, **current_shape(sent)})}
+        if not moved and same_value(as_shown, {**saved, "data": with_blank_key(known)}):
             return copy.deepcopy(dict(saved))
         settings = _kept_settings(sent, saved["data"], moved=moved)
     if is_canvas_note(wrapper):

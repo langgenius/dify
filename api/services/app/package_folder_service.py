@@ -40,7 +40,7 @@ from services.app.package_folder import (
     path_problems,
     zip_folder,
 )
-from services.app.package_folder_accounts import account_line_issues, with_account_lines, without_account_lines
+from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
 from services.app.package_folder_rules import (
@@ -310,10 +310,10 @@ class AppPackageFolderService:
             return _Checked(refused, None, saved.token)
         current = folder_of_package(saved.package, like=sent_app)
         sign_ins = self._sign_ins.saved(context, app_id)
-        folder, account_lines = without_account_lines(folder)
+        folder, named_accounts = without_accounts_sent(folder, current)
         issues = [
             *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
-            *account_line_issues(account_lines, sign_ins.accounts),
+            *account_issues(named_accounts, sign_ins.accounts),
         ]
         sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
         unreadable = unreadable_parts(sent_graph)

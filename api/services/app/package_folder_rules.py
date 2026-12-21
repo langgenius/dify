@@ -35,7 +35,6 @@ _OUTPUT_ISSUES: Final[Mapping[OutputStatus, tuple[FolderIssueCode, str]]] = {
 
 _START_ID_KEY: Final = "start_node_id"
 _DATASET_IDS_KEY: Final = "dataset_ids"
-_CREDENTIAL_ID_KEY: Final = "credential_id"
 
 
 @dataclass(frozen=True)
@@ -167,9 +166,7 @@ def _lost_accounts(edit: _Edit) -> Iterable[FolderIssue]:
         renamed = [
             node
             for node in nodes.values()
-            if node.id not in edit.shown_ids
-            and step_identity(node.data) == account.identity
-            and not node.data.get(_CREDENTIAL_ID_KEY)
+            if node.id not in edit.shown_ids and step_identity(node.data) == account.identity
         ]
         for node in renamed:
             yield _issue(

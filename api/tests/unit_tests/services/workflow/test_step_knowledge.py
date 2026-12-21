@@ -20,6 +20,7 @@ from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_map
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType
 from graphon.nodes.http_request.entities import HttpRequestNodeAuthorization, HttpRequestNodeAuthorizationConfig
+from services.app.package_folder_accounts import ACCOUNT_LINE_KEY
 from services.tools.workflow_tool_lookup import ToolInputPlace, ToolSource
 from services.workflow.containers import CONTAINERS
 from services.workflow.node_defaults import node_data_type
@@ -160,8 +161,9 @@ _INPUT_FORM_NOT_WRITTEN: Final = {ToolParameter.ToolParameterForm.SCHEMA: "set w
 def _new_settings(step_types: Iterable[_StepType]) -> list[str]:
     return [
         f"{step.name}@{step.version} gained {name!r}. Is it a secret or a workspace id? Then hide it in "
-        "services/app_dsl_service.py and services/workflow/kept_values.py. Does a new step need it? Then add "
-        "it to services/workflow/node_defaults.py. Does it add an output? Then see "
+        "services/workflow/step_accounts.py and services/workflow/kept_values.py. Does it name a plugin? Then see "
+        "services/plugin/dependencies_analysis.py and services/app/package_folder_plugins.py. Does a new step need "
+        "it? Then add it to services/workflow/node_defaults.py. Does it add an output? Then see "
         "services/workflow/step_outputs.py. Last, add the name to _REVIEWED"
         for step in step_types
         for name in sorted(set(step.settings.model_fields) - _reviewed_names(step))
@@ -216,6 +218,10 @@ def test_every_setting_of_every_step_type_was_looked_at() -> None:
     assert _new_settings(_registered()) == []
 
 
+def test_no_step_type_has_a_setting_with_the_name_of_the_folders_account_line() -> None:
+    assert [step.name for step in _registered() if ACCOUNT_LINE_KEY in step.settings.model_fields] == []
+
+
 def test_every_version_of_every_step_type_was_looked_at() -> None:
     assert _new_versions(_registered()) == []
 
@@ -264,7 +270,7 @@ def test_a_new_step_type_fails_these_guards_and_says_where_to_look() -> None:
         "future-branch@1 gained 'api_token'",
         "llm@9 gained 'api_token'",
     ]
-    assert "services/app_dsl_service.py" in settings[0]
+    assert "services/workflow/step_accounts.py" in settings[0]
     assert [problem.split(".")[0] for problem in _new_versions(future)] == [
         "future-container@1 is new",
         "future-start@1 is new",

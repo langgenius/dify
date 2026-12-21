@@ -54,7 +54,9 @@ def _answer(*plugins: dict[str, object]) -> httpx.Response:
 
 
 def test_a_missing_plugin_comes_with_the_way_to_install_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = _marketplace(monkeypatch, _answer(_listed("acme/search"), _listed("acme/gone", status="deleted")))
+    asked = _marketplace(
+        monkeypatch, _answer(_listed("acme/search"), _listed("acme/gone", status="deleted"), _listed("acme/unasked"))
+    )
 
     [hint] = missing_plugin_hints("workspace-1", ("acme/gone", "acme/private", "acme/search"))
 
@@ -70,7 +72,10 @@ def test_a_missing_plugin_comes_with_the_way_to_install_it(monkeypatch: pytest.M
     "answer",
     [
         pytest.param(httpx.ConnectError("down"), id="unreachable"),
-        pytest.param(httpx.Response(200, json={}, request=httpx.Request("POST", "https://m.test")), id="odd answer"),
+        *(
+            pytest.param(httpx.Response(200, json=body, request=httpx.Request("POST", "https://m.test")), id=str(body))
+            for body in ({}, {"data": None}, {"data": {"plugins": None}}, "text")
+        ),
     ],
 )
 def test_a_marketplace_that_does_not_answer_leaves_the_search_to_run_later(

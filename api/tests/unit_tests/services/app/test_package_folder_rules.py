@@ -158,12 +158,11 @@ def test_an_account_is_lost_when_its_step_is_renamed_or_calls_another_tool() -> 
         accounts={"search": StepAccount(name="Work", short_id="a041330f", identity=step_identity(_SEARCH))}
     )
 
-    assert _found(_with_tool("search", tool_name="images"), shown=shown, lookups=lookups) == []
     assert _found(_with_tool("find"), shown=shown, lookups=lookups) == [(FolderIssueCode.ACCOUNT_LOST, "find")]
-    assert _found(_with_tool("search", provider_id="bing"), shown=shown, lookups=lookups) == [
-        (FolderIssueCode.ACCOUNT_LOST, "search")
-    ]
-    assert _found(_with_tool("find", credential_id="c-1"), shown=shown, lookups=lookups) == []
+    for other in ({"provider_id": "bing"}, {"tool_name": "images"}):
+        assert _found(_with_tool("search", **other), shown=shown, lookups=lookups) == [
+            (FolderIssueCode.ACCOUNT_LOST, "search")
+        ]
 
 
 def test_an_account_is_lost_when_the_step_signs_in_another_way() -> None:

@@ -676,3 +676,14 @@ def test_a_real_app_comes_back_whole_from_only_what_an_agent_writes(path: Path) 
     assert completed["nodes"] == shown["nodes"]
     assert completed["edges"] == shown["edges"]
     assert complete_graph(shown, shown=shown) == before
+
+
+@pytest.mark.parametrize("config", [{"type": "bearer"}, {"type": "bearer", "api_key": "  "}])
+def test_a_blank_key_on_an_older_step_is_no_change(config: dict[str, object]) -> None:
+    def call(settings: dict[str, object]) -> dict[str, object]:
+        data = {"type": "http-request", "url": "https://x", "authorization": {"type": "api-key", "config": settings}}
+        return {"id": "call", "position": {"x": 80.0, "y": 282.0}, "data": data}
+
+    shown = _graph([call({"type": "bearer", "api_key": ""})])
+
+    assert complete_graph(_graph([call(config)]), shown=shown, tool_defaults=lambda _data: {}) == shown

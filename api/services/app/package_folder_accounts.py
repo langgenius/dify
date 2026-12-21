@@ -6,21 +6,16 @@ step keeps its own, and a person connects another one in Dify.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Final
 
-from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
-from graphon.enums import BuiltinNodeTypes
 from services.app.package_folder import APP_FILE, Folder, folder_graph, with_graph
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_rules import StepAccount
+from services.workflow.step_accounts import without_accounts
 
-# The setting that holds the account's id, by step type. A folder never shows the id itself.
-STEP_ACCOUNT_KEYS: Final[Mapping[str, str]] = {
-    BuiltinNodeTypes.TOOL: "credential_id",
-    TRIGGER_PLUGIN_NODE_TYPE: "subscription_id",
-}
-_LINE_KEY: Final = "account"
+# No step type may have a setting of this name.
+ACCOUNT_LINE_KEY: Final = "account"
 
 
 def with_account_lines(folder: Folder, accounts: Mapping[str, StepAccount]) -> Folder:
@@ -32,46 +27,67 @@ def with_account_lines(folder: Folder, accounts: Mapping[str, StepAccount]) -> F
         return folder
     graph = folder_graph(folder)
     nodes = [
-        {**node, "data": {**node["data"], _LINE_KEY: accounts[node["id"]].label}} if node["id"] in accounts else node
+        {**node, "data": {**node["data"], ACCOUNT_LINE_KEY: accounts[node["id"]].label}}
+        if node["id"] in accounts
+        else node
         for node in graph["nodes"]
     ]
     return with_graph(folder, {**graph, "nodes": nodes})
 
 
-def _has_line(node: object) -> bool:
-    data = node.get("data") if isinstance(node, dict) else None
-    return isinstance(data, dict) and _LINE_KEY in data and str(data.get("type")) in STEP_ACCOUNT_KEYS
+def without_accounts_sent(folder: Folder, shown: Folder) -> tuple[Folder, dict[str, list[object]]]:
+    """``folder`` without the accounts its steps name, and what each step named, by step id.
 
-
-def without_account_lines(folder: Folder) -> tuple[Folder, dict[str, object]]:
-    """``folder`` without its account lines, and the lines by step id. Precondition: ``app.yaml`` is readable."""
+    ``shown`` is the app's folder as it is now, which tells the type of a step that leaves it out.
+    Precondition: both have a readable ``app.yaml``.
+    """
     graph = folder_graph(folder)
     nodes = graph.get("nodes")
-    if not isinstance(nodes, list) or not any(_has_line(node) for node in nodes):
+    if not isinstance(nodes, list):
         return folder, {}
-    lines = {str(node.get("id")): node["data"][_LINE_KEY] for node in nodes if _has_line(node)}
-    bare = [
-        {**node, "data": {key: value for key, value in node["data"].items() if key != _LINE_KEY}}
-        if _has_line(node)
-        else node
-        for node in nodes
-    ]
-    return with_graph(folder, {**graph, "nodes": bare}), lines
+    types = {node["id"]: node["data"].get("type") for node in folder_graph(shown)["nodes"]}
+    named: dict[str, list[object]] = {}
+    bare = [_bare(node, types, named) for node in nodes]
+    return (with_graph(folder, {**graph, "nodes": bare}), named) if bare != nodes else (folder, named)
 
 
-def account_line_issues(lines: Mapping[str, object], accounts: Mapping[str, StepAccount]) -> list[FolderIssue]:
-    """A warning for each line that names another account than the step's own, since a save does not use it."""
-    own = {step_id: accounts[step_id].label if step_id in accounts else None for step_id in lines}
+def _bare(node: object, types: Mapping[str, object], named: dict[str, list[object]]) -> object:
+    data = node.get("data") if isinstance(node, dict) else None
+    if not isinstance(node, dict) or not isinstance(data, dict):
+        return node
+    step_id = str(node.get("id"))
+    unlined = {key: value for key, value in data.items() if key != ACCOUNT_LINE_KEY}
+    bare = without_accounts(unlined, types.get(step_id))
+    chosen = [data.get(ACCOUNT_LINE_KEY), *_removed(unlined, bare)]
+    if any(chosen):
+        named[step_id] = [value for value in chosen if value]
+    return {**node, "data": bare}
+
+
+def _removed(before: object, after: object) -> list[object]:
+    """Every value inside ``before`` that ``after`` has not, at any depth."""
+    if isinstance(before, Mapping) and isinstance(after, Mapping):
+        return [found for key, value in before.items() for found in _removed(value, after.get(key))]
+    if isinstance(before, list) and isinstance(after, list):
+        return [found for old, new in zip(before, after, strict=True) for found in _removed(old, new)]
+    return [] if before == after else [before]
+
+
+def account_issues(named: Mapping[str, Sequence[object]], accounts: Mapping[str, StepAccount]) -> list[FolderIssue]:
+    """A warning for each step that names another account than the one its folder shows, since a save ignores it.
+
+    It does not repeat what was written, which may be a key someone pasted.
+    """
+    own = {step_id: accounts[step_id].label if step_id in accounts else None for step_id in named}
     return [
         FolderIssue(
             FolderIssueCode.ACCOUNT_IGNORED,
-            f"Step {step_id!r} says it uses the account {line!r}, but a folder cannot choose an account. "
-            + ("It has none of its own" if own[step_id] is None else f"It keeps {own[step_id]!r}")
-            + "; a person can connect another one in Dify",
+            f"Step {step_id!r} names an account, but a folder cannot choose one, so that was ignored. "
+            "A person can connect an account in Dify",
             APP_FILE,
             step_id,
-            ("nodes", step_id, "data", _LINE_KEY),
+            ("nodes", step_id, "data"),
         )
-        for step_id, line in lines.items()
-        if line and line != own[step_id]
+        for step_id, values in named.items()
+        if any(value != own[step_id] for value in values)
     ]

@@ -73,6 +73,7 @@ _VERSION_KEY: Final = "version"
 _WORKFLOW_KEY: Final = "workflow"
 _GRAPH_KEY: Final = "graph"
 _AGENT_PACKAGES_KEY: Final = "agent_packages"
+_DEPENDENCIES_KEY: Final = "dependencies"
 _SOUL_KEY: Final = "soul"
 _METADATA_KEY: Final = "metadata"
 _CONFIG_SKILLS_KEY: Final = "config_skills"
@@ -817,8 +818,7 @@ def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
         label = f"connection {titles.get(source, source)} -> {titles.get(target, target)}{branch}"
         _put(found, ("connection", source, str(handle), target, str(target_handle)), _Subject(label, edge))
     for key, value in graph.items():
-        # The saved view is always kept, so sending another one changes nothing.
-        if key not in {"nodes", "edges", CANVAS_VIEW_KEY}:
+        if key not in {"nodes", "edges"}:
             _put(found, (_GRAPH_KEY, key), _Subject(f"graph {key}", value))
     for key, label in _NAMED_LISTS:
         for variable in _items(workflow.get(key)):
@@ -835,6 +835,17 @@ def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
         if key not in {_WORKFLOW_KEY, _AGENT_PACKAGES_KEY, _APP_KEY}:
             _put(found, (key,), _Subject(key, value))
     return found
+
+
+def _editable(folder: Folder) -> dict[str, Any]:
+    """The folder's app without what a save never takes from it: the canvas view and the list of plugins."""
+    app = load_app_document(folder)
+    workflow = _mapping(app.get(_WORKFLOW_KEY))
+    graph = workflow.get(_GRAPH_KEY)
+    if isinstance(graph, dict):
+        viewless = {key: value for key, value in graph.items() if key != CANVAS_VIEW_KEY}
+        app = {**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: viewless}}
+    return {key: value for key, value in app.items() if key != _DEPENDENCIES_KEY}
 
 
 def _changes_between[K](before: Mapping[K, _Subject], after: Mapping[K, _Subject]) -> list[FolderChange]:
@@ -856,7 +867,7 @@ def folder_changes(before: Folder, after: Folder) -> list[FolderChange]:
     the named parts do not show is still reported, as ``app.yaml``. Both folders must have a readable
     ``app.yaml``.
     """
-    before_app, after_app = load_app_document(before), load_app_document(after)
+    before_app, after_app = _editable(before), _editable(after)
     changes = _changes_between(_subjects(before_app), _subjects(after_app))
     if not changes and canonical(before_app) != canonical(after_app):
         changes = [FolderChange(ChangeKind.CHANGED, APP_FILE)]

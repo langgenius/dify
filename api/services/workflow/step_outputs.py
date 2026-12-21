@@ -103,6 +103,10 @@ def _is_on(value: object) -> bool:
         return False
 
 
+def structured_output_is_on(data: StepData) -> bool:
+    return _is_on(current_shape(data).get("structured_output_enabled"))
+
+
 def _fixed(*names: str, added: frozenset[str] = frozenset()) -> Callable[[StepData], Outputs]:
     outputs = Outputs(frozenset(names), added=added)
     return lambda _data: outputs
@@ -123,7 +127,7 @@ def _start(data: StepData) -> Outputs:
 def _llm(data: StepData) -> Outputs:
     names = frozenset({"text", "reasoning_content", "usage", "finish_reason", "files"})
     structured = frozenset({STRUCTURED_OUTPUT})
-    if _is_on(current_shape(data).get("structured_output_enabled")) and data.get(STRUCTURED_OUTPUT) is not None:
+    if structured_output_is_on(data) and data.get(STRUCTURED_OUTPUT) is not None:
         return Outputs(names | structured)
     return Outputs(names, off=structured)
 

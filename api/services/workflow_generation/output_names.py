@@ -10,12 +10,12 @@ from typing import Final
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
 from services.dify_builder.native_agent_output_contract import declares_native_agent_output
-from services.workflow.node_defaults import current_shape
 from services.workflow.step_outputs import (
     STRUCTURED_OUTPUT,
     OutputStatus,
     StepData,
     outputs_of,
+    structured_output_is_on,
     tool_outputs_are_open,
 )
 
@@ -26,8 +26,7 @@ def llm_has_no_schema(data: StepData) -> bool:
     """Whether an LLM step has no usable structured output: its switch is off, or its schema has no fields."""
     structured = data.get(STRUCTURED_OUTPUT)
     schema = structured.get("schema") if isinstance(structured, Mapping) else None
-    switched_on = current_shape(data).get("structured_output_enabled")
-    return not (switched_on and isinstance(schema, Mapping) and schema.get("properties"))
+    return not (structured_output_is_on(data) and isinstance(schema, Mapping) and schema.get("properties"))
 
 
 def _llm(data: StepData, name: str) -> bool:

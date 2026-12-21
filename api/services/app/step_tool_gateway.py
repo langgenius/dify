@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from typing import Any, override
+from typing import Any, Final, override
 
 from core.plugin.impl.exc import PluginDaemonError
 from core.tools.entities.api_entities import ToolProviderApiEntity
@@ -11,6 +11,9 @@ from machinery.context import RequestContext
 from services.app.package_folder_service import StepToolDefaults, StepTools
 from services.tools.workflow_tool_lookup import ToolSource, default_inputs, find_step_tool, list_tool_providers
 from services.workflow.graph_completion import ToolDefaults
+
+# The daemon client raises a plain ValueError when it cannot connect or cannot read the answer.
+DAEMON_UNAVAILABLE: Final = (PluginDaemonError, ValueError)
 
 
 class StepToolGateway(StepTools):
@@ -46,5 +49,5 @@ class _ListedDefaults(StepToolDefaults):
             return list_tool_providers(
                 account_id=self._context.account_id, workspace_id=self._context.active_workspace_id, sources=[source]
             )
-        except PluginDaemonError:
+        except DAEMON_UNAVAILABLE:
             return None

@@ -63,7 +63,16 @@ async function publish(staging: string, folder: string): Promise<void> {
       moved.push(name)
     }
   } catch (cause) {
-    await Promise.allSettled(moved.map((name) => rename(join(folder, name), join(staging, name))))
+    const back = await Promise.allSettled(
+      moved.map((name) => rename(join(folder, name), join(staging, name))),
+    )
+    const left = moved.filter((_, index) => back[index]?.status === 'rejected')
+    if (left.length > 0) {
+      throw unknownError(
+        `failed to unpack, and part of the app is still in ${folder}: ${left.join(', ')}`,
+        cause,
+      )
+    }
     throw cause
   }
 }

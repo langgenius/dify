@@ -159,7 +159,7 @@ def missing_plugin_hints(workspace_id: str, plugin_ids: Sequence[str]) -> list[H
         return []
     try:
         manifests = batch_fetch_plugin_manifests([*plugin_ids], timeout=SUGGESTION_TIMEOUT)
-    except (httpx.HTTPError, ValueError, KeyError):
+    except (httpx.HTTPError, ValueError):
         return [
             Hint(
                 summary=f"Not installed here: {plugin_id}. Find it in the marketplace",
@@ -168,7 +168,13 @@ def missing_plugin_hints(workspace_id: str, plugin_ids: Sequence[str]) -> list[H
             )
             for plugin_id in plugin_ids
         ]
-    found = [plugin for plugin in manifests if plugin.status == _AVAILABLE]
+    found = [
+        plugin
+        for plugin in manifests
+        if plugin.status == _AVAILABLE
+        and plugin.plugin_id in plugin_ids
+        and plugin.latest_package_identifier.startswith(f"{plugin.plugin_id}:")
+    ]
     if not found:
         return []
     return [

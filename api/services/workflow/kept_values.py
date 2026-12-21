@@ -25,7 +25,7 @@ _OWN_ACCOUNT: Final = ToolCredentialSource.WORKSPACE
 # Which fields make an item the same one after an edit, by the key the item sits under.
 _IDENTITY: Final[Mapping[str, tuple[str, ...]]] = {
     "nodes": ("id",),
-    _STEP_DATA: ("type", "provider_type", "provider_id", "plugin_id"),
+    _STEP_DATA: ("type", "provider_type", "provider_id", "plugin_id", "tool_name"),
     "environment_variables": ("id", "value_type"),
     "model": ("plugin_id", "model_provider"),
     "dify_tools": ("provider_type", "provider_id", "plugin_id", "provider", "tool_name"),

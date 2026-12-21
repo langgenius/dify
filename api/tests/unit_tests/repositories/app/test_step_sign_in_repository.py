@@ -3,9 +3,11 @@ import json
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.plugin.entities.plugin_daemon import CredentialType
 from machinery.context import RequestContext
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider
+from models.trigger import TriggerSubscription
 from models.workflow import Workflow, WorkflowType
 from repositories.app.step_sign_in_repository import StepSignInRepository
 from services.app.console_service import ConsoleAppNotFoundError
@@ -92,3 +94,46 @@ def test_an_app_of_another_workspace_is_not_found(
 
     with pytest.raises(ConsoleAppNotFoundError):
         StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")
+
+
+def test_a_step_that_names_the_account_of_something_else_shows_none(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    subscription = TriggerSubscription(
+        name="Private trigger",
+        tenant_id="workspace-1",
+        user_id="account-2",
+        provider_id="google/google/google",
+        endpoint_id="e-1",
+        parameters={},
+        properties={},
+        credentials={},
+        credential_type=CredentialType.API_KEY,
+    )
+    sqlite_session.add(subscription)
+    work = _account(sqlite_session, "Work")
+
+    def trigger(step_id: str, provider_id: str) -> dict[str, object]:
+        data = {"type": "trigger-plugin", "provider_id": provider_id, "subscription_id": subscription.id}
+        return {"id": step_id, "data": data}
+
+    other = _tool("other", work)
+    other["data"] = {"type": "tool", "provider_type": "builtin", "provider_id": "acme/bing/bing", "credential_id": work}
+    long_name = {"type": "tool", "provider_id": "langgenius/google/google", "credential_id": work}
+    _app(
+        sqlite_session,
+        [
+            _tool("borrows a trigger", subscription.id),
+            other,
+            {"id": "same provider, long name", "data": long_name},
+            trigger("trigger", "google/google/google"),
+            trigger("other trigger", "acme/github/github"),
+        ],
+    )
+
+    accounts = StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1").accounts
+
+    assert {step_id: account.name for step_id, account in accounts.items()} == {
+        "same provider, long name": "Work",
+        "trigger": "Private trigger",
+    }

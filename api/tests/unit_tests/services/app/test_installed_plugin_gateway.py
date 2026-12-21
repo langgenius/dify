@@ -16,18 +16,14 @@ class _Installed:
     plugin_id: str
 
 
-def _workspace(monkeypatch: pytest.MonkeyPatch, *installed: str, down: bool = False) -> list[list[str]]:
-    asked: list[list[str]] = []
-
+def _workspace(monkeypatch: pytest.MonkeyPatch, *installed: str, failure: Exception | None = None) -> None:
     def list_installations(tenant_id: str, ids: Sequence[str]) -> list[_Installed]:
         assert tenant_id == "workspace-1"
-        asked.append([*ids])
-        if down:
-            raise PluginDaemonInternalServerError("down")
+        if failure is not None:
+            raise failure
         return [_Installed(plugin_id) for plugin_id in installed if plugin_id in ids]
 
     monkeypatch.setattr(installed_plugin_gateway.PluginService, "list_installations_from_ids", list_installations)
-    return asked
 
 
 def test_only_what_the_workspace_lacks_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -36,14 +32,17 @@ def test_only_what_the_workspace_lacks_is_missing(monkeypatch: pytest.MonkeyPatc
     assert InstalledPluginGateway().missing(_CONTEXT, ["acme/chat", "acme/search"]) == {"acme/search"}
 
 
-def test_a_tool_dify_ships_itself_is_not_asked_about(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = _workspace(monkeypatch)
+def test_only_the_short_name_is_a_tool_dify_ships_itself() -> None:
+    gateway = InstalledPluginGateway()
 
-    assert InstalledPluginGateway().missing(_CONTEXT, ["langgenius/time"]) == frozenset()
-    assert asked == []
+    assert gateway.ships("time")
+    assert not gateway.ships("langgenius/time/time")
 
 
-def test_a_daemon_that_does_not_answer_leaves_it_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
-    _workspace(monkeypatch, down=True)
+@pytest.mark.parametrize(
+    "failure", [PluginDaemonInternalServerError("down"), ValueError("Failed to request plugin daemon")]
+)
+def test_a_daemon_that_does_not_answer_leaves_it_unknown(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
+    _workspace(monkeypatch, failure=failure)
 
     assert InstalledPluginGateway().missing(_CONTEXT, ["acme/chat"]) is None

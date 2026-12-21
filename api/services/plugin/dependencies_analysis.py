@@ -13,6 +13,7 @@ from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, 
 from core.plugin.impl.plugin import PluginInstaller
 from core.rag.rerank.rerank_type import RerankMode
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
+from domain.plugins.provider_id import is_plugin_id
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
@@ -38,7 +39,7 @@ class UndeclarablePluginError(ValueError):
 class DependenciesAnalysisService:
     @classmethod
     def analyze_tool_provider_reference(cls, provider: str) -> str:
-        if re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", provider):
+        if is_plugin_id(provider):
             return provider
         return cls.analyze_tool_dependency(provider)
 
@@ -63,7 +64,7 @@ class DependenciesAnalysisService:
         strategy_provider = node_data.get("agent_strategy_provider_name")
         if isinstance(strategy_provider, str) and strategy_provider:
             try:
-                if re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", strategy_provider):
+                if is_plugin_id(strategy_provider):
                     dependencies.append(strategy_provider)
                 else:
                     dependencies.append(GenericProviderID(strategy_provider).plugin_id)
