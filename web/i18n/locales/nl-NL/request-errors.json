@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "De aanvraaglimiet voor de kennisbank van je abonnement is bereikt. Probeer het later opnieuw of upgrade je abonnement.",
   "planLimit.members": "De ledenlimiet van je abonnement is bereikt. Upgrade je abonnement om meer leden toe te voegen.",
   "planLimit.paidPlan": "Voor deze functie is een betaald abonnement nodig. Upgrade je abonnement om deze te gebruiken.",
-  "planLimit.vectorSpace": "De kennisopslag van je abonnement is vol. Upgrade je abonnement of maak ruimte vrij.",
+  "planLimit.vectorSpace": "De vectoropslag voor de kennisbank van uw abonnement is vol. Upgrade uw abonnement of maak ruimte vrij.",
   "planLimit.workspaceCustom": "Werkruimte aanpassen valt niet onder je abonnement. Upgrade je abonnement om dit te gebruiken.",
   "template.dataset_name_duplicate": "Er bestaat al een kennisbank met de naam “{{name}}”. Kies een andere naam.",
   "template.email_change_rate_limit_exceeded": "Er zijn te veel e-mails voor het wijzigen van het e-mailadres verzonden. Probeer het over {{minutes}} min. opnieuw.",

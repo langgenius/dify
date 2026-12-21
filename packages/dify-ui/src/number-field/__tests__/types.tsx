@@ -3,13 +3,9 @@ import type {
   NumberFieldChangeEventReason,
   NumberFieldCommitEventDetails,
   NumberFieldCommitEventReason,
-  NumberFieldDecrementProps,
   NumberFieldGroupProps,
-  NumberFieldIncrementProps,
-  NumberFieldInputProps,
   NumberFieldProps,
   NumberFieldSize,
-  NumberFieldUnitProps,
 } from '@langgenius/dify-ui/number-field'
 import {
   NumberField,
@@ -23,12 +19,8 @@ import {
 import { expectTypeOf } from 'vite-plus/test'
 
 export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
-  expectTypeOf<NumberFieldSize>().toEqualTypeOf<'md' | 'lg'>()
+  expectTypeOf<NumberFieldSize>().toEqualTypeOf<'sm' | 'md' | 'lg'>()
   expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
-  expectTypeOf<NumberFieldInputProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
-  expectTypeOf<NumberFieldUnitProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
-  expectTypeOf<NumberFieldIncrementProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
-  expectTypeOf<NumberFieldDecrementProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
 
   expectTypeOf<NonNullable<NumberFieldProps['onValueChange']>>().toEqualTypeOf<
     (value: number | null, eventDetails: NumberFieldChangeEventDetails) => void
@@ -53,39 +45,40 @@ export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
       }}
     >
       <NumberFieldGroup size="lg">
-        <NumberFieldInput size="lg" />
-        <NumberFieldUnit size="lg">tokens</NumberFieldUnit>
+        <NumberFieldInput />
+        <NumberFieldUnit>tokens</NumberFieldUnit>
         <NumberFieldControls>
-          <NumberFieldIncrement size="lg" />
-          <NumberFieldDecrement size="lg" />
+          <NumberFieldIncrement />
+          <NumberFieldDecrement />
         </NumberFieldControls>
       </NumberFieldGroup>
     </NumberField>
   )
 
-  const explicitUndefinedAndForwarded = (
+  const explicitUndefinedSize = (
     <NumberField value={null}>
       <NumberFieldGroup size={undefined}>
-        <NumberFieldInput size={optionalSize} />
-        <NumberFieldUnit size={undefined}>%</NumberFieldUnit>
+        <NumberFieldInput />
+        <NumberFieldUnit>%</NumberFieldUnit>
         <NumberFieldControls>
-          <NumberFieldIncrement size={optionalSize} />
-          <NumberFieldDecrement size={undefined} />
+          <NumberFieldIncrement />
+          <NumberFieldDecrement />
         </NumberFieldControls>
+      </NumberFieldGroup>
+    </NumberField>
+  )
+  const forwardedSize = (
+    <NumberField value={null}>
+      <NumberFieldGroup size={optionalSize}>
+        <NumberFieldInput />
       </NumberFieldGroup>
     </NumberField>
   )
 
   // @ts-expect-error NumberFieldGroup size does not accept null.
   const nullGroupSize = <NumberFieldGroup size={null} />
-  // @ts-expect-error NumberFieldInput size does not accept null.
-  const nullInputSize = <NumberFieldInput size={null} />
-  // @ts-expect-error NumberFieldUnit size does not accept null.
-  const nullUnitSize = <NumberFieldUnit size={null} />
-  // @ts-expect-error NumberFieldIncrement size does not accept null.
-  const nullIncrementSize = <NumberFieldIncrement size={null} />
-  // @ts-expect-error NumberFieldDecrement size does not accept null.
-  const nullDecrementSize = <NumberFieldDecrement size={null} />
+  // @ts-expect-error NumberFieldInput inherits size from NumberFieldGroup.
+  const stringInputSize = <NumberFieldInput size="lg" />
 
   const nonNullableChange = (
     // @ts-expect-error NumberField onValueChange emits number | null when cleared.
@@ -98,12 +91,10 @@ export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
 
   return {
     composition,
-    explicitUndefinedAndForwarded,
+    explicitUndefinedSize,
+    forwardedSize,
     nullGroupSize,
-    nullInputSize,
-    nullUnitSize,
-    nullIncrementSize,
-    nullDecrementSize,
+    stringInputSize,
     nonNullableChange,
     stringDefaultValue,
     nativeOnChange,

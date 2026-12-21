@@ -49,6 +49,7 @@ from clients.agent_backend import (
     AgentBackendRunEventAdapter,
     AgentBackendStreamError,
     AgentBackendStreamInternalEvent,
+    AgentBackendValidationError,
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
@@ -61,6 +62,7 @@ from core.app.llm.model_access import ModelRuntimeProfile
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
+from core.workflow.node_execution_process_data import AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY
 from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
@@ -1436,6 +1438,72 @@ def test_agent_node_run_maps_failed_agent_backend_run_to_node_result():
     assert result.error == "fake failure"
     assert result.error_type == "unit_test"
     assert store.saved[0][2] == SessionSnapshot(layers={})
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "accepted", "expect_diagnostic", "error_strategy"),
+    [
+        (InvokeFrom.DEBUGGER, True, True, None),
+        (InvokeFrom.DEBUGGER, True, True, ErrorStrategy.FAIL_BRANCH),
+        (InvokeFrom.DEBUGGER, False, False, ErrorStrategy.FAIL_BRANCH),
+        (InvokeFrom.WEB_APP, True, False, None),
+    ],
+)
+# spec: agent-v2-workflow-execution/record-truncation-after-request-acceptance
+def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    invoke_from: InvokeFrom,
+    accepted: bool,
+    expect_diagnostic: bool,
+    error_strategy: ErrorStrategy | None,
+):
+    original_get = FakeVariablePool.get
+
+    def get(pool, selector):
+        if tuple(selector) == ("previous-node", "text"):
+            return StringSegment(value="x" * 4_500)
+        return original_get(pool, selector)
+
+    monkeypatch.setattr(FakeVariablePool, "get", get)
+    resolver = FakeBindingResolver()
+    resolver.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {"workflow_prompt": "Read {{#previous-node.text#}}."}
+    )
+    client = FakeAgentBackendRunClient(scenario=FakeAgentBackendScenario.FAILED)
+    if not accepted:
+
+        def reject(_request):
+            raise AgentBackendValidationError("request rejected", detail={})
+
+        monkeypatch.setattr(client, "create_run", reject)
+
+    events = list(
+        _node(
+            agent_backend_client=client,
+            binding_resolver=resolver,
+            invoke_from=invoke_from,
+            error_strategy=error_strategy,
+        )._run()
+    )
+
+    terminal = events[-1]
+    assert isinstance(terminal, StreamCompletedEvent)
+    result = terminal.node_run_result
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    if expect_diagnostic:
+        assert agent_log["input_text_truncations"] == (
+            {
+                "selector": ("previous-node", "text"),
+                "original_characters": 4_500,
+                "limit": 4_000,
+                "sent_characters": 4_000,
+            },
+        )
+    else:
+        assert "input_text_truncations" not in agent_log
+    expected_carried_diagnostics = agent_log.get("input_text_truncations") if error_strategy else None
+    assert result.process_data.get(AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY) == expected_carried_diagnostics
 
 
 def test_agent_node_saves_success_snapshot_and_reuses_existing_snapshot():

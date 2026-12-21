@@ -83,3 +83,36 @@ def test_missing_scan_path_fails(tmp_path: Path) -> None:
         [sys.executable, str(SCRIPT), str(tmp_path / "missing")], text=True, capture_output=True, check=False
     )
     assert result.returncode != 0
+
+
+def test_directory_scan_reports_direct_and_aliased_violations(tmp_path: Path) -> None:
+    (tmp_path / "clean.py").write_text("value = Mock(return_value=1)\n", encoding="utf-8")
+    (tmp_path / "allowed_alias.py").write_text(
+        "from unittest.mock import Mock as Allowed\nvalue = Allowed(return_value=1)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "direct_violation.py").write_text("value = MagicMock(spec=Model)\n", encoding="utf-8")
+    (tmp_path / "alias_violation.py").write_text(
+        "factory = mock.AsyncMock\nvalue = factory(spec_set=Client)\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], text=True, capture_output=True, check=False)
+    output = result.stdout + result.stderr
+
+    assert result.returncode == 1, output
+    assert "direct_violation.py:1:" in output
+    assert "alias_violation.py:2:" in output
+    assert "clean.py" not in output
+    assert "allowed_alias.py" not in output
+
+
+def test_directory_scan_passes_when_no_candidates_violate(tmp_path: Path) -> None:
+    (tmp_path / "clean.py").write_text("value = Mock(return_value=1)\n", encoding="utf-8")
+    (tmp_path / "allowed_alias.py").write_text(
+        "from unittest.mock import Mock as Allowed\nvalue = Allowed(return_value=1)\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "Your plan's knowledge base request rate limit has been reached. Try again later or upgrade your plan.",
   "planLimit.members": "Your plan's member limit has been reached. Upgrade your plan to add more members.",
   "planLimit.paidPlan": "This feature requires a paid plan. Upgrade your plan to use it.",
-  "planLimit.vectorSpace": "Your plan's knowledge storage space is full. Upgrade your plan or free up space.",
+  "planLimit.vectorSpace": "Your plan's knowledge base vector storage is full. Upgrade your plan or free up space.",
   "planLimit.workspaceCustom": "Customizing the workspace isn't included in your plan. Upgrade your plan to use it.",
   "template.dataset_name_duplicate": "A knowledge base named “{{name}}” already exists. Choose another name.",
   "template.email_change_rate_limit_exceeded": "Too many email change emails have been sent. Try again in {{minutes}} min.",

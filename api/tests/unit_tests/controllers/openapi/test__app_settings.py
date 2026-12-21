@@ -13,10 +13,10 @@ from controllers.openapi._app_settings import WebAppPath
 from controllers.openapi._errors import WebAppAccessModeConsoleOnly, WebAppAccessUnavailable, WebAppPublicAccessDisabled
 from controllers.openapi._models import WebAppAccessPayload
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext
 from models import AppMode
 from models.agent import AgentSource
 from models.model import App
@@ -83,7 +83,7 @@ def _context(session: Session) -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"app_id": "app-1"})
+    ctx = Context(subject, session, {"app_id": "app-1"}, grant_scopes=frozenset())
     ctx._app = make_app(app_id="app-1")
     return ctx
 

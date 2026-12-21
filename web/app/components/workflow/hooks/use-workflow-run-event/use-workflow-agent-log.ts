@@ -60,8 +60,8 @@ function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) 
   else calls.push(call)
 }
 
-export function recordAgentTraceLog(tracing: NodeTracing[], data: AgentLogStreamData) {
-  const trace = tracing.find(
+export function recordAgentTraceLog(tracing: NodeTracing[] | undefined, data: AgentLogStreamData) {
+  const trace = tracing?.find(
     (node) => (node.node_execution_id ?? node.id) === data.node_execution_id,
   )
   if (!trace) return
@@ -92,10 +92,11 @@ export const useWorkflowAgentLog = () => {
     (params: { data: AgentLogStreamData }) => {
       const { data } = params
       const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
+      if (!workflowRunningData) return
 
       setWorkflowRunningData(
-        produce(workflowRunningData!, (draft) => {
-          recordAgentTraceLog(draft.tracing!, data)
+        produce(workflowRunningData, (draft) => {
+          recordAgentTraceLog(draft.tracing, data)
         }),
       )
     },

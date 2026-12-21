@@ -91,6 +91,7 @@ export type NodeTracing = {
           agent_backend?: Record<string, unknown>
           action_logs?: AgentLogItem[]
           action_logs_truncated?: boolean
+          input_text_truncations?: unknown
         }
     tool_info?: {
       agent_strategy?: string

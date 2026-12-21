@@ -62,7 +62,7 @@ export const ManualEditModal = ({ open = true, onClose, subscription, pluginDeta
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <ManualEditModalContent
           onClose={onClose}
           subscription={subscription}

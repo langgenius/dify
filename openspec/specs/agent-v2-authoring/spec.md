@@ -55,6 +55,28 @@ The editor SHALL check prompt references before submitting a publication. If an 
 - **WHEN** the editor tries to publish
 - **THEN** the failure notice identifies the external Agent and says it is disabled
 
+### Requirement: Authorize Agent speech input before accessing runtime state
+
+Agent speech input SHALL use an existing runtime application and SHALL NOT create or rebind one. When resource permissions apply, running audio requires the Agent's run permission.
+
+#### Scenario: EE - Agent speech input rejects unauthorized callers without provisioning
+
+- **GIVEN** a workflow Agent without a runtime application and an editor without Agent run permission
+- **WHEN** the editor requests transcription
+- **THEN** access is denied without creating an application or invoking the model
+
+#### Scenario: EE - Revoked run permission blocks Agent audio
+
+- **GIVEN** an editor has started a transcription or speech preview
+- **WHEN** the editor loses Agent run permission before execution
+- **THEN** the model is not invoked
+
+#### Scenario: Invalid Agent speech data stays private
+
+- **WHEN** a caller submits an invalid draft type or the stored Agent configuration cannot be decoded
+- **THEN** the response identifies the invalid request field or reports an unavailable application
+- **AND** the response excludes submitted values and stored configuration details
+
 ## Verification References
 
 - [Editor synchronization tests](../../../web/features/agent-v2/agent-editor/__tests__/use-agent-configure-sync.spec.tsx) cover autosave after publication success and failure. For a concurrent save that has already reached the server, see the publication conflict in [Lifecycle](../agent-v2-lifecycle/spec.md).

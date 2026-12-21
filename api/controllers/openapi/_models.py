@@ -347,13 +347,16 @@ class AppDescribeQuery(BaseModel):
         return members
 
 
+AppTypeFilter = Annotated[SupportedAppType | None, Field(description="Only list apps of this type")]
+
+
 class AppListQuery(PageQuery):
     """mode is a closed enum of listable app types."""
 
     workspace_id: UUIDStr | None = Field(
         None, description="Only the apps of this workspace; leave it out to list the apps of every workspace"
     )
-    mode: SupportedAppType | None = None
+    mode: AppTypeFilter = None
     name: str | None = Field(
         None,
         max_length=200,
@@ -537,7 +540,7 @@ class PermittedExternalAppsListQuery(PageQuery):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: SupportedAppType | None = None
+    mode: AppTypeFilter = None
     name: str | None = Field(None, max_length=200)
 
 
@@ -911,13 +914,11 @@ class EnvVariableListResponse(BaseModel):
     data: list[EnvVariableRow]
 
 
+# The class docstring is published as the API schema description, so developer notes stay in comments.
+# A subset of SegmentType: what the console's environment-variable editor allows
+# (ENVIRONMENT_VARIABLE_SUPPORTED_TYPES in controllers/console/app/workflow.py).
 class EnvVariableValueType(StrEnum):
-    """Value types the draft environment-variable ``set`` op accepts.
-
-    A curated subset of ``SegmentType``: what the console's environment-variable editor
-    allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
-    Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
-    """
+    """Value types a draft environment variable can hold."""
 
     STRING = SegmentType.STRING.value
     NUMBER = SegmentType.NUMBER.value
@@ -1040,7 +1041,11 @@ class NodeRunPayload(BaseModel):
 
     inputs: dict[str, Any] = Field(
         default_factory=dict,
-        description="Overrides for what the last draft run saved, keyed by variable reference such as #llm.text#",
+        description="Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its "
+        "type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local "
+        "variable name such as arg1 for a template transform. An input the node does not read, or an environment "
+        "variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not "
+        "checked.",
     )
     files: UploadParts | None = Field(
         default=None,
@@ -1049,7 +1054,10 @@ class NodeRunPayload(BaseModel):
 
 
 class AdvancedChatNodeRunPayload(NodeRunPayload):
-    query: str = Field(default="", description="The user message the node sees as sys.query")
+    query: str = Field(
+        default="",
+        description="The user message the node sees as sys.query.",
+    )
 
 
 class WebApp(BaseModel):
@@ -2072,3 +2080,111 @@ class DocumentIndexingStatusResponse(BaseModel):
     display_status: DocumentDisplayStatus
     error: str | None
     documents: list[DocumentBatchItem]
+
+
+class TriggerEventRow(BaseModel):
+    name: str
+    label: str
+    description: str
+
+
+class _TriggerProviderBase(BaseModel):
+    provider: str
+    label: str
+    description: str
+    plugin_id: str | None = None
+    plugin_unique_identifier: str | None = None
+    supported_creation_methods: list[str] = Field(default_factory=list)
+
+
+class TriggerProviderRow(_TriggerProviderBase):
+    event_count: int = 0
+
+
+class TriggerProviderListResponse(PaginationEnvelope[TriggerProviderRow]):
+    pass
+
+
+class TriggerSubscriptionRow(BaseModel):
+    id: str
+    name: str
+    provider: str
+    endpoint: str
+    credential_type: str
+    credentials: dict[str, Any] = Field(default_factory=dict)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    workflows_in_use: int = 0
+
+
+class TriggerProviderDetailResponse(_TriggerProviderBase, Hinted):
+    subscription_form: list[CredentialFormField] = Field(default_factory=list)
+    credential_form: list[CredentialFormField] = Field(default_factory=list)
+    parameter_form: list[CredentialFormField] = Field(default_factory=list)
+    events: list[TriggerEventRow] = Field(default_factory=list)
+    subscriptions: list[TriggerSubscriptionRow] = Field(default_factory=list)
+
+
+class TriggerSubscriptionListResponse(PaginationEnvelope[TriggerSubscriptionRow]):
+    pass
+
+
+class TriggerSubscriptionCreatePayload(BaseModel):
+    """Manual subscription: the caller supplies the provider's subscription properties."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
+    properties: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values for the provider's subscription_form (e.g. verification token, encrypt key, app id).",
+    )
+
+
+class TriggerApiKeySubscriptionCreatePayload(BaseModel):
+    """API-key subscription: Dify registers the remote webhook with the provider using these credentials."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
+    credentials: dict[str, Any] = Field(
+        ..., min_length=1, description="Values for the provider's credential_form (e.g. api_key)."
+    )
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values for the provider's parameter_form, used when registering the remote webhook.",
+    )
+    verify: bool = Field(
+        default=True,
+        description="Verify the credentials with the provider before creating the subscription.",
+    )
+
+
+class TriggerSubscriptionUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, description="New display name for the subscription.")
+    properties: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Manual subscriptions only. Keys to change; keys left out keep their stored values. "
+            "A value of [__HIDDEN__] also keeps the stored value."
+        ),
+    )
+    parameters: dict[str, Any] | None = Field(
+        default=None,
+        description="API-key subscriptions only. Replaces the parameters and re-registers the remote webhook.",
+    )
+    credentials: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "API-key subscriptions only. Replaces the credentials and re-registers the remote webhook; "
+            "a value of [__HIDDEN__] keeps the stored secret."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _requires_a_change(self) -> Self:
+        if all(v is None for v in (self.name, self.properties, self.parameters, self.credentials)):
+            raise ValueError("provide at least one of name, properties, parameters, or credentials")
+        return self

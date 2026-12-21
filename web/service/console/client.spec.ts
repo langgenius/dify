@@ -5,8 +5,9 @@ import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.
 import type { MutationFunctionContext, QueryFunctionContext } from '@tanstack/react-query'
 import type { consoleQuery as ConsoleQuery } from '@/service/console'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
@@ -214,6 +215,26 @@ const createWorkflowComposerState = (
 
 // Scenario: base URL selection and warnings.
 describe('consoleQuery transport context', () => {
+  it.each([undefined, 4000])(
+    'decodes workspace features with a Workflow Agent text limit of %s',
+    async (limit) => {
+      const { workflow_agent_text_variable_character_limit: _defaultLimit, ...legacyFeatures } =
+        createFeaturesFixture()
+      const response = {
+        ...legacyFeatures,
+        ...(limit === undefined ? {} : { workflow_agent_text_variable_character_limit: limit }),
+      }
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(response))
+      const consoleQuery = await loadConsoleQueryWithFetch()
+      const queryClient = createQueryClient()
+
+      await expect(queryClient.query(consoleQuery.features.get.queryOptions())).resolves.toEqual(
+        response,
+      )
+      expect(fetch).toHaveBeenCalledOnce()
+    },
+  )
+
   it('uploads icon files as multipart data and forwards progress through the Console transport', async () => {
     const file = new File(['GIF89a'], 'icon.gif', { type: 'image/gif' })
     const response = { id: 'uploaded-icon', name: file.name, size: file.size }
@@ -364,7 +385,7 @@ describe('consoleQuery transport context', () => {
     expect(outgoing.url).toContain('/agent/agent-1/text-to-audio')
     expect(outgoing.method).toBe('POST')
     expect(await outgoing.json()).toEqual({ text: 'Preview this voice', voice: 'echo' })
-    expect(audio).toBeInstanceOf(Blob)
+    assert(audio instanceof Blob)
     expect(audio.type).toBe('audio/wav')
     expect(new Uint8Array(await audio.arrayBuffer())).toEqual(bytes)
   })
