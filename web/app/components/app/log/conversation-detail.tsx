@@ -206,10 +206,11 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
-  const renderWorkflowAnswer = useCallback(
-    (item: ChatItem) => (
-      <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
-    ),
+  const renderLogAnswer = useCallback(
+    (item: ChatItem) =>
+      item.workflow_run_id ? (
+        <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
+      ) : null,
     [appDetail.id],
   )
   const logKind = selectedLogItem?.workflow_run_id
@@ -303,7 +304,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
               onFeedback={onFeedback}
               noChatInput
               onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
-              renderWorkflowAnswer={isAdvanced ? renderWorkflowAnswer : undefined}
+              renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
               hideProcessDetail
               chatContainerInnerClassName="px-3"
               switchSibling={switchSibling}
@@ -347,7 +348,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 onFeedback={onFeedback}
                 noChatInput
                 onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
-                renderWorkflowAnswer={isAdvanced ? renderWorkflowAnswer : undefined}
+                renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
                 hideProcessDetail
                 chatContainerInnerClassName="px-3"
                 switchSibling={switchSibling}

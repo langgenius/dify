@@ -160,7 +160,16 @@ const NodePanel = ({
   const isAgentNode = nodeInfo.node_type === BlockEnum.Agent && !!nodeInfo.agentLog?.length
   const isToolNode = nodeInfo.node_type === BlockEnum.Tool && !!nodeInfo.agentLog?.length
   const toolCalls = getToolCalls(nodeInfo)
-  const liveSubagentCalls = subagentCalls?.kind === 'draft' ? nodeInfo.subagentCalls : undefined
+  const previewNode =
+    subagentCalls?.kind === 'preview'
+      ? subagentCalls.executions.get(nodeInfo.node_execution_id ?? nodeInfo.id)
+      : undefined
+  const liveSubagentCalls =
+    subagentCalls?.kind === 'draft'
+      ? nodeInfo.subagentCalls
+      : previewNode?.node_id === nodeInfo.node_id
+        ? previewNode?.subagentCalls
+        : undefined
   const stopRequested = displayStatus === 'stopped' || displayStatus === 'stop_unconfirmed'
   // Aborted executions can lack the binding in process_data.
   const stoppedAgent =

@@ -87,6 +87,16 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
 - **THEN** neither the log list nor message history admits it as a delegated message
 
+### Requirement: Inspect delegated activity in Agent logs
+
+Agent logs SHALL show each answer's recorded thoughts, tools and direct Agent Calls in chronological order in a collapsed Thinking section above the answer. Access to the target execution SHALL be checked independently of access to the parent exchange.
+
+#### Scenario: Inspect calls across turns
+
+- **WHEN** a reader expands Thinking on one turn of a conversation
+- **THEN** the reader can inspect each recorded call for that turn, including repeated calls to the same Agent
+- **AND** a call alone is sufficient to show Thinking, while an answer without activity has no empty section
+
 ### Requirement: Read Agent Calls from published Chatflow conversations
 
 An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.

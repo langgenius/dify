@@ -1,4 +1,5 @@
 'use client'
+import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'
@@ -21,7 +22,7 @@ import TracingPanel from './tracing-panel'
 type RunProps = {
   appId?: string
   hideResult?: boolean
-  subagentCalls?: 'published' | 'draft'
+  subagentCalls?: 'published' | 'draft' | WorkflowProcess
   activeTab?: 'RESULT' | 'DETAIL' | 'TRACING'
   getResultCallback?: (result: WorkflowRunDetailResponse) => void
   // The run is loaded only when `runId` is set.
@@ -91,10 +92,15 @@ function RunSession({
   const [loading, setLoading] = useState(true)
   const [runDetail, setRunDetail] = useState<WorkflowRunDetailResponse>()
   const [list, setList] = useState<NodeTracing[]>([])
-  const status = runDetail?.status
+  const preview = typeof subagentCalls === 'object' ? subagentCalls : undefined
+  const status =
+    runDetail?.status === 'running' &&
+    (preview?.status === 'stopped' || preview?.status === 'stop_unconfirmed')
+      ? preview.status
+      : runDetail?.status
   const traces = useMemo(() => {
-    if (status !== 'stopped') return list
-    return produce(list, (draft) => settleActiveTraces(draft, true))
+    if (status !== 'stopped' && status !== 'stop_unconfirmed') return list
+    return produce(list, (draft) => settleActiveTraces(draft, status === 'stopped'))
   }, [list, status])
   const externalWait = traces.some(
     (execution) =>
@@ -278,7 +284,7 @@ function RunSession({
               outputs={runDetail.outputs}
               outputs_truncated={runDetail.outputs_truncated}
               outputs_full_content={runDetail.outputs_full_content}
-              status={runDetail.status}
+              status={status ?? runDetail.status}
               error={runDetail.error}
               elapsed_time={runDetail.elapsed_time}
               total_tokens={runDetail.total_tokens}
@@ -315,6 +321,9 @@ function RunSession({
               key={runDetail?.id}
               className="bg-background-section-burn"
               list={traces}
+              previewTracing={
+                runOwner.kind === 'app' && runDetail?.id === runId ? preview?.tracing : undefined
+              }
               workflowDraftAppId={
                 subagentCalls === 'draft' &&
                 runOwner.kind === 'app' &&
@@ -324,7 +333,7 @@ function RunSession({
               }
               workflowRun={
                 appId && runDetail
-                  ? { appId, runId: runDetail.id, status: runDetail.status }
+                  ? { appId, runId: runDetail.id, status: status ?? runDetail.status }
                   : undefined
               }
             />

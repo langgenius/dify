@@ -28,7 +28,7 @@ import WorkflowToolActivity from './workflow-tool-activity'
 type AnswerProps = {
   footer?: ReactNode
   renderMessageFooter?: (item: ChatItem) => ReactNode
-  renderWorkflowAnswer?: (item: ChatItem) => ReactNode
+  renderLogAnswer?: (item: ChatItem) => ReactNode
   answerActionPosition?: AnswerActionPosition
   item: ChatItem
   question: string
@@ -68,7 +68,7 @@ const Answer = ({
   switchSibling,
   hideAvatar,
   renderAgentContent,
-  renderWorkflowAnswer,
+  renderLogAnswer,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
 }: AnswerProps) => {
@@ -87,9 +87,9 @@ const Answer = ({
   } = item
   const hasAgentThoughts = !!agent_thoughts?.length
   const hasAgentResponseParts = !!item.agent_response_parts?.length
-  const workflowAnswer = item.workflow_run_id && renderWorkflowAnswer?.(item)
+  const logAnswer = renderLogAnswer?.(item)
   const hasAgentContent =
-    !!workflowAnswer || hasAgentThoughts || hasAgentResponseParts || !!item.agent_calls?.length
+    !!logAnswer || hasAgentThoughts || hasAgentResponseParts || !!item.agent_calls?.length
   const hasHumanInputs = !!humanInputFormDataList?.length || !!humanInputFilledFormDataList?.length
   const hasWorkflowActivities = !!item.workflowAgentActivities?.length
   // Truthy only when there is real reasoning text. Rehydrated messages carry an empty
@@ -155,7 +155,7 @@ const Answer = ({
 
   const contentIsEmpty = typeof content === 'string' && content.trim() === ''
   const agentContentNode =
-    workflowAnswer ||
+    logAnswer ||
     (renderAgentContent ? (
       renderAgentContent({
         item,

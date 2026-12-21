@@ -449,6 +449,56 @@ it('updates a subagent call in place during editor preview and enriches it after
   })
 })
 
+it('opens only the matching Chatflow preview execution without querying published or Workflow draft logs', async () => {
+  const previewCall = {
+    ...successfulCall,
+    target_execution: undefined,
+    status: 'stopped' as const,
+    status_details: { lifecycle_status: 'stopped' as const },
+    status_message: 'Stopped because the parent run ended.',
+  }
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_execution_id: graphAttemptId,
+    node_id: 'agent-node',
+    title: 'Research agent',
+    node_type: BlockEnum.Agent,
+    status: NodeRunningStatus.Stopped,
+  })
+  const screen = await renderTracing({
+    previewTracing: [
+      createNodeTracing({ ...agent, id: graphAttemptId, subagentCalls: [previewCall] }),
+    ],
+    list: [
+      {
+        ...agent,
+        title: 'Earlier execution',
+        id: otherExecutionId,
+        node_execution_id: otherExecutionId,
+      },
+      agent,
+    ],
+  })
+  await screen.getByRole('button', { name: /Earlier execution/i }).click()
+  await expect
+    .element(screen.getByRole('button', { name: /Subagent calls/i }))
+    .not.toBeInTheDocument()
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await screen.getByRole('button', { name: /Schedule analyst.*Stopped/i }).click()
+  await expect.element(screen.getByText(previewCall.status_message)).toBeVisible()
+  await expect
+    .element(screen.getByRole('code').first())
+    .toMatchTextContent(/Check\s+the\s+available\s+supply/)
+  expect(
+    fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get,
+  ).not.toHaveBeenCalled()
+  expect(
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+      .get,
+  ).not.toHaveBeenCalled()
+})
+
 it('uses the persisted draft execution for a stopped Agent with no binding metadata', async () => {
   const agent = createNodeTracing({
     id: nodeExecutionId,

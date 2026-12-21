@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   logsQueryFn: vi.fn(),
   logSourcesQueryFn: vi.fn(),
   messagesQueryFn: vi.fn(),
+  nativeCalls: vi.fn(),
+  messageCalls: vi.fn(),
   feedbackMutationFn: vi.fn(),
 }))
 
@@ -41,6 +43,9 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.byAgentId.get': () => createAgentFixture(),
       'agent.byAgentId.logs.get': mocks.logsQueryFn,
       'agent.byAgentId.logSources.get': mocks.logSourcesQueryFn,
+      'agent.byAgentId.logs.agentCalls.bySourceCallId.get': mocks.nativeCalls,
+      'agent.byAgentId.logs.byConversationId.messages.byMessageId.agentCalls.get':
+        mocks.messageCalls,
       'agent.byAgentId.logs.byConversationId.messages.get': mocks.messagesQueryFn,
       'agent.byAgentId.traceRuns.byMessageId.get': async () => ({
         status: 'not_collected',
@@ -248,6 +253,7 @@ describe('AgentLogsPage', () => {
     mocks.logsQueryFn.mockResolvedValue(emptyLogsResponse)
     mocks.logSourcesQueryFn.mockResolvedValue(logSourcesResponse)
     mocks.messagesQueryFn.mockResolvedValue(messagesResponse)
+    mocks.messageCalls.mockResolvedValue({ page: { items: [] } })
     mocks.feedbackMutationFn.mockResolvedValue({ result: 'success' })
   })
 

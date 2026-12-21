@@ -137,7 +137,7 @@ function conversation(item: typeof answer) {
     <Chat
       chatList={[item]}
       noChatInput
-      renderWorkflowAnswer={(message) => <ChatflowAgentLog appId={TEST_APP_ID} item={message} />}
+      renderLogAnswer={(message) => <ChatflowAgentLog appId={TEST_APP_ID} item={message} />}
     />
   )
 }

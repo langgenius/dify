@@ -24,6 +24,7 @@ export type TracingPanelProps = {
   externalTraceRun?: ExternalTraceRun
   workflowLogRun?: WorkflowLogRun
   workflowDraftAppId?: string
+  previewTracing?: NodeTracing[]
   className?: string
   hideNodeInfo?: boolean
   hideNodeProcessDetail?: boolean
@@ -43,11 +44,21 @@ const TracingPanel = ({
   externalTraceRun,
   workflowLogRun,
   workflowDraftAppId,
+  previewTracing,
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
   workflowRun,
 }: TracingPanelProps) => {
+  // Debugger turns are excluded from published logs. Use only the selected message's
+  // snapshots, keyed by execution (one canvas node may run many times).
+  const previewExecutions =
+    previewTracing &&
+    new Map(
+      previewTracing
+        .filter((node) => node.subagentCalls?.length)
+        .map((node) => [node.node_execution_id ?? node.id, node]),
+    )
   const parentTracing = use(WorkflowToolTracingContext)
   const resolveParentNodeTitle = use(AgentInputTruncationContext)
   const resolveNodeTitle = useMemo(() => {
@@ -139,6 +150,10 @@ const TracingPanel = ({
           <WorkflowSubagentCallsProvider {...workflowLogRun}>
             {content}
           </WorkflowSubagentCallsProvider>
+        ) : previewExecutions ? (
+          <WorkflowSubagentCallsContext value={{ kind: 'preview', executions: previewExecutions }}>
+            {content}
+          </WorkflowSubagentCallsContext>
         ) : workflowDraftAppId ? (
           <WorkflowSubagentCallsContext value={{ kind: 'draft', appId: workflowDraftAppId }}>
             {content}

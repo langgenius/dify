@@ -10,6 +10,8 @@ const workflowNodeCallLogs =
     .agentCalls.get
 const draftNodeCallLogs =
   consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls.get
+const messageCallLogs =
+  consoleQuery.agent.byAgentId.logs.byConversationId.messages.byMessageId.agentCalls.get
 const nativeCallLogs = consoleQuery.agent.byAgentId.logs.agentCalls.bySourceCallId.get
 
 export type CallLogSource =
@@ -18,6 +20,7 @@ export type CallLogSource =
       params: { app_id: string; workflow_run_id: string; node_execution_id: string }
     }
   | { kind: 'draft'; params: { app_id: string; node_id: string; node_execution_id: string } }
+  | { kind: 'message'; params: { agent_id: string; conversation_id: string; message_id: string } }
   | { kind: 'native'; params: { agent_id: string; source_call_id: string } }
 
 export function useCallAgent(call: CallLogSummary) {
@@ -54,24 +57,34 @@ export function useCallDetail(source: CallLogSource | undefined, callId: string,
     retry: false,
   }
   const detailPages = useInfiniteQuery(
-    source?.kind === 'native'
-      ? nativeCallLogs.infiniteOptions({
+    source?.kind === 'message'
+      ? messageCallLogs.infiniteOptions({
           ...detailOptions,
           input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
         })
-      : source?.kind === 'draft'
-        ? draftNodeCallLogs.infiniteOptions({
+      : source?.kind === 'native'
+        ? nativeCallLogs.infiniteOptions({
             ...detailOptions,
             input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
           })
-        : workflowNodeCallLogs.infiniteOptions({
-            ...detailOptions,
-            input: source
-              ? (cursor) => ({ params: source.params, query: detailQuery(cursor) })
-              : skipToken,
-          }),
+        : source?.kind === 'draft'
+          ? draftNodeCallLogs.infiniteOptions({
+              ...detailOptions,
+              input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
+            })
+          : workflowNodeCallLogs.infiniteOptions({
+              ...detailOptions,
+              input: source
+                ? (cursor) => ({ params: source.params, query: detailQuery(cursor) })
+                : skipToken,
+            }),
   )
-  const latestDetail = detailPages.data?.pages.at(-1)?.detail
+  // A collapsed row keeps observing the query. Never restore the previous
+  // authorization while rechecking it or after the server denies access.
+  const latestDetail =
+    detailPages.isSuccess && !detailPages.isRefetching
+      ? detailPages.data.pages.at(-1)?.detail
+      : undefined
   const detail = latestDetail
     ? {
         ...latestDetail,
@@ -95,21 +108,26 @@ export function useCallList(source: CallLogSource | undefined) {
     retry: false,
   }
   return useInfiniteQuery(
-    source?.kind === 'native'
-      ? nativeCallLogs.infiniteOptions({
+    source?.kind === 'message'
+      ? messageCallLogs.infiniteOptions({
           ...listOptions,
           input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
         })
-      : source?.kind === 'draft'
-        ? draftNodeCallLogs.infiniteOptions({
+      : source?.kind === 'native'
+        ? nativeCallLogs.infiniteOptions({
             ...listOptions,
             input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
           })
-        : workflowNodeCallLogs.infiniteOptions({
-            ...listOptions,
-            input: source
-              ? (cursor) => ({ params: source.params, query: listQuery(cursor) })
-              : skipToken,
-          }),
+        : source?.kind === 'draft'
+          ? draftNodeCallLogs.infiniteOptions({
+              ...listOptions,
+              input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
+            })
+          : workflowNodeCallLogs.infiniteOptions({
+              ...listOptions,
+              input: source
+                ? (cursor) => ({ params: source.params, query: listQuery(cursor) })
+                : skipToken,
+            }),
   )
 }

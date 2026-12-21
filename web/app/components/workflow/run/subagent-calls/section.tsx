@@ -90,6 +90,7 @@ function SubagentCallRow({
   const agent = useCallAgent(call)
   const { detailPages, detail: savedDetail } = useCallDetail(source, call.call_id, open)
   const detail = savedDetail ?? liveDetail
+  const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const agentName =
     kind === 'temporary'
       ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
@@ -138,7 +139,7 @@ function SubagentCallRow({
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div>
-          {source && detailPages.isPending && !detail && <CallLogLoading />}
+          {source && loadingDetail && !detail && <CallLogLoading />}
           {detail && (
             <SubagentCallDetail
               detail={detail}
@@ -161,7 +162,7 @@ function SubagentCallRow({
               isLoadingMoreMessages={detailPages.isFetchingNextPage}
             />
           )}
-          {source && !detailPages.isPending && !detail && (
+          {source && !loadingDetail && !detail && (
             <CallLogLoadError onRetry={() => void detailPages.refetch()} />
           )}
         </div>

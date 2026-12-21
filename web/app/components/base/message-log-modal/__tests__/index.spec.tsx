@@ -152,3 +152,52 @@ it('renders the fixed viewer in place inside its own container', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.title' })
   expect(container).toContainElement(dialog)
 })
+
+it('shows the selected preview message’s streamed calls in Conversation Log tracing', async () => {
+  const user = userEvent.setup()
+  const execution = createNodeTracing({
+    id: 'execution',
+    node_id: 'agent-node',
+    node_type: 'agent',
+    title: 'Preview Agent',
+  })
+  fetchTracingList.mockResolvedValueOnce({ data: [execution] })
+  render(
+    <MessageLogModal
+      appId="app-1"
+      width={400}
+      fixedWidth
+      onCancel={vi.fn()}
+      defaultTab="TRACING"
+      currentLogItem={{
+        ...log,
+        workflowProcess: {
+          status: 'succeeded',
+          tracing: [
+            {
+              ...execution,
+              subagentCalls: [
+                {
+                  call_id: 'child',
+                  target_id: 'temporary',
+                  target_kind: 'temporary',
+                  created_at: '2026-12-14T02:00:00Z',
+                  status: 'succeeded',
+                  status_details: { lifecycle_status: 'succeeded' },
+                  reply_state: 'received',
+                  input: 'Check stock',
+                  output: 'Available',
+                },
+              ],
+            },
+          ],
+        },
+      }}
+    />,
+  )
+  await user.click(await screen.findByRole('button', { name: /Preview Agent/ }))
+  await user.click(await screen.findByRole('button', { name: /subagentCalls.title.*1/ }))
+  await user.click(await screen.findByRole('button', { name: /temporaryAgent/ }))
+  expect(await screen.findByDisplayValue('Check stock')).toBeVisible()
+  expect(await screen.findByDisplayValue('Available')).toBeVisible()
+})

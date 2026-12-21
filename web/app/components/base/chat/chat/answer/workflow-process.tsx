@@ -167,6 +167,7 @@ const WorkflowProcessItem = ({
               <TracingPanel
                 key={item?.workflow_run_id}
                 list={data.tracing}
+                previewTracing={appId ? data.tracing : undefined}
                 workflowRun={
                   appId && item?.workflow_run_id
                     ? { appId, runId: item.workflow_run_id, status: data.status }

@@ -1,5 +1,8 @@
 import type { ConsolePolicies } from './types'
 
+// Recheck access before restoring recorded exchanges and their authorized log links.
+const logPages = { infiniteOptions: { staleTime: 0, gcTime: 0 } }
+
 /**
  * Read freshness that differs from the QueryClient default (`staleTime` five
  * minutes), set once per procedure instead of at every call site.
@@ -56,6 +59,11 @@ export const freshnessPolicies: ConsolePolicies = {
   },
   apps: {
     byAppId: {
+      workflowAppLogs: {
+        byWorkflowRunId: {
+          nodeExecutions: { byNodeExecutionId: { agentCalls: { get: logPages } } },
+        },
+      },
       workflows: {
         draft: {
           callAgentChecklist: {
@@ -310,6 +318,14 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     byAgentId: {
+      logs: {
+        agentCalls: { bySourceCallId: { get: logPages } },
+        byConversationId: {
+          messages: {
+            byMessageId: { agentCalls: { get: logPages } },
+          },
+        },
+      },
       difyctlPat: {
         get: {
           // Status can change outside the editor via /account revocations, membership changes, or runtime last_used_at.

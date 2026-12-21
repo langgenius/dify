@@ -18,6 +18,7 @@ import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { AgentLogAnswer } from './log-answer'
 
 export function AgentLogDetailPanel({
   agentId,
@@ -149,6 +150,18 @@ export function AgentLogDetailPanel({
                 </dl>
               )}
               renderAgentContent={AgentRosterResponseContent}
+              renderLogAnswer={
+                log.source?.type === 'workflow'
+                  ? undefined
+                  : (item) => (
+                      <AgentLogAnswer
+                        agentId={agentId}
+                        conversationId={log.conversation_id}
+                        item={item}
+                        delegated={log.is_sub_agent}
+                      />
+                    )
+              }
               noChatInput
               hideProcessDetail
               chatContainerInnerClassName="px-3"
@@ -182,7 +195,7 @@ function formatAgentLogMessages({
       parentMessageId: undefined,
     })
     chatList.push({
-      id: message.id,
+      id: message.message_id,
       content: message.answer || message.error || '',
       conversationId,
       agent_thoughts: message.agent_thoughts?.map((thought) =>
