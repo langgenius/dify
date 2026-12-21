@@ -28,6 +28,7 @@ it('refreshes the graph synchronously while preserving local selection', async (
       expect.objectContaining(target),
     ],
     edges: [edge],
+    replacementId: null,
   })
 })
 
@@ -73,9 +74,9 @@ it('replaces only the matching workflow with its committed draft and clears undo
   const imported = createNode('imported')
   const target = createNode('imported-target')
   const edge = createEdge('imported-edge', imported.id, target.id)
-  expect(manager.replaceGraphFromCommittedDraft('another-app', [imported, target], [edge])).toBe(
-    false,
-  )
+  expect(
+    manager.replaceGraphFromCommittedDraft('another-app', [imported, target], [edge], 'import-1'),
+  ).toBe(false)
   expect(
     manager
       .getNodes()
@@ -85,7 +86,9 @@ it('replaces only the matching workflow with its committed draft and clears undo
   expect(manager.getEdges()).toEqual([oldEdge])
   expect(manager.canUndo()).toBe(true)
 
-  expect(manager.replaceGraphFromCommittedDraft('app-1', [imported, target], [edge])).toBe(true)
+  expect(
+    manager.replaceGraphFromCommittedDraft('app-1', [imported, target], [edge], 'import-1'),
+  ).toBe(true)
   const refreshed = vi.fn()
   manager.onGraphImport(refreshed)
   manager.refreshGraphSynchronously()
@@ -95,6 +98,7 @@ it('replaces only the matching workflow with its committed draft and clears undo
       expect.objectContaining(target),
     ]),
     edges: [edge],
+    replacementId: 'import-1',
   })
   expect(manager.getNodes()).toHaveLength(2)
   expect(manager.canUndo()).toBe(false)
@@ -104,7 +108,9 @@ it('replaces only the matching workflow with its committed draft and clears undo
 it('does not reintroduce an old canvas when committing a draft into an empty graph', async () => {
   const { manager, state } = await createSession()
   state.setNodes([createNode('old-canvas')])
-  expect(manager.replaceGraphFromCommittedDraft('app-1', [createNode('imported')], [])).toBe(true)
+  expect(
+    manager.replaceGraphFromCommittedDraft('app-1', [createNode('imported')], [], 'import-1'),
+  ).toBe(true)
   expect(manager.getNodes().map((node) => node.id)).toEqual(['imported'])
 })
 

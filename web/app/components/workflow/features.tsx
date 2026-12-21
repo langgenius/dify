@@ -3,7 +3,7 @@ import type { StartNodeType } from './nodes/start/types'
 import type { CommonNodeType, InputVar, Node } from './types'
 import type { PromptVariable } from '@/models/debug'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useRef } from 'react'
+import { memo, useCallback } from 'react'
 import { useNodes } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
@@ -22,7 +22,6 @@ const Features = () => {
   const isChatflow = useAtomValue(isChatflowAtom)
   const { nodesReadOnly } = useNodesReadOnly()
   const featuresStore = useFeaturesStore()
-  const savedFeaturesRef = useRef(featuresStore?.getState().features)
   const nodes = useNodes<CommonNodeType>()
   const startNode = nodes.find((node) => node.data.type === 'start')
   const { id, data } = startNode as Node<StartNodeType>
@@ -67,7 +66,6 @@ const Features = () => {
         appId,
         features: transformedFeatures,
       })
-      savedFeaturesRef.current = currentFeatures
 
       // Emit update event to other connected clients
       const socket = webSocketClient.getSocket(appId)
@@ -79,7 +77,6 @@ const Features = () => {
     } catch (error) {
       console.error('Failed to update features:', error)
       reportRequestError(error)
-      if (savedFeaturesRef.current) featuresStore.setState({ features: savedFeaturesRef.current })
     }
 
     setShowFeaturesPanel(true)

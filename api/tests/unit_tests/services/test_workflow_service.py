@@ -1029,6 +1029,47 @@ class TestWorkflowServiceCases:
             assert workflow.environment_variables == existing_environment_variables
             assert workflow.conversation_variables == existing_conversation_variables
 
+        def test_a_save_drawn_on_a_graph_from_before_an_import_is_refused(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ):
+            app = TestWorkflowAssociatedDataFactory.create_app()
+            account = TestWorkflowAssociatedDataFactory.create_account()
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
+            sqlite_session.add(workflow)
+            sqlite_session.commit()
+
+            def save(graph: dict[str, object], *, imported: bool = False) -> dict[str, object]:
+                with patch("services.workflow_service.app_draft_workflow_was_synced"):
+                    workflow_service.sync_draft_workflow(
+                        app_model=app,
+                        graph=graph,
+                        features={},
+                        unique_hash=workflow.unique_hash,
+                        account=account,
+                        environment_variables=[],
+                        conversation_variables=[],
+                        session=sqlite_session,
+                        graph_only=not imported,
+                        imported=imported,
+                    )
+                return dict(workflow.graph_dict)
+
+            def titled(title: str) -> dict[str, object]:
+                graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+                graph["nodes"][0]["data"]["title"] = title
+                return graph
+
+            drawn = save(titled("Drawn") | {"replacement_id": None})
+            assert "replacement_id" not in drawn
+
+            imported = save(titled("Imported"), imported=True)
+            with pytest.raises(WorkflowHashNotEqualError):
+                save(titled("Old") | {"replacement_id": None})
+            assert workflow.graph_dict == imported
+
+            edited = save(titled("Edited") | {"replacement_id": imported["replacement_id"]})
+            assert edited["replacement_id"] == imported["replacement_id"]
+
         def test_sync_draft_workflow_graph_only_creates_complete_initial_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
         ):

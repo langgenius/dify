@@ -111,6 +111,10 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     }),
     [reactFlow],
   )
+  const getDraftReplacementId = useCallback(
+    () => workflowStore.getState().draftReplacementId,
+    [workflowStore],
+  )
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -132,7 +136,12 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     cursors,
     isConnected,
     isEnabled: isCollaborationEnabled,
-  } = useCollaboration(appId || '', appACLCapabilities.canEdit, reactFlowStore)
+  } = useCollaboration(
+    appId || '',
+    appACLCapabilities.canEdit,
+    reactFlowStore,
+    getDraftReplacementId,
+  )
   const isCollaborationGraphLoading =
     isCollaborationEnabled &&
     (collaborationGraphState.appId !== appId || !collaborationGraphState.isReady)
@@ -271,6 +280,9 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       if (snapshot.generation <= varsUpdateAppliedGenerationRef.current) return
 
       handleWorkflowDataUpdate(snapshot.response)
+      const replacementId = snapshot.response.graph.replacement_id ?? null
+      if (replacementId !== workflowStore.getState().draftReplacementId)
+        collaborationManager.requireGraphReload()
       varsUpdateAppliedGenerationRef.current = snapshot.generation
       if (
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
@@ -362,7 +374,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     )
 
     return unsubscribe
-  }, [appId, doSyncWorkflowDraft, handleWorkflowDataUpdate, isCollaborationEnabled])
+  }, [appId, doSyncWorkflowDraft, handleWorkflowDataUpdate, isCollaborationEnabled, workflowStore])
 
   // Listen for workflow updates from other users
   useEffect(() => {
@@ -374,14 +386,16 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
         if (response.hash)
           workflowStore.getState().setSyncWorkflowDraftHash(response.hash, response.graph)
-        workflowStore.getState().setDraftReplacementId(response.replacement_id ?? null)
 
         // Handle features, variables etc.
         handleWorkflowDataUpdate(response)
 
         // Update workflow canvas (nodes, edges, viewport)
         if (response.graph)
-          handleUpdateWorkflowCanvas(getWorkflowDraftGraphForCanvas(response.graph))
+          handleUpdateWorkflowCanvas({
+            ...getWorkflowDraftGraphForCanvas(response.graph),
+            replacementId: response.graph.replacement_id ?? null,
+          })
       } catch (error) {
         console.error('Failed to fetch updated workflow:', error)
       }
@@ -396,18 +410,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     isCollaborationEnabled,
     workflowStore,
   ])
-
-  useEffect(() => {
-    if (!appId || !isCollaborationEnabled) return
-
-    return collaborationManager.onDraftReplaced((replacementId) => {
-      const { draftReplacementId, setDraftReplacementId } = workflowStore.getState()
-      if (replacementId === draftReplacementId) return
-
-      // Saves that were queued for the old graph carry the old id and are dropped.
-      if (collaborationManager.requireGraphReload()) setDraftReplacementId(replacementId)
-    })
-  }, [appId, isCollaborationEnabled, workflowStore])
 
   // The server directs this request to the selected saver. Do not gate it on the
   // local leader flag because the preceding status event may still be in flight.

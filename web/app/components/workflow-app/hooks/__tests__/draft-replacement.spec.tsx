@@ -9,6 +9,10 @@ import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
 import { createNode, createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
+import {
+  useWorkflowHistory,
+  WorkflowHistoryEvent,
+} from '@/app/components/workflow/hooks/use-workflow-history'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
@@ -22,9 +26,13 @@ import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 import { useWorkflowRefreshDraft } from '../use-workflow-refresh-draft'
 import { useWorkflowRun } from '../use-workflow-run'
 
-type Graph = { nodes: { id: string }[]; edges: { id: string }[] }
+type Graph = {
+  nodes: { id: string }[]
+  edges: { id: string }[]
+  replacement_id?: string | null
+}
 
-// The draft endpoint of the server: a save needs the current hash, an import brings a new id.
+// The draft endpoint of the server: an import brings a new id, and a save needs the current hash and id.
 const server = vi.hoisted(() => {
   const state = {
     graph: { nodes: [], edges: [] } as Graph,
@@ -57,10 +65,9 @@ const node = (id: string) =>
   createNode({ id, width: 240, height: 100, data: { type: BlockEnum.Code, title: id } })
 const start = createStartNode({ id: 'start', width: 240, height: 100, data: { variables: [] } })
 const graphOf = (...ids: string[]) => ({ nodes: [start, ...ids.map(node)], edges: [] })
-const savedDraft = (): WorkflowResponse & { replacement_id: string | null } => ({
+const savedDraft = (): WorkflowResponse => ({
   ...createWorkflowResponseFixture({ hash: `hash-${server.state.version}` }),
-  graph: server.state.graph,
-  replacement_id: server.state.replacementId,
+  graph: { ...server.state.graph, replacement_id: server.state.replacementId },
 })
 const stepIds = (nodes: { id: string }[]) =>
   nodes.map(({ id }) => id).filter((id) => id !== start.id)
@@ -80,7 +87,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       input,
       path: [...path, 'post'],
       next: async () => {
-        if (input.body.hash !== savedDraft().hash) {
+        const { replacement_id: drawnOn } = input.body.graph
+        if (input.body.hash !== savedDraft().hash || drawnOn !== server.state.replacementId) {
           server.state.refused += 1
           throw createHttpError(new Response(null, { status: 409 }), {
             code: 'draft_workflow_not_sync',
@@ -114,6 +122,7 @@ function openEditor() {
   const editor = createRef<{
     flow: ReactFlowInstance
     canvas: ReturnType<typeof useCollaborativeWorkflow>
+    history: ReturnType<typeof useWorkflowHistory>
     sync: ReturnType<typeof useNodesSyncDraft>
     run: ReturnType<typeof useWorkflowRun>
     refresh: ReturnType<typeof useWorkflowRefreshDraft>
@@ -121,12 +130,14 @@ function openEditor() {
   function Probe() {
     const flow = useReactFlow()
     const canvas = useCollaborativeWorkflow()
+    const history = useWorkflowHistory()
     const sync = useNodesSyncDraft()
     const run = useWorkflowRun()
     const refresh = useWorkflowRefreshDraft()
-    useImperativeHandle(editor, () => ({ flow, canvas, sync, run, refresh }), [
+    useImperativeHandle(editor, () => ({ flow, canvas, history, sync, run, refresh }), [
       flow,
       canvas,
+      history,
       sync,
       run,
       refresh,
@@ -135,7 +146,7 @@ function openEditor() {
   }
   const features = createFeaturesStore()
   const { nodes, edges } = graphOf('first')
-  renderWorkflowComponent(
+  const { store } = renderWorkflowComponent(
     <NuqsTestingAdapter>
       <EventEmitterContextProvider>
         <FeaturesContext value={features}>
@@ -169,7 +180,15 @@ function openEditor() {
     act(async () => {
       await current().sync.doSyncWorkflowDraft()
     })
-  return { current, shownIds, draw, save }
+  const rememberStep = async (past: number) => {
+    act(() => current().history.saveStateToHistory(WorkflowHistoryEvent.NodeAdd))
+    await waitFor(() => expect(store.temporal.getState().pastStates).toHaveLength(past))
+  }
+  const undo = () => {
+    act(() => store.temporal.getState().undo())
+    return stepIds(store.getState().workflowHistory!.nodes)
+  }
+  return { current, shownIds, draw, save, rememberStep, undo }
 }
 
 beforeEach(() => {
@@ -194,7 +213,7 @@ it('shows an import instead of saving the old graph over it', async () => {
   expect(savedNodeIds()).toEqual(['imported', 'next'])
 })
 
-it('drops the saves that waited behind the refused one', async () => {
+it('keeps the saves that waited behind the refused one off the import', async () => {
   const { current, shownIds, draw } = openEditor()
   server.import(graphOf('imported'))
   await draw('mine')
@@ -206,6 +225,20 @@ it('drops the saves that waited behind the refused one', async () => {
 
   await waitFor(() => expect(shownIds()).toEqual(['imported']))
   expect(savedNodeIds()).toEqual(['imported'])
+})
+
+it('undoes back to an import, not to the graph before it', async () => {
+  const { shownIds, draw, save, rememberStep, undo } = openEditor()
+  await draw('mine')
+  await rememberStep(1)
+  server.import(graphOf('imported'))
+  await save()
+  await waitFor(() => expect(shownIds()).toEqual(['imported']))
+  await draw('next')
+  await rememberStep(1)
+
+  expect(undo()).toEqual(['imported'])
+  expect(undo()).toEqual(['imported'])
 })
 
 it('keeps the drawing when the page only fell behind its own save', async () => {

@@ -43,7 +43,6 @@ type CollaborationEventType =
   | 'sync_request'
   | 'app_meta_update'
   | 'workflow_update'
-  | 'draft_replaced'
   | 'comments_update'
   | 'node_panel_presence'
   | 'app_publish_update'

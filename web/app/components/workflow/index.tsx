@@ -75,6 +75,7 @@ import { useNodesSyncDraft } from './hooks/use-nodes-sync-draft'
 import { usePanelInteractions } from './hooks/use-panel-interactions'
 import { useSelectionInteractions } from './hooks/use-selection-interactions'
 import { useSetWorkflowVarsWithValue } from './hooks/use-set-workflow-vars-with-value'
+import { useTakeDraftReplacement } from './hooks/use-take-draft-replacement'
 import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-workflow'
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
@@ -121,6 +122,7 @@ type WorkflowDataUpdatePayload = {
   edges: Edge[]
   viewport?: Viewport
   hash?: string
+  replacementId?: string | null
   features?: unknown
   conversation_variables?: ConversationVariable[]
   environment_variables?: EnvironmentVariable[]
@@ -161,6 +163,7 @@ export const Workflow = memo(
     const { handleViewportUserInteraction } = useWorkflowViewport()
     const store = useStoreApi()
     const collaborativeWorkflow = useCollaborativeWorkflow()
+    const takeDraftReplacement = useTakeDraftReplacement()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
     const [nodes, setNodes] = useNodesState(originalNodes)
     const [edges, setEdges] = useEdgesState(originalEdges)
@@ -235,7 +238,7 @@ export const Workflow = memo(
     }, [currentNodes, setNodesOnlyChangeWithData])
     useEffect(() => {
       return collaborationManager.onGraphImport(
-        ({ nodes: importedNodes, edges: importedEdges }) => {
+        ({ nodes: importedNodes, edges: importedEdges, replacementId }) => {
           if (!isEqual(nodes, importedNodes)) {
             setNodes(importedNodes)
             collaborativeWorkflow.setNodes(importedNodes, false)
@@ -244,9 +247,10 @@ export const Workflow = memo(
             setEdges(importedEdges)
             collaborativeWorkflow.setEdges(importedEdges, false)
           }
+          takeDraftReplacement(replacementId, { nodes: importedNodes, edges: importedEdges })
         },
       )
-    }, [collaborativeWorkflow, edges, nodes, setEdges, setNodes])
+    }, [collaborativeWorkflow, edges, nodes, setEdges, setNodes, takeDraftReplacement])
 
     useEffect(() => {
       return collaborationManager.onHistoryAction(() => {
@@ -282,6 +286,7 @@ export const Workflow = memo(
         setNodes(payload.nodes)
         collaborativeWorkflow.setNodes(payload.nodes, false)
         setEdges(payload.edges)
+        collaborativeWorkflow.setEdges(payload.edges, false)
         workflowStore.setState({ contextMenuTarget: undefined })
 
         if (payload.viewport) reactflow.setViewport(payload.viewport)
@@ -289,6 +294,8 @@ export const Workflow = memo(
         if (payload.hash) setSyncWorkflowDraftHash(payload.hash, payload)
 
         onWorkflowDataUpdate?.(payload)
+        if (payload.replacementId !== undefined)
+          takeDraftReplacement(payload.replacementId, payload)
 
         setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
       }

@@ -385,6 +385,7 @@ describe('useNodesSyncDraft', () => {
               }),
             ],
             viewport: { x: 10, y: 20, zoom: 1.5 },
+            replacement_id: null,
           },
           features: {
             opening_statement: 'Hello',
@@ -607,6 +608,7 @@ describe('useNodesSyncDraft', () => {
               nodes: [savedStartNode],
               edges: [draftEdge],
               viewport: { x: 10, y: 20, zoom: 1.5 },
+              replacement_id: null,
             },
           }),
         }),
@@ -1177,6 +1179,7 @@ describe('useNodesSyncDraft', () => {
         ],
         edges: [createEdge({ id: 'placeholder-edge', source: 'start-placeholder', target: 'n1' })],
         transform: [1, 2, 3],
+        initialStoreState: { draftReplacementId: 'import-1' },
       })
 
       await act(async () => {
@@ -1186,7 +1189,12 @@ describe('useNodesSyncDraft', () => {
       expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
         draftRequest(
           expect.objectContaining({
-            graph: { nodes: [savedStartNode], edges: [], viewport: { x: 1, y: 2, zoom: 3 } },
+            graph: {
+              nodes: [savedStartNode],
+              edges: [],
+              viewport: { x: 1, y: 2, zoom: 3 },
+              replacement_id: 'import-1',
+            },
             hash: 'hash-123',
           }),
         ),

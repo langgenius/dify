@@ -1262,7 +1262,7 @@ def _export_nodes(
     include_secret: bool,
     for_editing: bool = False,
 ) -> list[dict[str, object]]:
-    workflow = _workflow(graph={"nodes": nodes, "edges": []})
+    workflow = _workflow(graph={"nodes": nodes, "edges": [], "replacement_id": "import-1"})
     monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
     monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda *_args, **_kwargs: [])
     exported: dict[str, object] = {}
@@ -1275,6 +1275,7 @@ def _export_nodes(
     )
     workflow_export = exported["workflow"]
     assert isinstance(workflow_export, dict)
+    assert workflow_export["graph"].keys() == {"nodes", "edges"}, "which import a draft came from stays in the app"
     return [node["data"] for node in workflow_export["graph"]["nodes"]]
 
 

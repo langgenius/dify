@@ -2,8 +2,6 @@ import io
 import zipfile
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import override
 
 import pytest
 import yaml
@@ -12,7 +10,6 @@ from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.open_editors import DraftStamp
 from services.app.package_folder import (
     APP_FILE,
     ChangeKind,
@@ -44,7 +41,6 @@ from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, Is
 from services.workflow.graph_completion import ToolDefaults
 from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
 from services.workflow.kept_values import step_identity
-from tests.helpers.unit.open_editors import EditorWorld
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _APP_ID = "app-1"
@@ -220,6 +216,14 @@ class _Plugins:
         return None if self.absent is None else [plugin_id for plugin_id in plugin_ids if plugin_id in self.absent]
 
 
+@dataclass
+class _OpenEditors:
+    told: list[str] = field(default_factory=list)
+
+    def draft_imported(self, app_id: str) -> None:
+        self.told.append(app_id)
+
+
 _LIMITS = FolderLimits(max_entries=100, max_bytes=1024 * 1024)
 
 
@@ -232,7 +236,7 @@ def _service(
     tools: StepTools | None = None,
     sign_ins: _SignIns | None = None,
     plugins: _Plugins | None = None,
-    editors: EditorWorld | None = None,
+    open_editors: _OpenEditors | None = None,
 ) -> AppPackageFolderService:
     saves = saves or _Saves()
     saves.app = exports
@@ -245,7 +249,7 @@ def _service(
         sign_ins=sign_ins or _SignIns(),
         knowledge_bases=_KnowledgeBases(),
         plugins=plugins or _Plugins(),
-        open_editors=(editors or EditorWorld()).service(),
+        open_editors=open_editors or _OpenEditors(),
         limits=limits,
     )
 
@@ -591,23 +595,16 @@ def test_a_save_another_save_overtook_keeps_what_the_other_one_changed() -> None
     assert places == [{"x": 700.0, "y": 90.0}, {"x": 5.0, "y": 6.0}]
 
 
-def test_a_saved_folder_tells_the_open_pages() -> None:
-    editors = EditorWorld(draft=DraftStamp(graph_hash="old", updated_at=datetime(2026, 1, 1)))
+def test_a_saved_folder_tells_the_open_pages_and_an_unchanged_one_does_not() -> None:
+    editors = _OpenEditors()
+    service = _service(_Exports(folder=_folder()), open_editors=editors)
 
-    class Saving(_Saves):
-        @override
-        def save_app_package(
-            self, context: RequestContext, app_id: str, package: bytes, *, kept_token: str
-        ) -> PackageSave:
-            editors.draft = DraftStamp(graph_hash="new", updated_at=datetime(2026, 1, 2))
-            return super().save_app_package(context, app_id, package, kept_token=kept_token)
-
-    service = _service(_Exports(folder=_folder()), saves=Saving(), editors=editors)
     service.check_folder(_CONTEXT, _APP_ID, _folder(title="Refund helper"))
-    assert editors.notices == []
+    service.import_folder(_CONTEXT, _APP_ID, _folder())
+    assert editors.told == []
 
     service.import_folder(_CONTEXT, _APP_ID, _folder(title="Refund helper"))
-    assert editors.notices == [(_APP_ID, "draft_replaced")]
+    assert editors.told == [_APP_ID]
 
 
 def test_a_save_overtaken_every_time_gives_up() -> None:

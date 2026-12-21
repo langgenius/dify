@@ -15,16 +15,18 @@ export const useWorkflowUpdate = () => {
     (
       payload: Omit<WorkflowDataUpdater, 'viewport'> & {
         viewport?: WorkflowDataUpdater['viewport']
+        replacementId?: string | null
         features?: FetchWorkflowDraftResponse['features']
       },
     ) => {
-      const { nodes, edges, viewport, features } = payload
+      const { nodes, edges, viewport, replacementId, features } = payload
 
       eventEmitter?.emit({
         type: WORKFLOW_DATA_UPDATE,
         payload: {
           nodes: initialNodes(nodes, edges),
           edges: initialEdges(edges, nodes),
+          ...(replacementId === undefined ? {} : { replacementId }),
           ...(features ? { features } : {}),
         },
       })

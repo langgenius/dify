@@ -100,14 +100,6 @@ class WorkflowResponse(ResponseModel):
         return [_serialize_environment_variable(item) for item in value]
 
 
-class DraftWorkflowResponse(WorkflowResponse):
-    replacement_id: str | None = Field(
-        default=None,
-        description="Changes when an import brings a new graph. An open canvas with another id loads this graph before "
-        "it saves again.",
-    )
-
-
 class WorkflowResponseSource(SessionResponseSource[Workflow]):
     @property
     def created_by_account(self) -> Account | None:

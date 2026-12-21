@@ -9,7 +9,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
-import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
+import { createEdge, createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
@@ -424,9 +424,10 @@ function reloadGraph() {
   return Promise.all([...events.reload].map(async (handler) => handler(graphRequest)))
 }
 
-it('loads an imported graph once, and ignores news of the import it already shows', async () => {
+it('loads an imported graph once, and ignores news when it already shows the draft', async () => {
   const transport = useRealCollaborationTransport()
   for (const name of [
+    'onVarsAndFeaturesUpdate',
     'onGraphReloadRequired',
     'isGraphReloadCurrent',
     'replaceGraphFromReactFlow',
@@ -441,29 +442,35 @@ it('loads an imported graph once, and ignores news of the import it already show
     transport.acknowledge('user_connect', { msg: 'connected' })
   })
   await waitFor(() => expect(collaborationManager.canPersistLocalGraph()).toBe(true))
-  api.fetchDraft.mockClear()
   const imported = [
     createStartNode({ id: 'imported', data: { title: 'Imported entry', variables: [] } }),
+    createStartNode({ id: 'second', data: { title: 'Second', variables: [] } }),
   ]
   api.fetchDraft.mockResolvedValue(
     draft({
       hash: 'imported-hash',
-      replacement_id: 'import-1',
-      graph: { nodes: imported, edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+      graph: {
+        nodes: imported,
+        edges: [createEdge({ id: 'wire', source: 'imported', target: 'second' })],
+        viewport: { x: 0, y: 0, zoom: 1 },
+        replacement_id: 'import-1',
+      },
     }),
   )
 
-  await act(async () => transport.update('draft_replaced', { replacementId: 'import-1' }))
-  await waitFor(() => expect(collaborationManager.canPersistLocalGraph()).toBe(true))
-
-  expect(collaborationManager.getNodes().map(({ id }) => id)).toEqual(['imported'])
+  await act(async () => transport.update('vars_and_features_update', {}))
+  await waitFor(() =>
+    expect(collaborationManager.getNodes().map(({ id }) => id)).toEqual(['imported', 'second']),
+  )
+  expect(collaborationManager.canPersistLocalGraph()).toBe(true)
+  expect(collaborationManager.getEdges().map(({ id }) => id)).toEqual(['wire'])
   expect(store.getState()).toMatchObject({
     draftReplacementId: 'import-1',
     syncWorkflowDraftHash: 'imported-hash',
   })
   const reload = vi.fn()
   collaborationManager.onGraphReloadRequired(reload)
-  await act(async () => transport.update('draft_replaced', { replacementId: 'import-1' }))
+  await act(async () => transport.update('vars_and_features_update', {}))
   expect(reload).not.toHaveBeenCalled()
   expect(collaborationManager.canPersistLocalGraph()).toBe(true)
 })

@@ -124,6 +124,7 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
+from services.workflow.draft_replacement import without_replacement_id
 from services.workflow.graph_check import refused_node_types
 from services.workflow.graph_diff import draft_token
 from services.workflow.http_keys import without_typed_key
@@ -1042,6 +1043,7 @@ class AppDslService:
                     session=self._session,
                     commit=False,
                     sync_agent_bindings=False,
+                    imported=True,
                 )
                 retirement_candidates: set[str] = set()
                 if import_agent_bindings:
@@ -1389,7 +1391,7 @@ class AppDslService:
                 else packaged_nodes[node["id"]]
                 for node in workflow.graph_dict.get("nodes", [])
             ]
-        workflow_dict["graph"] = graph
+        workflow_dict["graph"] = without_replacement_id(graph)
         # TODO: refactor: we need a better way to filter workspace related data from nodes
         for node in workflow_dict.get("graph", {}).get("nodes", []):
             node_data = node.get("data", {})

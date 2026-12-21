@@ -31,8 +31,6 @@ export const useWorkflowRefreshDraft = () => {
 
       const {
         setSyncWorkflowDraftHash,
-        draftReplacementId: canvasReplacementId,
-        setDraftReplacementId,
         setIsSyncingWorkflowDraft,
         setEnvironmentVariables,
         setEnvSecrets,
@@ -52,25 +50,30 @@ export const useWorkflowRefreshDraft = () => {
         .then((response) => {
           if (options?.shouldApply && !options.shouldApply()) return false
 
-          // After an import the canvas may not keep its graph: the next save would undo the import.
-          const replacementId = response.replacement_id ?? null
-          const isReplaced = replacementId !== canvasReplacementId
+          // The canvas may keep its drawing after a refused save, but not after an import.
+          const replacementId = response.graph.replacement_id ?? null
+          const isReplaced = replacementId !== workflowStore.getState().draftReplacementId
           if (notUpdateCanvas && isReplaced && collaborationManager.requireGraphReload()) {
             setIsWorkflowDataLoaded(true)
             return false
           }
 
+          setEnvironmentVariables(
+            response.environment_variables?.map((env) =>
+              env.value_type === 'secret' ? { ...env, value: '[__HIDDEN__]' } : env,
+            ) || [],
+          )
           // Ensure we have a valid workflow structure with viewport
           if (!notUpdateCanvas || isReplaced) {
             const graph = getWorkflowDraftGraphForCanvas(response.graph)
             handleUpdateWorkflowCanvas({
               ...graph,
+              replacementId,
               ...(options?.preserveViewport ? { viewport: undefined } : {}),
               ...(isReplaced ? { features: response.features } : {}),
             })
           }
           setSyncWorkflowDraftHash(response.hash, response.graph)
-          setDraftReplacementId(replacementId)
           setEnvSecrets(
             (response.environment_variables || [])
               .filter((env) => env.value_type === 'secret')
@@ -81,11 +84,6 @@ export const useWorkflowRefreshDraft = () => {
                 },
                 {} as Record<string, string>,
               ),
-          )
-          setEnvironmentVariables(
-            response.environment_variables?.map((env) =>
-              env.value_type === 'secret' ? { ...env, value: '[__HIDDEN__]' } : env,
-            ) || [],
           )
           setConversationVariables(response.conversation_variables || [])
           setIsWorkflowDataLoaded(true)

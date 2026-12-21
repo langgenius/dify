@@ -17,7 +17,6 @@ export type WorkflowDraftSliceShape = {
     viewport: Viewport
     features?: Record<string, any>
     environmentVariables: EnvironmentVariable[]
-    draftReplacementId?: string | null
     // Knowledge pipeline input fields; previewing a version replaces them too.
     ragPipelineVariables?: RAGPipelineVariables
   }
@@ -26,9 +25,8 @@ export type WorkflowDraftSliceShape = {
   syncWorkflowDraftHash: string
   syncWorkflowDraftIsEmpty: boolean | undefined
   setSyncWorkflowDraftHash: (hash: string, graph?: { nodes: unknown[]; edges: unknown[] }) => void
-  /** The import that the canvas graph comes from, as the server names it. */
+  /** The import that the graph on the canvas comes from, as the server names it. */
   draftReplacementId: string | null
-  setDraftReplacementId: (draftReplacementId: string | null) => void
   isSyncingWorkflowDraft: boolean
   setIsSyncingWorkflowDraft: (isSyncingWorkflowDraft: boolean) => void
   isWorkflowDataLoaded: boolean
@@ -61,7 +59,6 @@ export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (
           : undefined,
       })),
     draftReplacementId: null,
-    setDraftReplacementId: (draftReplacementId) => set(() => ({ draftReplacementId })),
     isSyncingWorkflowDraft: false,
     setIsSyncingWorkflowDraft: (isSyncingWorkflowDraft) => set(() => ({ isSyncingWorkflowDraft })),
     isWorkflowDataLoaded: false,

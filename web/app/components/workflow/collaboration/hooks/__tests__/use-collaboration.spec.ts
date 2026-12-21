@@ -125,7 +125,7 @@ describe('useCollaboration', () => {
     )
 
     await waitFor(() => {
-      expect(mockConnect).toHaveBeenCalledWith('app-1', reactFlowStore)
+      expect(mockConnect).toHaveBeenCalledWith('app-1', reactFlowStore, undefined)
     })
 
     act(() => {

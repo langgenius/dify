@@ -354,6 +354,7 @@ it('applies imported collaboration graphs and announces remote history actions',
   act(() => {
     for (const handler of Array.from(events.graph))
       handler({
+        replacementId: null,
         nodes: [
           createNode({
             id: 'remote',

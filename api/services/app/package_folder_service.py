@@ -23,7 +23,7 @@ from typing import Any, Final, Protocol
 
 from machinery.context import RequestContext
 from services.agent.roster_package_entities import RosterAgentPackageExport
-from services.app.open_editors import OpenEditors
+from services.app.editor_notices import EditorNotices
 from services.app.package_folder import (
     APP_FILE,
     Folder,
@@ -216,7 +216,7 @@ class AppPackageFolderService:
         sign_ins: StepSignIns,
         knowledge_bases: KnowledgeBases,
         plugins: InstalledPlugins,
-        open_editors: OpenEditors,
+        open_editors: EditorNotices,
         limits: FolderLimits,
     ) -> None:
         self._packages = packages
@@ -296,12 +296,12 @@ class AppPackageFolderService:
         if checked.packed is None or not check.savable or not check.changes:
             return FolderImport(check=check, saved=False)
         try:
-            with self._open_editors.importing(context, app_id):
-                result = self._saves.save_app_package(context, app_id, checked.packed.package, kept_token=checked.token)
+            result = self._saves.save_app_package(context, app_id, checked.packed.package, kept_token=checked.token)
         except DraftChangedError:
             if attempts <= 1:
                 raise
             return self._import(context, app_id, folder, attempts=attempts - 1)
+        self._open_editors.draft_imported(app_id)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
         saved_check = replace(check, issues=[*check.issues, *failed, *result.warnings])
         return FolderImport(check=saved_check, saved=result.error is None)

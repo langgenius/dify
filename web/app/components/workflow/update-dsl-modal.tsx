@@ -66,12 +66,17 @@ function UpdateDSLModal({
       const { graph, features, hash, conversation_variables, environment_variables } =
         await fetchAppWorkflowDraft(app_id)
 
-      const { nodes, edges, viewport } = graph
+      const { nodes, edges, viewport, replacement_id: replacementId = null } = graph
       const importedNodes = initialNodes(nodes, edges)
       const importedEdges = initialEdges(edges, nodes)
       if (
         collaborationManager.isConnected() &&
-        !collaborationManager.replaceGraphFromCommittedDraft(app_id, importedNodes, importedEdges)
+        !collaborationManager.replaceGraphFromCommittedDraft(
+          app_id,
+          importedNodes,
+          importedEdges,
+          replacementId,
+        )
       )
         throw new Error('Collaborative graph is not ready to apply the imported draft.')
 
@@ -83,6 +88,7 @@ function UpdateDSLModal({
           viewport,
           features: normalizeWorkflowFeatures(features),
           hash,
+          replacementId,
           conversation_variables: conversation_variables || [],
           environment_variables: environment_variables || [],
         },

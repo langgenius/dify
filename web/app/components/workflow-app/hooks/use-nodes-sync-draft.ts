@@ -138,7 +138,6 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
     return {
       appId,
-      draftReplacementId,
       params: {
         graph: {
           nodes: normalizeWorkflowNodes(producedNodes, appMode),
@@ -148,6 +147,8 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
             y,
             zoom,
           },
+          // The server refuses a graph that was drawn before an import, whatever its hash is.
+          replacement_id: draftReplacementId,
         },
         features: featuresPayload,
         conversation_variables: conversationVariables,
@@ -199,12 +200,6 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         return null
       }
 
-      // The canvas took an imported graph while this save waited its turn.
-      if (baseParams.draftReplacementId !== workflowStore.getState().draftReplacementId) {
-        callback?.onSettled?.()
-        return null
-      }
-
       const emptyGraph = isEmptyGraph(baseParams.params.graph)
       const canSaveEmptyGraph = () => {
         const currentParams = getPostParams()
@@ -235,12 +230,6 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           // A caller that passes `onError` presents the failure; an autosave has no other owner.
           if (error && !callback?.onError) reportRequestError(error)
           callback?.onError?.(error ?? undefined)
-          callback?.onSettled?.()
-          return null
-        }
-
-        if ((draft.replacement_id ?? null) !== baseParams.draftReplacementId) {
-          void handleRefreshWorkflowDraft(true)
           callback?.onSettled?.()
           return null
         }

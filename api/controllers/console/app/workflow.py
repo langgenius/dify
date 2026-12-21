@@ -71,7 +71,6 @@ from fields.workflow_run_fields import (
     node_execution_response_source,
 )
 from fields.workflow_version_fields import (
-    DraftWorkflowResponse,
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
     WorkflowPaginationResponse,
@@ -414,7 +413,6 @@ register_response_schema_models(
     WorkflowConversationVariableResponse,
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
-    DraftWorkflowResponse,
     WorkflowResponse,
     WorkflowPaginationResponse,
     WorkflowOnlineUser,
@@ -463,7 +461,7 @@ class DraftWorkflowApi(Resource):
     @console_ns.response(
         200,
         "Draft workflow retrieved successfully",
-        console_ns.models[DraftWorkflowResponse.__name__],
+        console_ns.models[WorkflowResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
     @setup_required
@@ -477,8 +475,6 @@ class DraftWorkflowApi(Resource):
         """
         Get draft workflow
         """
-        # Read before the graph: an old id with a new graph costs a page one load, the reverse would lose an import.
-        replacement_id = application_services().apps.open_editors.replacement_id(app_model.id)
         # fetch draft workflow by app_model
         workflow_service = WorkflowService()
         workflow = workflow_service.get_draft_workflow(app_model=app_model, session=session)
@@ -490,14 +486,13 @@ class DraftWorkflowApi(Resource):
 
         # Return workflow with response-only Agent node job projection so the
         # front-end can treat draft graph node data as the editing source.
-        response = DraftWorkflowResponse.model_validate(
+        response = WorkflowResponse.model_validate(
             WorkflowResponseSource(workflow, session=session), from_attributes=True
         ).model_dump(mode="json")
         response["graph"] = WorkflowAgentPublishService.project_draft_bindings_to_graph(
             session=session,
             draft_workflow=workflow,
         )
-        response["replacement_id"] = replacement_id
         return response
 
     @error_responses(DraftWorkflowNotSync)

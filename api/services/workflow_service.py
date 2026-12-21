@@ -141,6 +141,7 @@ from services.file_adapters import build_file_service
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_creation_lock import lock_draft_creation
+from services.workflow.draft_replacement import edited_graph, imported_graph, without_replacement_id
 from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow.tool_credential_validation import check_tool_credentials
@@ -473,6 +474,7 @@ class WorkflowService:
         sync_agent_bindings: bool = True,
         graph_only: bool = False,
         serialize_creation: bool = False,
+        imported: bool = False,
     ) -> Workflow:
         """
         Sync draft workflow.
@@ -488,6 +490,8 @@ class WorkflowService:
         preserve independently persisted fields and merge a per-ID patch.
         External Agent permission RPCs run before either the creation lease or
         the draft row lock; binding synchronization stays in the save transaction.
+
+        ``imported`` marks a graph that replaces the draft instead of editing it; see ``draft_replacement``.
 
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
@@ -558,7 +562,7 @@ class WorkflowService:
                     app_id=app_model.id,
                     type=WorkflowType.from_app_mode(app_model.mode),
                     version=Workflow.VERSION_DRAFT,
-                    graph=json.dumps(graph),
+                    graph=json.dumps(without_replacement_id(graph)),
                     _features=json.dumps(features),
                     created_by=account.id,
                     _environment_variables=initial_environment_variables,
@@ -567,7 +571,8 @@ class WorkflowService:
                 session.add(workflow)
             # update draft workflow if found
             else:
-                workflow.graph = json.dumps(graph)
+                next_graph = imported_graph if imported else edited_graph
+                workflow.graph = json.dumps(next_graph(graph, saved=workflow.graph_dict))
                 workflow.updated_by = account.id
                 workflow.updated_at = naive_utc_now()
                 if not graph_only:

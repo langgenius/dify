@@ -36,7 +36,6 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useExternalWaitRun } from './use-external-wait-run'
 import { useNodesSyncDraft, useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
-import { useWorkflowRefreshDraft } from './use-workflow-refresh-draft'
 import {
   createBaseWorkflowRunCallbacks,
   createFinalWorkflowRunCallbacks,
@@ -129,7 +128,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const reactflow = useReactFlow()
   const featuresStore = useFeaturesStore()
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
-  const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
   const pathname = usePathname()
   const { appId } = useAtomValue(workflowAppIdentityAtom)
   const { data: appDetail } = useSuspenseQuery(
@@ -199,8 +197,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const handleBackupDraft = useCallback(() => {
     const { getNodes, edges } = store.getState()
     const { getViewport } = reactflow
-    const { backupDraft, setBackupDraft, environmentVariables, draftReplacementId } =
-      workflowStore.getState()
+    const { backupDraft, setBackupDraft, environmentVariables } = workflowStore.getState()
     const { features } = featuresStore!.getState()
 
     if (!backupDraft) {
@@ -210,22 +207,13 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         viewport: getViewport(),
         features,
         environmentVariables,
-        draftReplacementId,
       })
       doSyncWorkflowDraft()
     }
   }, [reactflow, workflowStore, store, featuresStore, doSyncWorkflowDraft])
 
   const handleLoadBackupDraft = useCallback(() => {
-    const { backupDraft, setBackupDraft, setEnvironmentVariables, draftReplacementId } =
-      workflowStore.getState()
-
-    // The draft was imported while a preview covered it, so the backup is no longer the draft.
-    if (backupDraft && backupDraft.draftReplacementId !== draftReplacementId) {
-      setBackupDraft(undefined)
-      void handleRefreshWorkflowDraft()
-      return
-    }
+    const { backupDraft, setBackupDraft, setEnvironmentVariables } = workflowStore.getState()
 
     if (backupDraft) {
       const { nodes, edges, viewport, features, environmentVariables } = backupDraft
@@ -238,7 +226,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       featuresStore!.setState({ features })
       setBackupDraft(undefined)
     }
-  }, [handleRefreshWorkflowDraft, handleUpdateWorkflowCanvas, workflowStore, featuresStore])
+  }, [handleUpdateWorkflowCanvas, workflowStore, featuresStore])
 
   const handleRun = useCallback(
     async (

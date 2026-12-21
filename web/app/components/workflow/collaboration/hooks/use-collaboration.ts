@@ -33,6 +33,7 @@ export function useCollaboration(
   appId: string | undefined,
   canEdit: boolean,
   reactFlowStore?: ReactFlowStore,
+  getReplacementId?: () => string | null,
 ) {
   const [state, setState] = useState<CollaborationViewState>(initialState)
 
@@ -55,7 +56,7 @@ export function useCollaboration(
 
     const initCollaboration = async () => {
       try {
-        const id = await collaborationManager.connect(appId, reactFlowStore)
+        const id = await collaborationManager.connect(appId, reactFlowStore, getReplacementId)
         if (isUnmounted) {
           collaborationManager.disconnect(id)
           return
@@ -111,7 +112,7 @@ export function useCollaboration(
       cursorServiceRef.current?.stopTracking()
       if (connectionId) collaborationManager.disconnect(connectionId)
     }
-  }, [appId, canEdit, reactFlowStore, isCollaborationEnabled])
+  }, [appId, canEdit, reactFlowStore, isCollaborationEnabled, getReplacementId])
 
   const prevIsConnected = useRef(false)
   useEffect(() => {

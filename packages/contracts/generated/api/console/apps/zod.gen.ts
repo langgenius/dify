@@ -3092,29 +3092,6 @@ export const zPipelineVariableResponse = z.object({
 })
 
 /**
- * DraftWorkflowResponse
- */
-export const zDraftWorkflowResponse = z.object({
-  conversation_variables: z.array(zWorkflowConversationVariableResponse),
-  created_at: z.int(),
-  created_by: zSimpleAccountResponse.nullish(),
-  environment_variables: z.array(zWorkflowEnvironmentVariableResponse),
-  features: z.record(z.string(), z.unknown()),
-  graph: z.record(z.string(), z.unknown()),
-  hash: z.string(),
-  id: z.string(),
-  marked_comment: z.string(),
-  marked_name: z.string(),
-  rag_pipeline_variables: z.array(zPipelineVariableResponse),
-  replacement_id: z.string().nullish(),
-  tool_published: z.boolean(),
-  updated_at: z.int(),
-  updated_by: zSimpleAccountResponse.nullish(),
-  version: z.string(),
-  version_number: z.int().nullish(),
-})
-
-/**
  * WorkflowResponse
  */
 export const zWorkflowResponse = z.object({
@@ -9446,7 +9423,7 @@ export const zGetAppsByAppIdWorkflowsDraftPath = z.object({
 /**
  * Draft workflow retrieved successfully
  */
-export const zGetAppsByAppIdWorkflowsDraftResponse = zDraftWorkflowResponse
+export const zGetAppsByAppIdWorkflowsDraftResponse = zWorkflowResponse
 
 export const zPostAppsByAppIdWorkflowsDraftBody = zSyncDraftWorkflowPayload
 

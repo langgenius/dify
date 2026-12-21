@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Mapping
-from typing import Final, Protocol, override
+from typing import Protocol, override
 
-from services.app.open_editors import EditorNotices
+from services.app.editor_notices import EditorNotices
 
-_EVENT: Final = "collaboration_update"
+logger = logging.getLogger(__name__)
 
 
 class EmitToRoom(Protocol):
@@ -20,12 +21,10 @@ class EditorNoticeGateway(EditorNotices):
         self._emit = emit
 
     @override
-    def draft_replaced(self, app_id: str, replacement_id: str) -> None:
-        self._send(app_id, "draft_replaced", {"replacementId": replacement_id})
-
-    @override
-    def settings_changed(self, app_id: str) -> None:
-        self._send(app_id, "vars_and_features_update", {})
-
-    def _send(self, app_id: str, notice: str, data: Mapping[str, str]) -> None:
-        self._emit(_EVENT, {"type": notice, "userId": "", "data": data, "timestamp": int(time.time())}, room=app_id)
+    def draft_imported(self, app_id: str) -> None:
+        # On this message a page reads the draft again: the settings, and which import the graph comes from.
+        notice = {"type": "vars_and_features_update", "userId": "", "data": {}, "timestamp": int(time.time())}
+        try:
+            self._emit("collaboration_update", notice, room=app_id)
+        except Exception:
+            logger.exception("The open editors were not told about an import: app_id=%s", app_id)

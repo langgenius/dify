@@ -35,7 +35,6 @@ from services.app.access import AppAccessFilter
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.error_body import raised_error
-from tests.helpers.unit.open_editors import EditorWorld
 
 
 @pytest.fixture(autouse=True)
@@ -873,11 +872,9 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
     api = workflow_module.DraftWorkflowApi()
     handler = inspect.unwrap(api.get)
 
-    _with_replacement_id(monkeypatch, "second")
     response = handler(api, sqlite_session, app_model=_app())
 
     assert response["id"] == "workflow-1"
-    assert response["replacement_id"] == "second"
     assert response["graph"] == {"nodes": [], "edges": []}
     assert response["features"] == {"file_upload": {"enabled": False}}
     assert response["hash"] == workflow.unique_hash
@@ -1071,14 +1068,7 @@ def test_workflow_response_rejects_invalid_environment_variable_dict(sqlite_sess
         )
 
 
-def _with_replacement_id(monkeypatch: pytest.MonkeyPatch, replacement_id: str) -> None:
-    editors = EditorWorld(ids={_app().id: replacement_id})
-    services = SimpleNamespace(apps=SimpleNamespace(open_editors=editors.service()))
-    monkeypatch.setattr(workflow_module, "application_services", lambda: services)
-
-
 def test_draft_workflow_get_not_found(monkeypatch: pytest.MonkeyPatch, unbound_session: Session) -> None:
-    _with_replacement_id(monkeypatch, "second")
     monkeypatch.setattr(
         workflow_module, "WorkflowService", lambda: SimpleNamespace(get_draft_workflow=lambda **_k: None)
     )
@@ -1093,7 +1083,6 @@ def test_draft_workflow_get_not_found(monkeypatch: pytest.MonkeyPatch, unbound_s
 def test_draft_workflow_get_projects_agent_node_job_to_graph(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    _with_replacement_id(monkeypatch, "second")
     workflow = _make_workflow(
         graph_dict={
             "nodes": [
