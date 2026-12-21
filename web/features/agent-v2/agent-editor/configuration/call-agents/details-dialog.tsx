@@ -1,7 +1,8 @@
 import type { CallAgentDetailsTarget } from './types'
+import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -14,7 +15,10 @@ import {
 import { getExternalAgentOverviewPath } from '@/features/agent-v2/external-agent/routes'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
+import { useWorkflowConfig } from '../config-context'
 import { CallAgentDetailsContent } from './details-content'
+import { callAgentCardOptions } from './queries'
 
 type CallAgentDetailsDialogProps = {
   parentAgentId: string
@@ -44,48 +48,68 @@ export function CallAgentDetailsDialogContent({
         />
       </div>
       <DialogBody>
-        {target.kind === 'external' ? (
+        {target.kind === 'external' && target.state !== 'available' ? (
           <ExternalCallAgentDetails agentId={target.id} />
         ) : (
-          <DifyCallAgentDetails parentAgentId={parentAgentId} target={target} />
+          <PublishedCallAgentDetails parentAgentId={parentAgentId} target={target} />
         )}
       </DialogBody>
     </DialogContent>
   )
 }
 
-function CallAgentDetailsStatus({ pending }: { pending: boolean }) {
-  const { t } = useTranslation(['agentRoster'])
-  if (pending) return <LoadingPlaceholder className="h-60" />
+function CallAgentDetailsStatus({
+  query,
+}: {
+  query: {
+    isPending: boolean
+    isFetching: boolean
+    error: unknown
+    refetch: () => Promise<unknown>
+  }
+}) {
+  const { t } = useTranslation(['agentRoster', 'agentV2', 'common'])
+  if (query.isPending || query.isFetching) return <LoadingPlaceholder className="h-60" />
+
+  const status = getHttpErrorStatus(query.error)
+  const canRetry = status === undefined || isTransientHttpError(query.error)
+  const message = canRetry
+    ? t(($) => $['errorBoundary.title'], { ns: 'common' })
+    : status === 401 || status === 403
+      ? t(($) => $['agentDetail.configure.callAgents.status.forbidden'], { ns: 'agentV2' })
+      : t(($) => $['external.workflow.detailUnavailable'])
+
   return (
-    <p role="status" className="py-3 system-sm-regular text-text-tertiary">
-      {t(($) => $['external.workflow.detailUnavailable'])}
-    </p>
+    <div className="flex items-center gap-2 py-3">
+      <p role="status" className="system-sm-regular text-text-tertiary">
+        {message}
+      </p>
+      {canRetry && (
+        <Button size="sm" onClick={() => void query.refetch()}>
+          {t(($) => $['operation.retry'], { ns: 'common' })}
+        </Button>
+      )}
+    </div>
   )
 }
 
-function DifyCallAgentDetails({ parentAgentId, target }: CallAgentDetailsDialogProps) {
+function PublishedCallAgentDetails({ parentAgentId, target }: CallAgentDetailsDialogProps) {
   const { t } = useTranslation(['agentRoster'])
   const { formatTime } = useTimestamp()
-  const details = useQuery(
-    consoleQuery.agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get.queryOptions({
-      input: { params: { agent_id: parentAgentId, kind: 'dify', target_id: target.id } },
-      meta: { errorToast: false },
-    }),
-  )
+  const workflow = useWorkflowConfig()
+  const details = useQuery(callAgentCardOptions(workflow ?? parentAgentId, target))
   const { data: metadata } = useQuery(
     consoleQuery.agent.byAgentId.composer.get.queryOptions({
-      input: { params: { agent_id: target.id } },
+      input: target.kind === 'dify' ? { params: { agent_id: target.id } } : skipToken,
       select: (composer) => ({
         snapshot: composer.active_config_snapshot,
-        description: composer.agent.description,
         role: composer.agent.role,
       }),
       meta: { errorToast: false },
     }),
   )
 
-  if (!details.data) return <CallAgentDetailsStatus pending={details.isPending} />
+  if (details.isError || !details.data) return <CallAgentDetailsStatus query={details} />
   const { card, can_edit: canEdit } = details.data
   const snapshot = metadata?.snapshot
   const publishedAt = snapshot?.id === card.version_id ? snapshot.created_at : undefined
@@ -93,11 +117,11 @@ function DifyCallAgentDetails({ parentAgentId, target }: CallAgentDetailsDialogP
   return (
     <CallAgentDetailsContent
       details={{
-        kind: 'dify',
+        kind: target.kind,
         name: card.name,
         role: target.role ?? metadata?.role,
         icon: target.icon,
-        description: card.description.trim() || metadata?.description || '',
+        description: card.description,
         status: t(($) => $['roster.filters.published']),
         statusTone: 'success',
         inputFormats: card.input_modes.map(formatAgentMimeType),
@@ -111,9 +135,17 @@ function DifyCallAgentDetails({ parentAgentId, target }: CallAgentDetailsDialogP
           outputFormats: skill.output_modes.map(formatAgentMimeType),
           examples: skill.examples,
         })),
-        version: card.version ? `v${card.version}` : undefined,
+        version: card.version
+          ? target.kind === 'dify'
+            ? `v${card.version}`
+            : card.version
+          : undefined,
         publishedDate: publishedAt == null ? undefined : formatTime(publishedAt, 'MMM D, YYYY'),
-        editHref: canEdit ? getAgentDetailPath(target.id, 'configure') : undefined,
+        editHref: canEdit
+          ? target.kind === 'dify'
+            ? getAgentDetailPath(target.id, 'configure')
+            : getExternalAgentOverviewPath(target.id)
+          : undefined,
       }}
     />
   )
@@ -126,11 +158,12 @@ function ExternalCallAgentDetails({ agentId }: { agentId: string }) {
     consoleQuery.externalAgents.byAgentId.get.queryOptions({
       input: { params: { agent_id: agentId } },
       select: toExternalAgentOverview,
+      retry: false,
       meta: { errorToast: false },
     }),
   )
 
-  if (!external.data) return <CallAgentDetailsStatus pending={external.isPending} />
+  if (external.isError || !external.data) return <CallAgentDetailsStatus query={external} />
   const { agent, skills, version, defaultInputFormats, defaultOutputFormats } = external.data
 
   return (

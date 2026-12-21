@@ -23,7 +23,7 @@ import {
 } from '@/test/console/external-agents'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
 import { AgentCallAgents } from '..'
 
 vi.unmock('react-i18next')
@@ -154,7 +154,29 @@ const fake = setupFakeApi({
                 ],
               }),
             },
-            byKind: { byTargetId: { card: { get: () => publishedCard } } },
+            byKind: {
+              byTargetId: {
+                card: {
+                  get: ({ params }) =>
+                    params.kind === 'external'
+                      ? {
+                          target: externalAgent.target,
+                          can_edit: true,
+                          card: {
+                            ...publishedCard.card,
+                            name: externalAgent.name,
+                            version_id: externalAgent.version_id,
+                            version: '1.0.0',
+                            skills: publishedCard.card.skills.map((skill) => ({
+                              ...skill,
+                              name: 'Contract review',
+                            })),
+                          },
+                        }
+                      : publishedCard,
+                },
+              },
+            },
           },
         },
       },
@@ -312,6 +334,36 @@ it('replaces disconnected or deleted agents using the same picker as Add agent',
   expect(onRemove).not.toHaveBeenCalled()
 })
 
+// spec: agent-v2-authoring/retry-loading-a-configured-agent
+it.each([publishedAgent, externalAgent])(
+  'retries a failed $target.kind Card in the open details dialog',
+  async ({ target, name }) => {
+    const getCard = fake.console.agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get
+    getCard.mockRejectedValueOnce(networkError())
+    await setup([{ agent_id: target.id, kind: target.kind }])
+    await page.getByRole('listitem').getByText(name, { exact: true }).click()
+    const details = page.getByRole('dialog', { name: 'Agent details', exact: true })
+    await details.getByRole('button', { name: 'Retry' }).click()
+    await expect.element(details.getByRole('heading', { name, exact: true })).toBeVisible()
+    expect(getCard).toHaveBeenCalledTimes(2)
+    expect(getCard).toHaveBeenLastCalledWith({
+      params: { agent_id: TEST_AGENT_ID, kind: target.kind, target_id: target.id },
+    })
+  },
+)
+
+// spec: agent-v2-authoring/access-to-an-agent-card-is-denied
+it('distinguishes denied access from a transient failure without offering Retry', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get.mockRejectedValueOnce(
+    apiError({ status: 403, message: 'Forbidden' }),
+  )
+  await setup(candidates)
+  await page.getByRole('listitem').getByText(publishedAgent.name, { exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Agent details', exact: true })
+  await expect.element(details.getByText('No access')).toBeVisible()
+  await expect.element(details.getByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+})
+
 it('offers replacement and shows the published Dify card and version side by side', async () => {
   await page.viewport(1315, 873)
   const { picker, onReplace } = await setup(candidates)
@@ -414,6 +466,19 @@ it('opens disconnected external Agent details separately from the replacement pi
   await expect.element(picker).toBeVisible()
   await expect.element(details).not.toBeInTheDocument()
   expect(onReplace).not.toHaveBeenCalled()
+})
+
+it('recovers an external connection after a temporary service outage', async () => {
+  fake.console.externalAgents.byAgentId.get.mockRejectedValueOnce(
+    apiError({ status: 503, message: 'Service unavailable' }),
+  )
+  await setup([{ agent_id: externalAgent.target.id, kind: externalAgent.target.kind }], false)
+  await page.getByRole('listitem').getByRole('button').first().click()
+  const details = page.getByRole('dialog', { name: 'Agent details', exact: true })
+  await details.getByRole('button', { name: 'Retry' }).click()
+  await expect
+    .element(details.getByRole('heading', { name: externalAgent.name, exact: true }))
+    .toBeVisible()
 })
 
 it('opens readable external Agent details without the parent reference status', async () => {

@@ -28,6 +28,21 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **THEN** the editor reports the failure instead of showing publication success
 - **AND** the newer edits remain in the editor and are eligible for autosave
 
+### Requirement: Recover from a failed Agent detail request
+
+The editor SHALL distinguish a transient detail request failure from an unavailable Agent or an explicit access denial.
+
+#### Scenario: Retry loading a configured Agent
+
+- **GIVEN** loading a configured Dify or external Agent fails temporarily
+- **WHEN** the user retries after service recovers
+- **THEN** the same dialog shows the published Agent Card without changing the configuration
+
+#### Scenario: Access to an Agent Card is denied
+
+- **WHEN** the editor receives an explicit access denial for a configured Agent Card
+- **THEN** the dialog indicates the lack of access without offering a network retry
+
 ### Requirement: Warn about disabled Agents in the prompt
 
 The prompt editor SHALL give a disabled external Agent reference the same warning appearance as a reference missing from Call agents, with an explanation specific to its disabled state.
