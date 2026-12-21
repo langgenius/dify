@@ -61,13 +61,13 @@ def _workflow(graph_dict: dict[str, object]) -> Workflow:
 class _StubWorkflowService:
     """Stand-in for WorkflowService that records the arguments it receives."""
 
-    app_model: object | None = None
-    session: object | None = None
+    app_model: App | None = None
+    session: Session | None = None
 
     def __init__(self, workflow: Workflow | None) -> None:
         self._workflow = workflow
 
-    def get_draft_workflow(self, app_model: object, session: object | None = None) -> Workflow | None:
+    def get_draft_workflow(self, app_model: App, *, session: Session) -> Workflow | None:
         self.app_model = app_model
         self.session = session
         return self._workflow
