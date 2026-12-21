@@ -1,5 +1,4 @@
 'use client'
-import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type {
   AgentCliTool,
   EnvScope,
@@ -7,7 +6,6 @@ import type {
 } from '@/features/agent-v2/agent-composer/form-state'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -20,7 +18,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { TextLink } from '@/app/components/base/text-link'
@@ -33,6 +31,13 @@ type CliToolFormValues = {
   name?: string
 }
 
+type CliToolDialogContentProps = {
+  mode?: 'add' | 'edit'
+  onDeleteCliTool?: (toolId: string) => void
+  onSaveCliTool: (tool: AgentCliTool) => void
+  tool?: AgentCliTool | null
+}
+
 const createCliToolId = () => `cli-tool-${uuid4()}`
 
 const createCliEnvVariable = (): EnvVariable => ({
@@ -42,42 +47,19 @@ const createCliEnvVariable = (): EnvVariable => ({
   scope: 'plain',
 })
 
-export function CliToolDialog({
+function CliToolFormSession({
   mode = 'add',
   onDeleteCliTool,
   onSaveCliTool,
-  open,
-  onOpenChange,
   tool,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
-  mode?: 'add' | 'edit'
-  onDeleteCliTool?: (toolId: string) => void
-  onSaveCliTool: (tool: AgentCliTool) => void
-  tool?: AgentCliTool | null
-}) {
+}: CliToolDialogContentProps) {
   const { t } = useTranslation(['agentV2', 'common'])
   const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
-  const actionsRef = useRef<DialogActions>(null)
   const [installCommand, setInstallCommand] = useState(tool?.installCommand ?? '')
   const [toolName, setToolName] = useState(tool?.name ?? '')
   const [envVariables, setEnvVariables] = useState<EnvVariable[]>(() =>
     tool?.envVariables?.length ? tool.envVariables : [createCliEnvVariable()],
-  )
-
-  const resetForm = useCallback(() => {
-    setInstallCommand(tool?.installCommand ?? '')
-    setToolName(tool?.name ?? '')
-    setEnvVariables(tool?.envVariables?.length ? tool.envVariables : [createCliEnvVariable()])
-  }, [tool])
-
-  const handleOpenChange: NonNullable<DialogProps['onOpenChange']> = useCallback(
-    (nextOpen, details) => {
-      if (nextOpen) resetForm()
-
-      onOpenChange(nextOpen, details)
-    },
-    [onOpenChange, resetForm],
   )
 
   const updateEnvVariable = useCallback(
@@ -144,10 +126,6 @@ export function CliToolDialog({
         installCommand: trimmedInstallCommand,
         envVariables,
       })
-      setInstallCommand('')
-      setToolName('')
-      setEnvVariables([createCliEnvVariable()])
-      actionsRef.current?.close()
     },
     [envVariables, installCommand, onSaveCliTool, t, tool, toolName],
   )
@@ -156,119 +134,118 @@ export function CliToolDialog({
     if (!tool) return
 
     onDeleteCliTool?.(tool.id)
-    actionsRef.current?.close()
   }, [onDeleteCliTool, tool])
 
   return (
-    <Dialog
-      open={open}
-      actionsRef={actionsRef}
-      onOpenChange={handleOpenChange}
-      disablePointerDismissal
-    >
-      <DialogContent className="w-160">
-        <DialogHeader>
-          <DialogTitle>
-            {t(
-              ($) =>
-                $[
-                  mode === 'edit'
-                    ? 'agentDetail.configure.tools.cliDialog.editTitle'
-                    : 'agentDetail.configure.tools.cliDialog.title'
-                ],
-            )}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => $['agentDetail.configure.tools.cliDialog.description'])}
-          </DialogDescription>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <Form<CliToolFormValues> className="contents" onFormSubmit={handleSubmit}>
-          <DialogBody className="flex flex-col gap-4">
-            <Field name="installCommand">
-              <FieldLabel>
-                {t(($) => $['agentDetail.configure.tools.cliDialog.installCommand.label'])}
-              </FieldLabel>
-              <FieldDescription>
-                {t(($) => $['agentDetail.configure.tools.cliDialog.installCommand.description'])}
-              </FieldDescription>
-              <Input
-                autoComplete="off"
-                onValueChange={setInstallCommand}
-                placeholder={t(
-                  ($) => $['agentDetail.configure.tools.cliDialog.installCommand.placeholder'],
-                )}
-                value={installCommand}
-              />
-            </Field>
-            <Field name="name">
-              <FieldLabel>
-                {t(($) => $['agentDetail.configure.tools.cliDialog.name.label'])}
-              </FieldLabel>
-              <Input
-                autoComplete="off"
-                onValueChange={setToolName}
-                placeholder={t(($) => $['agentDetail.configure.tools.cliDialog.name.placeholder'])}
-                value={toolName}
-              />
-            </Field>
-            <div className="pt-1">
-              <div className="mb-3 h-px bg-divider-subtle" />
-              <div className="mb-1 flex min-h-6 items-center gap-1">
-                <span className="system-sm-medium text-text-secondary">
-                  {t(($) => $['agentDetail.configure.tools.cliDialog.env.label'])}
-                </span>
-                <span className="system-xs-regular text-text-tertiary">
-                  {t(($) => $['agentDetail.configure.tools.cliDialog.env.optional'])}
-                </span>
-              </div>
-              <p className="mb-2 body-xs-regular text-text-tertiary">
-                {t(($) => $['agentDetail.configure.tools.cliDialog.env.description'])}
-              </p>
-              <EnvVariablesTable
-                editable
-                envVariables={envVariables}
-                onAdd={addEnvVariable}
-                onDelete={deleteEnvVariable}
-                onKeyChange={handleKeyChange}
-                onScopeChange={handleScopeChange}
-                onValueChange={handleValueChange}
-                showDraftRow={false}
-                showScope={false}
-              />
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(
+            ($) =>
+              $[
+                mode === 'edit'
+                  ? 'agentDetail.configure.tools.cliDialog.editTitle'
+                  : 'agentDetail.configure.tools.cliDialog.title'
+              ],
+          )}
+        </DialogTitle>
+        <DialogDescription>
+          {t(($) => $['agentDetail.configure.tools.cliDialog.description'])}
+        </DialogDescription>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <Form<CliToolFormValues> className="contents" onFormSubmit={handleSubmit}>
+        <DialogBody className="flex flex-col gap-4">
+          <Field name="installCommand">
+            <FieldLabel>
+              {t(($) => $['agentDetail.configure.tools.cliDialog.installCommand.label'])}
+            </FieldLabel>
+            <FieldDescription>
+              {t(($) => $['agentDetail.configure.tools.cliDialog.installCommand.description'])}
+            </FieldDescription>
+            <Input
+              autoComplete="off"
+              onValueChange={setInstallCommand}
+              placeholder={t(
+                ($) => $['agentDetail.configure.tools.cliDialog.installCommand.placeholder'],
+              )}
+              value={installCommand}
+            />
+          </Field>
+          <Field name="name">
+            <FieldLabel>
+              {t(($) => $['agentDetail.configure.tools.cliDialog.name.label'])}
+            </FieldLabel>
+            <Input
+              autoComplete="off"
+              onValueChange={setToolName}
+              placeholder={t(($) => $['agentDetail.configure.tools.cliDialog.name.placeholder'])}
+              value={toolName}
+            />
+          </Field>
+          <div className="pt-1">
+            <div className="mb-3 h-px bg-divider-subtle" />
+            <div className="mb-1 flex min-h-6 items-center gap-1">
+              <span className="system-sm-medium text-text-secondary">
+                {t(($) => $['agentDetail.configure.tools.cliDialog.env.label'])}
+              </span>
+              <span className="system-xs-regular text-text-tertiary">
+                {t(($) => $['agentDetail.configure.tools.cliDialog.env.optional'])}
+              </span>
             </div>
-          </DialogBody>
-          <DialogFooter>
-            <TextLink
-              href={docLink()}
-              target="_blank"
-              className="me-auto min-w-0 system-xs-regular"
-            >
-              {t(($) => $['agentDetail.configure.tools.cliDialog.learnMore'])}
-            </TextLink>
-            {mode === 'edit' && tool && onDeleteCliTool && (
-              <>
-                <Button type="button" tone="destructive" onClick={handleDelete}>
-                  {tCommon(($) => $['operation.remove'])}
-                </Button>
-                <div className="h-4 w-px bg-divider-regular" aria-hidden />
-              </>
-            )}
-            <DialogClose render={<Button type="button" />}>
-              {tCommon(($) => $['operation.cancel'])}
-            </DialogClose>
-            <Button type="submit" variant="primary">
-              {tCommon(($) => $[mode === 'edit' ? 'operation.save' : 'operation.add'])}
-            </Button>
-          </DialogFooter>
-        </Form>
-        <div className="flex items-start justify-center gap-1 border-t-[0.5px] border-divider-subtle bg-background-soft px-2 py-3">
-          <span aria-hidden className="mt-0.5 i-ri-lock-2-fill size-3 text-text-tertiary" />
-          <p className="system-xs-regular text-text-tertiary">
-            {t(($) => $['agentDetail.configure.tools.cliDialog.securityTip'])}
-          </p>
-        </div>
-      </DialogContent>
-    </Dialog>
+            <p className="mb-2 body-xs-regular text-text-tertiary">
+              {t(($) => $['agentDetail.configure.tools.cliDialog.env.description'])}
+            </p>
+            <EnvVariablesTable
+              editable
+              envVariables={envVariables}
+              onAdd={addEnvVariable}
+              onDelete={deleteEnvVariable}
+              onKeyChange={handleKeyChange}
+              onScopeChange={handleScopeChange}
+              onValueChange={handleValueChange}
+              showDraftRow={false}
+              showScope={false}
+            />
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <TextLink href={docLink()} target="_blank" className="me-auto min-w-0 system-xs-regular">
+            {t(($) => $['agentDetail.configure.tools.cliDialog.learnMore'])}
+          </TextLink>
+          {mode === 'edit' && tool && onDeleteCliTool && (
+            <>
+              <DialogClose
+                render={<Button type="button" tone="destructive" />}
+                onClick={handleDelete}
+              >
+                {tCommon(($) => $['operation.remove'])}
+              </DialogClose>
+              <div className="h-4 w-px bg-divider-regular" aria-hidden />
+            </>
+          )}
+          <DialogClose render={<Button type="button" />}>
+            {tCommon(($) => $['operation.cancel'])}
+          </DialogClose>
+          <Button type="submit" variant="primary">
+            {tCommon(($) => $[mode === 'edit' ? 'operation.save' : 'operation.add'])}
+          </Button>
+        </DialogFooter>
+      </Form>
+      <div className="flex items-start justify-center gap-1 border-t-[0.5px] border-divider-subtle bg-background-soft px-2 py-3">
+        <span aria-hidden className="mt-0.5 i-ri-lock-2-fill size-3 text-text-tertiary" />
+        <p className="system-xs-regular text-text-tertiary">
+          {t(($) => $['agentDetail.configure.tools.cliDialog.securityTip'])}
+        </p>
+      </div>
+    </>
+  )
+}
+
+export function CliToolDialogContent(props: CliToolDialogContentProps) {
+  return (
+    <DialogContent className="w-160">
+      <CliToolFormSession {...props} />
+    </DialogContent>
   )
 }

@@ -265,23 +265,23 @@ it.each([
   await expect.element(dialog.getByText(`appLog.export.${descKey}`, { exact: true })).toBeVisible()
 })
 
-it('selects all visible identities, removes one chip and clears the toolbar filter by keyboard', async () => {
+it('selects and deselects multiple identities in the toolbar filter and returns focus on Escape', async () => {
   const { screen } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations } = fake.console.apps.byAppId
   const label = 'appLog.table.header.endUser'
   const listIdentity = screen.getByRole('combobox', { name: label, exact: false })
-  const clear = screen.getByRole('button', {
-    name: `appLog.filter.clearFilter:${JSON.stringify({ label })}`,
-  })
 
   await expect.element(listIdentity).toHaveTextContent(label)
   await listIdentity.click()
   const picker = page.getByRole('dialog', { name: label })
-  const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
-  await picker.getByRole('option', { name: /user-1024 · appLog\.filter\.identityEndUser/ }).click()
-  await expect.element(selectAll).toBePartiallyChecked()
-  await selectAll.click()
-  await expect.element(selectAll).toBeChecked()
+  const endUserOption = picker.getByRole('option', {
+    name: /user-1024 · appLog\.filter\.identityEndUser/,
+  })
+  const accountOption = picker.getByRole('option', {
+    name: /Mia Chen · appLog\.filter\.identityAccount/,
+  })
+  await endUserOption.click()
+  await accountOption.click()
   await expect
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ account_ids: [accountId], end_user_ids: [endUserId] })
@@ -289,18 +289,16 @@ it('selects all visible identities, removes one chip and clears the toolbar filt
     .element(listIdentity)
     .toHaveTextContent(`common.dynamicSelect.selected:${JSON.stringify({ count: 2 })}`)
 
-  await picker.getByRole('button', { name: 'appLog.filter.removeItem:{"name":"Mia Chen"}' }).click()
-  await expect.element(selectAll).toBePartiallyChecked()
+  await accountOption.click()
   await expect.element(listIdentity).toHaveTextContent('user-1024')
   await expect.element(listIdentity).toHaveAccessibleName(`${label} user-1024`)
+
+  await endUserOption.click()
   await userEvent.keyboard('{Escape}')
   await expect.element(listIdentity).toHaveFocus()
-  await userEvent.keyboard('{Tab}')
-  await expect.element(clear).toHaveFocus()
-  await userEvent.keyboard('{Enter}')
-  await expect.element(listIdentity).toHaveFocus()
   await expect.element(listIdentity).toHaveTextContent(label)
-  await expect.element(clear).not.toBeInTheDocument()
+  await expect.element(screen.getByRole('cell', { name: 'Mia Chen' })).toBeVisible()
+  await expect.element(screen.getByRole('cell', { name: 'user-1024' })).toBeVisible()
 })
 
 it('reveals a long selected identity when reopening the picker by keyboard', async () => {
@@ -322,9 +320,9 @@ it('reveals a long selected identity when reopening the picker by keyboard', asy
   await expect.element(trigger).toHaveFocus()
   await expect.element(trigger).toHaveAccessibleName(`${label} ${sessionId}`)
   await userEvent.keyboard('{Enter}')
-  const selected = picker.getByText(sessionId, { exact: true }).first()
-  await expect.element(selected).toBeVisible()
-  expect(selected.element().scrollWidth).toBeLessThanOrEqual(selected.element().clientWidth)
+  const selectedOption = picker.getByRole('option', { name: sessionId, exact: false })
+  await expect.element(selectedOption).toBeVisible()
+  await expect.element(selectedOption).toHaveAttribute('aria-selected', 'true')
 })
 
 it('previews the message count and submits a Completion export with the list identities', async () => {
@@ -371,11 +369,11 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await picker.getByRole('option', { name: /^user-1024 · / }).click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('1 conversation · 2 CSV rows')
 
-  const search = picker.getByRole('combobox', { name: 'common.operation.search' })
+  const search = picker.getByRole('searchbox', { name: 'common.operation.search' })
   await search.fill('42')
   await picker.getByRole('option', { name: /^customer-42 · / }).click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('2 conversations · 4 CSV rows')
-  await search.click()
+  await search.fill('no-such-identity')
   await userEvent.keyboard('{Enter}')
   await expect.element(picker).toBeVisible()
   expect(conversationLogExports.post).not.toHaveBeenCalled()

@@ -1,7 +1,6 @@
 'use client'
 
 import type { ChannelSummary } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ContactImProviderDefinition } from './types'
 import {
   AlertDialog,
@@ -13,10 +12,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import {
+  createDialogHandle,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -24,7 +25,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { skipToken, useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -35,7 +36,7 @@ import { providerMetadata, toDetailView } from './credentials'
 import { ContactEmailConfigContent } from './email-config-dialog'
 import { channelError } from './hooks'
 import { ContactImProviderCard } from './provider-card'
-import { ContactImSyncDetailsDialog } from './sync-details-dialog'
+import { ContactImSyncDetailsDialogContent } from './sync-details-dialog'
 import { useContactImSyncResultUrlState, useContactImSyncRunUrlState } from './sync-run-url-state'
 import { ContactImDirectorySyncSection } from './sync-section'
 import { ContactImRepositoryErrorCode } from './types'
@@ -119,6 +120,77 @@ function ConfigurationSession({ target, onClose }: { target: BindingTarget; onCl
   )
 }
 
+function DeleteChannelConfirm({
+  target,
+  onDeleted,
+}: {
+  target: ChannelSummary
+  onDeleted: () => void
+}) {
+  const { t } = useTranslation(['contacts'])
+  const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
+  const channels = consoleQuery.workspaces.current.humanInput.v2.channels
+  const deleteEmail = useMutation(
+    channels.email.byChannelId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const deleteIM = useMutation(
+    channels.im.byChannelId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const deleteMutation = target.kind === 'email' ? deleteEmail : deleteIM
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {t(($) => $['imPlatform.delete.title'], {
+            provider: providerMetadata[target.provider].name,
+          })}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {t(($) => $['imPlatform.delete.description'])}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {deleteMutation.isError && (
+        <AlertDialogBody>
+          <div role="alert" className="text-text-destructive">
+            {channelError(deleteMutation.error).code ===
+            ContactImRepositoryErrorCode.ConfigurationUpdated
+              ? t(($) => $['imPlatform.configurationUpdated'])
+              : describeRequestError(
+                  deleteMutation.error,
+                  t(($) => $['imPlatform.delete.failed']),
+                )}
+          </div>
+        </AlertDialogBody>
+      )}
+      <AlertDialogFooter>
+        <AlertDialogCancelButton disabled={deleteMutation.isPending}>
+          {tCommon(($) => $['operation.cancel'])}
+        </AlertDialogCancelButton>
+        <AlertDialogConfirmButton
+          loading={deleteMutation.isPending}
+          onClick={() => {
+            deleteMutation.mutate(
+              {
+                params: { channel_id: target.id },
+                query: { expected_config_version: target.config_version },
+              },
+              { onSuccess: onDeleted },
+            )
+          }}
+        >
+          {t(($) => $['imPlatform.delete.confirm'])}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
+  )
+}
+
 export function ContactsImPlatformManagementSurface() {
   const { t } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
@@ -139,27 +211,20 @@ export function ContactsImPlatformManagementSurface() {
       meta: { errorToast: false },
     }),
   )
-  const deleteEmail = useMutation(
-    api.channels.email.byChannelId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const deleteIM = useMutation(
-    api.channels.im.byChannelId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
   const pendingCredentials = useIsMutating({ mutationKey: api.channels.key() }) > 0
-  const bindingDialogActionsRef = useRef<DialogActions>(null)
-  const [bindingTarget, setBindingTarget] = useState<BindingTarget | null>(null)
-  const [bindingOpen, setBindingOpen] = useState(false)
-  const [replacementProvider, setReplacementProvider] =
-    useState<ContactImProviderDefinition | null>(null)
-  const [replacementOpen, setReplacementOpen] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<ChannelSummary | null>(null)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const pendingDelete =
+    useIsMutating({
+      mutationKey: api.channels.email.byChannelId.delete.key({ type: 'mutation' }),
+    }) +
+      useIsMutating({ mutationKey: api.channels.im.byChannelId.delete.key({ type: 'mutation' }) }) >
+    0
+  const [bindingDialog] = useState(() => createDialogHandle<BindingTarget>())
+  const [replacementDialog] = useState(() => createAlertDialogHandle<ContactImProviderDefinition>())
+  const [deleteDialog] = useState(() => createAlertDialogHandle<ChannelSummary>())
   const [syncRunId, setSyncRunId] = useContactImSyncRunUrlState()
+  const [displayedSyncRunId, setDisplayedSyncRunId] = useState<string | null>(syncRunId)
   const [, setSyncResult] = useContactImSyncResultUrlState()
+  const displayedSyncRun = syncRunId ?? displayedSyncRunId
   const integrations = integrationsQuery.data?.channels ?? []
   const emailProviders =
     deploymentEdition === 'CLOUD' ? (providersQuery.data?.email_providers ?? []) : []
@@ -174,19 +239,13 @@ export function ContactsImPlatformManagementSurface() {
   const configured = providers.filter((provider) => byProvider.has(provider.provider))
   const available = providers.filter((provider) => !byProvider.has(provider.provider))
   const activeIM = integrations.find((integration) => integration.kind === 'im')
-  const deleteMutation = deleteTarget?.kind === 'email' ? deleteEmail : deleteIM
-  const openBinding = (target: BindingTarget) => {
-    setBindingTarget(target)
-    setBindingOpen(true)
-  }
   const openProvider = (provider: ContactImProviderDefinition) => {
     const integration = byProvider.get(provider.provider) ?? null
     if (provider.provider !== 'resend' && !integration && activeIM) {
-      setReplacementProvider(provider)
-      setReplacementOpen(true)
+      replacementDialog.openWithPayload(provider)
       return
     }
-    openBinding({ integration, provider, replaceActiveProvider: false })
+    bindingDialog.openWithPayload({ integration, provider, replaceActiveProvider: false })
   }
   const descriptions = {
     ding_talk: t(($) => $['imPlatform.provider.dingtalkDescription']),
@@ -282,10 +341,7 @@ export function ContactsImPlatformManagementSurface() {
               provider={provider}
               onConfigure={() => openProvider(provider)}
               onDelete={() => {
-                deleteEmail.reset()
-                deleteIM.reset()
-                setDeleteTarget(integration)
-                setDeleteOpen(true)
+                deleteDialog.openWithPayload(integration)
               }}
             />
           )
@@ -320,142 +376,93 @@ export function ContactsImPlatformManagementSurface() {
           </div>
         ))}
       <Dialog
-        open={bindingOpen}
-        actionsRef={bindingDialogActionsRef}
+        handle={bindingDialog}
         disablePointerDismissal={pendingCredentials}
         onOpenChange={(open, details) => {
           if (!open && details.reason !== 'imperative-action' && pendingCredentials) {
             details.cancel()
-            return
           }
-          setBindingOpen(open)
-        }}
-        onOpenChangeComplete={(open) => {
-          if (!open) setBindingTarget(null)
         }}
       >
-        <DialogContent
-          backdropProps={{ forceRender: true }}
-          className={bindingTarget?.provider.provider === 'resend' ? 'w-130' : 'w-120'}
-        >
-          {bindingTarget && (
-            <ConfigurationSession
-              key={`${bindingTarget.provider.provider}:${bindingTarget.integration?.id ?? 'new'}`}
-              target={bindingTarget}
-              onClose={() => bindingDialogActionsRef.current?.close()}
-            />
-          )}
-        </DialogContent>
+        {({ payload: target }) =>
+          target && (
+            <DialogContent
+              backdropProps={{ forceRender: true }}
+              className={target.provider.provider === 'resend' ? 'w-130' : 'w-120'}
+            >
+              <ConfigurationSession target={target} onClose={() => bindingDialog.close()} />
+            </DialogContent>
+          )
+        }
       </Dialog>
-      <AlertDialog
-        open={replacementOpen}
-        onOpenChange={setReplacementOpen}
-        onOpenChangeComplete={(open) => {
-          if (!open) setReplacementProvider(null)
-        }}
-      >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['imPlatform.replacement.title'], {
-                current: activeIM ? providerMetadata[activeIM.provider].name : '',
-                next: replacementProvider?.displayName ?? '',
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['imPlatform.replacement.description'])}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton>
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              tone="default"
-              onClick={() => {
-                if (!replacementProvider) return
-                openBinding({
-                  integration: null,
-                  provider: replacementProvider,
-                  replaceActiveProvider: true,
-                  replacedIntegration: activeIM,
-                })
-                setReplacementOpen(false)
-              }}
-            >
-              {t(($) => $['imPlatform.replacement.confirm'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+      <AlertDialog handle={replacementDialog}>
+        {({ payload: provider }) =>
+          provider && (
+            <AlertDialogContent backdropProps={{ forceRender: true }}>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {t(($) => $['imPlatform.replacement.title'], {
+                    current: activeIM ? providerMetadata[activeIM.provider].name : '',
+                    next: provider.displayName,
+                  })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t(($) => $['imPlatform.replacement.description'])}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancelButton>
+                  {tCommon(($) => $['operation.cancel'])}
+                </AlertDialogCancelButton>
+                <AlertDialogConfirmButton
+                  tone="default"
+                  onClick={() => {
+                    bindingDialog.openWithPayload({
+                      integration: null,
+                      provider,
+                      replaceActiveProvider: true,
+                      replacedIntegration: activeIM,
+                    })
+                    replacementDialog.close()
+                  }}
+                >
+                  {t(($) => $['imPlatform.replacement.confirm'])}
+                </AlertDialogConfirmButton>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          )
+        }
       </AlertDialog>
       <AlertDialog
-        open={deleteOpen}
+        handle={deleteDialog}
         onOpenChange={(open, details) => {
-          if (!open && deleteMutation.isPending) {
+          if (!open && details.reason !== 'imperative-action' && pendingDelete) {
             details.cancel()
-            return
           }
-          setDeleteOpen(open)
-        }}
-        onOpenChangeComplete={(open) => {
-          if (!open) setDeleteTarget(null)
         }}
       >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['imPlatform.delete.title'], {
-                provider: deleteTarget ? providerMetadata[deleteTarget.provider].name : '',
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['imPlatform.delete.description'])}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteMutation.isError && (
-            <AlertDialogBody>
-              <div role="alert" className="text-text-destructive">
-                {channelError(deleteMutation.error).code ===
-                ContactImRepositoryErrorCode.ConfigurationUpdated
-                  ? t(($) => $['imPlatform.configurationUpdated'])
-                  : describeRequestError(
-                      deleteMutation.error,
-                      t(($) => $['imPlatform.delete.failed']),
-                    )}
-              </div>
-            </AlertDialogBody>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={deleteMutation.isPending}>
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              loading={deleteMutation.isPending}
-              onClick={() => {
-                if (!deleteTarget) return
-                deleteMutation.mutate(
-                  {
-                    params: { channel_id: deleteTarget.id },
-                    query: { expected_config_version: deleteTarget.config_version },
-                  },
-                  { onSuccess: () => setDeleteOpen(false) },
-                )
-              }}
-            >
-              {t(($) => $['imPlatform.delete.confirm'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload: target }) =>
+          target && (
+            <AlertDialogContent backdropProps={{ forceRender: true }}>
+              <DeleteChannelConfirm target={target} onDeleted={() => deleteDialog.close()} />
+            </AlertDialogContent>
+          )
+        }
       </AlertDialog>
-      <ContactImSyncDetailsDialog
+      <Dialog
         open={Boolean(syncRunId)}
-        runId={syncRunId}
         onOpenChange={(open) => {
           if (open) return
+          setDisplayedSyncRunId(syncRunId)
           void setSyncRunId(null)
           void setSyncResult(null)
         }}
-      />
+        onOpenChangeComplete={(open) => {
+          setDisplayedSyncRunId(open ? syncRunId : null)
+        }}
+      >
+        <ContactImSyncDetailsDialogContent runId={displayedSyncRun} />
+      </Dialog>
     </div>
   )
 }

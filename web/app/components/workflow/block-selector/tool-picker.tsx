@@ -154,7 +154,6 @@ export function ToolPickerContent({
       {canManageTools && (
         <EditCustomToolModal
           open={isShowEditCollectionToolModal}
-          dialogClassName="bg-background-overlay"
           payload={null}
           onHide={() => setIsShowEditCollectionToolModal(false)}
           onAdd={doCreateCustomToolCollection}

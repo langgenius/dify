@@ -4,13 +4,11 @@ import type {
   FileScanProviderResponse,
   FileScanProviderTypeResponse,
 } from '@dify/contracts/api/console/file-scan/types.gen'
-import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { FileScanProviderType, ScaniiRegion } from './provider-types'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -51,7 +49,7 @@ import {
   useFileScanProviderTypeLabel,
 } from './provider-types'
 
-type FileScanProviderDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+type FileScanProviderDialogContentProps = {
   onSaved: () => void
   /** The scanner being edited. Its type is fixed; omit it to add a scanner. */
   provider?: FileScanProviderResponse
@@ -69,13 +67,23 @@ function isHttpUrl(value: string) {
   }
 }
 
-export function FileScanProviderDialog({
-  onOpenChange,
+export function FileScanProviderDialogContent({
   onSaved,
-  open,
   provider,
   providerTypes,
-}: FileScanProviderDialogProps) {
+}: FileScanProviderDialogContentProps) {
+  return (
+    <DialogContent backdropProps={{ forceRender: true }} className="w-150">
+      <FileScanProviderForm onSaved={onSaved} provider={provider} providerTypes={providerTypes} />
+    </DialogContent>
+  )
+}
+
+function FileScanProviderForm({
+  onSaved,
+  provider,
+  providerTypes,
+}: FileScanProviderDialogContentProps) {
   const { t } = useTranslation(['fileScan'])
   const { t: tCommon } = useTranslation(['common'])
   const typeLabel = useFileScanProviderTypeLabel()
@@ -169,226 +177,225 @@ export function FileScanProviderDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-150">
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => (provider ? $['dialog.editTitle'] : $['dialog.addTitle']))}
-          </DialogTitle>
-          <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
-        </DialogHeader>
-        <Form className="contents" onFormSubmit={handleSubmit}>
-          <DialogBody className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <div id={typeLabelId} className="system-sm-medium text-text-secondary">
-                {t(($) => $['dialog.type'])}
-              </div>
-              {provider ? (
-                <div className="flex items-center gap-2 system-sm-regular text-text-primary">
-                  {editedType && <ProviderTypeIcon type={editedType} />}
-                  {typeLabel(provider.provider_type)}
-                </div>
-              ) : (
-                <div role="group" aria-labelledby={typeLabelId} className="grid grid-cols-3 gap-2">
-                  {availableTypes.map((candidate) => (
-                    <button
-                      type="button"
-                      key={candidate}
-                      aria-pressed={type === candidate}
-                      className={cn(
-                        'flex min-h-17 flex-col items-start justify-center gap-1.5 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-start text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-                        type === candidate
-                          ? 'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg shadow-xs'
-                          : 'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
-                      )}
-                      onClick={() => {
-                        setSelectedType(candidate)
-                        setCredentials({})
-                        setEndpoint('')
-                        resetSaveError()
-                      }}
-                    >
-                      <span className="flex size-8 items-center justify-center rounded-lg border-[0.5px] border-divider-regular bg-background-default-dodge">
-                        <ProviderTypeIcon type={candidate} />
-                      </span>
-                      <span className="w-full truncate system-xs-regular">
-                        {typeLabel(candidate)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {type && (
-                <p className="mt-1 flex items-start gap-1.5 rounded-lg bg-state-warning-hover px-3 py-2 system-xs-regular text-text-secondary">
-                  <span
-                    aria-hidden
-                    className="mt-px i-ri-information-2-line size-3.5 shrink-0 text-text-warning"
-                  />
-                  {t(($) => $['dialog.dataNotice'])}
-                </p>
-              )}
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => (provider ? $['dialog.editTitle'] : $['dialog.addTitle']))}
+        </DialogTitle>
+        <DialogHeaderCloseButton
+          aria-label={tCommon(($) => $['operation.close'])}
+          disabled={isSaving}
+        />
+      </DialogHeader>
+      <Form className="contents" onFormSubmit={handleSubmit}>
+        <DialogBody className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <div id={typeLabelId} className="system-sm-medium text-text-secondary">
+              {t(($) => $['dialog.type'])}
             </div>
-
-            <Field name="name">
-              <FieldLabel>{t(($) => $['dialog.name'])}</FieldLabel>
-              <Input
-                required
-                value={name}
-                placeholder={t(($) => $['dialog.namePlaceholder'])}
-                onValueChange={setName}
-              />
-              <FieldError match="valueMissing">
-                {tCommon(($) => $['errorMsg.fieldRequired'], {
-                  field: t(($) => $['dialog.name']),
-                })}
-              </FieldError>
-            </Field>
-
-            {type === 'api' && (
-              <Field
-                name="endpoint"
-                validate={(value) =>
-                  typeof value === 'string' && value.trim() && !isHttpUrl(value.trim())
-                    ? t(($) => $['dialog.endpointUrlInvalid'])
-                    : null
-                }
-              >
-                <FieldLabel>{t(($) => $['dialog.endpointUrl'])}</FieldLabel>
-                <Input
-                  required
-                  maxLength={512}
-                  value={endpoint}
-                  placeholder="https://scanner.example.com/scan"
-                  onValueChange={setEndpoint}
-                />
-                <FieldDescription>{t(($) => $['dialog.endpointUrlDescription'])}</FieldDescription>
-                <FieldError match="valueMissing">
-                  {tCommon(($) => $['errorMsg.fieldRequired'], {
-                    field: t(($) => $['dialog.endpointUrl']),
-                  })}
-                </FieldError>
-                <FieldError match="customError" />
-              </Field>
-            )}
-
-            {credentialFields.map((field) => {
-              const saved = provider?.credentials_set[field] === true
-              const stored = saved && !addressChanged
-              return (
-                <Field key={`${type}-${field}`} name={field}>
-                  <FieldLabel>{credentialLabel(field)}</FieldLabel>
-                  <SecretInput
-                    required={!stored}
-                    value={credentials[field] ?? ''}
-                    placeholder={stored ? t(($) => $['dialog.savedSecretPlaceholder']) : undefined}
-                    onValueChange={(value) =>
-                      setCredentials((current) => ({ ...current, [field]: value }))
-                    }
-                  />
-                  {saved && addressChanged && (
-                    <FieldDescription>{t(($) => $['dialog.reenterApiKey'])}</FieldDescription>
-                  )}
-                  <FieldError match="valueMissing">
-                    {tCommon(($) => $['errorMsg.fieldRequired'], {
-                      field: credentialLabel(field),
-                    })}
-                  </FieldError>
-                </Field>
-              )
-            })}
-
-            {type === 'cloudmersive' && (
-              <Field name="endpoint">
-                <FieldLabel>{t(($) => $['dialog.endpoint'])}</FieldLabel>
-                <Input
-                  type="url"
-                  pattern="https://.*"
-                  value={endpoint}
-                  placeholder="https://"
-                  onValueChange={setEndpoint}
-                />
-                <FieldDescription>{t(($) => $['dialog.endpointDescription'])}</FieldDescription>
-                <FieldError />
-              </Field>
-            )}
-
-            {type === 'scanii' && (
-              <Field name="region">
-                <Select<ScaniiRegion>
-                  value={region}
-                  onValueChange={(nextRegion) => {
-                    if (nextRegion) setRegion(nextRegion)
-                  }}
-                >
-                  <SelectLabel>{t(($) => $['dialog.regionLabel'])}</SelectLabel>
-                  <SelectTrigger>
-                    <SelectValue>{t(($) => $[`dialog.region.${region}`])}</SelectValue>
-                    <SelectIcon />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SCANII_REGIONS.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        <SelectItemText>{t(($) => $[`dialog.region.${option}`])}</SelectItemText>
-                        <SelectItemIndicator />
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
-
-            {type === 'metadefender' && (
-              <Field name="private_processing">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <FieldLabel htmlFor={privateProcessingId}>
-                      {t(($) => $['dialog.privateProcessing'])}
-                    </FieldLabel>
-                    <FieldDescription>
-                      {t(($) => $['dialog.privateProcessingDescription'])}
-                    </FieldDescription>
-                  </div>
-                  <Switch
-                    id={privateProcessingId}
-                    className="mt-0.5"
-                    checked={privateProcessing}
-                    onCheckedChange={setPrivateProcessing}
-                  />
-                </div>
-              </Field>
-            )}
-
-            {saveError ? (
-              <Alert type="error">
-                <AlertTitle>
-                  {getErrorMessage(saveError) ?? t(($) => $['dialog.saveFailed'])}
-                </AlertTitle>
-              </Alert>
+            {provider ? (
+              <div className="flex items-center gap-2 system-sm-regular text-text-primary">
+                {editedType && <ProviderTypeIcon type={editedType} />}
+                {typeLabel(provider.provider_type)}
+              </div>
             ) : (
-              <p className="system-xs-regular text-text-tertiary">
-                {t(($) => $['dialog.saveHint'])}
+              <div role="group" aria-labelledby={typeLabelId} className="grid grid-cols-3 gap-2">
+                {availableTypes.map((candidate) => (
+                  <button
+                    type="button"
+                    key={candidate}
+                    aria-pressed={type === candidate}
+                    className={cn(
+                      'flex min-h-17 flex-col items-start justify-center gap-1.5 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-start text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                      type === candidate
+                        ? 'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg shadow-xs'
+                        : 'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                    )}
+                    onClick={() => {
+                      setSelectedType(candidate)
+                      setCredentials({})
+                      setEndpoint('')
+                      resetSaveError()
+                    }}
+                  >
+                    <span className="flex size-8 items-center justify-center rounded-lg border-[0.5px] border-divider-regular bg-background-default-dodge">
+                      <ProviderTypeIcon type={candidate} />
+                    </span>
+                    <span className="w-full truncate system-xs-regular">
+                      {typeLabel(candidate)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {type && (
+              <p className="mt-1 flex items-start gap-1.5 rounded-lg bg-state-warning-hover px-3 py-2 system-xs-regular text-text-secondary">
+                <span
+                  aria-hidden
+                  className="mt-px i-ri-information-2-line size-3.5 shrink-0 text-text-warning"
+                />
+                {t(($) => $['dialog.dataNotice'])}
               </p>
             )}
-          </DialogBody>
-          <DialogFooter>
-            {type && apiKeyUrl && (
-              <TextLink
-                href={apiKeyUrl}
-                target="_blank"
-                className="me-auto inline-block align-middle system-xs-regular"
+          </div>
+
+          <Field name="name">
+            <FieldLabel>{t(($) => $['dialog.name'])}</FieldLabel>
+            <Input
+              required
+              value={name}
+              placeholder={t(($) => $['dialog.namePlaceholder'])}
+              onValueChange={setName}
+            />
+            <FieldError match="valueMissing">
+              {tCommon(($) => $['errorMsg.fieldRequired'], {
+                field: t(($) => $['dialog.name']),
+              })}
+            </FieldError>
+          </Field>
+
+          {type === 'api' && (
+            <Field
+              name="endpoint"
+              validate={(value) =>
+                typeof value === 'string' && value.trim() && !isHttpUrl(value.trim())
+                  ? t(($) => $['dialog.endpointUrlInvalid'])
+                  : null
+              }
+            >
+              <FieldLabel>{t(($) => $['dialog.endpointUrl'])}</FieldLabel>
+              <Input
+                required
+                maxLength={512}
+                value={endpoint}
+                placeholder="https://scanner.example.com/scan"
+                onValueChange={setEndpoint}
+              />
+              <FieldDescription>{t(($) => $['dialog.endpointUrlDescription'])}</FieldDescription>
+              <FieldError match="valueMissing">
+                {tCommon(($) => $['errorMsg.fieldRequired'], {
+                  field: t(($) => $['dialog.endpointUrl']),
+                })}
+              </FieldError>
+              <FieldError match="customError" />
+            </Field>
+          )}
+
+          {credentialFields.map((field) => {
+            const saved = provider?.credentials_set[field] === true
+            const stored = saved && !addressChanged
+            return (
+              <Field key={`${type}-${field}`} name={field}>
+                <FieldLabel>{credentialLabel(field)}</FieldLabel>
+                <SecretInput
+                  required={!stored}
+                  value={credentials[field] ?? ''}
+                  placeholder={stored ? t(($) => $['dialog.savedSecretPlaceholder']) : undefined}
+                  onValueChange={(value) =>
+                    setCredentials((current) => ({ ...current, [field]: value }))
+                  }
+                />
+                {saved && addressChanged && (
+                  <FieldDescription>{t(($) => $['dialog.reenterApiKey'])}</FieldDescription>
+                )}
+                <FieldError match="valueMissing">
+                  {tCommon(($) => $['errorMsg.fieldRequired'], {
+                    field: credentialLabel(field),
+                  })}
+                </FieldError>
+              </Field>
+            )
+          })}
+
+          {type === 'cloudmersive' && (
+            <Field name="endpoint">
+              <FieldLabel>{t(($) => $['dialog.endpoint'])}</FieldLabel>
+              <Input
+                type="url"
+                pattern="https://.*"
+                value={endpoint}
+                placeholder="https://"
+                onValueChange={setEndpoint}
+              />
+              <FieldDescription>{t(($) => $['dialog.endpointDescription'])}</FieldDescription>
+              <FieldError />
+            </Field>
+          )}
+
+          {type === 'scanii' && (
+            <Field name="region">
+              <Select<ScaniiRegion>
+                value={region}
+                onValueChange={(nextRegion) => {
+                  if (nextRegion) setRegion(nextRegion)
+                }}
               >
-                {t(($) => $['dialog.getApiKey'], { vendor: typeLabel(type) })}
-              </TextLink>
-            )}
-            <DialogClose render={<Button type="button" />}>
-              {tCommon(($) => $['operation.cancel'])}
-            </DialogClose>
-            <Button type="submit" variant="primary" disabled={!type} loading={isSaving}>
-              {tCommon(($) => $['operation.save'])}
-            </Button>
-          </DialogFooter>
-        </Form>
-      </DialogContent>
-    </Dialog>
+                <SelectLabel>{t(($) => $['dialog.regionLabel'])}</SelectLabel>
+                <SelectTrigger>
+                  <SelectValue>{t(($) => $[`dialog.region.${region}`])}</SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectContent>
+                  {SCANII_REGIONS.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      <SelectItemText>{t(($) => $[`dialog.region.${option}`])}</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+
+          {type === 'metadefender' && (
+            <Field name="private_processing">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <FieldLabel htmlFor={privateProcessingId}>
+                    {t(($) => $['dialog.privateProcessing'])}
+                  </FieldLabel>
+                  <FieldDescription>
+                    {t(($) => $['dialog.privateProcessingDescription'])}
+                  </FieldDescription>
+                </div>
+                <Switch
+                  id={privateProcessingId}
+                  className="mt-0.5"
+                  checked={privateProcessing}
+                  onCheckedChange={setPrivateProcessing}
+                />
+              </div>
+            </Field>
+          )}
+
+          {saveError ? (
+            <Alert type="error">
+              <AlertTitle>
+                {getErrorMessage(saveError) ?? t(($) => $['dialog.saveFailed'])}
+              </AlertTitle>
+            </Alert>
+          ) : (
+            <p className="system-xs-regular text-text-tertiary">{t(($) => $['dialog.saveHint'])}</p>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          {type && apiKeyUrl && (
+            <TextLink
+              href={apiKeyUrl}
+              target="_blank"
+              className="me-auto inline-block align-middle system-xs-regular"
+            >
+              {t(($) => $['dialog.getApiKey'], { vendor: typeLabel(type) })}
+            </TextLink>
+          )}
+          <DialogClose render={<Button type="button" disabled={isSaving} />}>
+            {tCommon(($) => $['operation.cancel'])}
+          </DialogClose>
+          <Button type="submit" variant="primary" disabled={!type} loading={isSaving}>
+            {tCommon(($) => $['operation.save'])}
+          </Button>
+        </DialogFooter>
+      </Form>
+    </>
   )
 }

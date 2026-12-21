@@ -155,7 +155,7 @@ it('preserves both identity types when editing log sources in the list and expor
     await identityFilter.click()
     const customer = screen.getByRole('option', { name: 'customer-001 · End user' })
     await expect.element(customer).toBeVisible()
-    const search = screen.getByRole('combobox', { name: 'Search', exact: true })
+    const search = screen.getByRole('searchbox', { name: 'Search', exact: true })
     await search.fill('001')
     await expect
       .element(screen.getByRole('option', { name: 'operator-001 · Account' }))
@@ -179,10 +179,7 @@ it('preserves both identity types when editing log sources in the list and expor
     await picker.getByRole('option', { name: source.app_name }).click()
     await expect.element(listSource).toHaveTextContent('2 selected')
     await expect.element(listSource).toHaveAccessibleName('Log source 2 selected')
-    await expect
-      .element(picker.getByRole('checkbox', { name: 'Select All' }))
-      .not.toBeInTheDocument()
-    await picker.getByRole('button', { name: 'Remove Ticket routing' }).click()
+    await picker.getByRole('option', { name: workflow.app_name }).click()
     await expect.element(listSource).toHaveTextContent(source.app_name)
     await userEvent.keyboard('{Escape}')
     const listQuery = () => logApi.get.mock.lastCall?.[0].query
@@ -196,8 +193,10 @@ it('preserves both identity types when editing log sources in the list and expor
     await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
     const exportIdentity = dialog.getByRole('combobox', { name: 'End user or account' })
     await exportIdentity.click()
-    await expect.element(page.getByRole('button', { name: 'Remove customer-001' })).toBeVisible()
-    await expect.element(page.getByRole('combobox', { name: 'Search', exact: true })).toHaveFocus()
+    await expect
+      .element(page.getByRole('option', { name: 'customer-001 · End user' }))
+      .toHaveAttribute('aria-selected', 'true')
+    await expect.element(page.getByRole('searchbox', { name: 'Search', exact: true })).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await expect.element(exportIdentity).toHaveFocus()
     const previewQuery = () => exportApi.preview.get.mock.lastCall?.[0].query
@@ -221,7 +220,9 @@ it('preserves both identity types when editing log sources in the list and expor
     })
 
     const sourceFilter = dialog.getByRole('combobox', { name: 'Log source' })
-    await dialog.getByRole('button', { name: 'Clear Log source' }).click()
+    await sourceFilter.click()
+    await page.getByRole('option', { name: source.app_name }).click()
+    await userEvent.keyboard('{Escape}')
     await expect.element(sourceFilter).toHaveTextContent('All')
     await expect.poll(previewQuery).not.toHaveProperty('sources')
     expect(listQuery()).toEqual(listFilters)
@@ -255,7 +256,9 @@ it('preserves both identity types when editing log sources in the list and expor
     })
 
     await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
-    await screen.getByRole('button', { name: 'Clear Log source' }).click()
+    await listSource.click()
+    await page.getByRole('option', { name: source.app_name }).click()
+    await userEvent.keyboard('{Escape}')
     await expect.element(listSource).toHaveFocus()
     await expect.element(listSource).toHaveAccessibleName('Log source')
     await expect.element(listSource).toHaveTextContent('Source')

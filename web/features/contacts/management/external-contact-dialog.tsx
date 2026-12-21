@@ -1,11 +1,9 @@
 'use client'
 
 import type { ExternalContactCreateRequest } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ContactView } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -26,8 +24,9 @@ import AvatarInnerRing from './assets/avatar-inner-ring.svg'
 import AvatarOuterRing from './assets/avatar-outer-ring.svg'
 import { ContactAvatar } from './contact-avatar'
 
-type ExternalContactDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+type ExternalContactDialogContentProps = {
   onCreated: (contactId: string) => void
+  onClose: () => void
   contact?: Pick<ContactView, 'avatar_url' | 'email' | 'id' | 'name'>
 }
 
@@ -54,15 +53,7 @@ function isValidEmail(value: string) {
   )
 }
 
-function ExternalContactForm({
-  contact,
-  onCreated,
-  onClose,
-  onBusyChange,
-}: Omit<ExternalContactDialogProps, 'open' | 'onOpenChange'> & {
-  onClose: () => void
-  onBusyChange: (busy: boolean) => void
-}) {
+function ExternalContactForm({ contact, onCreated, onClose }: ExternalContactDialogContentProps) {
   const { t } = useTranslation(['contacts', 'common'])
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()
@@ -104,9 +95,6 @@ function ExternalContactForm({
   const error = create.error ?? update.error
   const avatarUrl = uploadedAvatar?.url ?? contact?.avatar_url
 
-  useEffect(() => {
-    onBusyChange(busy)
-  }, [busy, onBusyChange])
   useEffect(
     () => () => {
       if (uploadedAvatar) URL.revokeObjectURL(uploadedAvatar.url)
@@ -325,34 +313,10 @@ function ExternalContactForm({
   )
 }
 
-export function ExternalContactDialog({
-  open,
-  onOpenChange,
-  ...props
-}: ExternalContactDialogProps) {
-  const actionsRef = useRef<DialogActions>(null)
-  const [busy, setBusy] = useState(false)
+export function ExternalContactDialogContent(props: ExternalContactDialogContentProps) {
   return (
-    <Dialog
-      open={open}
-      actionsRef={actionsRef}
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && details.reason !== 'imperative-action' && busy) {
-          details.cancel()
-          return
-        }
-        onOpenChange(nextOpen, details)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="w-104">
-        <ExternalContactForm
-          key={props.contact?.id ?? 'create'}
-          {...props}
-          onClose={() => actionsRef.current?.close()}
-          onBusyChange={setBusy}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="w-104">
+      <ExternalContactForm {...props} />
+    </DialogContent>
   )
 }

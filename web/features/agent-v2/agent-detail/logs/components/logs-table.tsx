@@ -2,7 +2,8 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
-import { DrawerTrigger } from '@langgenius/dify-ui/drawer'
+import type { SheetHandle } from '@langgenius/dify-ui/sheet'
+import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useTranslation } from 'react-i18next'
 import {
   LogCellPlaceholder,
@@ -31,8 +32,7 @@ type AgentLogsTableBodyProps = {
   logs: AgentLogListResponse | undefined
   isPending: boolean
   isPlaceholderData: boolean
-  selectedLogId?: string
-  onOpenLog: (log: AgentLogConversationItemResponse) => void
+  logSheet: SheetHandle<AgentLogConversationItemResponse>
   isError?: boolean
   onRefresh: () => void
 }
@@ -47,7 +47,7 @@ export function AgentLogsTable({
   return (
     <LogTable
       label={t(($) => $.title, { ns: 'appLog' })}
-      className="min-w-288"
+      className="min-w-6xl"
       page={bodyProps.logs?.page}
       limit={bodyProps.logs?.limit}
     >
@@ -81,8 +81,7 @@ function AgentLogsTableBody({
   logs: response,
   isPending,
   isPlaceholderData,
-  selectedLogId,
-  onOpenLog,
+  logSheet,
   isError,
   onRefresh,
 }: AgentLogsTableBodyProps) {
@@ -105,13 +104,13 @@ function AgentLogsTableBody({
       empty={<AgentLogsEmpty agentId={agentId} />}
     >
       {logs.map((log) => (
-        <LogTableRow key={log.id} selected={selectedLogId === log.id}>
+        <LogTableRow key={log.id}>
           <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
               value={log.title}
               fallbackId={log.conversation_id}
-              render={<DrawerTrigger onClick={() => onOpenLog(log)} />}
+              render={<SheetTrigger handle={logSheet} payload={log} />}
             />
           </td>
           <td>

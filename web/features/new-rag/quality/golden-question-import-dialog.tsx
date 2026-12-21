@@ -1,12 +1,10 @@
 'use client'
 
 import type { KnowledgeFsGoldenQuestionBulkImportRowPayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ChangeEvent } from 'react'
 import type { GoldenQuestionCsvError } from './golden-question-csv'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -16,7 +14,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useIsMutating, useMutation } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
@@ -27,27 +25,11 @@ import { maxGoldenQuestionCsvBytes, maxGoldenQuestionCsvRows } from './golden-qu
 const goldenQuestionBulkImport =
   consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.bulkImport.post
 
-export function GoldenQuestionImportDialog({
-  onOpenChange,
-  open,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>>) {
-  // A pending import keeps the dialog open, so its failure has somewhere to show.
-  const importing = useIsMutating({ mutationKey: goldenQuestionBulkImport.mutationKey() }) > 0
+export function GoldenQuestionImportDialogContent() {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && importing) {
-          details.cancel()
-          return
-        }
-        onOpenChange(nextOpen, details)
-      }}
-    >
-      <DialogContent className="w-180">
-        <GoldenQuestionImportSession />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="w-180">
+      <GoldenQuestionImportSession />
+    </DialogContent>
   )
 }
 

@@ -1,19 +1,10 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { DrawerActions } from '@langgenius/dify-ui/drawer'
+import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { MouseEvent } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SettingsModal from '@/app/components/app/configuration/dataset-config/settings-modal'
@@ -28,33 +19,19 @@ type Props = {
   onChange: (dataSet: DatasetDetailWithPartialMembersResponse) => void
   readonly?: boolean
   editable?: boolean
-  settingsDrawerBackdropClassName?: string
-  settingsDrawerBackdropForceRender?: boolean
-  settingsDrawerPopupClassName?: string
-  settingsModalHeight?: string
 }
 
-const DatasetItem = ({
-  payload,
-  onRemove,
-  onChange,
-  readonly,
-  editable = true,
-  settingsDrawerBackdropClassName,
-  settingsDrawerBackdropForceRender,
-  settingsDrawerPopupClassName,
-  settingsModalHeight,
-}: Props) => {
+const DatasetItem = ({ payload, onRemove, onChange, readonly, editable = true }: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const [isDeleteHovered, setIsDeleteHovered] = useState(false)
 
-  const settingsDrawerActionsRef = useRef<DrawerActions>(null)
+  const settingsSheetActionsRef = useRef<SheetActions>(null)
 
   const handleSave = useCallback(
     (newDataset: DatasetDetailWithPartialMembersResponse) => {
       onChange(newDataset)
-      settingsDrawerActionsRef.current?.close()
+      settingsSheetActionsRef.current?.close()
     },
     [onChange],
   )
@@ -89,8 +66,8 @@ const DatasetItem = ({
       {!readonly && (
         <div className="ms-2 hidden shrink-0 items-center space-x-1 group-hover/dataset-item:flex">
           {editable && (
-            <Drawer actionsRef={settingsDrawerActionsRef} modal swipeDirection="right">
-              <DrawerTrigger
+            <Sheet actionsRef={settingsSheetActionsRef}>
+              <SheetTrigger
                 render={
                   <IconButton
                     aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
@@ -103,34 +80,10 @@ const DatasetItem = ({
                   </IconButton>
                 }
               />
-              <DrawerPortal>
-                <DrawerBackdrop
-                  forceRender={settingsDrawerBackdropForceRender}
-                  className={cn(
-                    !settingsDrawerBackdropClassName && 'sm:bg-transparent',
-                    settingsDrawerBackdropClassName,
-                  )}
-                />
-                <DrawerViewport>
-                  <DrawerPopup
-                    className={cn(
-                      'p-0! data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl',
-                      settingsDrawerPopupClassName ??
-                        'data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:bottom-3',
-                    )}
-                  >
-                    <DrawerContent className="h-full">
-                      <SettingsModal
-                        currentDataset={payload}
-                        height={settingsModalHeight}
-                        onCancel={() => settingsDrawerActionsRef.current?.close()}
-                        onSave={handleSave}
-                      />
-                    </DrawerContent>
-                  </DrawerPopup>
-                </DrawerViewport>
-              </DrawerPortal>
-            </Drawer>
+              <SheetContent className="w-160">
+                <SettingsModal currentDataset={payload} onSave={handleSave} />
+              </SheetContent>
+            </Sheet>
           )}
           <IconButton
             aria-label={t(($) => $['operation.remove'], { ns: 'common' })}

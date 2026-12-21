@@ -1,16 +1,13 @@
 'use client'
 
-import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KeyboardEvent, SubmitEvent } from 'react'
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
@@ -33,17 +30,17 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 type DialogMode = 'create' | 'edit' | 'promote'
 type MatchPolicy = GoldenQuestionDraft['matchPolicy']
 
-type GoldenQuestionDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> &
-  Pick<DialogProps, 'actionsRef'> & {
-    evidenceOptions?: readonly GoldenQuestionEvidenceOption[]
-    error?: string
-    initialValue: GoldenQuestionDraft
-    knowledgeSpaceId: string
-    mode: DialogMode
-    onSubmit: (draft: GoldenQuestionDraft) => Promise<void>
-    pending?: boolean
-    sessionKey?: string
-  }
+export type GoldenQuestionDialogContentProps = {
+  evidenceOptions?: readonly GoldenQuestionEvidenceOption[]
+  error?: string
+  initialValue: GoldenQuestionDraft
+  knowledgeSpaceId: string
+  mode: DialogMode
+  onSubmit: (draft: GoldenQuestionDraft) => Promise<void>
+  pending?: boolean
+}
+
+const emptyEvidenceOptions: readonly GoldenQuestionEvidenceOption[] = []
 
 function parseTags(value: string) {
   return value
@@ -52,58 +49,15 @@ function parseTags(value: string) {
     .filter(Boolean)
 }
 
-export function GoldenQuestionDialog({
-  actionsRef,
-  evidenceOptions,
-  error,
-  initialValue,
-  knowledgeSpaceId,
-  mode,
-  onOpenChange,
-  onSubmit,
-  open,
-  pending,
-  sessionKey,
-}: GoldenQuestionDialogProps) {
-  return (
-    <Dialog
-      actionsRef={actionsRef}
-      open={open}
-      // A pending save keeps the dialog open, so its failure has somewhere to show.
-      onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && details.reason !== 'imperative-action' && pending) {
-          details.cancel()
-          return
-        }
-        onOpenChange(nextOpen, details)
-      }}
-      disablePointerDismissal
-    >
-      <DialogContent className="w-140">
-        <GoldenQuestionDialogSession
-          key={sessionKey}
-          evidenceOptions={evidenceOptions}
-          error={error}
-          initialValue={initialValue}
-          knowledgeSpaceId={knowledgeSpaceId}
-          mode={mode}
-          onSubmit={onSubmit}
-          pending={pending}
-        />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function GoldenQuestionDialogSession({
-  evidenceOptions = [],
+export function GoldenQuestionDialogContent({
+  evidenceOptions = emptyEvidenceOptions,
   error,
   initialValue,
   knowledgeSpaceId,
   mode,
   onSubmit,
   pending = false,
-}: Omit<GoldenQuestionDialogProps, 'actionsRef' | 'onOpenChange' | 'open' | 'sessionKey'>) {
+}: GoldenQuestionDialogContentProps) {
   const { i18n, t } = useTranslation(['dataset', 'knowledgeQuality', 'knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()

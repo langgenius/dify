@@ -1036,6 +1036,7 @@ function ResourceConfiguration({
     setDriveBranches(next)
   }, [])
 
+  const previewSourceId = previewSource?.id
   const loadDriveChildren = useCallback(
     async (parent: FileResource) => {
       const cached = driveBranchesRef.current.get(parent.key)
@@ -1051,7 +1052,7 @@ function ResourceConfiguration({
           loading: true,
         })
         try {
-          if (!previewSource?.id) throw new Error('Source preview is not ready')
+          if (!previewSourceId) throw new Error('Source preview is not ready')
           const childrenByKey = new Map<string, FileResource>()
           const seenContinuationTokens = new Set<string>()
           let continuationToken: string | undefined
@@ -1064,7 +1065,7 @@ function ResourceConfiguration({
               await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.files.get({
                 params: {
                   control_space_id: knowledgeSpaceId,
-                  source_id: previewSource.id,
+                  source_id: previewSourceId,
                 },
                 query: {
                   maxKeys: RESOURCE_PAGE_SIZE,
@@ -1113,7 +1114,7 @@ function ResourceConfiguration({
         driveLoadPromisesRef.current.delete(parent.key)
       }
     },
-    [commitDriveBranch, knowledgeSpaceId, previewSource?.id],
+    [commitDriveBranch, knowledgeSpaceId, previewSourceId],
   )
 
   const loadDriveDescendantLeaves = useCallback(

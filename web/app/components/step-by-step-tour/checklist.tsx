@@ -15,8 +15,16 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
-import { createContext, use, useEffect, useId, useMemo, useRef } from 'react'
-import { waitForAccessibleElement } from './wait-for-accessible-element'
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 type TourChecklistContextValue = {
   popupRef: RefObject<HTMLDivElement | null>
@@ -162,6 +170,8 @@ export function TourChecklistBody({
   onStartTask,
   onUncompleteTask,
 }: TourChecklistBodyProps) {
+  const [promptShownOnOpen] = useState(() => Boolean(completionPrompt))
+
   return (
     <>
       <div className="flex w-full shrink-0 flex-col gap-2 px-4 pt-4 pb-1">
@@ -209,7 +219,11 @@ export function TourChecklistBody({
           />
         ))}
         {completionPrompt && (
-          <TourCompletionPrompt {...completionPrompt} closeButtonRef={closeButtonRef} />
+          <TourCompletionPrompt
+            {...completionPrompt}
+            appearedInOpenChecklist={!promptShownOnOpen}
+            closeButtonRef={closeButtonRef}
+          />
         )}
       </div>
     </>
@@ -217,6 +231,7 @@ export function TourChecklistBody({
 }
 
 function TourCompletionPrompt({
+  appearedInOpenChecklist,
   description,
   dismissLabel,
   label,
@@ -224,14 +239,18 @@ function TourCompletionPrompt({
   title,
   closeButtonRef,
 }: NonNullable<TourChecklistBodyProps['completionPrompt']> & {
+  appearedInOpenChecklist: boolean
   closeButtonRef: RefObject<HTMLButtonElement | null>
 }) {
   const titleId = useId()
   const descriptionId = useId()
-  useEffect(() => {
+  const focusOnAppear = useEffectEvent(() => {
     const button = closeButtonRef.current
-    if (button) return waitForAccessibleElement(button, () => button.focus({ preventScroll: true }))
-  }, [closeButtonRef])
+    if (!button || !appearedInOpenChecklist) return
+    if (button.ownerDocument.activeElement === button.ownerDocument.body)
+      button.focus({ preventScroll: true })
+  })
+  useEffect(() => focusOnAppear(), [])
 
   return (
     <section

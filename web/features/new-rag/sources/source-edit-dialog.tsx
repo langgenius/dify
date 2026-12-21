@@ -1,7 +1,6 @@
 'use client'
 
 import type { KnowledgeFsSpaceCreatePayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type {
   DatasourceParameters,
   DatasourceParameterSchema,
@@ -14,7 +13,6 @@ import type { SourceEditValues } from './source-list-model'
 import type { CrawlPreviewPage, Source, SourceSyncPolicy } from './source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -133,38 +131,35 @@ function connectedDraftFromSource(source: Source): ConnectedSourceDraft | undefi
   }
 }
 
-export function SourceEditDialog({
+export function SourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
-  open,
   pending,
   source,
-}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+}: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
   pending: boolean
   source: Source
 }) {
-  const actionsRef = useRef<DialogActions>(null)
   const connectedDraft = connectedDraftFromSource(source)
   return (
-    <Dialog actionsRef={actionsRef} open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
-        <SourceEditDialogContent
-          connectedDraft={connectedDraft}
-          controlSpaceId={controlSpaceId}
-          onClose={() => actionsRef.current?.close()}
-          onEdit={onEdit}
-          pending={pending}
-          source={source}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
+      <SourceEditSession
+        connectedDraft={connectedDraft}
+        controlSpaceId={controlSpaceId}
+        onClose={onClose}
+        onEdit={onEdit}
+        pending={pending}
+        source={source}
+      />
+    </DialogContent>
   )
 }
 
-function SourceEditDialogContent(props: {
+function SourceEditSession(props: {
   connectedDraft?: ConnectedSourceDraft
   controlSpaceId: string
   onClose: () => void
