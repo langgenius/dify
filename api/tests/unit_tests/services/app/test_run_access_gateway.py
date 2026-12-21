@@ -11,6 +11,7 @@ from services.app.run_access import AppTarget
 from services.app.run_access_gateway import MemberAppPermissions
 from services.enterprise.rbac_service import RBACService
 from services.entities.app_entities import AppAgentBinding
+from services.rbac.resource_queries import ResourceQueryService
 
 APP = AppTarget(workspace_id="workspace-1", app_id="app-1")
 ACCOUNT = "account-1"
@@ -32,12 +33,27 @@ class Apps:
         return self.maintainer if (workspace_id, resource_id, normal_only) == ("workspace-1", "app-1", True) else None
 
 
+class NoDatasets:
+    def get_maintainer_id(self, workspace_id: str, resource_id: str) -> str | None:
+        pytest.fail(f"App permissions never read a Knowledge Base: {workspace_id}, {resource_id}")
+
+    def get_dataset_id_by_document(self, workspace_id: str, document_id: str) -> str | None:
+        pytest.fail(f"App permissions never read a Knowledge Base: {workspace_id}, {document_id}")
+
+    def get_dataset_id_by_pipeline(self, workspace_id: str, pipeline_id: str) -> str | None:
+        pytest.fail(f"App permissions never read a Knowledge Base: {workspace_id}, {pipeline_id}")
+
+
 @dataclass
 class Workspaces:
     role: TenantAccountRole | None = None
 
     def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None:
         return self.role if (workspace_id, account_id) == ("workspace-1", ACCOUNT) else None
+
+
+def _permissions(apps: Apps, workspaces: Workspaces) -> MemberAppPermissions:
+    return MemberAppPermissions(resources=ResourceQueryService(apps=apps, datasets=NoDatasets()), workspaces=workspaces)
 
 
 @dataclass
@@ -63,7 +79,7 @@ def test_without_rbac_editors_test_and_every_member_views(
     config_overrides: Callable[..., None], role: TenantAccountRole | None
 ) -> None:
     config_overrides(RBAC_ENABLED=False)
-    permissions = MemberAppPermissions(apps=Apps(), workspaces=Workspaces(role))
+    permissions = _permissions(Apps(), Workspaces(role))
     editors = {TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}
 
     assert permissions.may_test(ACCOUNT, APP) is (role in editors)
@@ -101,7 +117,7 @@ def test_with_rbac_only_the_permission_answers_even_for_a_workspace_owner(
     config_overrides(RBAC_ENABLED=True)
     check = CheckAccess(allowed)
     monkeypatch.setattr(RBACService.CheckAccess, "check", check)
-    permissions = MemberAppPermissions(apps=Apps(agent=agent), workspaces=Workspaces(TenantAccountRole.OWNER))
+    permissions = _permissions(Apps(agent=agent), Workspaces(TenantAccountRole.OWNER))
 
     assert permissions.may_test(ACCOUNT, APP) is allowed
     assert permissions.may_view(ACCOUNT, APP) is allowed
@@ -121,7 +137,7 @@ def test_with_rbac_the_owner_of_the_app_or_agent_keeps_both(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     monkeypatch.setattr(RBACService.CheckAccess, "check", CheckAccess(allowed=False))
-    permissions = MemberAppPermissions(apps=apps, workspaces=Workspaces())
+    permissions = _permissions(apps, Workspaces())
 
     assert permissions.may_test(ACCOUNT, APP)
     assert permissions.may_view(ACCOUNT, APP)
@@ -135,5 +151,5 @@ def test_with_rbac_an_app_behind_a_workflow_only_agent_opens_to_nobody(
     monkeypatch.setattr(RBACService.CheckAccess, "check", check)
     apps = Apps(agent=AppAgentBinding(id="agent-1", workflow_only=True), maintainer=ACCOUNT)
 
-    assert not MemberAppPermissions(apps=apps, workspaces=Workspaces()).may_test(ACCOUNT, APP)
+    assert not _permissions(apps, Workspaces()).may_test(ACCOUNT, APP)
     assert check.asked == []

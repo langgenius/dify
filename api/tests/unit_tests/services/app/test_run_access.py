@@ -1,6 +1,7 @@
 """One access rule per login kind: which door, the console or the web app, lets each login use an app."""
 
 from dataclasses import dataclass, field
+from typing import override
 
 import pytest
 
@@ -13,6 +14,7 @@ from services.app.run_access import (
     MemberAppAccessRefusedError,
     OutsideAppAccessRefusedError,
 )
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 APP = AppTarget(workspace_id="workspace-1", app_id="app-1")
 MEMBER = AppLogin(kind=SubjectType.ACCOUNT, account_id="account-1")
@@ -72,6 +74,17 @@ def test_a_member_runs_through_either_door(may_test: bool, web_admits: bool, run
         return
     with pytest.raises(MemberAppAccessRefusedError):
         service.require_run(MEMBER, APP)
+
+
+def test_a_member_who_tests_the_app_runs_it_while_its_web_access_is_unavailable() -> None:
+    class Unavailable(Web):
+        @override
+        def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
+            raise WebAppAccessUnavailableError
+
+    AppRunAccessService(console=Console(tests=True), web=Unavailable()).require_run(MEMBER, APP)
+    with pytest.raises(WebAppAccessUnavailableError):
+        AppRunAccessService(console=Console(), web=Unavailable()).require_run(MEMBER, APP)
 
 
 def test_a_member_who_views_the_app_reads_its_detail_but_does_not_run_it() -> None:

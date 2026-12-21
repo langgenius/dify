@@ -48,6 +48,7 @@ from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
+from services.rbac.resource_queries import ResourceQueryService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
@@ -104,6 +105,7 @@ def build_app_services(
     definitions: AppDefinitionQueryRepository,
     webapp_access: WebAppAccessQueryService,
     rbac_members: MemberService,
+    rbac_resources: ResourceQueryService,
     tracing_configs: AppTracingConfigService,
 ) -> AppServices:
     transfers = AppTransferGateway(
@@ -138,7 +140,7 @@ def build_app_services(
             access=EnterpriseAppDiscoveryAccess(),
         ),
         run_access=AppRunAccessService(
-            console=MemberAppPermissions(apps=repository, workspaces=workspaces), web=webapp_access
+            console=MemberAppPermissions(resources=rbac_resources, workspaces=workspaces), web=webapp_access
         ),
         console=ConsoleAppService(
             apps=repository,

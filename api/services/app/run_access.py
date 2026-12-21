@@ -66,37 +66,30 @@ class AppRunAccessService:
     def __init__(self, *, console: ConsoleAppPermissions, web: WebAppAccess) -> None:
         self._console = console
         self._web = web
-        self._run_rules: Mapping[SubjectType, _AppRule] = {
+        self._rules: Mapping[SubjectType, _AppRule] = {
             SubjectType.ACCOUNT: self._member_runs,
             SubjectType.EXTERNAL_SSO: self._outside_sso_uses,
             SubjectType.RESOURCE_ACCESS: self._workspace_token_uses,
         }
-        self._describe_rules: Mapping[SubjectType, _AppRule] = {
-            **self._run_rules,
-            SubjectType.ACCOUNT: self._member_describes,
-        }
 
     def require_run(self, login: AppLogin, app: AppTarget) -> None:
         """Return when the login may run the published app; raise AppAccessRefusedError otherwise."""
-        self._run_rules[login.kind](login, app)
+        self._rules[login.kind](login, app)
 
     def require_describe(self, login: AppLogin, app: AppTarget) -> None:
-        """Return when the login may read the app's detail; raise AppAccessRefusedError otherwise."""
-        self._describe_rules[login.kind](login, app)
+        """Return when the login may run the app, or is a member who sees it in the console; raise otherwise."""
+        if login.account_id is not None and self._console.may_view(login.account_id, app):
+            return
+        self.require_run(login, app)
 
     def _member_runs(self, login: AppLogin, app: AppTarget) -> None:
         """A member who may test the app in the console may always run it, whoever its web access names."""
-        account_id = _member_account_id(login)
-        if self._web.is_user_allowed(user_id=account_id, app_id=app.app_id):
+        if login.account_id is None:
+            raise MemberAppAccessRefusedError
+        if self._console.may_test(login.account_id, app):
             return
-        if self._console.may_test(account_id, app):
-            return
-        raise MemberAppAccessRefusedError
-
-    def _member_describes(self, login: AppLogin, app: AppTarget) -> None:
-        if self._console.may_view(_member_account_id(login), app):
-            return
-        self._member_runs(login, app)
+        if not self._web.is_user_allowed(user_id=login.account_id, app_id=app.app_id):
+            raise MemberAppAccessRefusedError
 
     def _outside_sso_uses(self, login: AppLogin, app: AppTarget) -> None:
         if self._web.get_configured_access_mode(app_id=app.app_id) not in _OUTSIDE_SSO_MODES:
@@ -104,9 +97,3 @@ class AppRunAccessService:
 
     def _workspace_token_uses(self, login: AppLogin, app: AppTarget) -> None:
         """Admission already refused every app outside the token's own bindings."""
-
-
-def _member_account_id(login: AppLogin) -> str:
-    if login.account_id is None:
-        raise MemberAppAccessRefusedError
-    return login.account_id
