@@ -637,6 +637,105 @@ def test_pause_flushes_moderation_tail_before_delivery_and_restores_the_saved_an
     assert resumed._task_state.answer == expected
 
 
+def test_blocking_approval_persists_answer_before_return(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A blocking approval must leave the same prefix for a fresh reader and the next segment."""
+    from pydantic import SecretStr
+
+    from core.app.apps.base_app_queue_manager import PublishFrom
+    from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
+    from core.human_input import ButtonStyle
+    from core.human_input_v2.resolved_form import MarkdownFragment, ResolvedForm, UserAction
+    from core.human_input_v2.shared.values import TenantId
+    from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+    from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
+    from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+    from repositories.human_input_v2.form_repository import Form
+
+    message = _persist_message(sqlite_session)
+    message.status = MessageStatus.NORMAL
+    sqlite_session.add(
+        WorkflowRun(
+            id="run-id",
+            tenant_id="tenant",
+            app_id="app",
+            workflow_id="workflow-id",
+            task_id="task",
+            type=ModelWorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=WorkflowExecutionStatus.PAUSED,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by="user",
+        )
+    )
+    sqlite_session.commit()
+    now = naive_utc_now()
+    form = Form(
+        id="form-1",
+        tenant_id=TenantId("tenant"),
+        app_id="app",
+        workflow_run_id="run-id",
+        node_execution_id="execution-1",
+        form_kind=HumanInputFormKind.RUNTIME,
+        status=HumanInputFormStatus.WAITING,
+        created_at=now,
+        updated_at=now,
+        expiration_time=datetime(2099, 1, 1),
+        global_timeout_deadline=datetime(2099, 1, 1),
+        submission=None,
+        resolved_form=ResolvedForm(
+            title="Approval",
+            legacy_form_content="Need approval",
+            actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
+            parts=(MarkdownFragment(text="Need approval"),),
+        ),
+    )
+    pipeline = _make_pipeline()
+    queue = MessageBasedAppQueueManager(
+        task_id="task",
+        user_id="user",
+        invoke_from=InvokeFrom.WEB_APP,
+        conversation_id="conv-id",
+        app_mode=AppMode.ADVANCED_CHAT,
+        message_id="message-id",
+    )
+    pipeline._base_task_pipeline.queue_manager = queue
+    queue.graph_runtime_state = RuntimeState(
+        workflow_id="workflow-id",
+        variable_pool=build_test_variable_pool(variables=build_system_variables(workflow_execution_id="run-id")),
+        start_at=0.0,
+    )
+    queue.publish(QueueWorkflowStartedEvent(), PublishFrom.APPLICATION_MANAGER)
+    queue.publish(QueueTextChunkEvent(text="A"), PublishFrom.APPLICATION_MANAGER)
+    queue.publish(
+        QueueWorkflowPausedEvent(
+            reasons=[build_human_input_v2_pause_reason(form.resolved_form, form_id=form.id, node_id="node-1")],
+            paused_nodes=["node-1"],
+            human_input_v2_forms={form.id: PreparedForm(form, SecretStr("test-form"))},
+        ),
+        PublishFrom.APPLICATION_MANAGER,
+    )
+
+    response = pipeline.process()
+    assert isinstance(response, AdvancedChatPausedBlockingResponse)
+    assert response.data.status == "paused"
+    assert response.data.answer == "A"
+    assert response.data.paused_nodes == ["node-1"]
+    assert response.data.reasons[0]["form_id"] == form.id
+    assert response.data.reasons[0]["node_title"] == "Approval"
+    with sqlite_session_factory() as reader:
+        saved = reader.get(Message, response.data.message_id)
+        assert saved is not None
+        assert saved.workflow_run_id == "run-id"
+        assert reader.scalar(select(HumanInputContent.form_id)) == form.id
+        assert (saved.answer, saved.status) == ("A", MessageStatus.PAUSED)
+        resumed = _make_pipeline(message=MessageSnapshot.from_message(saved))
+    list(resumed._handle_text_chunk_event(QueueTextChunkEvent(text="B")))
+    assert resumed._task_state.answer == "AB"
+
+
 class TestAdvancedChatGenerateTaskPipeline:
     def test_ensure_workflow_initialized_raises(self):
         pipeline = _make_pipeline()

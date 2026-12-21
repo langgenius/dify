@@ -243,11 +243,13 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
     def _to_blocking_response(
         self, generator: Generator[StreamResponse]
     ) -> ChatbotAppBlockingResponse | AdvancedChatPausedBlockingResponse:
-        """
-        Process blocking response.
-        :return:
+        """Consume one response segment, raising stream errors and rejecting an unexpected end.
+
+        A workflow pause ends the segment. Let its handler finish persisting the
+        message before returning the paused response to the caller.
         """
         human_input_responses: list[HumanInputRequiredResponse] = []
+        paused_response: AdvancedChatPausedBlockingResponse | None = None
         for stream_response in generator:
             match stream_response:
                 case ErrorStreamResponse():
@@ -255,7 +257,7 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 case HumanInputRequiredResponse():
                     human_input_responses.append(stream_response)
                 case WorkflowPauseStreamResponse():
-                    return AdvancedChatPausedBlockingResponse(
+                    paused_response = AdvancedChatPausedBlockingResponse(
                         task_id=stream_response.task_id,
                         data=AdvancedChatPausedBlockingResponse.Data(
                             id=self._message_id,
@@ -294,6 +296,8 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 case _:
                     continue
 
+        if paused_response is not None:
+            return paused_response
         if human_input_responses:
             return self._build_paused_blocking_response_from_human_input(human_input_responses)
 
