@@ -114,6 +114,13 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     }),
   )
   const logs = logsQuery.data?.data ?? []
+  const currentLogs = logsQuery.isSuccess && !logsQuery.isPlaceholderData ? logs : undefined
+  const linkedLog = linked
+    ? currentLogs?.find(
+        (log) =>
+          log.conversation_id === location.conversation_id && log.source?.type !== 'workflow',
+      )
+    : undefined
   const listedIdentities = logs.flatMap((log): LogExportIdentityLabel[] => {
     const identities: LogExportIdentityLabel[] = []
     const endUser = getAgentLogEndUser(log)
@@ -259,9 +266,10 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
                 agentId={agentId}
                 log={{
                   conversation_id: location.conversation_id ?? '',
-                  is_sub_agent: true,
+                  is_sub_agent: location.surface !== 'agent_app',
                 }}
                 targetMessageId={location.message_id ?? ''}
+                linkedPage={currentLogs ? { log: linkedLog, timezone } : undefined}
               />
             ) : (
               payload && <AgentLogDetailPanel agentId={agentId} log={payload} />

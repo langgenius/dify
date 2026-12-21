@@ -108,6 +108,12 @@ Agent logs SHALL show each answer's recorded thoughts, tools and direct Agent Ca
 - **WHEN** a reader can inspect a parent exchange but no target execution is available to that reader
 - **THEN** the exchange has no link to target logs
 
+#### Scenario: Return to the immediate caller
+
+- **WHEN** the reader opens an incoming delegation
+- **THEN** the detail identifies the immediate caller by its available name or a generic delegation label
+- **AND** only an authorized caller location enables navigation to the originating Agent message or workflow call
+
 ### Requirement: Read Agent Calls from published Chatflow conversations
 
 An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.

@@ -26,12 +26,14 @@ export function AgentLogAnswer({
   item,
   delegated,
   targeted,
+  previewCalls,
 }: {
   agentId: string
   conversationId: string
   item: ChatItem
   delegated: boolean
   targeted: boolean
+  previewCalls?: ReturnType<typeof useCallList>
 }) {
   const { t } = useTranslation(['agentRoster'])
   const { visible, observe } = useVisibleAnswer()
@@ -41,7 +43,8 @@ export function AgentLogAnswer({
         kind: 'message',
         params: { agent_id: agentId, conversation_id: conversationId, message_id: item.id },
       }
-  const logs = useCallList(visible || targeted ? source : undefined)
+  const ownCalls = useCallList(!previewCalls && (visible || targeted) ? source : undefined)
+  const logs = previewCalls ?? ownCalls
   const byId = new Map<string, CallLogSummary>()
   if (!logs.isError) {
     for (const response of logs.data?.pages ?? []) {

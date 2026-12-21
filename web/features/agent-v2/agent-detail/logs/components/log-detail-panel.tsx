@@ -25,8 +25,10 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
+import { useLinkedAgentLog } from '../use-linked-agent-log'
 import { useLogMessages } from '../use-log-messages'
 import { AgentLogAnswer } from './log-answer'
+import { AgentLogCaller } from './log-caller'
 
 // Jumping to a later page should not start trace requests for every skipped turn.
 function VisibleTrace({ source }: { source: ExternalTraceSource }) {
@@ -46,13 +48,15 @@ export function AgentLogDetailPanel({
   agentId,
   log,
   targetMessageId,
+  linkedPage,
 }: {
   agentId: string
   log: Pick<
     AgentLogConversationItemResponse,
-    'conversation_id' | 'is_sub_agent' | 'source' | 'title'
+    'conversation_id' | 'is_sub_agent' | 'source' | 'title' | 'caller_agent_name'
   >
   targetMessageId?: string
+  linkedPage?: { log?: AgentLogConversationItemResponse; timezone?: string }
 }) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const { t: tAgentV2 } = useTranslation(['agentV2', 'agentRoster'])
@@ -63,15 +67,52 @@ export function AgentLogDetailPanel({
     }),
   )
   const linked = targetMessageId !== undefined
-  const invalid = linked && (!isUuid(log.conversation_id) || !isUuid(targetMessageId))
+  const invalid =
+    linked &&
+    ((!log.is_sub_agent && !isUuid(agentId)) ||
+      !isUuid(log.conversation_id) ||
+      !isUuid(targetMessageId))
   const params = { agent_id: agentId, conversation_id: log.conversation_id }
-  const { messagesQuery, messages, found, searching } = useLogMessages(
+  const regular = useLogMessages(
     invalid ? undefined : params,
     log.source ? [log.source.id] : linked ? ['webapp'] : undefined,
     targetMessageId,
   )
+  // The location identifies an Agent App message, but not its invocation source.
+  // Only try Preview after an exhaustive, successful regular lookup. The message
+  // calls endpoint checks all three IDs and read access independently of the URL.
+  const checkPreview =
+    linked &&
+    !log.is_sub_agent &&
+    !invalid &&
+    regular.messagesQuery.isSuccess &&
+    !regular.messagesQuery.hasNextPage &&
+    !regular.found
+  const previewCalls = useCallList(
+    checkPreview
+      ? { kind: 'message', params: { ...params, message_id: targetMessageId } }
+      : undefined,
+  )
+  const hasPreviewHandoff =
+    checkPreview &&
+    previewCalls.isSuccess &&
+    !previewCalls.isRefetching &&
+    !!previewCalls.data.pages[0]?.page?.items?.length
+  const preview = useLogMessages(
+    hasPreviewHandoff ? params : undefined,
+    ['debugger'],
+    targetMessageId,
+  )
+  const { messagesQuery, messages, targetMessage, found, searching } = hasPreviewHandoff
+    ? preview
+    : regular
   const { fetchNextPage, hasNextPage } = messagesQuery
-  const callerMessageId = linked && messagesQuery.isSuccess && found ? targetMessageId : undefined
+  const callerMessageId =
+    log.is_sub_agent && messagesQuery.isSuccess && found
+      ? (targetMessageId ?? messages[0]?.message_id)
+      : undefined
+  // Resolve the incoming delegation separately from message access. A direct
+  // link cannot prove the selected message belongs to that target execution.
   const handoff = useCallList(
     callerMessageId
       ? {
@@ -84,10 +125,22 @@ export function AgentLogDetailPanel({
   const verified =
     callerMessageId &&
     matchesAgentLogTarget(response?.target_execution, agentId, log.conversation_id, callerMessageId)
+  const lookup = useLinkedAgentLog(
+    verified ? response?.target_execution : undefined,
+    targetMessage?.created_at,
+    linkedPage?.log ? undefined : linkedPage?.timezone,
+  )
   const checkTarget = linked && !!callerMessageId
   const pending =
-    !invalid && (messagesQuery.isPending || searching || (checkTarget && handoff.isPending))
-  const error = messagesQuery.error ?? (checkTarget ? handoff.error : null)
+    !invalid &&
+    (messagesQuery.isPending ||
+      searching ||
+      (checkTarget && handoff.isPending) ||
+      (checkPreview && (previewCalls.isPending || previewCalls.isRefetching)))
+  const error =
+    (checkPreview ? previewCalls.error : null) ??
+    messagesQuery.error ??
+    (checkTarget ? handoff.error : null)
   const status = getHttpErrorStatus(error)
   const available = messagesQuery.isSuccess && found && (!checkTarget || verified)
 
@@ -98,7 +151,7 @@ export function AgentLogDetailPanel({
         value,
         tAgentV2(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
       ),
-    messages: available ? messages : [],
+    messages: !available ? [] : checkPreview && targetMessage ? [targetMessage] : messages,
   })
   const handleFeedback: OnFeedback = async (messageId, feedback) => {
     try {
@@ -118,8 +171,12 @@ export function AgentLogDetailPanel({
     }
   }
 
+  const metadata = linkedPage?.log ?? lookup.row ?? log
+  const canLinkCaller = verified && (!linked || (linkedPage && !lookup.unavailable))
   const panelTitle =
-    log.title || log.conversation_id || tAgentV2(($) => $['agentDetail.logs.title'])
+    metadata.title ||
+    (!checkPreview && log.conversation_id) ||
+    tAgentV2(($) => $['agentDetail.logs.title'])
 
   return (
     <>
@@ -151,6 +208,13 @@ export function AgentLogDetailPanel({
         </div>
         <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </SheetHeader>
+      {available && callerMessageId && (
+        <AgentLogCaller
+          response={canLinkCaller ? response : undefined}
+          messageId={callerMessageId}
+          name={metadata.is_sub_agent ? metadata.caller_agent_name : undefined}
+        />
+      )}
       <div className="shrink-0 px-1 pt-1">
         <div className="rounded-t-xl bg-background-section-burn p-3 pb-2" />
       </div>
@@ -205,6 +269,7 @@ export function AgentLogDetailPanel({
                         item={item}
                         delegated={log.is_sub_agent}
                         targeted={item.id === targetMessageId}
+                        previewCalls={checkPreview ? previewCalls : undefined}
                       />
                     )
               }
@@ -213,7 +278,7 @@ export function AgentLogDetailPanel({
               chatContainerInnerClassName="px-3"
               onFeedback={handleFeedback}
             />
-            {hasNextPage && (
+            {!checkPreview && hasNextPage && (
               <Button
                 variant="ghost"
                 size="sm"
