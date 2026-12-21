@@ -2249,11 +2249,13 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         REGULAR_MODES, RBACPermission.APP_RELEASE_AND_VERSION, PlainApp(), Scope.WORKSPACE_WRITE, _OWNER_ADMIN
     ),
     "webapp_access.describe": (
-        *_settings_req(REGULAR_MODES, RBACPermission.APP_ACCESS_CONFIG, PlainApp(), Scope.APPS_READ, _EDITOR_UP),
+        *_settings_req(REGULAR_MODES, RBACPermission.APP_ACCESS_POINT_VIEW, PlainApp(), Scope.APPS_READ, _EDITOR_UP),
         CheckWebAppAuthEnterprise(),
     ),
     "webapp_access.set": (
-        *_settings_req(REGULAR_MODES, RBACPermission.APP_ACCESS_CONFIG, PlainApp(), Scope.WORKSPACE_WRITE, _EDITOR_UP),
+        *_settings_req(
+            REGULAR_MODES, RBACPermission.APP_ACCESS_POINT_MANAGE, PlainApp(), Scope.WORKSPACE_WRITE, _EDITOR_UP
+        ),
         CheckWebAppAuthEnterprise(),
     ),
     "webapp.describe.advanced_chat": _settings_req(
@@ -2316,7 +2318,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "webapp_access.describe.agent": (
         *_settings_req(
             (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_CONFIG,
+            RBACPermission.AGENT_ACCESS_POINT_MANAGE,
             AgentBehindApp(),
             Scope.APPS_READ,
             _EDITOR_UP,
@@ -2326,7 +2328,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "webapp_access.set.agent": (
         *_settings_req(
             (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_CONFIG,
+            RBACPermission.AGENT_ACCESS_POINT_VIEW,
             AgentBehindApp(),
             Scope.WORKSPACE_WRITE,
             _EDITOR_UP,

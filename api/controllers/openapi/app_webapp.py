@@ -42,8 +42,8 @@ _SITE_READ: Final = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 _SITE_WRITE: Final = RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp())
 _AGENT_SITE_READ: Final = RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentBehindApp())
 _AGENT_SITE_WRITE: Final = RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp())
-_ACCESS: Final = RBACCheck(RBACPermission.APP_ACCESS_CONFIG, PlainApp())
-_AGENT_ACCESS: Final = RBACCheck(RBACPermission.AGENT_ACCESS_CONFIG, AgentBehindApp())
+_ACCESS_READ: Final = RBACCheck(RBACPermission.APP_ACCESS_POINT_VIEW, PlainApp())
+_ACCESS_WRITE: Final = RBACCheck(RBACPermission.APP_ACCESS_POINT_MANAGE, PlainApp())
 
 _WEBAPP_EXAMPLE: Final = Example(title="Read the web app settings", input={"app_id": "<app_id>"})
 _WEBAPP_ON_EXAMPLE: Final = Example(
@@ -271,7 +271,9 @@ class AgentWebAppAccessApi(Resource):
         summary="Who may open an agent app's web app (Enterprise)",
         examples=(_ACCESS_EXAMPLE,),
         requirements=(
-            *account_settings_guards(_AGENT_ACCESS, scope=Scope.APPS_READ, modes=(AppMode.AGENT,), roles=EDITOR_ROLES),
+            *account_settings_guards(
+                _AGENT_SITE_READ, scope=Scope.APPS_READ, modes=(AppMode.AGENT,), roles=EDITOR_ROLES
+            ),
             CheckWebAppAuthEnterprise(),
         ),
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
@@ -287,7 +289,7 @@ class AgentWebAppAccessApi(Resource):
         examples=(_ACCESS_SET_EXAMPLE,),
         requirements=(
             *account_settings_guards(
-                _AGENT_ACCESS, scope=Scope.WORKSPACE_WRITE, modes=(AppMode.AGENT,), roles=EDITOR_ROLES
+                _AGENT_SITE_WRITE, scope=Scope.WORKSPACE_WRITE, modes=(AppMode.AGENT,), roles=EDITOR_ROLES
             ),
             CheckWebAppAuthEnterprise(),
         ),
@@ -325,7 +327,9 @@ class WebAppAccessApi(Resource):
         summary="Who may open an app's web app (Enterprise; agent apps: describe.webapp_access.agent)",
         examples=(_ACCESS_EXAMPLE,),
         requirements=(
-            *account_settings_guards(_ACCESS, scope=Scope.APPS_READ, modes=settings.REGULAR_MODES, roles=EDITOR_ROLES),
+            *account_settings_guards(
+                _ACCESS_READ, scope=Scope.APPS_READ, modes=settings.REGULAR_MODES, roles=EDITOR_ROLES
+            ),
             CheckWebAppAuthEnterprise(),
         ),
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
@@ -341,7 +345,7 @@ class WebAppAccessApi(Resource):
         examples=(_ACCESS_SET_EXAMPLE,),
         requirements=(
             *account_settings_guards(
-                _ACCESS, scope=Scope.WORKSPACE_WRITE, modes=settings.REGULAR_MODES, roles=EDITOR_ROLES
+                _ACCESS_WRITE, scope=Scope.WORKSPACE_WRITE, modes=settings.REGULAR_MODES, roles=EDITOR_ROLES
             ),
             CheckWebAppAuthEnterprise(),
         ),
