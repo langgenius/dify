@@ -34,10 +34,10 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
-from services.agent.agent_app_contracts import AgentAppDetail
-from services.agent.errors import AgentNameConflictError
+from services.agent.agent_app_contracts import AgentAppDetail, AgentAppNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.access import AppAccessFilter, resolve_app_access_filter
 from services.app.console_service import (
     AppLifecycle,
@@ -127,7 +127,7 @@ _CHATFLOW_STARTER_GRAPH: Final[dict[str, Any]] = {
             {
                 "type": BuiltinNodeTypes.LLM,
                 "title": "LLM",
-                "model": {"provider": "", "name": "", "mode": LLMMode.CHAT, "completion_params": {"temperature": 0.7}},
+                "model": {"provider": "", "name": "", "mode": LLMMode.CHAT, "completion_params": {}},
                 "prompt_template": [{"role": PromptMessageRole.SYSTEM, "text": ""}],
                 "context": {"enabled": False, "variable_selector": []},
                 "vision": {"enabled": False},
@@ -229,15 +229,25 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
 
     @override
     def initialize_created_app(self, context: RequestContext, app_id: str) -> None:
-        if dify_config.RBAC_ENABLED:
-            rbac_service.RBACService.AppAccess.replace_whitelist(
-                context.active_workspace_id,
-                context.account_id,
-                app_id,
-                rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=True),
-            )
+        if not dify_config.RBAC_ENABLED:
+            return
+        auto_include = dify_config.RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS
+        rbac_service.RBACService.AppAccess.replace_whitelist(
+            context.active_workspace_id,
+            context.account_id,
+            app_id,
+            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=auto_include),
+        )
+        if auto_include:
             initialize_created_app_rbac_access_task.delay(
                 context.active_workspace_id, context.account_id, app_id=app_id
+            )
+        else:
+            rbac_service.try_sync_creator_access_policy_member_bindings(
+                context.active_workspace_id,
+                context.account_id,
+                rbac_contracts.RBACResourceType.APP,
+                app_id,
             )
 
     @override
@@ -270,6 +280,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         dsl_factory: Callable[[Session], AppDslService],
         packages: AppPackageService,
         agent_packages: RosterAgentPackageExporter,
+        workspace_skills: WorkspaceSkillReader,
         agent_importer: RosterAgentPackageImporter,
         recommended_packages: RecommendedAppPackageService,
     ) -> None:
@@ -277,6 +288,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         self._dsl_factory = dsl_factory
         self._packages = packages
         self._agent_packages = agent_packages
+        self._workspace_skills = workspace_skills
         self._agent_importer = agent_importer
         self._recommended_packages = recommended_packages
 
@@ -515,6 +527,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
         return self._packages.export_app(
+            workspace_skills=self._workspace_skills,
             app_model=app,
             include_secret=options.include_secret,
             workflow_id=options.workflow_id,
@@ -596,7 +609,7 @@ class AppLifecycleGateway(AppLifecycle):
             if app.mode == AppMode.AGENT:
                 initial_soul = AppService.prepare_agent_soul(context.active_workspace_id, session=session)
                 try:
-                    create_backing_agent_for_app(
+                    agent = create_backing_agent_for_app(
                         session,
                         tenant_id=context.active_workspace_id,
                         account_id=context.account_id,
@@ -610,7 +623,8 @@ class AppLifecycleGateway(AppLifecycle):
                         initial_soul=initial_soul,
                     )
                 except IntegrityError as exc:
-                    raise AgentNameConflictError() from exc
+                    raise AgentAppNameConflictError from exc
+                return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent.id)
             return app_record(app, session=session, projection="detail-with-site")
 
     @override

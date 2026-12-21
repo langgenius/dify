@@ -187,7 +187,7 @@ export function VersionList({
               {publishHref && (
                 <Link
                   href={publishHref}
-                  className={cn(buttonVariants({ size: 'medium' }), 'flex items-center gap-1')}
+                  className={cn(buttonVariants({ size: 'md' }), 'flex items-center gap-1')}
                 >
                   {t(($) => $['studio.accessPoint.goToPublish'])}
                   <span aria-hidden className="i-ri-arrow-right-line size-4" />

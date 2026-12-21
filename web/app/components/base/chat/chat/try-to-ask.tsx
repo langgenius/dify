@@ -23,7 +23,7 @@ const TryToAsk = ({ suggestedQuestions, onSend }: TryToAskProps) => {
       <div className="flex flex-wrap justify-center">
         {suggestedQuestions.map((suggestQuestion, index) => (
           <Button
-            size="small"
+            size="sm"
             key={index}
             variant="secondary-accent"
             className="pointer-events-auto me-1 mb-1 last:me-0"

@@ -1,4 +1,8 @@
-import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
+import type {
+  DialogActions,
+  DialogChangeEventDetails,
+  DialogProps,
+} from '@langgenius/dify-ui/dialog'
 import type { PluginPayload } from '../types'
 import type { PermissionProfile } from './permission-selector'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
@@ -7,6 +11,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -44,9 +49,7 @@ export type ApiKeyModalDataSource = {
   }) => Promise<void | { credentialId: string }>
 }
 
-type ApiKeyModalCommonProps = {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
+type ApiKeyModalCommonProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   onClose?: () => void
   editValues?: Record<string, unknown>
   onRemove?: () => void
@@ -113,6 +116,7 @@ const ApiKeyModalContent = ({
     {} as Record<string, unknown>,
   )
   const formRef = useRef<FormRefObject>(null)
+  const actionsRef = useRef<DialogActions>(null)
   const handleConfirm = useCallback(async () => {
     if (doingActionRef.current) return
     const { isCheckValidated, values } = formRef.current?.getFormValues({
@@ -142,40 +146,35 @@ const ApiKeyModalContent = ({
 
       if (!editValues && !__credential_id__ && result?.credentialId)
         onCreated?.(result.credentialId)
-      onOpenChange?.(false)
-      onClose?.()
+      actionsRef.current?.close()
       onUpdate?.()
     } catch {
       setSaveFailed(true)
     } finally {
       handleSetDoingAction(false)
     }
-  }, [
-    dataSource,
-    editValues,
-    onClose,
-    onCreated,
-    onOpenChange,
-    onUpdate,
-    handleSetDoingAction,
-    permission,
-  ])
+  }, [dataSource, editValues, onCreated, onUpdate, handleSetDoingAction, permission])
 
   const isDisabled = disabled || isLoading || doingAction
   const handleOpenChange = useCallback(
-    (nextOpen: boolean, details?: DialogChangeEventDetails) => {
-      if (!nextOpen && doingActionRef.current) {
-        details?.cancel()
+    (nextOpen: boolean, details: DialogChangeEventDetails) => {
+      if (!nextOpen && details.reason !== 'imperative-action' && doingActionRef.current) {
+        details.cancel()
         return
       }
-      onOpenChange?.(nextOpen)
+      onOpenChange?.(nextOpen, details)
       if (!nextOpen) onClose?.()
     },
     [onClose, onOpenChange],
   )
 
   return (
-    <Dialog open={open} disablePointerDismissal onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={handleOpenChange}
+    >
       <DialogContent backdropProps={{ forceRender: true }} className="w-160">
         <DialogHeader>
           <DialogTitle>{t(($) => $['auth.useApiAuth'], { ns: 'plugin' })}</DialogTitle>
@@ -229,9 +228,9 @@ const ApiKeyModalContent = ({
               <div className="mx-1 h-4 w-px bg-divider-regular"></div>
             </>
           )}
-          <Button onClick={() => handleOpenChange(false)} disabled={isDisabled}>
+          <DialogClose disabled={isDisabled} render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
           <Button variant="primary" onClick={handleConfirm} disabled={isDisabled}>
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>

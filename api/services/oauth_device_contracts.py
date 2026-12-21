@@ -8,10 +8,6 @@ from typing import NotRequired, Protocol, TypedDict
 DEVICE_FLOW_TTL_SECONDS = 15 * 60
 DEFAULT_POLL_INTERVAL_SECONDS = 5
 
-# PostgreSQL partial unique indexes treat NULLs as distinct. Account tokens use
-# a non-null issuer so the active-token uniqueness key remains stable.
-ACCOUNT_ISSUER_SENTINEL = "dify:account"
-
 
 class DeviceFlowStatus(StrEnum):
     PENDING = "pending"
@@ -125,25 +121,6 @@ class OAuthDeviceTokenWrite:
 
 
 @dataclass(frozen=True, slots=True)
-class OAuthDeviceSession:
-    id: str
-    prefix: str
-    client_id: str
-    device_label: str
-    created_at: datetime | None
-    last_used_at: datetime | None
-    expires_at: datetime | None
-
-
-@dataclass(frozen=True, slots=True)
-class OAuthDeviceSessionPage:
-    page: int
-    limit: int
-    total: int
-    items: tuple[OAuthDeviceSession, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class DeviceRequestContext:
     request_id: str
     trace_id: str | None
@@ -242,10 +219,6 @@ class ApprovalOutcomeUnknownError(OAuthDeviceError):
 
 
 class DeviceStateLostError(OAuthDeviceError):
-    pass
-
-
-class OAuthDeviceSessionNotFoundError(OAuthDeviceError):
     pass
 
 

@@ -46,7 +46,7 @@ const HumanInputMigrationBanner = ({
       </div>
       {canEdit && (
         <Button
-          size="small"
+          size="sm"
           variant="secondary-accent"
           className="shrink-0 gap-0.5"
           onClick={onMigrate}

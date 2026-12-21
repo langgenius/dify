@@ -86,9 +86,9 @@ const ControlledModal = (props: ModalProps) => {
         canEdit: connectionActions.canEditConnection(props.credential),
       }}
       open={open}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, details) => {
         setOpen(nextOpen)
-        props.onOpenChange(nextOpen)
+        props.onOpenChange(nextOpen, details)
       }}
     />
   )
@@ -167,7 +167,7 @@ describe('EditConnectionModal', () => {
         expect(props.onCloseComplete).toHaveBeenCalledOnce()
       })
       expect(mocks.consoleCall).toHaveBeenCalledOnce()
-      expect(props.onOpenChange).toHaveBeenCalledWith(false)
+      expect(props.onOpenChange).toHaveBeenCalledWith(false, expect.anything())
       expect(props.onUpdate).toHaveBeenCalledOnce()
       expect(mocks.toastSuccess).toHaveBeenCalledWith('common.api.actionSuccess')
     },
@@ -197,7 +197,7 @@ describe('EditConnectionModal', () => {
     await user.click(save)
 
     expect(mocks.consoleCall).not.toHaveBeenCalled()
-    expect(props.onOpenChange).not.toHaveBeenCalledWith(false)
+    expect(props.onOpenChange).not.toHaveBeenCalledWith(false, expect.anything())
     expect(dialog).toBeVisible()
   })
 
@@ -229,7 +229,7 @@ describe('EditConnectionModal', () => {
       within(dialog).getByRole('button', { name: 'plugin.auth.connection.saveAsDefault' }),
     )
 
-    await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false))
+    await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false, expect.anything()))
     expect(
       mocks.consoleCall.mock.calls.map(([path, input]) => ({ path, body: input.body })),
     ).toEqual([
@@ -268,7 +268,7 @@ describe('EditConnectionModal', () => {
     await user.type(nameInput, 'Updated connection')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
-    await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false))
+    await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false, expect.anything()))
     expect(mocks.consoleCall).toHaveBeenCalledOnce()
     expect(mocks.consoleCall).toHaveBeenCalledWith(
       updatePath,
@@ -322,7 +322,7 @@ describe('EditConnectionModal', () => {
       expect(nameInput).toHaveValue('Draft connection')
       expect(checkbox).toBeChecked()
       expect(save).toBeEnabled()
-      expect(props.onOpenChange).not.toHaveBeenCalledWith(false)
+      expect(props.onOpenChange).not.toHaveBeenCalledWith(false, expect.anything())
       expect(props.onUpdate).toHaveBeenCalledOnce()
       expect(mocks.toastSuccess).not.toHaveBeenCalled()
       expect(
@@ -331,7 +331,7 @@ describe('EditConnectionModal', () => {
 
       await user.click(save)
 
-      await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false))
+      await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false, expect.anything()))
       expect(
         mocks.consoleCall.mock.calls.filter(([path]) => path.at(-2) === 'update'),
       ).toHaveLength(failedOperation === 'update' ? 2 : 1)
@@ -373,7 +373,7 @@ describe('EditConnectionModal', () => {
       await user.click(cancel)
       await user.keyboard('{Escape}')
       expect(dialog).toBeVisible()
-      expect(props.onOpenChange).not.toHaveBeenCalledWith(false)
+      expect(props.onOpenChange).not.toHaveBeenCalledWith(false, expect.anything())
       expect(props.onCloseComplete).not.toHaveBeenCalled()
       expect(props.onUpdate).not.toHaveBeenCalled()
       expect(mocks.toastSuccess).not.toHaveBeenCalled()
@@ -403,7 +403,7 @@ describe('EditConnectionModal', () => {
     await act(async () => setDefault.resolve({ result: 'success' }))
 
     await waitFor(() => expect(props.onCloseComplete).toHaveBeenCalledOnce())
-    expect(props.onOpenChange).toHaveBeenCalledWith(false)
+    expect(props.onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(props.onUpdate).toHaveBeenCalledOnce()
     expect(mocks.toastSuccess).toHaveBeenCalledOnce()
   })

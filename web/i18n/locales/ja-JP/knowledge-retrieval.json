@@ -30,6 +30,7 @@
   "retrievalTest.quality": "品質",
   "retrievalTest.queryImages": "クエリ画像",
   "retrievalTest.queryPlaceholder": "検索をテストするクエリを入力…",
+  "retrievalTest.recordCount": "{{count}} チャンクを取得",
   "retrievalTest.recordSummary": "{{duration}}で{{count}}チャンク",
   "retrievalTest.records": "履歴",
   "retrievalTest.removeImage": "{{name}}を削除",

@@ -38,6 +38,7 @@ const Question = ({
   const { content, message_files } = item
 
   const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
+  const canEdit = enableEdit && Boolean(onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
@@ -110,16 +111,12 @@ const Question = ({
     [switchSibling, item.prevSibling, item.nextSibling],
   )
 
-  const getContentWidth = () => {
-    /* v8 ignore next 2 -- @preserve */
-    if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
-  }
-
   useEffect(() => {
     /* v8 ignore next 2 -- @preserve */
     if (!contentRef.current) return
     const resizeObserver = new ResizeObserver(() => {
-      getContentWidth()
+      /* v8 ignore next 2 -- @preserve */
+      if (contentRef.current) setContentWidth(contentRef.current.clientWidth)
     })
     resizeObserver.observe(contentRef.current)
     return () => {
@@ -142,7 +139,7 @@ const Question = ({
             style={{ right: contentWidth + 8 }}
           >
             <CopyFeedback content={content} />
-            {enableEdit && (
+            {canEdit && (
               <IconButton aria-label={editLabel} onClick={handleEdit}>
                 <div className="i-ri-edit-line size-4" aria-hidden="true" />
               </IconButton>

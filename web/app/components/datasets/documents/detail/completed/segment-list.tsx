@@ -81,12 +81,11 @@ const SegmentList = ({
     >
       {items.map((segItem) => {
         const isLast = items[items.length - 1]!.id === segItem.id
-        const segmentIndexFocused =
-          currSegment?.segInfo?.id === segItem.id ||
-          (!currSegment && currChildChunk?.childChunkInfo?.segment_id === segItem.id)
-        const segmentContentFocused =
-          currSegment?.segInfo?.id === segItem.id ||
-          currChildChunk?.childChunkInfo?.segment_id === segItem.id
+        const segmentFocused = currSegment?.showModal && currSegment.segInfo?.id === segItem.id
+        const childChunkFocused =
+          currChildChunk?.showModal && currChildChunk.childChunkInfo?.segment_id === segItem.id
+        const segmentIndexFocused = segmentFocused || (!currSegment && childChunkFocused)
+        const segmentContentFocused = segmentFocused || childChunkFocused
         return (
           <div key={segItem.id} className="flex items-start gap-x-2">
             <Checkbox

@@ -138,7 +138,7 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
           )}
         </div>
         <div className="mx-0 me-0.5 h-3.5 w-px bg-divider-regular" />
-        <SnippetTagsFilter embedded value={tagIds} onChange={setTagIds} />
+        <SnippetTagsFilter value={tagIds} onChange={setTagIds} />
       </div>
     </div>
   )

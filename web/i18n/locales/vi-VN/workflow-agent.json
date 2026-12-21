@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Nhấp để xem sơ đồ tham số",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> có {{original}} ký tự, vượt quá giới hạn {{limit}} ký tự cho mỗi biến. Tác nhân chỉ nhận được {{sent}} ký tự đầu tiên.",
   "nodes.agent.installPlugin.cancel": "Hủy",
   "nodes.agent.installPlugin.changelog": "Nhật ký thay đổi",
   "nodes.agent.installPlugin.desc": "Sắp cài đặt tích hợp sau",
@@ -50,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Thiết lập inline",
   "nodes.agent.roster.inlineSetup.type": "Chỉ trong nút này",
   "nodes.agent.roster.makeCopy": "Tạo bản sao",
-  "nodes.agent.roster.more": "Thêm hành động tác nhân",
   "nodes.agent.roster.openPanel": "Mở chi tiết {{name}}",
   "nodes.agent.roster.panelLabel": "Chi tiết {{name}}",
   "nodes.agent.sessionContinuity.description": "Khi bật, tác nhân sẽ giữ lại lịch sử trong cuộc trò chuyện này. Khi tắt, tác nhân sẽ bắt đầu phiên mới cho mỗi tin nhắn của người dùng.",
@@ -72,6 +72,7 @@
   "nodes.agent.task.learnMore": "Tìm hiểu thêm",
   "nodes.agent.task.mention": "Đề cập",
   "nodes.agent.task.placeholder": "Mô tả tác nhân này nên làm gì...",
+  "nodes.agent.task.textVariableCharacterLimit": "Tác nhân nhận tối đa {{limit}} ký tự đầu tiên của mỗi biến văn bản được tham chiếu. Văn bản bạn nhập hoặc dán ở đây được gửi riêng dưới dạng chỉ dẫn cho tác vụ.",
   "nodes.agent.task.tooltip": "Nhiệm vụ Agent cần thực hiện ở bước này.",
   "nodes.agent.toolbox": "hộp công cụ",
   "nodes.agent.unsupportedStrategy": "Chiến lược không được hỗ trợ"

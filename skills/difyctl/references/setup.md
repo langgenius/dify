@@ -4,9 +4,9 @@
 
 `login` uses the device flow: it prints a URL and a code, the human approves in a browser, and difyctl stores a token. Each config dir holds one login, shared by every difyctl process that uses it. A new login replaces the old one, and it replaces the code the human is looking at.
 
-**Parallel sessions.** Sessions on one machine share the default config dir and so share one login: log in once. For a different workspace per session, put `DIFY_WORKSPACE_ID=<id>` on each command instead of logging in again. One `login --no-wait` per config dir at a time: a second one replaces the first one's code.
+**Parallel sessions.** Sessions on one machine share the default config dir and so share one login: log in once. For a different workspace per session, put `DIFY_WORKSPACE_ID=<id>` on each command instead of logging in again. One `login --no-wait` per config dir at a time: a second one replaces the first one's code. A login in another config dir leaves this one alone, except on a server before 1.22: there, a new login by the same account on the same machine ends the earlier one.
 
-**Server.** Always pass `--server <url>`; `login` fails with `usage_missing_arg` without it. If the human has not named a server, ask which one. Never guess one.
+**Server.** Always pass `--server <url>`; `login` fails with `usage_missing_arg` without it. If the human has not named a server, ask which one. Never guess one. `difyctl login --resume` shows the server and `email` of the current login. If that is another server, tell the human that logging in here replaces it, and get a yes first.
 
 Log in only this way:
 
@@ -19,9 +19,18 @@ Never run `login` without `--no-wait`. It blocks until the human approves.
 
 **`auth_expired`.** The server no longer accepts the saved login. Retry the command once: another difyctl on this config dir may have just logged in again, and each command reads the saved login afresh. If it fails again, log in from step 1.
 
-A script that already has a token skips login: set `DIFY_SERVER` and `DIFY_TOKEN`. (v1's `DIFY_HOST` is not read.)
+**With a token.** A machine without a browser, or a script, can skip login: the human sets `DIFY_SERVER` and `DIFY_TOKEN` in their own shell. They can create a personal access token on their **Account** page in Dify. Never ask for a token in the chat. No workspace is pinned then, so set `DIFY_WORKSPACE_ID` too. (v1's `DIFY_HOST` is not read.)
 
 `--no-browser` prints the URL instead of opening one; always pass it as an agent. `--insecure` skips TLS verification and allows `http://` (local dev only).
+
+## Log out
+
+`difyctl logout` can't be undone: logging in again needs a new approval in the browser. So a request to log out is not yet a yes.
+
+1. Tell the human which server and account will be logged out, that it logs out every difyctl sharing this config dir, including the one in their own terminal, and that their apps and data in Dify stay as they are. Ask, then end your turn.
+2. On a clear yes, run `difyctl logout`.
+
+With `DIFY_TOKEN` set, there is nothing to log out. The human unsets the variables, or deletes the token on their **Account** page.
 
 ## Sandboxes and machines without a keyring
 
