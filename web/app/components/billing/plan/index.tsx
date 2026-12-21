@@ -6,18 +6,16 @@ import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { UsageInfo } from '@/app/components/billing/usage-info'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
-import { VectorSpaceInfo } from '../usage-info/vector-space-info'
 import Professional from './assets/professional'
 import Sandbox from './assets/sandbox'
 import Team from './assets/team'
 import { PlanLimitCards } from './plan-limit-cards'
+import { PlanUsageCards } from './usage-cards'
 
 type Props = {
   loc: string
@@ -144,41 +142,10 @@ export function PlanComp({ loc }: Props) {
       </div>
       {/* Plan detail */}
       <div className="grid auto-rows-[minmax(7rem,auto)] grid-cols-1 content-start gap-1 p-2 @min-[28rem]/plan:grid-cols-2 @min-[42rem]/plan:grid-cols-3">
-        <UsageInfo
-          iconClassName="i-ri-group-line"
-          name={t(($) => $['usagePage.teamMembers'], { ns: 'billing' })}
-          quota={getCountQuota(features.members)}
-        />
-        <UsageInfo
-          iconClassName="i-ri-apps-2-line"
-          name={t(($) => $['usagePage.buildApps'], { ns: 'billing' })}
-          quota={getCountQuota(features.apps)}
-        />
-        {features.app_runs && (
-          <UsageInfo
-            iconClassName="i-ri-play-circle-line"
-            name={t(($) => $['usagePage.appRuns'], { ns: 'billing' })}
-            quota={getAppRunsQuota(features.app_runs)}
-            tooltip={t(($) => $['usagePage.appRunsTooltip'], { ns: 'billing' })}
-            unlimitedText={t(($) => $['pricing.runs.unlimited'], { ns: 'billing' })}
-          />
-        )}
-        <UsageInfo
-          iconClassName="i-ri-book-2-line"
-          name={t(($) => $['usagePage.knowledgeDocuments'], { ns: 'billing' })}
-          quota={getCountQuota(features.documents_upload_quota)}
-        />
-        <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} vectorSpace={vectorSpace} />
-        <UsageInfo
-          iconClassName="i-ri-file-edit-line"
-          name={t(($) => $['usagePage.annotationQuota'], { ns: 'billing' })}
-          quota={getCountQuota(features.annotation_quota_limit)}
-        />
-        <UsageInfo
-          iconClassName={'i-custom-vender-workflow-trigger-all'}
-          name={t(($) => $['usagePage.triggerEvents'], { ns: 'billing' })}
-          quota={getTriggerEventsQuota(features.trigger_event, type)}
-          tooltip={t(($) => $['plansCommon.triggerEvents.tooltip'], { ns: 'billing' }) as string}
+        <PlanUsageCards
+          features={features}
+          vectorSpace={vectorSpace}
+          isCloudEdition={isCloudEdition}
         />
         {isCloudEdition && <PlanLimitCards plan={type} />}
       </div>
