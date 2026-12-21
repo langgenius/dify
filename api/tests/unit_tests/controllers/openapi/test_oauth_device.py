@@ -259,6 +259,7 @@ class TestOauthDeviceHttpCases:
         monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
         monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: account_with_tenant)
         monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: account_with_tenant)
+        monkeypatch.setattr(flask_admission, "extract_console_cookie_token", lambda _request: "browser-session")
         monkeypatch.setattr(RateLimiter, "is_rate_limited", lambda *_args: False)
         monkeypatch.setattr(RateLimiter, "increment_rate_limit", lambda *_args: None)
         return service

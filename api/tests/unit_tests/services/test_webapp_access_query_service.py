@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import Engine, event
@@ -47,6 +47,7 @@ class AccessPolicyStub:
     access_mode_error: Exception | None = None
     access_mode_calls: list[str] = field(default_factory=list)
     permission_calls: list[tuple[str, str]] = field(default_factory=list)
+    sso_updates: dict[bool, datetime] = field(default_factory=dict)
 
     def get_access_mode(self, app_id: str) -> WebAppAccessMode:
         self.access_mode_calls.append(app_id)
@@ -55,7 +56,9 @@ class AccessPolicyStub:
         return self.access_mode
 
     def sso_updated_at(self, *, external: bool) -> datetime:
-        pytest.fail(f"Unexpected SSO lookup: {external=}")
+        if external not in self.sso_updates:
+            pytest.fail(f"Unexpected SSO lookup: {external=}")
+        return self.sso_updates[external]
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
         self.permission_calls.append((user_id, app_id))
@@ -481,6 +484,22 @@ def test_batch_callback_errors_propagate_without_wrapping(failure_stage: str, fa
         assert queries.mode_requests == []
         assert queries.permission_requests == [("viewer", ("app-1",))]
     assert raised.value is failure
+
+
+SSO_CHANGED_AT = datetime(2026, 1, 2, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("external", [True, False])
+def test_a_login_older_than_the_sso_settings_it_relied_on_is_refused(external: bool) -> None:
+    fixture = _service()
+    later_change_of_the_other_settings = SSO_CHANGED_AT + timedelta(days=30)
+    fixture.policy.sso_updates = {external: SSO_CHANGED_AT, not external: later_change_of_the_other_settings}
+
+    fixture.service.require_login_since_sso_change(signed_in_at=SSO_CHANGED_AT, external=external)
+    with pytest.raises(WebPassportAccessDeniedError, match="SSO settings have been updated"):
+        fixture.service.require_login_since_sso_change(
+            signed_in_at=SSO_CHANGED_AT - timedelta(seconds=1), external=external
+        )
 
 
 def test_enterprise_recheck_rejects_a_lost_grant() -> None:
