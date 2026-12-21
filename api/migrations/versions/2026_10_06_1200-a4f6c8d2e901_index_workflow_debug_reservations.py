@@ -1,7 +1,7 @@
 """Create the indexed workflow debug reservation ledger.
 
 Revision ID: a4f6c8d2e901
-Revises: b7e4c9a21f58
+Revises: 0e655babba65
 Create Date: 2026-10-06 12:00:00
 """
 
@@ -11,7 +11,7 @@ from alembic import op
 from models.types import StringUUID
 
 revision = "a4f6c8d2e901"
-down_revision = "b7e4c9a21f58"
+down_revision = "0e655babba65"
 branch_labels = None
 depends_on = None
 
