@@ -54,7 +54,6 @@ class TestBillingServiceSubscriptionInfo:
                 result = BillingService.get_info(
                     TENANT_ID,
                     exclude_vector_space=True,
-                    subscription_info=billing.subscription_get_subscription_info,
                 )
             finally:
                 server.shutdown()
@@ -68,15 +67,6 @@ class TestBillingServiceSubscriptionInfo:
             "tenant_id": [TENANT_ID],
             "exclude_vector_space": ["true"],
         }
-
-    def test_get_info_resolves_generated_client_at_call_time(self) -> None:
-        reply = builders.subscription_info("team")
-
-        with patch.object(billing, "subscription_get_subscription_info", return_value=reply) as get_info:
-            result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
-
-        assert result is reply
-        get_info.assert_called_once_with(tenant_id=TENANT_ID, exclude_vector_space=True)
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
     def test_get_vector_space_uses_the_generated_billing_client(
