@@ -6,8 +6,6 @@ from dataclasses import replace
 from operator import itemgetter
 from typing import Any, Protocol, TypedDict
 
-from sqlalchemy.orm import Session, sessionmaker
-
 from core.app.file_access import (
     get_current_file_access_scope,
     grant_retriever_segment_access,
@@ -19,19 +17,20 @@ from core.errors.error import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
-from core.rag.datasource.retrieval_service import RetrievalService
-from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.models.document import Document
-from core.rag.rerank.rerank_type import RerankMode
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.tools.signature import sign_upload_file_preview_url
-from enums.knowledge import KnowledgeProviderFailure
+from enums.knowledge import (
+    DocType,
+    IndexStructureType,
+    IndexTechniqueType,
+    KnowledgeProviderFailure,
+    RerankMode,
+    RetrievalMethod,
+)
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.context import RequestContext
-from repositories.knowledge.retrieval_source_repository import expand_attachment_document_filter
-from repositories.knowledge.segment_query_repository import segment_content_file_ids
 from services.entities.file_access import FileAccessScopeView
+from services.file_reference_parser import segment_content_file_ids
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.entities.retrieval_settings import (
@@ -57,7 +56,7 @@ from services.knowledge.hit_testing.errors import (
     HitTestingProviderError,
     HitTestingUnsupportedInputError,
 )
-from services.knowledge.retrieval.attachments import expand_retrieval_attachment_candidates
+from services.knowledge.retrieval.candidate_search import InternalDatasetCandidateRetriever
 from services.knowledge.segments.adapters import sign_segment_text
 
 _MISSING_PROVIDER_MESSAGE = (
@@ -123,7 +122,7 @@ def _weights(value: object) -> WeightsDict | None:
     """Normalize one enabled weighted-reranking configuration.
 
     Preconditions: callers invoke this only for weighted-score reranking.
-    Postconditions: return the canonical nested shape consumed by ``RetrievalService`` or raise validation errors;
+    Postconditions: return the nested shape consumed by the candidate retriever or raise validation errors;
     the caller-owned object is not mutated.
     """
     if value is None:
@@ -187,22 +186,33 @@ def _score(value: object) -> float | None:
         return None
 
 
+class HitTestingAttachmentReader(Protocol):
+    def expand_candidates(
+        self, candidates: Sequence[Document], *, tenant_id: str, dataset_ids: Sequence[str]
+    ) -> tuple[Document, ...]: ...
+    def expand_document_ids_filter(
+        self, *, tenant_id: str, dataset_id: str, document_ids: Sequence[str]
+    ) -> tuple[str, ...]: ...
+
+
 class DatasetHitTestingGateway:
     """Resolve owned rows in bounded reads and perform provider I/O without a checked-out connection."""
 
     def __init__(
         self,
         *,
+        internal_retrieval: InternalDatasetCandidateRetriever,
         datasets: HitTestingDatasetReader,
         documents: HitTestingDocumentReader,
         segments: HitTestingSegmentReader,
-        session_factory: sessionmaker[Session],
+        attachments: HitTestingAttachmentReader,
         external_retrieval: ExternalHitTestingGateway,
     ) -> None:
+        self._internal_retrieval = internal_retrieval
         self._datasets = datasets
         self._documents = documents
         self._segments = segments
-        self._session_factory = session_factory
+        self._attachments = attachments
         self._external_retrieval = external_retrieval
 
     @staticmethod
@@ -261,15 +271,11 @@ class DatasetHitTestingGateway:
                 has_metadata_matches = bool(document_filter)
             provider_document_filter = document_filter
             if document_filter:
-                with self._session_factory() as session:
-                    provider_document_filter = list(
-                        expand_attachment_document_filter(
-                            session=session,
-                            tenant_id=ref.tenant_id,
-                            dataset_id=ref.dataset_id,
-                            document_ids=document_filter,
-                        )
+                provider_document_filter = list(
+                    self._attachments.expand_document_ids_filter(
+                        tenant_id=ref.tenant_id, dataset_id=ref.dataset_id, document_ids=document_filter
                     )
+                )
             documents = (
                 self._retrieve_documents(
                     ref.dataset_id,
@@ -320,15 +326,9 @@ class DatasetHitTestingGateway:
         scope = get_current_file_access_scope()
         if scope is not None and scope.tenant_id != ref.tenant_id:
             return []
-        with self._session_factory() as session:
-            retrieved = list(
-                expand_retrieval_attachment_candidates(
-                    retrieved,
-                    tenant_id=ref.tenant_id,
-                    dataset_ids=(ref.dataset_id,),
-                    session=session,
-                ).candidates
-            )
+        retrieved = list(
+            self._attachments.expand_candidates(retrieved, tenant_id=ref.tenant_id, dataset_ids=(ref.dataset_id,))
+        )
         document_ids = {
             value for document in retrieved if isinstance(value := document.metadata.get("document_id"), str) and value
         }
@@ -483,8 +483,8 @@ class DatasetHitTestingGateway:
             for attachment in attachments
         ]
 
-    @staticmethod
     def _retrieve_documents(
+        self,
         dataset_id: str,
         query: str,
         model: Mapping[str, object],
@@ -526,7 +526,7 @@ class DatasetHitTestingGateway:
         model_reranking = reranking_enabled and reranking_mode == RerankMode.RERANKING_MODEL
         weighted_reranking = reranking_enabled and reranking_mode == RerankMode.WEIGHTED_SCORE
 
-        return RetrievalService.retrieve(
+        return self._internal_retrieval.retrieve(
             retrieval_method=retrieval_method,
             dataset_id=dataset_id,
             query=query,

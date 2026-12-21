@@ -11,8 +11,8 @@ from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.helper import marketplace
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
 from core.plugin.impl.plugin import PluginInstaller
-from core.rag.rerank.rerank_type import RerankMode
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
+from enums.knowledge import RerankMode
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData

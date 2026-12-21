@@ -102,7 +102,7 @@ def test_ready_worker_dispatches_a_bounded_batch_then_repairs_orphans(
         patch("tasks.knowledge_fs_lifecycle_tasks.get_knowledge_fs_lifecycle_remote", return_value="remote-1"),
         patch("tasks.knowledge_fs_lifecycle_tasks.session_factory.get_session_maker", return_value="maker-1"),
         patch("tasks.knowledge_fs_lifecycle_tasks.KnowledgeFSLifecycleSagaRunner", return_value=runner),
-        patch("tasks.knowledge_fs_lifecycle_tasks.KnowledgeFSOrphanReconciler", return_value=reconciler),
+        patch("tasks.knowledge_fs_lifecycle_tasks.build_orphan_reconciler", return_value=reconciler),
         patch("tasks.knowledge_fs_lifecycle_tasks.socket.gethostname", return_value="worker-host"),
         patch("tasks.knowledge_fs_lifecycle_tasks.naive_utc_now", return_value="now-1"),
     ):

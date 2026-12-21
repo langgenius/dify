@@ -12,17 +12,16 @@ from pathlib import Path
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementError
-from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneInvariantError
-from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
-from services.knowledge_fs.control_space_lifecycle import (
+from domain.knowledge_fs.control_space import (
     KnowledgeFSControlSpaceNotFoundError,
     KnowledgeFSControlSpaceVersionConflictError,
 )
-from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
+from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementError
+from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
+from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSSpaceTagValidationError
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import KnowledgeFSAppBindingPayload
-from services.knowledge_fs.space_tag_service import KnowledgeFSSpaceTagValidationError
+from services.knowledge_fs.workspace_members import KnowledgeFSControlPlaneInvariantError
 
 _SAMPLES: dict[str, dict[str, list[JsonValue]]] = json.loads(
     (Path(__file__).parent / "fixtures" / "knowledge_fs_wire_samples.json").read_text()

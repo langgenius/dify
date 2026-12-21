@@ -6,8 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from core.rag.entities import Rule
 from services.data_source.entities.notion_import import NotionPageType
+from services.knowledge.entities.processing import Rule
 
 
 class EstimateValidationError(ValueError):

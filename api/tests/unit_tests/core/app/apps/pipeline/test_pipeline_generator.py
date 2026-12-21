@@ -26,13 +26,13 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveFileBucket,
 )
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
-from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
+from enums.knowledge import BuiltInField
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, EndUserType
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     DatasourceCredentialNotFoundError,

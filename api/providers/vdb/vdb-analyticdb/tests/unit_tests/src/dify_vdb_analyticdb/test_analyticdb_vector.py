@@ -7,9 +7,9 @@ from dify_vdb_analyticdb.analyticdb_vector import AnalyticdbVector, AnalyticdbVe
 from dify_vdb_analyticdb.analyticdb_vector_openapi import AnalyticdbVectorOpenAPIConfig
 from dify_vdb_analyticdb.analyticdb_vector_sql import AnalyticdbVectorBySqlConfig
 
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 
 class RecordingRunner:
@@ -165,9 +165,8 @@ def test_get_type_is_analyticdb() -> None:
 
 def test_factory_builds_openapi_config_when_host_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = AnalyticdbVectorFactory()
-    dataset = Dataset(id="dataset-1")
+    dataset = VectorDataset(collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-1")
 
-    monkeypatch.setattr(analyticdb_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
     monkeypatch.setattr(analyticdb_module.dify_config, "ANALYTICDB_HOST", None)
     monkeypatch.setattr(analyticdb_module.dify_config, "ANALYTICDB_KEY_ID", "ak")
     monkeypatch.setattr(analyticdb_module.dify_config, "ANALYTICDB_KEY_SECRET", "sk")
@@ -188,7 +187,7 @@ def test_factory_builds_openapi_config_when_host_is_missing(monkeypatch: pytest.
         return "vector"
 
     monkeypatch.setattr(analyticdb_module, "AnalyticdbVector", build_vector)
-    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings(), session=None)
+    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings())
 
     assert result == "vector"
     assert built == [
@@ -212,7 +211,12 @@ def test_factory_builds_openapi_config_when_host_is_missing(monkeypatch: pytest.
 
 def test_factory_builds_sql_config_when_host_is_present(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = AnalyticdbVectorFactory()
-    dataset = Dataset(id="dataset-2", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING"}}))
+    dataset = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-2",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING"}}),
+    )
 
     monkeypatch.setattr(analyticdb_module.dify_config, "ANALYTICDB_HOST", "127.0.0.1")
     monkeypatch.setattr(analyticdb_module.dify_config, "ANALYTICDB_PORT", 5432)
@@ -232,7 +236,7 @@ def test_factory_builds_sql_config_when_host_is_present(monkeypatch: pytest.Monk
         return "vector"
 
     monkeypatch.setattr(analyticdb_module, "AnalyticdbVector", build_vector)
-    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings(), session=None)
+    result = factory.init_vector(dataset, attributes=[], embeddings=UnusedEmbeddings())
 
     assert result == "vector"
     assert built == [

@@ -35,17 +35,23 @@ class SQLAlchemyKnowledgeFSLifecycleOutboxRepository(KnowledgeFSLifecycleOutboxR
 
     @override
     def add(self, command: KnowledgeFSLifecycleOutbox) -> KnowledgeFSLifecycleOutbox:
-        self._session.add(command)
-        self._session.flush()
-        try:
-            self._metrics.record_lifecycle_task(KnowledgeFSLifecycleTaskMetric(None, command.operation.value, "queued"))
-        except Exception:
-            logger.warning(
-                "KnowledgeFS lifecycle metric export failed operation=%s status=queued",
-                command.operation.value,
-                exc_info=True,
-            )
+        self.add_all([command])
         return command
+
+    def add_all(self, commands: list[KnowledgeFSLifecycleOutbox]) -> None:
+        self._session.add_all(commands)
+        self._session.flush()
+        for command in commands:
+            try:
+                self._metrics.record_lifecycle_task(
+                    KnowledgeFSLifecycleTaskMetric(None, command.operation.value, "queued")
+                )
+            except Exception:
+                logger.warning(
+                    "KnowledgeFS lifecycle metric export failed operation=%s status=queued",
+                    command.operation.value,
+                    exc_info=True,
+                )
 
     @override
     def get(self, *, outbox_id: str) -> KnowledgeFSLifecycleOutbox | None:
@@ -336,35 +342,6 @@ class SQLAlchemyKnowledgeFSLifecycleOutboxRepository(KnowledgeFSLifecycleOutboxR
                 lease_expires_at=None,
                 next_attempt_at=next_attempt_at,
                 completed_at=None,
-                last_error_code=error_code,
-                last_error_message=error_message,
-            )
-            .execution_options(synchronize_session=False)
-        )
-        return self._updated_once(statement)
-
-    @override
-    def mark_dead_letter(
-        self,
-        *,
-        outbox_id: str,
-        lease_owner: str,
-        expected_lease_expires_at: datetime,
-        completed_at: datetime,
-        error_code: str,
-        error_message: str,
-    ) -> bool:
-        statement = (
-            self._leased_update(
-                outbox_id=outbox_id,
-                lease_owner=lease_owner,
-                expected_lease_expires_at=expected_lease_expires_at,
-            )
-            .values(
-                status=KnowledgeFSLifecycleOutboxStatus.DEAD_LETTER,
-                lease_owner=None,
-                lease_expires_at=None,
-                completed_at=completed_at,
                 last_error_code=error_code,
                 last_error_message=error_message,
             )

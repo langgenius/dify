@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.dataset import Dataset, DatasetPermission
 from models.enums import ApiTokenType
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge import dataset_repository as module
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.datasets import dataset_repository as module
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from services.knowledge.entities.resource_scope import DatasetRef
 
 

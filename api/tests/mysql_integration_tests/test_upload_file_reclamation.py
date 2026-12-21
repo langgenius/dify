@@ -8,8 +8,6 @@ from sqlalchemy import delete, event, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.docstore.dataset_docstore import DatasetDocumentStore
-from core.rag.models.document import AttachmentDocument
 from enums.creator import CreatorUserRole
 from graphon.file import FileTransferMethod, FileType
 from models.dataset import SegmentAttachmentBinding
@@ -22,9 +20,11 @@ from repositories.file.upload_file_repository import (
     UploadFileRepository,
     lock_and_validate_owned_upload_files_in_session,
 )
+from repositories.knowledge.segments.dataset_docstore import DatasetDocumentStore
 from repositories.knowledge.upload_file_references import (
     get_referenced_upload_file_ids as get_knowledge_file_references,
 )
+from services.knowledge.entities.document import AttachmentDocument
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_upload_file
 
 

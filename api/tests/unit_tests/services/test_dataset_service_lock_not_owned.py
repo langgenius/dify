@@ -9,7 +9,6 @@ import pytest
 from machinery.context import RequestContext
 from models.enums import DocumentCreatedFrom
 from services.knowledge.dataset_access import DatasetAccess
-from services.knowledge.documents.adapters import DocumentResponsePresentationAdapter
 from services.knowledge.documents.application import (
     DatasetCreatorAccess,
     DatasetDocumentApplicationService,
@@ -170,7 +169,6 @@ def _service(
         source_authorization=_SourceAuthorization(authorization_calls),
         creator_access=create_autospec(DatasetCreatorAccess, instance=True, spec_set=True),
         tasks=create_autospec(DocumentTaskDispatcher, instance=True, spec_set=True),
-        presenter=DocumentResponsePresentationAdapter(),
     )
 
 

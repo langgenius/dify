@@ -1,7 +1,11 @@
 """Composition root for dataset-controller application services."""
 
+from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
+from time import sleep
 from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -9,18 +13,37 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
-from extensions.application_services.data_sources import WebsiteSourceServices
+from core.db.session_factory import get_session_maker
+from core.workflow.nodes.knowledge_index.protocols import IndexProcessorProtocol
+from extensions.application_services.data_sources import (
+    WebsiteSourceServices,
+    build_data_source_credentials,
+    build_website_pages_for_worker,
+    build_website_stored_sources_for_worker,
+)
 from extensions.application_services.rag_pipeline import KnowledgePipelineServices, build_knowledge_pipeline_services
-from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.helper import generate_text_hash
+from models.dataset import Dataset
+from models.enums import DataSourceType
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.knowledge.api_keys.dataset_api_key_repository import DatasetApiKeyRepository
+from repositories.knowledge.datasets.dataset_index_repository import DatasetIndexRepository
+from repositories.knowledge.datasets.dataset_read_repository import resolve_vector_binding
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.embedding.embedding_repository import SQLAlchemyEmbeddingCache
+from repositories.knowledge.embedding.tidb_binding_repository import SQLAlchemyTidbBindingRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
+from repositories.knowledge.keyword_table_repository import KeywordTableRepository
 from repositories.knowledge.metadata_repository import SQLAlchemyMetadataRepository
-from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
+from repositories.knowledge.segments.dataset_docstore import child_node_ids_for_segments, delete_index_children
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.summary_repository import SQLAlchemySummaryRepository
+from repositories.knowledge.unused_dataset_cleanup_repository import UnusedDatasetCleanupRepository
+from repositories.knowledge.upgrades.upgrade_repository import SQLAlchemyUpgradeRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -32,31 +55,35 @@ from services.data_source.credential_gateway import (
 )
 from services.extraction.contracts import DatasourceType
 from services.feature_service import FeatureService
+from services.file_adapters import build_file_service
+from services.file_scan import FileScanService
 from services.file_scan.admission import reject_dataset_upload_file
-from services.file_service import FileService
+from services.file_service import FileService, UploadFileCreator
 from services.knowledge.admission.application import DatasetAdmissionService
 from services.knowledge.admission.limits import KnowledgeApiLimitsGateway
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge.dataset_access import DatasetAccessService
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import DatasetOperationsAdapter
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
-from services.knowledge.datasets.upgrades import KnowledgeUpgradeApplicationService
 from services.knowledge.document_sync import DocumentSyncApplicationService
 from services.knowledge.documents.adapters import (
     CeleryDocumentTaskDispatcher,
     DocumentModelConfigurationAdapter,
-    DocumentResponsePresentationAdapter,
+    DocumentOperationsAdapter,
     DocumentSourceAuthorizationAdapter,
     DocumentUploadAdapter,
     RedisDocumentLifecycleCache,
-    SQLAlchemyDocumentOperations,
 )
 from services.knowledge.documents.application import DatasetDocumentApplicationService
 from services.knowledge.documents.creation_adapters import (
     ConfiguredDocumentCreationGateway,
 )
+from services.knowledge.embedding.cached_embedding import CacheEmbedding
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.embedding.tidb import TidbBindingService
+from services.knowledge.embedding.vector import Vector, VectorRuntime
 from services.knowledge.external.adapters import (
     ExternalKnowledgeGateway,
     sync_external_dataset_creator_access,
@@ -64,8 +91,11 @@ from services.knowledge.external.adapters import (
 from services.knowledge.external.application import ExternalDatasetRetrievalService, ExternalKnowledgeApplicationService
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
-from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
-from services.knowledge.indexing.adapters.execution import PipelineSummaryIndexDispatcher
+from services.knowledge.indexing.adapters.cleanup import cleanup_workspace_plan, delete_dataset_keywords
+from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter
+from services.knowledge.indexing.adapters.execution import IndexingExecutionAdapter, PipelineSummaryIndexDispatcher
+from services.knowledge.indexing.adapters.index_processor import DatasetIndexAdapter, IndexProcessor
+from services.knowledge.indexing.adapters.index_processor_base import IndexMaintenance
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.adapters.sources import (
     CompositeStoredSourceResolver,
@@ -73,12 +103,18 @@ from services.knowledge.indexing.adapters.sources import (
     NotionSourceResolver,
     WebsiteSourceAdapter,
 )
+from services.knowledge.indexing.contracts import IndexDataset
+from services.knowledge.indexing.dataset_update import DatasetIndexUpdateService
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
+from services.knowledge.indexing.execution import DocumentIndexingService
+from services.knowledge.indexing.unused_dataset_cleanup import UnusedDatasetCleanupService
+from services.knowledge.keyword.extraction import keyword_scores
 from services.knowledge.metadata.application import MetadataService
-from services.knowledge.retrieval.adapters import (
-    DataPostProcessorReranker,
+from services.knowledge.retrieval.adapters.post_processing import DocumentReranker
+from services.knowledge.retrieval.adapters.search import (
     DatasetCandidateRetriever,
-    SQLAlchemyInnerKnowledgeRetrievalScope,
+    capture_worker_context,
+    record_hits_async,
 )
 from services.knowledge.retrieval.application import (
     InnerKnowledgeRetrievalService,
@@ -96,11 +132,17 @@ from services.knowledge.segments.adapters import (
 )
 from services.knowledge.segments.application import DatasetSegmentApplicationService
 from services.knowledge.segments.indexing import SegmentIndexingGateway
+from services.knowledge.summaries.adapters import SummaryIndexAdapter, SummaryVectorGateway
+from services.knowledge.summaries.application import SummaryIndexService
+from services.knowledge.summaries.contracts import SummaryDataset
+from services.knowledge.upgrades.adapters import KnowledgeFSUpgradeModelResolver, enqueue_upgrade_job
+from services.knowledge.upgrades.application import KnowledgeUpgradeApplicationService
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
 from services.rag_pipeline.workflows import RetireWorkflowAgents
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
+from services.vector_space_admission_service import VectorSpaceAdmissionService
 from services.workflow_run_agg import WorkflowRunAgg
 from tasks.batch_create_segment_to_index_task import batch_create_segment_to_index_task
 from tasks.delete_segment_from_index_task import delete_segment_from_index_task
@@ -110,6 +152,7 @@ from tasks.enable_segments_to_index_task import enable_segments_to_index_task
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeServices:
+    check_rate_limit: Callable[[str], None]
     admission: DatasetAdmissionService
     metadata: MetadataService
     datasets: DatasetApplicationService
@@ -120,17 +163,103 @@ class KnowledgeServices:
     documents: DatasetDocumentApplicationService
     document_sync: DocumentSyncApplicationService
     indexing_estimates: IndexingEstimateApplicationService
+    vectors: VectorRuntime
+    summaries: SummaryIndexAdapter
+    segment_index: SegmentIndexingGateway
     segments: DatasetSegmentApplicationService
+    pipeline_indexer: Callable[[UploadFileCreator], IndexProcessorProtocol]
     pipeline_generator: PipelineGenerator
     pipeline: KnowledgePipelineServices
     upgrades: KnowledgeUpgradeApplicationService
 
 
+def build_dataset_index_update_service() -> DatasetIndexUpdateService:
+    """Bind both dataset workers to the configured database without opening a transaction."""
+    sessions = get_session_maker()
+    return DatasetIndexUpdateService(
+        store=DatasetIndexRepository(sessions),
+        open_index=partial(DatasetIndexAdapter, maintenance=build_index_maintenance(sessions)),
+    )
+
+
+def build_unused_dataset_cleanup_service() -> UnusedDatasetCleanupService:
+    """Bind cleanup to worker storage and preserve the existing order and scope of the two windows."""
+    sessions = get_session_maker()
+    return UnusedDatasetCleanupService(
+        store=UnusedDatasetCleanupRepository(sessions),
+        open_index=partial(DatasetIndexAdapter, maintenance=build_index_maintenance(sessions)),
+        delete_keywords=delete_dataset_keywords,
+        workspace_plan=cleanup_workspace_plan,
+        all_plans_age=timedelta(days=dify_config.PLAN_SANDBOX_CLEAN_DAY_SETTING),
+        sandbox_age=timedelta(days=dify_config.PLAN_PRO_CLEAN_DAY_SETTING),
+    )
+
+
+def build_index_maintenance(
+    sessions: sessionmaker[Session], *, embeddings: Embeddings | None = None
+) -> IndexMaintenance:
+    """Use committed worker inputs and release each read before provider I/O.
+
+    A failed vector delete leaves child rows for retry. Only the subsequent SQL cleanup owns a write transaction.
+    """
+
+    def child_ids(dataset: Dataset | IndexDataset, node_ids: Sequence[str]) -> list[str]:
+        """Resolve materialized child IDs before deleting their vectors."""
+        with sessions() as session:
+            return child_node_ids_for_segments(session, dataset, node_ids)
+
+    def delete_children(dataset: Dataset | IndexDataset, node_ids: Sequence[str] | None) -> None:
+        """After vector removal, commit the scoped child deletion or leave it retryable."""
+        with sessions.begin() as session:
+            delete_index_children(session, dataset, node_ids)
+
+    return IndexMaintenance(
+        vector=partial(build_index_vector, session=sessions, embeddings=embeddings),
+        keywords=KeywordTableRepository(sessions),
+        child_node_ids=child_ids,
+        delete_children=delete_children,
+    )
+
+
+def build_index_vector(
+    dataset: Dataset | IndexDataset,
+    session: Session | sessionmaker[Session],
+    *,
+    attributes: list[str] | None = None,
+    embeddings: Embeddings | None = None,
+) -> Vector:
+    """Resolve worker routing in a short read, or borrow an annotation session with an uncommitted binding."""
+    with session() if isinstance(session, sessionmaker) else nullcontext(session) as reader:
+        route, collection = resolve_vector_binding(
+            dataset,
+            session=reader,
+            vector_store=dify_config.VECTOR_STORE,
+            whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+        )
+    return Vector(dataset, attributes, vector_type=route, collection_name=collection, embeddings=embeddings)
+
+
+def build_summary_index_adapter(new_session: Callable[[], Session]) -> SummaryIndexAdapter:
+    """Share one summary store across request and background indexing operations."""
+    store = SQLAlchemySummaryRepository(new_session=new_session)
+
+    def service_for(dataset: Dataset | SummaryDataset, factory: Callable[[], Vector]) -> SummaryIndexService:
+        return SummaryIndexService(
+            store=store,
+            vectors=SummaryVectorGateway(dataset, factory),
+            new_id=lambda: str(uuid4()),
+            text_hash=generate_text_hash,
+            sleep=sleep,
+        )
+
+    return SummaryIndexAdapter(store=store, service_for=service_for)
+
+
 def build_dataset_api_key_service(
-    *, database_client: sessionmaker[Session], dataset_access: DatasetAccessService
+    *, keys: DatasetApiKeyRepository, dataset_access: DatasetAccessService
 ) -> DatasetApiKeyService:
     return DatasetApiKeyService(
-        keys=DatasetApiKeyRepository(session_factory=database_client),
+        keys=keys,
         cache=ApiTokenCache,
         access=dataset_access,
         last_used_at=get_effective_token_last_used_at,
@@ -141,10 +270,12 @@ def build_dataset_api_key_service(
 def build_knowledge_services(
     *,
     database_client: sessionmaker[Session],
+    upgrade_store: SQLAlchemyUpgradeRepository,
     files: FileService,
     dataset_access: DatasetAccessService,
     datasets: SQLAlchemyDatasetRepository,
     documents: SQLAlchemyDocumentRepository,
+    keys: DatasetApiKeyRepository,
     actor_credentials: ActorAwareDatasourceCredentialGateway,
     stored_credentials: TrustedStoredDatasourceCredentialGateway,
     credential_queries: CredentialQuery,
@@ -182,11 +313,12 @@ def build_knowledge_services(
     segments = SQLAlchemySegmentRepository(
         session_factory=database_client,
     )
+    summaries = build_summary_index_adapter(database_client)
     segment_index = SegmentIndexingGateway(
         segments=segments,
-        uploads=uploads,
+        uploads=files,
         redis=redis,
-        new_session=database_client,
+        summaries=summaries,
         delete_task=delete_segment_from_index_task.delay,
         enable_task=enable_segments_to_index_task.delay,
         disable_task=disable_segments_from_index_task.delay,
@@ -203,15 +335,20 @@ def build_knowledge_services(
         subscription_limits=subscription_limits,
     )
     retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=database_client)
+    reranker = DocumentReranker(files=retrieval_repository)
+    internal_retrieval = DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker)
     retrieval = KnowledgeRetrievalApplicationService(
+        record_hits=partial(record_hits_async, retrieval_repository.increment_segment_hit_counts),
         repository=retrieval_repository,
         candidate_search=CandidateSearch(
-            internal_retrieval=DatasetCandidateRetriever(),
+            keyword_scores=keyword_scores,
+            capture_worker_context=capture_worker_context,
+            internal_retrieval=internal_retrieval,
             external_retrieval=external_retrieval,
-            reranker=DataPostProcessorReranker(session_factory=database_client),
+            reranker=reranker,
         ),
         metadata_filters=MetadataFilterPlanner(repository=retrieval_repository),
-        finalizer=KnowledgeRetrievalFinalizer(session_factory=database_client),
+        finalizer=KnowledgeRetrievalFinalizer(repository=retrieval_repository),
         limits=limits,
     )
 
@@ -234,8 +371,8 @@ def build_knowledge_services(
         summary_index_service=PipelineSummaryIndexDispatcher(),
         file_admission=reject_dataset_upload_file,
     )
-    dataset_operations = SQLAlchemyDatasetOperations(
-        session_factory=database_client,
+    dataset_operations = DatasetOperationsAdapter(
+        datasets=datasets,
         tags=tags,
         app_queries=ConsoleAppRepository(session_factory=database_client),
         members=rbac_members,
@@ -262,13 +399,20 @@ def build_knowledge_services(
         tidb_fulltext=dify_config.TIDB_VECTOR_ENABLE_FULLTEXT_SEARCH,
     )
     return KnowledgeServices(
+        vectors=VectorRuntime(
+            tidb=TidbBindingService(SQLAlchemyTidbBindingRepository(database_client)),
+            embedding=partial(CacheEmbedding, cache=SQLAlchemyEmbeddingCache(database_client)),
+            collection_name=datasets.collection_name,
+        ),
+        summaries=summaries,
+        check_rate_limit=limits.check_rate_limit,
         inner_retrieval=InnerKnowledgeRetrievalService(
-            scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=database_client),
+            scope=retrieval_repository,
             retrieval=retrieval,
         ),
         admission=DatasetAdmissionService(
             datasets=datasets,
-            keys=DatasetApiKeyRepository(session_factory=database_client),
+            keys=keys,
             workspaces=workspaces,
             limits=limits,
         ),
@@ -278,10 +422,11 @@ def build_knowledge_services(
         hit_testing=HitTestingApplicationService(
             dataset_access=dataset_access,
             retrieval=DatasetHitTestingGateway(
+                internal_retrieval=internal_retrieval,
                 datasets=datasets,
                 documents=documents,
                 segments=segments,
-                session_factory=database_client,
+                attachments=retrieval_repository,
                 external_retrieval=external_retrieval,
             ),
             queries=datasets,
@@ -293,8 +438,7 @@ def build_knowledge_services(
             dataset_access=dataset_access,
             datasets=datasets,
             documents=documents,
-            operations=SQLAlchemyDocumentOperations(
-                session_factory=database_client,
+            operations=DocumentOperationsAdapter(
                 documents=documents,
                 files=files,
             ),
@@ -310,7 +454,13 @@ def build_knowledge_services(
             creation=ConfiguredDocumentCreationGateway(models=document_models),
             creator_access=dataset_application,
             tasks=document_tasks,
-            presenter=DocumentResponsePresentationAdapter(),
+        ),
+        pipeline_indexer=lambda creator: IndexProcessor(
+            documents=documents,
+            segments=segments,
+            admission=VectorSpaceAdmissionService(),
+            uploads=UploadFileRepository(session_factory=database_client),
+            files=creator,
         ),
         pipeline_generator=pipeline_generator,
         pipeline=build_knowledge_pipeline_services(
@@ -330,7 +480,10 @@ def build_knowledge_services(
             retire_workflow_agents=retire_workflow_agents,
         ),
         upgrades=KnowledgeUpgradeApplicationService(
-            session_factory=database_client,
+            snapshots=upgrade_store,
+            visibility=datasets,
+            resolve_models=lambda tenant_id: KnowledgeFSUpgradeModelResolver(tenant_id=tenant_id),
+            enqueue=partial(enqueue_upgrade_job, upgrade_store),
             dataset_access=dataset_access,
             datasets=dataset_operations,
             rbac_enabled=dify_config.RBAC_ENABLED,
@@ -349,9 +502,15 @@ def build_knowledge_services(
             websites=website_source_adapter,
             stored_sources=stored_sources,
             notion=notion_sources,
-            process_rules=SQLAlchemyProcessRuleReader(session_factory=database_client),
-            runner=IndexingEstimateAdapter(session_factory=database_client, files=files, website=website_sources.pages),
+            process_rules=datasets,
+            runner=IndexingEstimateAdapter(
+                datasets=datasets,
+                images=UploadFileRepository(session_factory=database_client),
+                files=files,
+                website=website_sources.pages,
+            ),
         ),
+        segment_index=segment_index,
         segments=DatasetSegmentApplicationService(
             presenter=SegmentPresentationAdapter(),
             dataset_access=dataset_access,
@@ -366,4 +525,49 @@ def build_knowledge_services(
             batch_dispatcher=CelerySegmentBatchImportDispatcher(delay=batch_create_segment_to_index_task.delay),
             job_id_factory=lambda: str(uuid4()),
         ),
+    )
+
+
+def build_indexing_segment_repository(*, session_factory: sessionmaker[Session]) -> SQLAlchemySegmentRepository:
+    """Build the segment store shared by indexing and cleanup tasks."""
+    return SQLAlchemySegmentRepository(session_factory=session_factory)
+
+
+def build_document_indexing_service(
+    *,
+    session_factory: sessionmaker[Session],
+    enforce_vector_space_admission: bool = False,
+) -> DocumentIndexingService:
+    """Assemble a fresh indexing use case from explicit database dependencies."""
+    documents = SQLAlchemyDocumentRepository(session_factory=session_factory)
+    segments = build_indexing_segment_repository(session_factory=session_factory)
+    uploads = SQLAlchemyKnowledgeUploadRepository(session_factory=session_factory)
+    files = build_file_service(session_factory=session_factory)
+    credentials = build_data_source_credentials(database_client=session_factory)
+    sources = CompositeStoredSourceResolver(
+        adapters={
+            DataSourceType.UPLOAD_FILE: FileSourceAdapter(uploads=uploads),
+            DataSourceType.NOTION_IMPORT: NotionSourceResolver(
+                actor_credentials=credentials.actor, stored_credentials=credentials.stored
+            ),
+            DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(
+                stored_sources=build_website_stored_sources_for_worker(database_client=session_factory)
+            ),
+        }
+    )
+    return DocumentIndexingService(
+        documents=documents,
+        segments=segments,
+        indexing_locks=RedisKnowledgeIndexingLock(redis=redis_client),
+        backend=IndexingExecutionAdapter(
+            images=UploadFileRepository(session_factory=session_factory),
+            scanner=FileScanService(session_factory),
+            admission=VectorSpaceAdmissionService(),
+            documents=documents,
+            segments=segments,
+            sources=sources,
+            files=files,
+            website=build_website_pages_for_worker(database_client=session_factory),
+        ),
+        enforce_vector_space_admission=enforce_vector_space_admission,
     )

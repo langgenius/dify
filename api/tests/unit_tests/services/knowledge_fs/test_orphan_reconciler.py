@@ -3,9 +3,16 @@ from __future__ import annotations
 from typing import override
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState, KnowledgeFSLifecycleOutbox
+from extensions.application_services.knowledge_fs import build_orphan_reconciler
+from models.knowledge_fs import (
+    KnowledgeFSControlSpace,
+    KnowledgeFSControlSpaceState,
+    KnowledgeFSLifecycleOutbox,
+    KnowledgeFSLifecycleOutboxStatus,
+)
 from services.knowledge_fs.lifecycle_port import (
     KnowledgeFSCapabilityGrantRevokeAck,
     KnowledgeFSCapabilityGrantRevokeRequest,
@@ -14,7 +21,6 @@ from services.knowledge_fs.lifecycle_port import (
     KnowledgeFSIntegratedProvisionRequest,
     KnowledgeFSRemoteSpace,
 )
-from services.knowledge_fs.orphan_reconciler import KnowledgeFSOrphanReconciler
 from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedLifecycleRemote
 
 
@@ -81,8 +87,9 @@ def test_reconciler_repairs_proven_identity_and_only_reports_unknown_remote_orph
         )
     )
 
-    report = KnowledgeFSOrphanReconciler(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), remote
+    report = build_orphan_reconciler(
+        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        remote,
     ).reconcile()
 
     with Session(sqlite_session.get_bind()) as session:
@@ -122,8 +129,9 @@ def test_reconciler_does_not_report_locals_outside_repair_limit_as_remote_orphan
         )
     )
 
-    report = KnowledgeFSOrphanReconciler(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), remote
+    report = build_orphan_reconciler(
+        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        remote,
     ).reconcile(limit=1, apply_repairs=False)
 
     assert report.remote_orphan_space_ids == ()
@@ -149,8 +157,9 @@ def test_reconciler_does_not_reactivate_ambiguous_error_state(sqlite_session: Se
     sqlite_session.commit()
     remote = FakeRemote((KnowledgeFSRemoteSpace("tenant-1", "space-error", "provision-error", 2),))
 
-    report = KnowledgeFSOrphanReconciler(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), remote
+    report = build_orphan_reconciler(
+        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        remote,
     ).reconcile()
 
     with Session(sqlite_session.get_bind()) as session:
@@ -166,7 +175,7 @@ def test_reconciler_does_not_reactivate_ambiguous_error_state(sqlite_session: Se
     [(KnowledgeFSControlSpace, KnowledgeFSLifecycleOutbox)],
     indirect=True,
 )
-def test_reconciler_prioritizes_stuck_lifecycle_state_over_older_active_rows(sqlite_session: Session) -> None:
+def test_reconciler_prioritizes_repairs_over_older_active_rows(sqlite_session: Session) -> None:
     old_active = (
         KnowledgeFSControlSpace(
             tenant_id="tenant-1",
@@ -203,8 +212,9 @@ def test_reconciler_prioritizes_stuck_lifecycle_state_over_older_active_rows(sql
         )
     )
 
-    report = KnowledgeFSOrphanReconciler(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), remote
+    report = build_orphan_reconciler(
+        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        remote,
     ).reconcile(limit=1)
 
     with Session(sqlite_session.get_bind()) as session:
@@ -213,3 +223,55 @@ def test_reconciler_prioritizes_stuck_lifecycle_state_over_older_active_rows(sql
     assert persisted is not None
     assert persisted.state is KnowledgeFSControlSpaceState.ACTIVE
     assert persisted.knowledge_space_id == "recovered-space"
+
+
+@pytest.mark.parametrize("sqlite_session", [(KnowledgeFSControlSpace, KnowledgeFSLifecycleOutbox)], indirect=True)
+def test_reconciliation_skips_a_space_changed_during_remote_lookup(sqlite_session: Session) -> None:
+    space = KnowledgeFSControlSpace(tenant_id="tenant", owner_account_id="owner", provisioning_key="key")
+    sqlite_session.add(space)
+    sqlite_session.commit()
+    sessions = sessionmaker(bind=sqlite_session.get_bind())
+
+    class RacingRemote(FakeRemote):
+        @override
+        def list_spaces(self, *, namespace_id: str, control_space_id: str) -> tuple[KnowledgeFSRemoteSpace, ...]:
+            with sessions.begin() as writer:
+                row = writer.get_one(KnowledgeFSControlSpace, control_space_id)
+                row.resource_version += 1
+                row.state = KnowledgeFSControlSpaceState.DELETING
+            return (KnowledgeFSRemoteSpace(namespace_id, "remote", "key", 1),)
+
+    report = build_orphan_reconciler(sessions, RacingRemote(())).reconcile()
+    sqlite_session.refresh(space)
+    assert report.repaired_control_space_ids == ()
+    assert space.state is KnowledgeFSControlSpaceState.DELETING
+    assert space.knowledge_space_id is None
+
+
+def test_cleanup_counts_only_new_and_reactivated_commands(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from services.api_token_service import ApiTokenCache
+
+    evictions: list[str] = []
+    monkeypatch.setattr(ApiTokenCache, "invalidate_by_tenant", evictions.append)
+    with sqlite_session_factory.begin() as session:
+        space = KnowledgeFSControlSpace(
+            tenant_id="tenant",
+            owner_account_id="owner",
+            provisioning_key="cleanup",
+            state=KnowledgeFSControlSpaceState.DELETING,
+        )
+        session.add(space)
+        space_id = space.id
+    reconciler = build_orphan_reconciler(sqlite_session_factory, FakeRemote(()))
+    assert [reconciler.reconcile().cleanup_control_space_ids for _ in range(3)] == [(space_id,), (), ()]
+    with sqlite_session_factory.begin() as writer:
+        command = writer.scalars(select(KnowledgeFSLifecycleOutbox)).one()
+        command.status = KnowledgeFSLifecycleOutboxStatus.DEAD_LETTER
+        command.completed_at = command.created_at
+    assert reconciler.reconcile().cleanup_control_space_ids == (space_id,)
+    assert reconciler.reconcile().cleanup_control_space_ids == ()
+    with sqlite_session_factory() as reader:
+        assert reader.scalars(select(KnowledgeFSLifecycleOutbox)).one().status is KnowledgeFSLifecycleOutboxStatus.RETRY
+    assert evictions == ["tenant"]

@@ -8,9 +8,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 if TYPE_CHECKING:
     from dify_vdb_hologres.hologres_vector import HologresVectorConfig
@@ -346,12 +346,16 @@ def test_hologres_factory_uses_existing_or_generated_collection(
     hologres_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factory = hologres_module.HologresVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "existing_collection"}})
+    dataset_with_index = VectorDataset(
+        collection_name="generated_collection",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "existing_collection"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
+    dataset_without_index = VectorDataset(
+        collection_name="generated_collection", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
-    monkeypatch.setattr(hologres_module.Dataset, "gen_collection_name_by_id", lambda _id: "generated_collection")
     monkeypatch.setattr(hologres_module.dify_config, "HOLOGRES_HOST", "127.0.0.1")
     monkeypatch.setattr(hologres_module.dify_config, "HOLOGRES_PORT", 80)
     monkeypatch.setattr(hologres_module.dify_config, "HOLOGRES_DATABASE", "dify")
@@ -365,8 +369,8 @@ def test_hologres_factory_uses_existing_or_generated_collection(
     monkeypatch.setattr(hologres_module.dify_config, "HOLOGRES_EF_CONSTRUCTION", 400)
 
     with patch.object(hologres_module, "HologresVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
     assert result_1 == "vector"
     assert result_2 == "vector"

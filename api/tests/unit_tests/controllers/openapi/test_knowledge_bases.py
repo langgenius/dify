@@ -1,12 +1,10 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from inspect import unwrap
-from typing import override
 
 import pytest
 
 from controllers.openapi._models import KNOWLEDGE_TOP_K
-from controllers.openapi.auth.context import Context
 from controllers.openapi.knowledge_bases import KnowledgeBasesApi, knowledge_base_row
 from machinery.context import RequestContext
 from services.knowledge.datasets.contracts import DatasetListFilter
@@ -97,16 +95,6 @@ class ApplicationServicesFake:
     knowledge: KnowledgeServicesFake
 
 
-class ContextFake(Context):
-    def __init__(self, request_context: RequestContext) -> None:
-        self._request_context = request_context
-
-    @property
-    @override
-    def request_context(self) -> RequestContext:
-        return self._request_context
-
-
 def test_row_carries_a_retrieval_fragment() -> None:
     row = knowledge_base_row(_record())
     assert row.node_data.dataset_ids == ["ds-1"]
@@ -129,9 +117,7 @@ def test_list_delegates_to_account_visible_use_case_and_serializes_page(monkeypa
     monkeypatch.setattr(controller, "application_services", lambda: services)
     query = KnowledgeBaseListQuery(page=2, limit=1, query="Docs")
 
-    response = unwrap(KnowledgeBasesApi.get)(
-        KnowledgeBasesApi(), ContextFake(REQUEST_CONTEXT), "workspace-1", query=query
-    )
+    response = unwrap(KnowledgeBasesApi.get)(KnowledgeBasesApi(), REQUEST_CONTEXT, "workspace-1", query=query)
 
     assert datasets.calls == [(REQUEST_CONTEXT, DatasetListFilter(page=2, limit=1, keyword="Docs"))]
     assert (response.page, response.limit, response.total, response.has_more) == (2, 1, 3, True)

@@ -18,13 +18,16 @@ from models import Account
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
-from repositories.knowledge.pipeline_query_repository import recommended_plugin_ids
-from repositories.knowledge.pipeline_run_queries import PipelineRunQueries
-from repositories.knowledge.pipeline_template_repository import BuiltInTemplateRepository, WorkspaceTemplateRepository
-from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
-from repositories.knowledge.rag_pipeline_repository import (
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.rag_pipeline.pipeline_dsl_import_store import RedisPipelineDslImportStore
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import recommended_plugin_ids
+from repositories.knowledge.rag_pipeline.pipeline_run_queries import PipelineRunQueries
+from repositories.knowledge.rag_pipeline.pipeline_template_repository import (
+    BuiltInTemplateRepository,
+    WorkspaceTemplateRepository,
+)
+from repositories.knowledge.rag_pipeline.pipeline_workflow_versions import PipelineWorkflowVersionRepository
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import (
     DatasetPipelineConversionRepository,
     SQLAlchemyPipelineDslRepository,
 )
@@ -62,16 +65,11 @@ from services.rag_pipeline.pipeline_template.application import PipelineTemplate
 from services.rag_pipeline.pipeline_template.built_in.built_in_retrieval import BuiltInPipelineTemplateRetrieval
 from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 from services.rag_pipeline.pipeline_template.remote.remote_retrieval import RemotePipelineTemplateRetrieval
-from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
 from services.rag_pipeline.runs import PipelineRuns
 from services.rag_pipeline.workflows import PipelineWorkflows, RetireWorkflowAgents
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
-
-
-def build_rag_pipeline_service(*, session: Session) -> RagPipelineService:
-    return RagPipelineService(session)
 
 
 def build_pipeline_node_engine(

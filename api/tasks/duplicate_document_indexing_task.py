@@ -11,16 +11,15 @@ from sqlalchemy import delete, select
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.entities.document_task import DocumentTask
-from core.rag.index_processor.index_processor import IndexProcessorFactory
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import CloudPlan, DeploymentEdition
+from extensions.application_services.knowledge import build_document_indexing_service
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
 from services.feature_service import FeatureService
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.adapters.execution import build_document_indexing_service
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import (
@@ -29,6 +28,7 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
+from services.rag_pipeline.adapters.queue import TenantIsolatedTaskQueue
 from tasks.indexing_task_retry import (
     is_final_attempt,
     mark_document_indexing_error,
@@ -236,6 +236,8 @@ def _run_duplicate_document_indexing_task(
 
                 # clean old data
                 index_type = document.doc_form
+                from extensions.application_services.knowledge import build_index_maintenance
+
                 index_processor = IndexProcessorFactory(index_type).init_index_processor()
 
                 segments = session.scalars(
@@ -244,14 +246,16 @@ def _run_duplicate_document_indexing_task(
                 if segments:
                     index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
 
-                    # delete from vector index
-                    index_processor.clean(
-                        dataset,
-                        index_node_ids,
-                        with_keywords=True,
-                        delete_child_chunks=True,
-                        session=session,
-                    )
+                    session.commit()
+                    if index_node_ids:
+                        # delete from vector index
+                        index_processor.clean(
+                            dataset,
+                            index_node_ids,
+                            with_keywords=True,
+                            delete_child_chunks=True,
+                            maintenance=build_index_maintenance(session_factory.get_session_maker()),
+                        )
                     lease.assert_owned()
 
                     segment_ids = [segment.id for segment in segments]

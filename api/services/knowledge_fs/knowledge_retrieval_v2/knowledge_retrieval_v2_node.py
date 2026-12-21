@@ -44,6 +44,7 @@ from services.knowledge_fs.errors import (
     KnowledgeFSQueryImageError,
     KnowledgeFSWorkflowQueryImageReference,
 )
+from services.knowledge_fs.query_image_files import QueryImageIssuer
 from services.knowledge_fs.resource import (
     KnowledgeResourceRef,
 )
@@ -93,10 +94,6 @@ def _normalize_metadata_filter_scalar(value: object) -> str | int | float | None
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     return str(value)
-
-
-class QueryImageIssuer(Protocol):
-    def __call__(self, *, app_id: str, file: File, tenant_id: str) -> KnowledgeFSWorkflowQueryImageReference: ...
 
 
 class FailedRetrievalDispatcher(Protocol):

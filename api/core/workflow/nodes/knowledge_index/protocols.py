@@ -2,9 +2,8 @@ from collections.abc import Mapping
 from typing import Any, Protocol, TypedDict, runtime_checkable
 
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
 
-from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 
 SUMMARY_INDEX_SERVICE_CONTEXT_KEY = "_dify_summary_index_service"
 
@@ -49,8 +48,6 @@ class IndexProcessorProtocol(Protocol):
         chunks: Mapping[str, Any],
         batch: Any,
         summary_index_setting: SummaryIndexSettingDict | None = None,
-        *,
-        session: Session,
     ) -> IndexingResultDict: ...
 
     def get_preview_output(
@@ -60,8 +57,6 @@ class IndexProcessorProtocol(Protocol):
         document_id: str,
         chunk_structure: str,
         summary_index_setting: SummaryIndexSettingDict | None,
-        *,
-        session: Session,
     ) -> Preview: ...
 
 

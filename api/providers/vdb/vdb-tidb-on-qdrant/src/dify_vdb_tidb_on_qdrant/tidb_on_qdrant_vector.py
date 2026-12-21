@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import time
 import uuid
 from collections.abc import Generator, Iterable, Sequence
 from itertools import islice
@@ -22,18 +21,15 @@ from qdrant_client.http.models import (
     TokenizerType,
 )
 from qdrant_client.local.qdrant_local import QdrantLocal
-from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.rag.datasource.vdb.field import Field
-from core.rag.datasource.vdb.vector_base import BaseVector, VectorIndexStructDict
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
+from enums.vector_store import VectorType
 from extensions.ext_redis import redis_client
-from models.dataset import Dataset
-from services.tidb_binding_service import TidbBindingPendingError, resolve_tidb_auth_binding
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.field import Field
+from providers.vdb.vector_base import BaseVector, VectorIndexStructDict
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +55,7 @@ class TidbOnQdrantConfig(BaseModel):
     prefer_grpc: bool = False
     replication_factor: int = 1
 
-    def to_qdrant_params(self):
+    def to_qdrant_params(self) -> dict[str, Any]:
         if self.endpoint and self.endpoint.startswith("path:"):
             path = self.endpoint.replace("path:", "")
             if not os.path.isabs(path):
@@ -470,30 +466,16 @@ class TidbOnQdrantVector(BaseVector):
 
 class TidbOnQdrantVectorFactory(AbstractVectorFactory):
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> TidbOnQdrantVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> TidbOnQdrantVector:
         logger.info("init_vector: tenant_id=%s, dataset_id=%s", dataset.tenant_id, dataset.id)
-        # Legacy indexing waits synchronously; the KnowledgeFS bridge signals
-        # readiness retries. Both paths share the same durable tenant reservation.
-        deadline = time.monotonic() + 900
-        while True:
-            try:
-                tidb_auth_binding = resolve_tidb_auth_binding(dataset.tenant_id, allow_create=True)
-                break
-            except TidbBindingPendingError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(5)
-        qdrant_url = tidb_auth_binding.qdrant_endpoint or dify_config.TIDB_ON_QDRANT_URL or ""
-        api_key = f"{tidb_auth_binding.account}:{tidb_auth_binding.password}"
+        if dataset.connection is None:
+            raise ValueError("TiDB requires a resolved cluster connection")
 
         if dataset.index_struct_dict:
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix
         else:
-            dataset_id = dataset.id
-            collection_name = Dataset.gen_collection_name_by_id(dataset_id)
+            collection_name = dataset.collection_name
             dataset.index_struct = json.dumps(self.gen_index_struct_dict(VectorType.TIDB_ON_QDRANT, collection_name))
 
         config = current_app.config
@@ -502,8 +484,8 @@ class TidbOnQdrantVectorFactory(AbstractVectorFactory):
             collection_name=collection_name,
             group_id=dataset.id,
             config=TidbOnQdrantConfig(
-                endpoint=qdrant_url,
-                api_key=api_key,
+                endpoint=dataset.connection.endpoint,
+                api_key=dataset.connection.api_key,
                 root_path=str(config.root_path),
                 timeout=dify_config.TIDB_ON_QDRANT_CLIENT_TIMEOUT,
                 grpc_port=dify_config.TIDB_ON_QDRANT_GRPC_PORT,

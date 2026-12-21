@@ -11,8 +11,8 @@ from dify_vdb_alibabacloud_mysql.alibabacloud_mysql_vector import (
     AlibabaCloudMySQLVectorFactory,
 )
 
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from services.knowledge.entities.document import Document
 
 
 def test_validate_distance_function_accepts_supported_values() -> None:
@@ -31,8 +31,11 @@ def test_validate_distance_function_rejects_unsupported_values() -> None:
 
 def test_factory_init_vector_uses_existing_index_struct_class_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = AlibabaCloudMySQLVectorFactory()
-    dataset = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "existing_collection"}})
+    dataset = VectorDataset(
+        collection_name="COL_dataset-2",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "existing_collection"}}),
     )
 
     monkeypatch.setattr(alibaba_module.dify_config, "ALIBABACLOUD_MYSQL_HOST", "host")
@@ -46,7 +49,7 @@ def test_factory_init_vector_uses_existing_index_struct_class_prefix(monkeypatch
     monkeypatch.setattr(alibaba_module.dify_config, "ALIBABACLOUD_MYSQL_HNSW_M", 6)
 
     with patch.object(alibaba_module, "AlibabaCloudMySQLVector", return_value="vector") as vector_cls:
-        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=None)
+        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock())
 
     assert result == "vector"
     assert vector_cls.call_args.kwargs["collection_name"] == "existing_collection"
@@ -56,9 +59,8 @@ def test_factory_init_vector_generates_collection_name_when_index_struct_is_miss
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     factory = AlibabaCloudMySQLVectorFactory()
-    dataset = Dataset(id="dataset-2")
+    dataset = VectorDataset(collection_name="COL_dataset-2", tenant_id="tenant-1", index_struct=None, id="dataset-2")
 
-    monkeypatch.setattr(alibaba_module.Dataset, "gen_collection_name_by_id", lambda dataset_id: f"COL_{dataset_id}")
     monkeypatch.setattr(alibaba_module.dify_config, "ALIBABACLOUD_MYSQL_HOST", "host")
     monkeypatch.setattr(alibaba_module.dify_config, "ALIBABACLOUD_MYSQL_PORT", 3306)
     monkeypatch.setattr(alibaba_module.dify_config, "ALIBABACLOUD_MYSQL_USER", "user")
@@ -70,7 +72,7 @@ def test_factory_init_vector_generates_collection_name_when_index_struct_is_miss
     monkeypatch.setattr(alibaba_module.dify_config, "ALIBABACLOUD_MYSQL_HNSW_M", 12)
 
     with patch.object(alibaba_module, "AlibabaCloudMySQLVector", return_value="vector") as vector_cls:
-        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=None)
+        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock())
 
     assert result == "vector"
     vector_cls.assert_called_once()

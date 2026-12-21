@@ -6,8 +6,6 @@ from typing import Protocol, cast
 
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
-from core.rag.extractor.notion_extractor import NotionExtractor
-from core.rag.models.document import Document as ExtractedDocument
 from services.data_source.credential_gateway import ActorDatasourceCredentialResolver, DatasourceCredentialError
 from services.data_source.entities.notion_import import (
     AuthorizedNotionPage,
@@ -16,6 +14,8 @@ from services.data_source.entities.notion_import import (
     notion_page_icon,
 )
 from services.data_source.notion_import_application_service import NotionImportCredentialUnavailableError
+from services.extraction.extractors.notion_extractor import NotionExtractor
+from services.knowledge.entities.document import Document as ExtractedDocument
 
 _NOTION_PROVIDER = "notion_datasource"
 _NOTION_PLUGIN = "langgenius/notion_datasource"

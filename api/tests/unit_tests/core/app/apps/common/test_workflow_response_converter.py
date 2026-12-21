@@ -58,6 +58,7 @@ from models.account import Account as _workflow_response_converter_resumption_Ac
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
+from services.workflow.node_execution_extras import node_execution_extras
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -514,7 +515,9 @@ class TestWorkflowResponseConverterResumptionCases:
 
     @staticmethod
     @pytest.mark.parametrize("provider_type", ["workflow", "builtin"])
-    def test_workflow_tool_detail_hint_in_live_and_saved_traces(monkeypatch, provider_type):
+    def test_workflow_tool_detail_hint_in_live_and_saved_traces(
+        monkeypatch: pytest.MonkeyPatch, provider_type: str
+    ) -> None:
         monkeypatch.setattr(workflow_response_converter.ToolManager, "get_tool_icon", lambda **_kwargs: "icon")
         converter = _workflow_response_converter_resumption_build_converter()
         converter.workflow_start_to_stream_response(
@@ -537,7 +540,7 @@ class TestWorkflowResponseConverterResumptionCases:
             execution_metadata=json.dumps({"tool_info": {"provider_type": provider_type, "provider_id": "provider-1"}}),
         )
         assert response is not None
-        assert response.data.extras == saved.extras
+        assert response.data.extras == node_execution_extras(saved)
         assert response.data.extras.get("workflow_tool", False) == (provider_type == "workflow")
 
     @staticmethod

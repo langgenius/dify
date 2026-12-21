@@ -10,7 +10,7 @@ from core.app.app_config.entities import (
 )
 from core.entities.agent_entities import PlanningStrategy
 from models.model import AppMode, AppModelConfigDict
-from repositories.knowledge.dataset_read_repository import get_dataset_for_tenant
+from repositories.knowledge.datasets.dataset_read_repository import get_dataset_for_tenant
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
 

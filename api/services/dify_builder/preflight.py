@@ -654,7 +654,7 @@ _IDENTITY_KEYS = frozenset({"id", "case_id"})
 #   handles" (question_classifier/entities.py:12-15). Identical in kind to
 #   ``case_id``;
 # * ``knowledge-retrieval`` ``metadata_filtering_conditions.conditions`` -- the
-#   engine ``Condition`` (core/rag/entities/metadata_entities.py:44) has no
+#   engine ``Condition`` (services/knowledge/entities/metadata_entities.py:44) has no
 #   ``id``, but the canvas mints one per condition (web
 #   .../knowledge-retrieval/hooks/use-knowledge-metadata-config.ts:57) and a
 #   regenerated filter silently changes which documents are retrieved.

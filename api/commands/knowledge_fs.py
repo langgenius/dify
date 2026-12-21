@@ -12,6 +12,12 @@ import click
 from pydantic import BaseModel, ValidationError
 
 from core.db.session_factory import session_factory
+from domain.knowledge_fs.control_space import KnowledgeFSControlSpaceLifecycleError
+from extensions.application_services.knowledge_fs import (
+    build_control_space_commands,
+    build_control_space_management,
+    build_orphan_reconciler,
+)
 from services.knowledge_fs.cleanup import (
     CleanupApprovalInput,
     CleanupCompletionEvidenceInput,
@@ -21,10 +27,8 @@ from services.knowledge_fs.cleanup import (
     KnowledgeFSCleanupService,
 )
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceCommandService
-from services.knowledge_fs.control_space_lifecycle import KnowledgeFSControlSpaceLifecycleError
 from services.knowledge_fs.control_space_management import (
     KnowledgeFSControlSpaceManagementService,
-    KnowledgeFSControlSpaceRegistration,
 )
 from services.knowledge_fs.cutover import (
     CutoverSmokeResultsInput,
@@ -38,8 +42,8 @@ from services.knowledge_fs.cutover import (
     WorkspaceInventoryInput,
 )
 from services.knowledge_fs.greenfield_initializer import KnowledgeFSWorkspaceGreenfieldInitializer
-from services.knowledge_fs.orphan_reconciler import KnowledgeFSOrphanReconciler
 from services.knowledge_fs.remote_registry import get_knowledge_fs_lifecycle_remote
+from services.knowledge_fs.spaces.intents import KnowledgeFSControlSpaceRegistration
 
 
 @click.group("knowledge-fs-control-space")
@@ -476,7 +480,7 @@ def repair(
 @knowledge_fs_control_space.command("orphan-report")
 @click.option("--limit", type=click.IntRange(min=1, max=10_000), default=500, show_default=True)
 def orphan_report(limit: int) -> None:
-    report = KnowledgeFSOrphanReconciler(
+    report = build_orphan_reconciler(
         session_factory.get_session_maker(),
         get_knowledge_fs_lifecycle_remote(),
     ).reconcile(limit=limit, apply_repairs=False)
@@ -504,8 +508,8 @@ def workspace_delete_request(tenant_id: str, apply: bool) -> None:
     _echo_json(
         {
             "apply": True,
-            "control_space_ids": [result.control_space.id for result in results],
-            "operation_ids": [result.outbox.operation_id for result in results if result.outbox is not None],
+            "control_space_ids": [result.control_space_id for result in results],
+            "operation_ids": [result.operation_id for result in results if result.operation_id is not None],
             "tenant_id": tenant_id,
         }
     )
@@ -593,7 +597,7 @@ def _echo_json(payload: object) -> None:
 
 
 def _management_service() -> KnowledgeFSControlSpaceManagementService:
-    return KnowledgeFSControlSpaceManagementService(session_factory.get_session_maker())
+    return build_control_space_management(session_factory.get_session_maker())
 
 
 def _cutover_service() -> KnowledgeFSWorkspaceCutoverService:
@@ -615,7 +619,7 @@ def _cleanup_service() -> KnowledgeFSCleanupService:
 
 
 def _lifecycle_service() -> KnowledgeFSControlSpaceCommandService:
-    return KnowledgeFSControlSpaceCommandService(session_factory.get_session_maker())
+    return build_control_space_commands(session_factory.get_session_maker())
 
 
 __all__ = ["knowledge_fs_control_space"]

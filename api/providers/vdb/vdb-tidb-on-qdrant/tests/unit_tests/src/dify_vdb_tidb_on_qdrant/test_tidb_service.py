@@ -4,10 +4,6 @@ import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
 import httpx
 import pytest
 from dify_vdb_tidb_on_qdrant.tidb_service import TidbService
-from sqlalchemy.orm import Session
-
-from models.dataset import TidbAuthBinding
-from models.enums import TidbAuthBindingStatus
 
 
 @dataclass(frozen=True)
@@ -295,33 +291,13 @@ class TestBatchCreateEdgeCases:
             )
 
 
-def _persist_tidb_auth_binding(sqlite3_session: Session) -> TidbAuthBinding:
-    binding = TidbAuthBinding(
-        tenant_id=None,
-        cluster_id="c-1",
-        cluster_name="cluster-1",
-        active=False,
-        status=TidbAuthBindingStatus.CREATING,
-        account="root",
-        password="password",
-    )
-    sqlite3_session.add(binding)
-    sqlite3_session.commit()
-    return binding
-
-
-@pytest.mark.parametrize("sqlite3_session", [(TidbAuthBinding,)], indirect=True)
-class TestBatchUpdateTidbServerlessClusterStatus:
+class TestBatchGetReadyClusters:
     """Verify that status updates only expose clusters after qdrant endpoint is ready."""
 
     def test_sets_active_when_batch_response_contains_endpoint(
         self,
         cloud_client: FakeTidbCloudClient,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite3_session: Session,
     ) -> None:
-        binding = _persist_tidb_auth_binding(sqlite3_session)
-        monkeypatch.setattr(tidb_service_module.db, "session", sqlite3_session)
         cloud_client.queue(
             httpx.Response(
                 200,
@@ -338,14 +314,8 @@ class TestBatchUpdateTidbServerlessClusterStatus:
             )
         )
 
-        TidbService.batch_update_tidb_serverless_cluster_status([binding], "proj", "url", "iam", "pub", "priv")
-
-        sqlite3_session.expire_all()
-        persisted = sqlite3_session.get(TidbAuthBinding, binding.id)
-        assert persisted is not None
-        assert persisted.account == "pfx.root"
-        assert persisted.qdrant_endpoint == "https://qdrant-gw.tidbcloud.com"
-        assert persisted.status == TidbAuthBindingStatus.ACTIVE
+        ready = TidbService.batch_get_ready_clusters({"c-1": None}, "url", "pub", "priv")
+        assert ready == {"c-1": ("pfx.root", "https://qdrant-gw.tidbcloud.com")}
         assert cloud_client.requests == [
             CloudRequest("GET", "url/clusters:batchGet", KEYS, {"clusterIds": ["c-1"], "view": "BASIC"})
         ]
@@ -353,11 +323,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
     def test_fetches_endpoint_when_batch_response_omits_it(
         self,
         cloud_client: FakeTidbCloudClient,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite3_session: Session,
     ) -> None:
-        binding = _persist_tidb_auth_binding(sqlite3_session)
-        monkeypatch.setattr(tidb_service_module.db, "session", sqlite3_session)
         cloud_client.queue(
             httpx.Response(
                 200,
@@ -366,24 +332,14 @@ class TestBatchUpdateTidbServerlessClusterStatus:
             httpx.Response(200, json={"endpoints": {"public": {"host": "gw.tidbcloud.com"}}}),
         )
 
-        TidbService.batch_update_tidb_serverless_cluster_status([binding], "proj", "url", "iam", "pub", "priv")
-
-        sqlite3_session.expire_all()
-        persisted = sqlite3_session.get(TidbAuthBinding, binding.id)
-        assert persisted is not None
-        assert persisted.account == "pfx.root"
-        assert persisted.qdrant_endpoint == "https://qdrant-gw.tidbcloud.com"
-        assert persisted.status == TidbAuthBindingStatus.ACTIVE
+        ready = TidbService.batch_get_ready_clusters({"c-1": None}, "url", "pub", "priv")
+        assert ready == {"c-1": ("pfx.root", "https://qdrant-gw.tidbcloud.com")}
         assert cloud_client.requests[1:] == [CloudRequest("GET", "url/clusters/c-1", KEYS)]
 
     def test_keeps_creating_when_endpoint_is_not_ready(
         self,
         cloud_client: FakeTidbCloudClient,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite3_session: Session,
     ) -> None:
-        binding = _persist_tidb_auth_binding(sqlite3_session)
-        monkeypatch.setattr(tidb_service_module.db, "session", sqlite3_session)
         cloud_client.queue(
             httpx.Response(
                 200,
@@ -392,12 +348,6 @@ class TestBatchUpdateTidbServerlessClusterStatus:
             httpx.Response(200, json={"endpoints": {}}),
         )
 
-        TidbService.batch_update_tidb_serverless_cluster_status([binding], "proj", "url", "iam", "pub", "priv")
-
-        sqlite3_session.expire_all()
-        persisted = sqlite3_session.get(TidbAuthBinding, binding.id)
-        assert persisted is not None
-        assert persisted.account == "pfx.root"
-        assert persisted.qdrant_endpoint is None
-        assert persisted.status == TidbAuthBindingStatus.CREATING
+        ready = TidbService.batch_get_ready_clusters({"c-1": None}, "url", "pub", "priv")
+        assert ready == {"c-1": ("pfx.root", None)}
         assert cloud_client.requests[1:] == [CloudRequest("GET", "url/clusters/c-1", KEYS)]

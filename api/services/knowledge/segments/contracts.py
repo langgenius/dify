@@ -7,12 +7,47 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from services.knowledge.dataset_access import DatasetAccessSnapshot
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.entities.segments import (
     ChildChunkRecord,
     SegmentReadSnapshot,
     SegmentRecord,
 )
+from services.knowledge.indexing.contracts import IndexDataset
+from services.knowledge.summaries.contracts import SummaryDataset, SummarySegment, SummarySnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class IndexingSegment(SummarySegment):
+    index_node_id: str | None
+    index_node_hash: str | None
+
+
+class SegmentIndexDataset(IndexDataset, SummaryDataset):
+    """Settings shared by segment indexing and summary publication."""
+
+
+@dataclass(frozen=True, slots=True)
+class SegmentIndexBatch:
+    ref: DocumentRef
+    dataset: SegmentIndexDataset
+    doc_form: str
+    segment_ids: tuple[str, ...]
+    chunks: tuple[Document, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SegmentIndexingSnapshot:
+    dataset: SegmentIndexDataset
+    segment: IndexingSegment
+    doc_form: str
+    created_by: str
+    rule_mode: str | None
+    rules: dict[str, object] | None
+    vector_type: str | None
+    summary: SummarySnapshot | None
+    attachment_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

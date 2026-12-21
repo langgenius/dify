@@ -16,9 +16,9 @@ from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from core.tools.signature import bind_file_uri, sign_tool_file_uri
 from graphon.model_runtime.entities.model_entities import ModelType
-from models.dataset import AttachmentItem, DocumentSegment
+from models.dataset import AttachmentItem
 from models.model import UploadFile
-from repositories.knowledge.segment_query_repository import SEGMENT_FILE_LINK, segment_content_file_ids
+from services.file_reference_parser import SEGMENT_FILE_LINK
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.entities.segments import SegmentAttachmentFile, SegmentReadSnapshot, SegmentRecord
 from services.knowledge.indexing.locks import KnowledgeIndexingLock
@@ -65,22 +65,6 @@ def sign_segment_text(
     return SEGMENT_FILE_LINK.sub(replace, content)
 
 
-def sign_segment_content(
-    segment: DocumentSegment,
-    *,
-    allowed_upload_file_ids: set[str] | frozenset[str],
-    allowed_tool_file_ids: set[str] | frozenset[str],
-) -> str:
-    upload_ids, tool_ids = segment_content_file_ids(segment.content)
-    if not (upload_ids or tool_ids):
-        return segment.content
-    return sign_segment_text(
-        segment.content,
-        allowed_uploads=upload_ids & set(allowed_upload_file_ids),
-        allowed_tools=tool_ids & set(allowed_tool_file_ids),
-    )
-
-
 def format_segment_attachments(files: Sequence[UploadFile | SegmentAttachmentFile]) -> list[AttachmentItem]:
     base_url = dify_config.FILES_URL or dify_config.CONSOLE_API_URL or ""
     return [
@@ -97,6 +81,7 @@ def format_segment_attachments(files: Sequence[UploadFile | SegmentAttachmentFil
 
 
 class RedisSegmentClient(Protocol):
+    def delete(self, *names: str | bytes) -> Any: ...
     def get(self, name: str | bytes) -> Any: ...
 
     def set(self, name: str | bytes, value: Any, *, nx: bool = False, ex: int | None = None) -> Any: ...

@@ -8,21 +8,25 @@ from typing import NamedTuple
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.app.file_access import DatabaseFileAccessController
+from extensions.ext_storage import storage
+from repositories.knowledge_fs.access import SQLAlchemyControlSpaceAccess, SQLKnowledgeFSWorkspaceMemberPort
+from repositories.knowledge_fs.app_bindings import SQLAlchemyAppBindings, SQLKnowledgeFSAppCatalog
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
+from repositories.knowledge_fs.product_spaces import SQLAlchemyProductSpaces
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppAdmissionService
 from services.knowledge_fs.app_binding_management import (
     KnowledgeFSAppBindingManagementService,
-    SQLKnowledgeFSAppCatalog,
 )
 from services.knowledge_fs.app_execution_capability import KnowledgeFSAppExecutionCapabilityService
 from services.knowledge_fs.batch_capability import KnowledgeFSBatchCapabilityBroker
 from services.knowledge_fs.capability_broker import KnowledgeFSCapabilityBroker
-from services.knowledge_fs.control_plane_service import (
-    KnowledgeFSControlPlaneService,
-    SQLKnowledgeFSWorkspaceMemberPort,
-)
+from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneService
 from services.knowledge_fs.cutover import KnowledgeFSWorkspaceCutoverService
 from services.knowledge_fs.cutover_runtime_gate import SQLKnowledgeFSWorkspaceRuntimeGate
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
@@ -31,9 +35,10 @@ from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRB
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRemotePort
 from services.knowledge_fs.product_remote_http import HTTPKnowledgeFSProductRemoteClient
 from services.knowledge_fs.product_service import KnowledgeFSProductService
+from services.knowledge_fs.query_images import QueryImageReader
 from services.knowledge_fs.remote_registry import get_knowledge_fs_lifecycle_remote
-from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiAuthorizationService
+from services.knowledge_fs.service_query_image_upload import ServiceQueryImages
 from services.knowledge_fs.space_tag_service import KnowledgeFSSpaceTagService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
 
@@ -41,10 +46,13 @@ from services.knowledge_fs_capability import create_configured_knowledge_fs_capa
 class KnowledgeFSRuntime(NamedTuple):
     app_admission: KnowledgeFSAppAdmissionService
     app_bindings: KnowledgeFSAppBindingManagementService
+    binding_store: SQLAlchemyAppBindings
     app_capabilities: KnowledgeFSAppExecutionCapabilityService
     broker: KnowledgeFSCapabilityBroker
     control_plane: KnowledgeFSControlPlaneService
     service_api_authorization: KnowledgeFSServiceApiAuthorizationService
+    image_reader: QueryImageReader
+    query_images: ServiceQueryImages
     facade: KnowledgeFSDataFacade
     product: KnowledgeFSProductService
     remote: KnowledgeFSProductRemotePort
@@ -98,13 +106,15 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
         session_maker,
         initializer=greenfield_initializer,
     )
+    authorization = SQLAlchemyKnowledgeFSAuthorization(session_maker)
     batch_capabilities = KnowledgeFSBatchCapabilityBroker(
-        session_maker,
+        authorization,
         cutover_gate=cutover_gate,
         issuer=issuer,
     )
+    product_spaces = SQLAlchemyProductSpaces(session_maker)
     product = KnowledgeFSProductService(
-        session_maker,
+        product_spaces,
         batch_capabilities=batch_capabilities,
         cutover_gate=cutover_gate,
         remote=remote,
@@ -112,28 +122,31 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
     )
     revocations = KnowledgeFSRevocationCommandProducer()
     control_plane = KnowledgeFSControlPlaneService(
-        session_maker,
+        SQLAlchemyControlSpaceAccess(session_maker, SQLKnowledgeFSWorkspaceMemberPort(), revocations),
         product=product,
-        members=SQLKnowledgeFSWorkspaceMemberPort(),
-        revocations=revocations,
     )
     broker = KnowledgeFSCapabilityBroker(
-        session_maker,
+        authorization,
         cutover_gate=cutover_gate,
         product=product,
         issuer=issuer,
     )
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)
-    service_api_authorization = KnowledgeFSServiceApiAuthorizationService(session_maker)
-    app_admission = KnowledgeFSAppAdmissionService(session_maker, revocations=revocations)
+    image_files = SQLAlchemyQueryImageFileRepository(
+        session_maker=session_maker, file_access=DatabaseFileAccessController()
+    )
+    query_images = ServiceQueryImages(
+        files=image_files,
+        storage=storage,
+        storage_type=dify_config.STORAGE_TYPE,
+    )
+    facade = KnowledgeFSDataFacade(broker=broker, remote=remote, validate_query_images=query_images.validate_references)
+    service_api_authorization = KnowledgeFSServiceApiAuthorizationService(authorization)
+    app_admission = KnowledgeFSAppAdmissionService(authorization)
+    binding_store = SQLAlchemyAppBindings(session_maker, apps=SQLKnowledgeFSAppCatalog(), revocations=revocations)
     return KnowledgeFSRuntime(
         app_admission=app_admission,
-        app_bindings=KnowledgeFSAppBindingManagementService(
-            session_maker,
-            product=product,
-            apps=SQLKnowledgeFSAppCatalog(),
-            revocations=revocations,
-        ),
+        app_bindings=KnowledgeFSAppBindingManagementService(binding_store, product=product),
+        binding_store=binding_store,
         app_capabilities=KnowledgeFSAppExecutionCapabilityService(
             admission=app_admission,
             broker=broker,
@@ -142,10 +155,14 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
         broker=broker,
         control_plane=control_plane,
         service_api_authorization=service_api_authorization,
+        image_reader=QueryImageReader(
+            files=image_files, load_stream=storage.load_stream, signing_key=dify_config.SECRET_KEY
+        ),
+        query_images=query_images,
         facade=facade,
         product=product,
         remote=remote,
-        space_tags=KnowledgeFSSpaceTagService(session_maker, product=product),
+        space_tags=KnowledgeFSSpaceTagService(product_spaces, product=product),
     )
 
 

@@ -9,8 +9,8 @@ from fields.document_fields import DocumentProcessRuleResponse, DocumentResponse
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom
 from models.model import UploadFile
-from repositories.knowledge.document_query_repository import load_document_read_projections
-from services.knowledge.dataset_read_service import format_document_read_projection
+from repositories.knowledge.documents.document_query_repository import load_document_read_projections
+from services.knowledge.documents.presentation import format_document_read_projection
 
 
 def test_document_detail_serializes_after_session_closes(sqlite_session: Session) -> None:

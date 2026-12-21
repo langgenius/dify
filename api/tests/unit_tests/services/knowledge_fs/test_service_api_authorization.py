@@ -11,8 +11,11 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpaceState,
     KnowledgeFSExternalAccessPolicy,
+    KnowledgeFSLifecycleOutbox,
+    KnowledgeFSUpgradeJob,
 )
 from models.model import ApiToken, DatasetApiTokenBinding
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
 from services.knowledge_fs.service_api_authorization import (
     KnowledgeFSServiceApiAuthorizationError,
     KnowledgeFSServiceApiAuthorizationService,
@@ -23,6 +26,8 @@ _MODELS = (
     ApiToken,
     KnowledgeFSControlSpace,
     KnowledgeFSExternalAccessPolicy,
+    KnowledgeFSUpgradeJob,
+    KnowledgeFSLifecycleOutbox,
     KnowledgeFSAuthorizationRevision,
 )
 
@@ -64,7 +69,7 @@ def _seed(sqlite_session: Session, *, enabled: bool = True) -> tuple[ApiToken, K
 def test_dataset_key_authorizes_an_enabled_space(sqlite_session: Session) -> None:
     token, space = _seed(sqlite_session)
     service = KnowledgeFSServiceApiAuthorizationService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
     )
 
     profile = service.authorize(
@@ -88,7 +93,7 @@ def test_dataset_key_authorization_fails_closed(sqlite_session: Session, failure
         token.type = ApiTokenType.APP
         sqlite_session.commit()
     service = KnowledgeFSServiceApiAuthorizationService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
     )
 
     with pytest.raises(KnowledgeFSServiceApiAuthorizationError):
@@ -111,7 +116,7 @@ def test_key_bound_to_the_space_is_authorized(sqlite_session: Session) -> None:
     )
     sqlite_session.commit()
     service = KnowledgeFSServiceApiAuthorizationService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
     )
 
     profile = service.authorize(api_token_id=token.id, tenant_id="tenant-1", control_space_id=space.id)
@@ -135,7 +140,7 @@ def test_key_bound_elsewhere_is_out_of_scope(sqlite_session: Session, bound_to: 
     sqlite_session.add(binding)
     sqlite_session.commit()
     service = KnowledgeFSServiceApiAuthorizationService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
     )
 
     with pytest.raises(KnowledgeFSServiceApiScopeError):

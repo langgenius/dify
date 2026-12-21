@@ -1,7 +1,7 @@
 """Datasource-specific extraction input resolvers."""
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from configs import dify_config
 from domain.website_crawl.job_ref import WebsiteJobRef
@@ -22,6 +22,7 @@ from services.extraction.contracts import (
     UploadFileExtractionInput,
     WebsiteInfo,
 )
+from services.extraction.processor import ExtractProcessor, WebsitePageReader
 from services.knowledge.entities.indexing_estimate import WebsiteJobSelection
 from services.knowledge.entities.resource_scope import DocumentRef
 from services.knowledge.indexing.contracts import StoredSource
@@ -30,9 +31,6 @@ from services.knowledge.indexing.errors import (
     SourceCredentialUnavailableError,
     UnsupportedStoredSourceError,
 )
-
-if TYPE_CHECKING:
-    from services.extraction.processor import WebsitePageReader
 
 _NOTION_PROVIDER = "notion_datasource"
 _NOTION_PLUGIN = "langgenius/notion_datasource"
@@ -120,10 +118,9 @@ class WebsiteSourceAdapter:
         ref: DocumentRef,
         *,
         load_source: Callable[[DocumentRef], StoredSource],
-        website_pages: "WebsitePageReader",
+        website_pages: WebsitePageReader,
     ) -> str:
         """Read a converted document's stored crawl for replay, rejecting unresolved sources and empty pages."""
-        from services.extraction.processor import ExtractProcessor
 
         try:
             setting = self.resolve(load_source(ref))

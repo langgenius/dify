@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from models.agent import AgentConfigSnapshot, WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.workflow import Workflow
-from repositories.knowledge_fs_app_bindings import collect_workflow_agent_knowledge_space_ids
+from repositories.knowledge_fs.publication import collect_workflow_agent_knowledge_space_ids
 
 SPACE = "00000000-0000-4000-8000-000000000001"
 BINDING = KnowledgeFsBinding(id="docs", control_space_id=SPACE, name="产品说明")

@@ -7,11 +7,11 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, update
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from models.enums import SegmentStatus
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -116,6 +116,8 @@ def _disable_segments_from_index(
             logger.info(click.style(f"Document {document_id} status is invalid, pass.", fg="cyan"))
             return ()
         # sync index processor
+        from extensions.application_services.knowledge import build_index_maintenance
+
         index_processor = IndexProcessorFactory(dataset_document.doc_form).init_index_processor()
 
         segments = session.scalars(
@@ -133,6 +135,7 @@ def _disable_segments_from_index(
             return ()
 
         index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
+        session.commit()
         # Keep attachment vectors while one owner is disabled. Their
         # physical ids are dataset-wide and can be shared by other active
         # segments; the retained bindings are also needed when this owner
@@ -142,10 +145,13 @@ def _disable_segments_from_index(
             lease.assert_owned()
             if index_node_ids:
                 index_processor.clean(
-                    dataset, index_node_ids, with_keywords=True, delete_child_chunks=False, session=session
+                    dataset,
+                    index_node_ids,
+                    with_keywords=True,
+                    delete_child_chunks=False,
+                    maintenance=build_index_maintenance(session_factory.get_session_maker()),
                 )
             lease.assert_owned()
-            session.commit()
         except KnowledgeIndexingLeaseLostError:
             session.rollback()
             raise
@@ -176,14 +182,14 @@ def _disable_segments_from_index(
             raise
 
         # Disable summary indexes for these segments
-        from services.knowledge.summaries.adapters import SummaryIndexAdapter
+        from extensions.ext_application_services import application_services
 
         segment_ids_list = [segment.id for segment in segments]
         try:
             # Get disabled_by from first segment (they should all have the same disabled_by)
             disabled_by = segments[0].disabled_by if segments else None
             lease.assert_owned()
-            SummaryIndexAdapter.disable_summaries_for_segments(
+            application_services().knowledge.summaries.disable_summaries_for_segments(
                 dataset=dataset,
                 segment_ids=segment_ids_list,
                 disabled_by=disabled_by,

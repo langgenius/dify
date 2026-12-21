@@ -28,3 +28,15 @@ class SpaceMetadataRevisionConflictError(SpacesError):
 
 class SpaceTagsInvalidError(SpacesError):
     """A tag does not exist in the workspace or is not a knowledge tag."""
+
+
+class KnowledgeFSInitialSourceError(RuntimeError):
+    """The initial import does not have a usable space, account or provider."""
+
+
+class KnowledgeFSInitialSourceNotReadyError(KnowledgeFSInitialSourceError):
+    """The Space, connection, or Source workflow is progressing and should be retried."""
+
+    def __init__(self, message: str, *, workflow_id: str | None = None) -> None:
+        super().__init__(message)
+        self.workflow_id = workflow_id

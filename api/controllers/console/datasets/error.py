@@ -1,8 +1,6 @@
 from libs.exception import BaseHTTPException
-from services.knowledge_fs.product_dto import (
-    KnowledgeFSUpgradeModelErrorDetailsResponse,
-    KnowledgeFSUpgradeModelIssueResponse,
-)
+from services.knowledge.upgrades.contracts import KnowledgeFSUpgradeModelIssueResponse
+from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelErrorDetailsResponse
 
 
 class DatasetNotInitializedError(BaseHTTPException):

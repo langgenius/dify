@@ -6,10 +6,10 @@ from uuid import uuid4
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.segments.contracts import SegmentCreateRecord
 

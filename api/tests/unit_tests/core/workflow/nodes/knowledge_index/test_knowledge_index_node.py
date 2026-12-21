@@ -4,13 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import pytest
-from sqlalchemy import event
-from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
-from core.rag.models.document import GeneralChunk, MultimodalGeneralStructureChunk
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
 from core.workflow.nodes.knowledge_index.exc import KnowledgeIndexNodeError
 from core.workflow.nodes.knowledge_index.knowledge_index_node import KnowledgeIndexNode
@@ -21,9 +16,12 @@ from core.workflow.nodes.knowledge_index.protocols import (
     PreviewItem,
 )
 from core.workflow.system_variables import SystemVariableKey, build_system_variables
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables.segments import StringSegment
+from services.knowledge.entities.document import GeneralChunk, MultimodalGeneralStructureChunk
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from tests.workflow_test_utils import build_test_graph_init_params
 
 type _ChunkPayload = Mapping[str, list[dict[str, str | None]]]
@@ -36,7 +34,6 @@ class _PreviewCall:
     document_id: str
     chunk_structure: str
     summary_index_setting: SummaryIndexSettingDict | None
-    session: Session
 
 
 @dataclass(frozen=True)
@@ -47,7 +44,6 @@ class _IndexCall:
     chunks: MultimodalGeneralStructureChunk
     batch: str
     summary_index_setting: SummaryIndexSettingDict | None
-    session: Session
 
 
 @dataclass(frozen=True)
@@ -105,8 +101,6 @@ class _RecordingIndexProcessor:
         chunks: _ChunkPayload,
         batch: str,
         summary_index_setting: SummaryIndexSettingDict | None = None,
-        *,
-        session: Session,
     ) -> IndexingResultDict:
         parsed_chunks = MultimodalGeneralStructureChunk.model_validate(chunks)
         self.index_calls.append(
@@ -117,7 +111,6 @@ class _RecordingIndexProcessor:
                 chunks=parsed_chunks,
                 batch=batch,
                 summary_index_setting=summary_index_setting,
-                session=session,
             )
         )
         if self.index_error is not None:
@@ -133,8 +126,6 @@ class _RecordingIndexProcessor:
         document_id: str,
         chunk_structure: str,
         summary_index_setting: SummaryIndexSettingDict | None,
-        *,
-        session: Session,
     ) -> Preview:
         parsed_chunks = MultimodalGeneralStructureChunk.model_validate(chunks)
         self.preview_calls.append(
@@ -144,7 +135,6 @@ class _RecordingIndexProcessor:
                 document_id=document_id,
                 chunk_structure=chunk_structure,
                 summary_index_setting=summary_index_setting,
-                session=session,
             )
         )
         return self.preview_result
@@ -402,7 +392,6 @@ class TestKnowledgeIndexNode:
         assert result.outputs == expected_preview.model_dump(exclude_none=True)
         assert len(index_processor.preview_calls) == 1
         assert index_processor.preview_calls[0].chunks == sample_chunks
-        assert isinstance(index_processor.preview_calls[0].session, Session)
         assert index_processor.index_calls == []
 
     def test_run_production_mode_success(
@@ -626,7 +615,6 @@ class TestKnowledgeIndexNode:
         index_processor: _RecordingIndexProcessor,
         summary_index_service: _RecordingSummaryIndexService,
         sample_node_data: KnowledgeIndexNodeData,
-        sqlite_session: Session,
     ) -> None:
         # Arrange
         dataset_id = str(uuid.uuid4())
@@ -648,11 +636,7 @@ class TestKnowledgeIndexNode:
         )
 
         # Act
-        session = sqlite_session
-        commits: list[str] = []
-        event.listen(session, "after_commit", lambda _session: commits.append("commit"))
         result = node._invoke_knowledge_index(
-            session=session,
             dataset_id=dataset_id,
             document_id=document_id,
             original_document_id=original_document_id,
@@ -665,7 +649,6 @@ class TestKnowledgeIndexNode:
         # Assert
         assert len(summary_index_service.calls) == 1
         assert len(index_processor.index_calls) == 1
-        assert commits == ["commit"]
         assert result == expected_result
 
     def test_get_streaming_template(
@@ -704,7 +687,6 @@ class TestInvokeKnowledgeIndex:
         index_processor: _RecordingIndexProcessor,
         summary_index_service: _RecordingSummaryIndexService,
         sample_node_data: KnowledgeIndexNodeData,
-        sqlite_session: Session,
     ) -> None:
         # Arrange
         dataset_id = str(uuid.uuid4())
@@ -727,11 +709,7 @@ class TestInvokeKnowledgeIndex:
         )
 
         # Act
-        session = sqlite_session
-        commits: list[str] = []
-        event.listen(session, "after_commit", lambda _session: commits.append("commit"))
         result = node._invoke_knowledge_index(
-            session=session,
             dataset_id=dataset_id,
             document_id=document_id,
             original_document_id=original_document_id,
@@ -758,8 +736,6 @@ class TestInvokeKnowledgeIndex:
                 chunks=chunks,
                 batch=batch,
                 summary_index_setting=summary_setting,
-                session=session,
             )
         ]
-        assert commits == ["commit"]
         assert result == expected_result

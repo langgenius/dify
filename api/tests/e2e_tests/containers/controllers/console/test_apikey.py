@@ -16,7 +16,7 @@ from models.account import TenantAccountJoin, TenantAccountRole
 from models.dataset import Dataset
 from models.enums import ApiTokenType, DataSourceType
 from models.model import ApiToken, App, AppMode, DatasetApiTokenBinding
-from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
+from repositories.knowledge.api_keys.dataset_api_key_repository import DatasetApiKeyRepository
 from services.auth.api_key_contracts import ApiKeyLimitExceededError
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,

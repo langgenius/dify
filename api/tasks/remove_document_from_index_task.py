@@ -7,12 +7,12 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, update
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Document, DocumentSegment
 from models.enums import IndexingStatus
-from repositories.knowledge.document_query_repository import get_document_dataset
+from repositories.knowledge.documents.document_query_repository import get_document_dataset
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -112,18 +112,21 @@ def _remove_document_from_index(document_id: str, *, lease: KnowledgeIndexingLea
             if not dataset:
                 raise Exception("Document has no dataset")
 
+            from extensions.application_services.knowledge import build_index_maintenance
+
             index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
 
             segments = session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document.id)).all()
 
+            session.commit()
             # Disable summary indexes for all segments in this document
-            from services.knowledge.summaries.adapters import SummaryIndexAdapter
+            from extensions.ext_application_services import application_services
 
             segment_ids_list = [segment.id for segment in segments]
             if segment_ids_list:
                 try:
                     lease.assert_owned()
-                    SummaryIndexAdapter.disable_summaries_for_segments(
+                    application_services().knowledge.summaries.disable_summaries_for_segments(
                         dataset=dataset,
                         segment_ids=segment_ids_list,
                         disabled_by=document.disabled_by,
@@ -143,7 +146,7 @@ def _remove_document_from_index(document_id: str, *, lease: KnowledgeIndexingLea
                         index_node_ids,
                         with_keywords=True,
                         delete_child_chunks=False,
-                        session=session,
+                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
                     )
                     lease.assert_owned()
                 except KnowledgeIndexingLeaseLostError:

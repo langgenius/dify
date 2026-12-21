@@ -8,11 +8,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset, Document, SegmentAttachmentBinding
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.file_adapters import build_upload_file_reclaimer, delete_upload_blob
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY, pending_upload_cleanup_ids
 from services.knowledge.indexing.locks import (
@@ -20,7 +20,6 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
-from services.knowledge.summaries.adapters import SummaryIndexAdapter
 from tasks.indexing_task_retry import TaskRetriesExhaustedError, is_final_attempt, lock_busy_countdown
 
 logger = logging.getLogger(__name__)
@@ -226,6 +225,7 @@ def _delete_segment_from_index(
             if not dataset_document:
                 return
 
+            session.commit()
             doc_form = dataset_document.doc_form
 
             # Segment rows are committed before this message is published, so
@@ -233,14 +233,17 @@ def _delete_segment_from_index(
             # summaries. The message already carries the validated segment
             # identities; constrain them by the trusted document owner chain.
             if segment_ids:
-                SummaryIndexAdapter.delete_summaries_for_segments(
+                from extensions.ext_application_services import application_services
+
+                application_services().knowledge.summaries.delete_summaries_for_segments(
                     dataset,
                     segment_ids,
                     document_id=document_id,
-                    session=session,
                 )
 
             # Proceed with index cleanup using the index_node_ids directly
+            from extensions.application_services.knowledge import build_index_maintenance
+
             index_processor = IndexProcessorFactory(doc_form).init_index_processor()
             lease.assert_owned()
             index_processor.clean(
@@ -249,8 +252,7 @@ def _delete_segment_from_index(
                 with_keywords=True,
                 delete_child_chunks=True,
                 precomputed_child_node_ids=child_node_ids,
-                delete_summaries=False,
-                session=session,
+                maintenance=build_index_maintenance(session_factory.get_session_maker()),
             )
             lease.assert_owned()
             session.commit()

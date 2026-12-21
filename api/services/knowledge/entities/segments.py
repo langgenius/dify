@@ -35,17 +35,6 @@ class SegmentAttachmentFile:
 
 
 @dataclass(frozen=True, slots=True)
-class SegmentSummaryImageFile:
-    id: str
-    name: str
-    extension: str
-    mime_type: str
-    size: int
-    storage_key: str
-    source_url: str
-
-
-@dataclass(frozen=True, slots=True)
 class SegmentFileAccess:
     uploads: frozenset[str]
     tools: frozenset[str]
@@ -116,3 +105,14 @@ class SegmentUpdateArgs(BaseModel):
     enabled: bool | None = Field(default=None, description="Whether the chunk is enabled.")
     attachment_ids: list[str] | None = Field(default=None, description="Attachment file IDs.")
     summary: str | None = Field(default=None, description="Summary content for summary index.")
+
+
+@dataclass(frozen=True, slots=True)
+class SegmentSummaryImageFile:
+    id: str
+    name: str
+    extension: str
+    mime_type: str
+    size: int
+    storage_key: str
+    source_url: str

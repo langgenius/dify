@@ -5,10 +5,11 @@ from datetime import UTC, datetime
 from typing import Never, override
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.knowledge_fs.product_service as product_service_module
+from models.account import TenantAccountJoin
 from models.knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSAppSpaceJoinStatus,
@@ -20,6 +21,10 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
 )
+from repositories.knowledge_fs.access import SQLAlchemyControlSpaceAccess, SQLKnowledgeFSWorkspaceMemberPort
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
+from repositories.knowledge_fs.product_spaces import SQLAlchemyProductSpaces
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
     resolve_local_roles,
     visible_control_space_statement,
@@ -29,10 +34,7 @@ from services.knowledge_fs.batch_capability import (
     KnowledgeFSIssuedBatchCapability,
 )
 from services.knowledge_fs.capability_broker import KnowledgeFSCapabilityBroker
-from services.knowledge_fs.control_plane_service import (
-    KnowledgeFSControlPlaneService,
-    SQLKnowledgeFSWorkspaceMemberPort,
-)
+from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneService
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import KnowledgeFSTechnicalSummary
@@ -204,6 +206,7 @@ def test_only_me_rejects_retained_member_grants(
         space_id = space.id
         session.add_all(
             [
+                TenantAccountJoin(tenant_id="tenant-1", account_id="account-1"),
                 KnowledgeFSControlSpacePermission(
                     tenant_id="tenant-1", control_space_id=space_id, account_id="account-1", role=role
                 ),
@@ -212,14 +215,17 @@ def test_only_me_rejects_retained_member_grants(
         )
     gate = FakeCutoverGate()
     service = KnowledgeFSProductService(
-        sqlite_session_factory,
+        SQLAlchemyProductSpaces(sqlite_session_factory),
         batch_capabilities=FakeBatchCapabilities(),
         cutover_gate=gate,
         remote=FakeRemote({}),
         rbac=FakeRBAC(),
     )
     control_plane = KnowledgeFSControlPlaneService(
-        sqlite_session_factory, product=service, members=SQLKnowledgeFSWorkspaceMemberPort()
+        SQLAlchemyControlSpaceAccess(
+            sqlite_session_factory, SQLKnowledgeFSWorkspaceMemberPort(), KnowledgeFSRevocationCommandProducer()
+        ),
+        product=service,
     )
     service.authorize_control_space(
         tenant_id="tenant-1",
@@ -246,7 +252,10 @@ def test_only_me_rejects_retained_member_grants(
             require_active=True,
         )
     broker = KnowledgeFSCapabilityBroker(
-        sqlite_session_factory, cutover_gate=gate, product=service, issuer=UnexpectedCapabilityIssuer()
+        SQLAlchemyKnowledgeFSAuthorization(sqlite_session_factory),
+        cutover_gate=gate,
+        product=service,
+        issuer=UnexpectedCapabilityIssuer(),
     )
     with pytest.raises(KnowledgeFSProductNotFoundError):
         broker.issue_interactive(
@@ -401,7 +410,7 @@ def test_list_filters_locally_then_fetches_one_explicit_authorized_batch(sqlite_
     metrics = RecordingOperationalMetrics()
     clock = iter((10.0, 10.25))
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -490,7 +499,7 @@ def test_list_excludes_deleting_and_deleted_spaces_before_authorization(sqlite_s
     batch_capabilities = FakeBatchCapabilities()
     rbac = FakeRBAC()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -518,7 +527,7 @@ def test_list_restricted_to_ids_returns_only_those_the_member_can_see(sqlite_ses
     sqlite_session.commit()
     rbac = FakeRBAC()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=FakeBatchCapabilities(),
         cutover_gate=FakeCutoverGate(),
         remote=FakeRemote({}),
@@ -556,7 +565,7 @@ def test_detail_conceals_unauthorized_space_without_remote_io(sqlite_session: Se
     remote = FakeRemote({})
     batch_capabilities = FakeBatchCapabilities()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -586,7 +595,7 @@ def test_visible_read_only_space_rejects_document_writes_as_forbidden(sqlite_ses
     sqlite_session.add(visible)
     sqlite_session.commit()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=FakeBatchCapabilities(),
         cutover_gate=FakeCutoverGate(),
         remote=FakeRemote({}),
@@ -625,7 +634,7 @@ def test_list_applies_rbac_before_pagination(sqlite_session: Session) -> None:
     batch_capabilities = FakeBatchCapabilities()
     rbac = FakeRBAC({denied_first_id})
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -673,7 +682,7 @@ def test_list_filters_by_creator_before_authorization_pagination_and_remote_io(s
     batch_capabilities = FakeBatchCapabilities()
     rbac = FakeRBAC()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -737,7 +746,7 @@ def test_list_filters_by_remote_summary_before_pagination(sqlite_session: Sessio
     remote = FakeRemote(summaries)
     batch_capabilities = FakeBatchCapabilities()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -776,7 +785,7 @@ def test_search_surfaces_remote_summary_failure_instead_of_returning_empty(sqlit
     sqlite_session.add(space)
     sqlite_session.commit()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=FakeBatchCapabilities(),
         cutover_gate=FakeCutoverGate(),
         remote=FakeRemote({}, fail=True),
@@ -807,7 +816,7 @@ def test_search_rejects_incomplete_remote_summaries(sqlite_session: Session) -> 
     sqlite_session.add(space)
     sqlite_session.commit()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=FakeBatchCapabilities(),
         cutover_gate=FakeCutoverGate(),
         remote=FakeRemote({}),
@@ -852,7 +861,7 @@ def test_search_fetches_large_bounded_candidate_sets_in_batches(sqlite_session: 
     }
     remote = FakeRemote(summaries)
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=FakeBatchCapabilities(),
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -894,7 +903,7 @@ def test_search_rejects_candidate_sets_above_the_remote_io_bound(
     remote = FakeRemote({})
     batch_capabilities = FakeBatchCapabilities()
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -941,7 +950,7 @@ def test_list_fails_closed_without_remote_io_when_batch_capability_cannot_be_iss
     metrics = RecordingOperationalMetrics()
     clock = iter((20.0, 20.5))
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=FakeCutoverGate(),
         remote=remote,
@@ -968,7 +977,7 @@ def test_list_rejects_an_uncutover_workspace_before_product_or_remote_io(sqlite_
     batch_capabilities = FakeBatchCapabilities()
     cutover_gate = FakeCutoverGate(enabled=False)
     service = KnowledgeFSProductService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyProductSpaces(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         batch_capabilities=batch_capabilities,
         cutover_gate=cutover_gate,
         remote=remote,
@@ -981,3 +990,158 @@ def test_list_rejects_an_uncutover_workspace_before_product_or_remote_io(sqlite_
     assert cutover_gate.calls == ["tenant-1"]
     assert batch_capabilities.calls == []
     assert remote.batch_calls == []
+
+
+def test_removed_owner_cannot_enable_external_channels_after_authorization(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
+    from repositories.knowledge_fs.membership_changes import (
+        KnowledgeFSWorkspaceMembershipChange,
+        apply_workspace_membership_change,
+    )
+    from services.knowledge_fs.product_dto import KnowledgeFSExternalAccessPayload
+    from services.knowledge_fs.workspace_members import AccessChangedError
+
+    with sqlite_session_factory.begin() as session:
+        space = _space(visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME, key="transfer", remote_id="remote")
+        space_id = space.id
+        session.add_all(
+            [
+                space,
+                KnowledgeFSControlSpacePermission(
+                    tenant_id="tenant-1",
+                    control_space_id=space_id,
+                    account_id="owner-1",
+                    role=KnowledgeFSControlSpacePermissionRole.OWNER,
+                ),
+                KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=space_id),
+                KnowledgeFSExternalAccessPolicy(
+                    tenant_id="tenant-1", control_space_id=space_id, service_api_enabled=False
+                ),
+            ]
+        )
+    product = KnowledgeFSProductService(
+        SQLAlchemyProductSpaces(sqlite_session_factory),
+        batch_capabilities=FakeBatchCapabilities(),
+        cutover_gate=FakeCutoverGate(),
+        remote=FakeRemote({}),
+        rbac=FakeRBAC(),
+    )
+
+    class RemovingOwner:
+        def authorize_control_space(
+            self, *, tenant_id: str, account_id: str, control_space_id: str, permission: KnowledgeFSProductPermission
+        ) -> object:
+            result = product.authorize_control_space(
+                tenant_id=tenant_id, account_id=account_id, control_space_id=control_space_id, permission=permission
+            )
+            with sqlite_session_factory.begin() as writer:
+                apply_workspace_membership_change(
+                    session=writer,
+                    tenant_id=tenant_id,
+                    actor_account_id="owner-2",
+                    account_ids=(account_id,),
+                    change=KnowledgeFSWorkspaceMembershipChange.MEMBER_REMOVED,
+                    removed_account_id=account_id,
+                    replacement_owner_account_id="owner-2",
+                )
+            return result
+
+    service = KnowledgeFSControlPlaneService(
+        SQLAlchemyControlSpaceAccess(
+            sqlite_session_factory, SQLKnowledgeFSWorkspaceMemberPort(), KnowledgeFSRevocationCommandProducer()
+        ),
+        product=RemovingOwner(),
+    )
+    with pytest.raises(AccessChangedError):
+        service.update_external_access(
+            tenant_id="tenant-1",
+            actor_account_id="owner-1",
+            control_space_id=space_id,
+            payload=KnowledgeFSExternalAccessPayload(
+                service_api_enabled=True, agent_enabled=False, workflow_enabled=False
+            ),
+        )
+    with sqlite_session_factory() as session:
+        assert session.get_one(KnowledgeFSControlSpace, space_id).owner_account_id == "owner-2"
+        policy = session.scalars(select(KnowledgeFSExternalAccessPolicy)).one()
+        assert not policy.service_api_enabled
+        assert policy.updated_by_account_id != "owner-1"
+
+
+def test_rbac_releases_connections_and_stale_tag_write_is_refused(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from models.enums import TagType
+    from models.knowledge_fs import KnowledgeFSSpaceTagBinding
+    from models.model import Tag
+    from services.knowledge_fs.space_tag_service import KnowledgeFSSpaceTagService
+    from services.knowledge_fs.workspace_members import AccessChangedError
+
+    with sqlite_session_factory.begin() as session:
+        space = _space(visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME, key="key", remote_id="remote")
+        tag = Tag(name="tag", type=TagType.KNOWLEDGE, tenant_id="tenant-1", created_by="owner-1")
+        session.add_all(
+            [space, tag, KnowledgeFSAuthorizationRevision(tenant_id=space.tenant_id, control_space_id=space.id)]
+        )
+        engine = session.get_bind()
+        space_id, tag_id = space.id, tag.id
+    checked_out = 0
+
+    def checkout(*_args: object) -> None:
+        nonlocal checked_out
+        checked_out += 1
+
+    def checkin(*_args: object) -> None:
+        nonlocal checked_out
+        checked_out -= 1
+
+    counts: list[int] = []
+
+    class CheckingRBAC(FakeRBAC):
+        change = False
+
+        @override
+        def permission_keys_by_control_space(
+            self, *, tenant_id: str, account_id: str, control_space_ids: Sequence[str]
+        ) -> dict[str, frozenset[KnowledgeFSProductPermission]]:
+            counts.append(checked_out)
+            if self.change:
+                with sqlite_session_factory.begin() as writer:
+                    revision = writer.scalar(
+                        select(KnowledgeFSAuthorizationRevision).where(
+                            KnowledgeFSAuthorizationRevision.control_space_id == space_id
+                        )
+                    )
+                    assert revision is not None
+                    revision.membership_epoch += 1
+            return super().permission_keys_by_control_space(
+                tenant_id=tenant_id, account_id=account_id, control_space_ids=control_space_ids
+            )
+
+    store = SQLAlchemyProductSpaces(sqlite_session_factory)
+    rbac = CheckingRBAC()
+    product = KnowledgeFSProductService(
+        store,
+        batch_capabilities=FakeBatchCapabilities(),
+        cutover_gate=FakeCutoverGate(),
+        remote=FakeRemote({}),
+        rbac=rbac,
+    )
+    tags = KnowledgeFSSpaceTagService(store, product=product)
+    event.listen(engine, "checkout", checkout)
+    event.listen(engine, "checkin", checkin)
+    try:
+        product.list_spaces(tenant_id="tenant-1", account_id="owner-1", page=1, limit=10)
+        tags.list_tags(tenant_id="tenant-1", account_id="owner-1", control_space_id=space_id)
+        tags.replace_tags(tenant_id="tenant-1", account_id="owner-1", control_space_id=space_id, tag_ids=[tag_id])
+        rbac.change = True
+        with pytest.raises(AccessChangedError):
+            tags.replace_tags(tenant_id="tenant-1", account_id="owner-1", control_space_id=space_id, tag_ids=[])
+    finally:
+        event.remove(engine, "checkout", checkout)
+        event.remove(engine, "checkin", checkin)
+    assert counts == [0, 0, 0, 0]
+    with sqlite_session_factory() as reader:
+        assert reader.scalar(select(KnowledgeFSSpaceTagBinding.tag_id)) == tag_id

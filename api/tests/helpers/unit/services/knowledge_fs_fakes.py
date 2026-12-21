@@ -12,6 +12,7 @@ from models.knowledge_fs import (
     KnowledgeFSProvisionCommandPayload,
     KnowledgeFSRevokeCommandPayload,
 )
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.capability_broker import (
     KnowledgeFSIssuedProductCapability,
 )
@@ -27,7 +28,6 @@ from services.knowledge_fs.lifecycle_port import (
     KnowledgeFSIntegratedProvisionRequest,
     KnowledgeFSRemoteSpace,
 )
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 
 
 class UnexpectedLifecycleRemote:

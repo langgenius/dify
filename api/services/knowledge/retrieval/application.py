@@ -1,8 +1,6 @@
 """Knowledge retrieval use cases for admitted callers and trusted inner requests."""
 
-import logging
-import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 from core.credit_usage import CreditUsageCreatedBy
@@ -27,6 +25,7 @@ from services.knowledge.entities.inner_retrieval import (
     InnerKnowledgeRetrieveUsage,
 )
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
+from services.knowledge.entities.resource_scope import SegmentRef
 from services.knowledge.entities.retrieval import (
     KnowledgeRetrievalRequest,
     KnowledgeRetrievalResult,
@@ -34,12 +33,15 @@ from services.knowledge.entities.retrieval import (
     RetrievableDataset,
     RetrievalMode,
 )
-from services.knowledge.retrieval.candidate_search import CandidateSearch, CandidateSearchResult, DatasetDocumentFilter
-from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlan, MetadataFilterPlanner
-from services.knowledge.retrieval.records import RetrievalFinalizer
+from services.knowledge.retrieval.contracts import (
+    CandidateSearchPort,
+    CandidateSearchResult,
+    DatasetDocumentFilter,
+    MetadataFilterPlan,
+    MetadataPlanner,
+    RetrievalFinalizer,
+)
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever, RetrievalDatasetSnapshot, RetrievalRepository
-
-logger = logging.getLogger(__name__)
 
 
 class KnowledgeRetrievalApplicationService:
@@ -49,12 +51,14 @@ class KnowledgeRetrievalApplicationService:
         self,
         *,
         repository: RetrievalRepository,
-        candidate_search: CandidateSearch,
-        metadata_filters: MetadataFilterPlanner,
+        candidate_search: CandidateSearchPort,
+        record_hits: Callable[[tuple[SegmentRef, ...]], None],
+        metadata_filters: MetadataPlanner,
         finalizer: RetrievalFinalizer,
         limits: DatasetAdmissionLimits,
     ) -> None:
         self._repository = repository
+        self._record_hits = record_hits
         self._candidate_search = candidate_search
         self._metadata_filters = metadata_filters
         self._finalizer = finalizer
@@ -128,7 +132,8 @@ class KnowledgeRetrievalApplicationService:
             top_k=search_result.top_k,
             retriever_from=request.retriever_from,
         )
-        self._record_hits(finalized.selected_segment_ids)
+        if finalized.selected_segments:
+            self._record_hits(finalized.selected_segments)
         trace = (
             KnowledgeRetrievalTrace(
                 documents=finalized.trace_documents,
@@ -230,18 +235,6 @@ class KnowledgeRetrievalApplicationService:
             raise RateLimitExceededError(
                 "you have reached the knowledge base request rate limit of your subscription."
             ) from error
-
-    def _record_hits(self, segment_ids: Sequence[str]) -> None:
-        if not segment_ids:
-            return
-
-        def record() -> None:
-            try:
-                self._repository.increment_segment_hit_counts(segment_ids)
-            except Exception:
-                logger.warning("Failed to record knowledge retrieval hit counts", exc_info=True)
-
-        threading.Thread(target=record).start()
 
     @staticmethod
     def _dataset_top_k(dataset: RetrievalDatasetSnapshot) -> int:

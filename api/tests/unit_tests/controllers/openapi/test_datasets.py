@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
-from constants.oauth_bearer import TokenType
 from controllers.openapi import datasets as datasets_module
 from controllers.openapi._models import (
     DatasetCreatePayload,
@@ -22,9 +21,6 @@ from controllers.openapi._models import (
     DocumentUpdateByTextPayload,
     DocumentUpdateResponse,
 )
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.datasets import (
     DatasetApi,
     DatasetsApi,
@@ -35,8 +31,7 @@ from controllers.openapi.datasets import (
     _display_status,
     _document_row,
 )
-from services.knowledge.documents.application import DocumentTextUpload
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from machinery.context import RequestContext
 
 
 def _endpoint_handler(view: object) -> Callable[..., object]:
@@ -51,20 +46,8 @@ def _endpoint_handler(view: object) -> Callable[..., object]:
     return handler
 
 
-def _ctx(session: Session) -> Context:
-    auth = AuthContext(
-        token_type=TokenType.OAUTH_ACCOUNT,
-        subject_email="caller@example.com",
-        subject_issuer="dify:account",
-        account_id=uuid.uuid4(),
-        client_id="difyctl",
-        token_id=uuid.uuid4(),
-        expires_at=None,
-    )
-    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws-1")
-    ctx._caller = make_account(account_id="acct-1")
-    return ctx
+def _ctx(_session: Session) -> RequestContext:
+    return RequestContext("request", None, "acct-1", "ws-1")
 
 
 class _FakeDatasets:
@@ -98,7 +81,7 @@ class _FakeDocuments:
         self.calls: list[dict[str, object]] = []
         self.batch_rows: list[Mapping[str, object]] = []
 
-    def create_documents(self, _request_context: object, **kwargs: object) -> Mapping[str, object]:
+    def ingest_text(self, _request_context: object, **kwargs: object) -> Mapping[str, object]:
         self.calls.append(kwargs)
         return {"documents": [_document()], "batch": "batch-1"}
 
@@ -285,62 +268,6 @@ def test_dataset_post_passes_null_indexing_technique(monkeypatch: pytest.MonkeyP
     assert values["indexing_technique"] is None
 
 
-def test_document_settings_marks_create_as_non_duplicate(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    _bind_services(monkeypatch)
-
-    settings, text_upload = datasets_module._document_settings(
-        _ctx(sqlite_session),
-        "ds-1",
-        DocumentCreateByTextPayload(name="guide.md", text="hello"),
-        original_document_id=None,
-    )
-
-    assert settings["duplicate"] is False
-    assert "data_source" not in settings
-    assert text_upload == DocumentTextUpload(text="hello", name="guide.md")
-
-
-def test_document_settings_update_does_not_mark_duplicate(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    _bind_services(monkeypatch)
-
-    settings, text_upload = datasets_module._document_settings(
-        _ctx(sqlite_session),
-        "ds-1",
-        DocumentUpdateByTextPayload(name="renamed.md"),
-        original_document_id="doc-1",
-    )
-
-    assert settings["original_document_id"] == "doc-1"
-    assert "duplicate" not in settings
-    assert text_upload is None
-
-
-@pytest.mark.parametrize(
-    ("body", "original_document_id"),
-    [
-        (DocumentCreateByTextPayload(name="guide.md", text="hello"), None),
-        (DocumentUpdateByTextPayload(name="renamed.md", text="hello"), "doc-1"),
-        (DocumentUpdateByTextPayload(name="renamed.md"), "doc-1"),
-    ],
-)
-def test_external_dataset_rejects_documents_before_delegation(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    body: DocumentCreateByTextPayload | DocumentUpdateByTextPayload,
-    original_document_id: str | None,
-) -> None:
-    _, document_service = _bind_services(monkeypatch, datasets=_FakeDatasets(_dataset(provider="external")))
-
-    with pytest.raises(BadRequest, match="External datasets do not support local documents"):
-        datasets_module._create_documents(_ctx(sqlite_session), "ds-1", body, original_document_id=original_document_id)
-
-    assert document_service.calls == []
-
-
 def test_create_documents_forwards_the_text_upload(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _, document_service = _bind_services(monkeypatch)
 
@@ -352,8 +279,8 @@ def test_create_documents_forwards_the_text_upload(monkeypatch: pytest.MonkeyPat
     )
 
     [call] = document_service.calls
-    assert call["text_upload"] == DocumentTextUpload(text="hello", name="guide.md")
-    assert call["created_from"] == "api"
+    assert call["settings"] == {"text": "hello", "name": "guide.md"}
+    assert call["original_document_id"] is None
 
 
 @pytest.mark.parametrize(

@@ -11,9 +11,8 @@ from sqlalchemy import select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import DeploymentEdition
-from extensions.application_services.rag_pipeline import build_rag_pipeline_service
+from extensions.application_services.knowledge import build_document_indexing_service
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
@@ -22,7 +21,7 @@ from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
 from services.feature_service import FeatureService
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.adapters.execution import build_document_indexing_service
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -116,7 +115,6 @@ def _run_retry_document_indexing(
             tenant = session.scalar(select(Tenant).where(Tenant.id == dataset.tenant_id).limit(1))
             if not tenant:
                 raise ValueError("Tenant not found")
-            user.set_current_tenant_with_session(tenant, session=session)
 
             for document_id in document_ids:
                 lease = leases[document_id]
@@ -172,13 +170,16 @@ def _run_retry_document_indexing(
                 logger.info(click.style(f"Start retry document: {document_id}", fg="green"))
                 try:
                     # clean old data
+                    from extensions.application_services.knowledge import build_index_maintenance
+
                     index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
 
                     segments = session.scalars(
                         select(DocumentSegment).where(DocumentSegment.document_id == document_id)
                     ).all()
-                    if segments:
-                        index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
+                    index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
+                    if index_node_ids:
+                        session.commit()
                         # delete from vector index
                         lease.assert_owned()
                         index_processor.clean(
@@ -186,7 +187,7 @@ def _run_retry_document_indexing(
                             index_node_ids,
                             with_keywords=True,
                             delete_child_chunks=True,
-                            session=session,
+                            maintenance=build_index_maintenance(session_factory.get_session_maker()),
                         )
                         lease.assert_owned()
 
@@ -197,14 +198,7 @@ def _run_retry_document_indexing(
                     lease.assert_owned()
 
                     if runtime_mode == "rag_pipeline":
-                        with session_factory.create_session() as rag_session:
-                            rag_pipeline_service = build_rag_pipeline_service(session=rag_session)
-                            rag_pipeline_service.retry_error_document(
-                                dataset,
-                                document,
-                                user,
-                                generator=application_services().knowledge.pipeline_generator,
-                            )
+                        application_services().knowledge.pipeline.runs.retry_document(document_ref, user_id)
                     else:
                         indexing_service = build_document_indexing_service(
                             session_factory=session_factory.get_session_maker(), enforce_vector_space_admission=True

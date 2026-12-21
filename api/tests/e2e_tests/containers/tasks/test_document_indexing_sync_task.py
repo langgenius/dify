@@ -8,20 +8,23 @@ This module validates SQL-backed behavior for document sync flows:
 """
 
 import json
+from collections.abc import Iterator
 from datetime import datetime
+from typing import TypedDict
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, object_session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from tasks.document_indexing_sync_task import document_indexing_sync_task
 
@@ -131,11 +134,21 @@ class DocumentIndexingSyncTaskTestDataFactory:
         return segments
 
 
+class _SyncContext(TypedDict):
+    account: Account
+    tenant: Tenant
+    dataset: Dataset
+    document: Document
+    segments: list[DocumentSegment]
+    node_ids: list[str | None]
+    notion_info: dict[str, object]
+
+
 class TestDocumentIndexingSyncTask:
     """Integration tests for document_indexing_sync_task with real database assertions."""
 
     @pytest.fixture
-    def mock_external_dependencies(self, db_session_with_containers: Session):
+    def mock_external_dependencies(self, db_session_with_containers: Session) -> Iterator[dict[str, Mock]]:
         """Patch only external collaborators; keep DB access real."""
         with (
             patch("tasks.document_indexing_sync_task.build_data_source_credentials") as mock_credentials,
@@ -174,7 +187,7 @@ class TestDocumentIndexingSyncTask:
         *,
         data_source_info: dict[str, object] | None = None,
         published_index: bool = True,
-    ):
+    ) -> _SyncContext:
         account, tenant = DocumentIndexingSyncTaskTestDataFactory.create_account_with_tenant(db_session_with_containers)
         dataset = DocumentIndexingSyncTaskTestDataFactory.create_dataset(
             db_session_with_containers,
@@ -182,7 +195,7 @@ class TestDocumentIndexingSyncTask:
             created_by=account.id,
         )
 
-        notion_info = data_source_info or {
+        notion_info: dict[str, object] = data_source_info or {
             "notion_workspace_id": str(uuid4()),
             "notion_page_id": str(uuid4()),
             "type": "page",
@@ -226,7 +239,9 @@ class TestDocumentIndexingSyncTask:
             "notion_info": notion_info,
         }
 
-    def test_document_not_found(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_document_not_found(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that task handles missing document gracefully."""
         # Arrange
         account, tenant = DocumentIndexingSyncTaskTestDataFactory.create_account_with_tenant(db_session_with_containers)
@@ -244,7 +259,9 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["datasource_provider"].get_stored_notion_access_token.assert_not_called()
         mock_external_dependencies["indexing_runner"].run.assert_not_called()
 
-    def test_missing_notion_workspace_id(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_missing_notion_workspace_id(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that task raises error when notion_workspace_id is missing."""
         # Arrange
         context = self._create_notion_sync_context(
@@ -260,7 +277,9 @@ class TestDocumentIndexingSyncTask:
         with pytest.raises(ValueError, match="no notion page found"):
             document_indexing_sync_task.run(context["dataset"].id, context["document"].id)
 
-    def test_missing_notion_page_id(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_missing_notion_page_id(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that task raises error when notion_page_id is missing."""
         # Arrange
         context = self._create_notion_sync_context(
@@ -276,7 +295,9 @@ class TestDocumentIndexingSyncTask:
         with pytest.raises(ValueError, match="no notion page found"):
             document_indexing_sync_task.run(context["dataset"].id, context["document"].id)
 
-    def test_empty_data_source_info(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_empty_data_source_info(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that task raises error when data_source_info is empty."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers, data_source_info=None)
@@ -289,7 +310,9 @@ class TestDocumentIndexingSyncTask:
         with pytest.raises(ValueError, match="no notion page found"):
             document_indexing_sync_task.run(context["dataset"].id, context["document"].id)
 
-    def test_credential_not_found(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_credential_not_found(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that task sets document error state when credential is missing."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers, published_index=False)
@@ -314,7 +337,9 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["index_processor"].clean.assert_not_called()
         mock_external_dependencies["indexing_runner"].run.assert_not_called()
 
-    def test_page_not_updated(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_page_not_updated(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that task exits early when notion page is unchanged."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers)
@@ -341,13 +366,26 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["indexing_runner"].run.assert_not_called()
         mock_external_dependencies["notion_extractor"].get_notion_last_edited_time.assert_called_once()
 
-    def test_successful_sync_when_page_updated(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_successful_sync_when_page_updated(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test full successful sync flow with SQL state updates and side effects."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers)
 
-        # Act
-        document_indexing_sync_task.run(context["dataset"].id, context["document"].id)
+        context["dataset"].index_struct = '{"type":"weaviate"}'
+        db_session_with_containers.commit()
+        mock_external_dependencies["index_processor"].clean.side_effect = ParagraphIndexProcessor().clean
+        active_transactions: list[bool] = []
+        provider = Mock()
+
+        def open_vector(dataset: Dataset, *_args: object, **_kwargs: object) -> Mock:
+            session = object_session(dataset)
+            active_transactions.append(session is not None and session.in_transaction())
+            return provider
+
+        with patch("extensions.application_services.knowledge.Vector", side_effect=open_vector):
+            document_indexing_sync_task.run(context["dataset"].id, context["document"].id)
 
         # Assert
         db_session_with_containers.expire_all()
@@ -373,7 +411,10 @@ class TestDocumentIndexingSyncTask:
         assert set(clean_args[1]) == set(context["node_ids"])
         assert clean_kwargs.get("with_keywords") is True
         assert clean_kwargs.get("delete_child_chunks") is True
-        assert clean_kwargs.get("session") is not None
+        assert active_transactions == [False]
+        provider.delete.assert_not_called()
+        provider.delete_by_ids.assert_called_once()
+        assert set(provider.delete_by_ids.call_args.args[0]) == set(context["node_ids"])
 
         mock_external_dependencies["indexing_runner"].run.assert_called_once()
         run_call = mock_external_dependencies["indexing_runner"].run.call_args
@@ -383,7 +424,9 @@ class TestDocumentIndexingSyncTask:
         assert set(owned_leases) == {context["document"].id}
         assert owned_leases[context["document"].id] is not None
 
-    def test_dataset_not_found_during_cleaning(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_dataset_not_found_during_cleaning(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """A vanished owner skips vector cleanup while the current worker still reindexes."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers)
@@ -415,8 +458,8 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["indexing_runner"].run.assert_called_once()
 
     def test_cleaning_error_continues_to_indexing(
-        self, db_session_with_containers: Session, mock_external_dependencies
-    ):
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that indexing continues when index cleanup fails."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers)
@@ -442,8 +485,8 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["indexing_runner"].run.assert_called_once()
 
     def test_indexing_runner_document_paused_error(
-        self, db_session_with_containers: Session, mock_external_dependencies
-    ):
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that DocumentIsPausedError does not flip document into error state."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers)
@@ -463,7 +506,9 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["index_processor"].clean.assert_called_once()
         mock_external_dependencies["indexing_runner"].run.assert_called_once()
 
-    def test_indexing_runner_general_error(self, db_session_with_containers: Session, mock_external_dependencies):
+    def test_indexing_runner_general_error(
+        self, db_session_with_containers: Session, mock_external_dependencies: dict[str, Mock]
+    ) -> None:
         """Test that indexing errors are persisted to document state."""
         # Arrange
         context = self._create_notion_sync_context(db_session_with_containers)
@@ -485,24 +530,28 @@ class TestDocumentIndexingSyncTask:
         mock_external_dependencies["index_processor"].clean.assert_called_once()
         mock_external_dependencies["indexing_runner"].run.assert_called_once()
 
-    def test_index_processor_clean_called_with_correct_params(
+    def test_resuming_empty_document_leaves_sibling_index_intact(
         self,
         db_session_with_containers: Session,
-        mock_external_dependencies,
-    ):
-        """Test that clean is called with dataset instance and collected node ids."""
-        # Arrange
-        context = self._create_notion_sync_context(db_session_with_containers)
+        mock_external_dependencies: dict[str, Mock],
+    ) -> None:
+        """Resume CLEANING for an empty sibling without requesting any provider deletion."""
+        session = db_session_with_containers
+        context = self._create_notion_sync_context(session)
+        dataset_id = context["dataset"].id
+        document = DocumentIndexingSyncTaskTestDataFactory.create_document(
+            session,
+            tenant_id=context["tenant"].id,
+            dataset_id=dataset_id,
+            created_by=context["account"].id,
+            data_source_info=context["notion_info"],
+            indexing_status=IndexingStatus.CLEANING,
+        )
+        document_indexing_sync_task.run(dataset_id, document.id)
 
-        # Act
-        document_indexing_sync_task.run(context["dataset"].id, context["document"].id)
-
-        # Assert
-        clean_call_args = mock_external_dependencies["index_processor"].clean.call_args
-        assert clean_call_args is not None
-        clean_args, clean_kwargs = clean_call_args
-        assert clean_args[0].id == context["dataset"].id
-        assert set(clean_args[1]) == set(context["node_ids"])
-        assert clean_kwargs.get("with_keywords") is True
-        assert clean_kwargs.get("delete_child_chunks") is True
-        assert clean_kwargs.get("session") is not None
+        session.refresh(document)
+        assert document.indexing_status == IndexingStatus.PARSING
+        mock_external_dependencies["index_processor"].clean.assert_not_called()
+        mock_external_dependencies["indexing_runner"].run.assert_called_once()
+        nodes = session.scalars(select(DocumentSegment.index_node_id).where(DocumentSegment.dataset_id == dataset_id))
+        assert set(nodes) == set(context["node_ids"])

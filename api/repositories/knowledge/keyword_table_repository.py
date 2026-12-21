@@ -1,152 +1,98 @@
-"""Keyword table serialization, object storage, and tenant-scoped SQL persistence."""
+"""Keyword table tenant-scoped SQL persistence."""
 
-import json
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from dataclasses import dataclass
 
-import orjson
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
-from repositories.knowledge.dataset_read_repository import (
+from repositories.knowledge.datasets.dataset_read_repository import (
     get_dataset_keyword_table,
-    lock_dataset_row_for_child_append,
     lock_dataset_row_for_child_write,
 )
+from services.knowledge.embedding.contracts import VectorTarget
+from services.knowledge.entities.resource_scope import DatasetRef
 
 
-class _KeywordStorage(Protocol):
-    def load_once(self, key: str, /) -> bytes: ...
+@dataclass(frozen=True, slots=True)
+class KeywordTableWriter:
+    """Use the caller's transaction when an indexing task has uncommitted changes."""
 
-    def exists(self, key: str, /) -> bool: ...
+    session: Session
 
-    def save(self, key: str, data: bytes, /) -> None: ...
+    def get_keyword_table(self, dataset_ref: DatasetRef) -> tuple[str, str | None]:
+        session = self.session
+        tenant_id, dataset_id = dataset_ref
+        if lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=dataset_id) is None:
+            raise LookupError("Dataset no longer exists")
+        row = session.execute(
+            select(DatasetKeywordTable.data_source_type, DatasetKeywordTable.keyword_table)
+            .where(DatasetKeywordTable.dataset_id == dataset_id)
+            .with_for_update()
+        ).one_or_none()
+        return (
+            (row.data_source_type, row.keyword_table)
+            if row is not None
+            else (dify_config.KEYWORD_DATA_SOURCE_TYPE, None)
+        )
 
-    def delete(self, key: str, /) -> None: ...
+    def save_keyword_table(
+        self, dataset_ref: DatasetRef, *, storage_type: str, data: str, keywords: Mapping[str, Sequence[str]]
+    ) -> None:
+        persist_keyword_table(
+            self.session,
+            tenant_id=dataset_ref.tenant_id,
+            dataset_id=dataset_ref.dataset_id,
+            storage_type=storage_type,
+            data=data,
+            keywords=keywords,
+        )
 
+    def delete_keyword_table(self, dataset: Dataset | VectorTarget) -> bool:
+        """Stage a current row deletion and return whether its file needs cleanup after caller commit.
 
-def keyword_file_key(tenant_id: str, dataset_id: str) -> str:
-    return f"keyword_files/{tenant_id}/{dataset_id}.txt"
-
-
-def _decode_sets(values: dict[str, Any]) -> dict[str, Any]:
-    return {key: set(value) if isinstance(value, list) else value for key, value in values.items()}
-
-
-def _encode_sets(value: object) -> list[object]:
-    if isinstance(value, set):
-        return list(value)
-    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
-
-
-def _decode_table(payload: str | bytes, *, decode_sets: bool) -> dict[str, Any]:
-    """Decode valid stored JSON into a table; preserve posting lists when requested.
-
-    Invalid JSON raises a decoder error and leaves the stored payload unchanged.
-    """
-    return json.loads(payload, object_hook=_decode_sets) if decode_sets else orjson.loads(payload)
-
-
-def load_keyword_table(
-    *,
-    storage: _KeywordStorage,
-    tenant_id: str,
-    dataset_id: str,
-    storage_type: str,
-    data: str | None,
-    decode_sets: bool = True,
-) -> dict[str, Any] | None:
-    """Load a stored table, converting posting lists to sets for mutation by default.
-
-    The caller supplies the dataset's storage location. A missing table returns
-    None; malformed data and storage errors propagate without changing the index.
-    """
-    if storage_type == "database":
-        return _decode_table(data, decode_sets=decode_sets) if data else None
-    file_key = keyword_file_key(tenant_id, dataset_id)
-    try:
-        payload = storage.load_once(file_key)
-        return _decode_table(payload, decode_sets=decode_sets) if payload else None
-    except FileNotFoundError:
-        return None
+        A missing row may be a retry after SQL committed but file deletion failed.
+        The caller holds the dataset lock and can idempotently reclaim the fixed key.
+        """
+        row = get_dataset_keyword_table(dataset, session=self.session, current=True)
+        if row is None:
+            return True
+        stored_externally = row.data_source_type != "database"
+        self.session.delete(row)
+        self.session.flush()
+        return stored_externally
 
 
-def load_dataset_keyword_table(
-    dataset: Dataset,
-    *,
-    storage: _KeywordStorage,
-    session: Session,
-    current: bool = False,
-) -> dict[str, Any] | None:
-    """Resolve a dataset's keyword payload from the caller's transaction.
+@dataclass(frozen=True, slots=True)
+class KeywordTableRepository:
+    """Own short SQL phases inside the dataset Redis lock shared by all index workers.
 
-    A current read takes shared database locks and refreshes an existing ORM
-    identity. It therefore observes a writer that committed after an earlier
-    MySQL repeatable-read snapshot while preserving concurrent readers.
+    A current read waits for outstanding transaction-bound writers, including on first creation.
+    No connection spans extraction or file access. Writes commit before the lock is released.
     """
 
-    if current:
-        if (
-            lock_dataset_row_for_child_append(
-                session,
-                tenant_id=dataset.tenant_id,
-                dataset_id=dataset.id,
+    sessions: sessionmaker[Session]
+
+    def get_keyword_table(self, dataset_ref: DatasetRef) -> tuple[str, str | None]:
+        """Read the locked dataset's latest postings, or fail if its owner disappeared."""
+        with self.sessions() as session:
+            return KeywordTableWriter(session).get_keyword_table(dataset_ref)
+
+    def save_keyword_table(
+        self, dataset_ref: DatasetRef, *, storage_type: str, data: str, keywords: Mapping[str, Sequence[str]]
+    ) -> None:
+        """Commit postings and segment keywords together while the worker still owns the lock."""
+        with self.sessions.begin() as session:
+            KeywordTableWriter(session).save_keyword_table(
+                dataset_ref, storage_type=storage_type, data=data, keywords=keywords
             )
-            is None
-        ):
-            return None
-    row = get_dataset_keyword_table(dataset, session=session, current=current, shared=current)
-    if row is None:
-        return None
-    return load_keyword_table(
-        storage=storage,
-        tenant_id=dataset.tenant_id,
-        dataset_id=dataset.id,
-        storage_type=row.data_source_type,
-        data=row.keyword_table,
-        decode_sets=False,
-    )
 
-
-def lock_keyword_table_state(
-    session: Session,
-    *,
-    tenant_id: str,
-    dataset_id: str,
-) -> tuple[str, str | None] | None:
-    """Lock a tenant-owned keyword table and return its current primitive state.
-
-    The dataset row lock serializes keyword writes with parent deletion. Selecting
-    primitive columns avoids replacing a stale ``DatasetKeywordTable`` identity in
-    the caller; the subsequent write still uses the current committed payload.
-    ``None`` means the owned dataset exists but has no keyword table. A missing or
-    foreign dataset raises ``LookupError``.
-    """
-
-    if lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=dataset_id) is None:
-        raise LookupError("Dataset no longer exists")
-    row = session.execute(
-        select(DatasetKeywordTable.data_source_type, DatasetKeywordTable.keyword_table)
-        .where(DatasetKeywordTable.dataset_id == dataset_id)
-        .with_for_update()
-    ).one_or_none()
-    return (row.data_source_type, row.keyword_table) if row is not None else None
-
-
-def save_keyword_table(
-    *, storage: _KeywordStorage, tenant_id: str, dataset_id: str, storage_type: str, table: dict[str, set[str]]
-) -> str:
-    data = orjson.dumps(
-        {"__type__": "keyword_table", "__data__": {"index_id": dataset_id, "summary": None, "table": table}},
-        default=_encode_sets,
-    )
-    if storage_type != "database":
-        file_key = keyword_file_key(tenant_id, dataset_id)
-        if storage.exists(file_key):
-            storage.delete(file_key)
-        storage.save(file_key, data)
-    return data.decode("utf-8")
+    def delete_keyword_table(self, dataset: Dataset | VectorTarget) -> bool:
+        """Commit the row removal in isolation before reclaiming its external payload."""
+        with self.sessions.begin() as session:
+            return KeywordTableWriter(session).delete_keyword_table(dataset)
 
 
 def persist_keyword_table(
@@ -191,3 +137,27 @@ def persist_keyword_table(
             assert segment.index_node_id is not None
             segment.keywords = list(keywords[segment.index_node_id])
     session.flush()
+
+
+def keyword_candidate_ids(session: Session, dataset: Dataset | VectorTarget, document_ids: Sequence[str]) -> set[str]:
+    node_ids = session.scalars(
+        select(DocumentSegment.index_node_id).where(
+            DocumentSegment.tenant_id == dataset.tenant_id,
+            DocumentSegment.dataset_id == dataset.id,
+            DocumentSegment.document_id.in_(document_ids),
+        )
+    )
+    return {node_id for node_id in node_ids if node_id is not None}
+
+
+def keyword_segments(
+    session: Session, dataset: Dataset | VectorTarget, node_ids: Sequence[str], document_ids: Sequence[str] | None
+) -> dict[str, DocumentSegment]:
+    statement = select(DocumentSegment).where(
+        DocumentSegment.tenant_id == dataset.tenant_id,
+        DocumentSegment.dataset_id == dataset.id,
+        DocumentSegment.index_node_id.in_(node_ids),
+    )
+    if document_ids is not None:
+        statement = statement.where(DocumentSegment.document_id.in_(document_ids))
+    return {row.index_node_id: row for row in session.scalars(statement) if row.index_node_id is not None}

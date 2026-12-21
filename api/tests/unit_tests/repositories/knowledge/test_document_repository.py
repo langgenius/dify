@@ -7,17 +7,17 @@ from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_document_task as clean_document_task_module
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from domain.website_crawl.job_ref import StoredWebsiteSource
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
 from models.account import TenantAccountJoin
 from models.dataset import Dataset, DatasetProcessRule, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, ProcessRuleMode
 from models.model import UploadFile
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository, save_prepared_documents
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository, save_prepared_documents
 from services.knowledge.documents.contracts import (
     DocumentBatchCleanupJob,
     DocumentCleanupJob,
@@ -151,7 +151,7 @@ def test_retry_dispatch_failure_compensates_with_second_precision_storage(
     with (
         second_precision_datetimes(sqlite_engine),
         patch(
-            "repositories.knowledge.document_repository.naive_utc_now",
+            "repositories.knowledge.documents.document_repository.naive_utc_now",
             return_value=datetime(2026, 10, 29, 12, 30, 45, 654321),
         ),
     ):
@@ -181,7 +181,7 @@ def test_retry_dispatch_failure_compensates_only_the_same_generation(
     repository = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
     dataset_ref = DatasetRef("workspace-1", "dataset-1")
     retry_generation = datetime(2026, 10, 29, 12, 30, 45, 123456)
-    with patch("repositories.knowledge.document_repository.naive_utc_now", return_value=retry_generation):
+    with patch("repositories.knowledge.documents.document_repository.naive_utc_now", return_value=retry_generation):
         batch = repository.retry_documents(dataset_ref, ["failed", "newer"], actor_id="account-1")
     assert batch is not None
     assert batch.document_ids == ("failed", "newer")
@@ -1286,7 +1286,7 @@ def test_response_materialization_failure_rolls_back_the_creation_transaction(
     def fail_response(*_args: object, **_kwargs: object) -> dict[str, object]:
         raise RuntimeError("response construction failed")
 
-    monkeypatch.setattr("repositories.knowledge.document_repository._created_response", fail_response)
+    monkeypatch.setattr("repositories.knowledge.documents.document_repository._created_response", fail_response)
 
     with pytest.raises(RuntimeError, match="response construction failed"):
         SQLAlchemyDocumentRepository(session_factory=creation_factory).persist_creation(

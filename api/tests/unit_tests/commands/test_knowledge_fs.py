@@ -14,15 +14,11 @@ from commands.knowledge_fs import _cutover_service, _read_jsonl, knowledge_fs_co
 from models.knowledge_fs import (
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpaceState,
-    KnowledgeFSDeleteCommandPayload,
-    KnowledgeFSLifecycleOperation,
-    KnowledgeFSLifecycleOutbox,
 )
 from services.knowledge_fs.cleanup import CleanupCompletionReport, CleanupStartReport
 from services.knowledge_fs.control_space_commands import KnowledgeFSDeletionIntentResult
 from services.knowledge_fs.control_space_management import (
     KnowledgeFSControlSpaceDryRunReport,
-    KnowledgeFSControlSpaceRegistration,
 )
 from services.knowledge_fs.cutover import (
     CutoverBackfillReport,
@@ -30,6 +26,7 @@ from services.knowledge_fs.cutover import (
     ShadowCompletionReport,
     WorkspaceInventoryInput,
 )
+from services.knowledge_fs.spaces.intents import DeletionOutcome, KnowledgeFSControlSpaceRegistration
 
 
 @dataclass(frozen=True)
@@ -58,24 +55,6 @@ def _control_space(
     )
     control_space.id = control_space_id
     return control_space
-
-
-def _deletion_outbox(control_space: KnowledgeFSControlSpace, operation_id: str) -> KnowledgeFSLifecycleOutbox:
-    return KnowledgeFSLifecycleOutbox(
-        tenant_id=control_space.tenant_id,
-        control_space_id=control_space.id,
-        operation_id=operation_id,
-        idempotency_key="delete:one",
-        operation=KnowledgeFSLifecycleOperation.DELETE,
-        command_payload=KnowledgeFSDeleteCommandPayload(
-            schema_version=1,
-            idempotency_key="delete:one",
-            expected_revision=0,
-            knowledge_space_id=None,
-            provisioning_key="provision-1",
-        ),
-        expected_control_space_version=0,
-    )
 
 
 @dataclass
@@ -184,12 +163,8 @@ def test_workspace_delete_request_is_dry_run_unless_apply_is_explicit() -> None:
             knowledge_fs_control_space,
             ["workspace-delete-request", "--tenant-id", "tenant-1"],
         )
-        control_space = _control_space("control-1")
         lifecycle_factory.return_value.request_workspace_cleanup.return_value = (
-            KnowledgeFSDeletionIntentResult(
-                control_space=control_space,
-                outbox=_deletion_outbox(control_space, "operation-1"),
-            ),
+            KnowledgeFSDeletionIntentResult("control-1", "operation-1", "outbox-1", DeletionOutcome.CREATED),
         )
         applied = CliRunner().invoke(
             knowledge_fs_control_space,
@@ -834,7 +809,7 @@ def test_management_cleanup_and_reconciliation_commands_preserve_apply_safety(
         patch("commands.knowledge_fs._management_service", return_value=management),
         patch("commands.knowledge_fs._cleanup_service", return_value=cleanup),
         patch("commands.knowledge_fs._read_one_jsonl", return_value=payload),
-        patch("commands.knowledge_fs.KnowledgeFSOrphanReconciler", return_value=reconciler),
+        patch("commands.knowledge_fs.build_orphan_reconciler", return_value=reconciler),
         patch("commands.knowledge_fs.session_factory.get_session_maker", return_value=object()),
         patch("commands.knowledge_fs.get_knowledge_fs_lifecycle_remote", return_value=object()),
     ):
@@ -923,8 +898,8 @@ def test_jsonl_and_timestamp_helpers_reject_ambiguous_operator_input(tmp_path: P
 
 
 def test_operator_error_adapters_preserve_domain_messages() -> None:
+    from domain.knowledge_fs.control_space import KnowledgeFSControlSpaceLifecycleError
     from services.knowledge_fs.cleanup import KnowledgeFSCleanupError
-    from services.knowledge_fs.control_space_lifecycle import KnowledgeFSControlSpaceLifecycleError
     from services.knowledge_fs.cutover import KnowledgeFSCutoverError
 
     adapters = (
@@ -951,14 +926,10 @@ def test_operator_service_factories_share_the_configured_session_maker() -> None
 
     with (
         patch("commands.knowledge_fs.session_factory.get_session_maker", return_value=session_maker),
-        patch(
-            "commands.knowledge_fs.KnowledgeFSControlSpaceManagementService", return_value=management
-        ) as management_factory,
+        patch("commands.knowledge_fs.build_control_space_management", return_value=management) as management_factory,
         patch("commands.knowledge_fs.KnowledgeFSWorkspaceCutoverService", return_value=cutover) as cutover_factory,
         patch("commands.knowledge_fs.KnowledgeFSCleanupService", return_value=cleanup) as cleanup_factory,
-        patch(
-            "commands.knowledge_fs.KnowledgeFSControlSpaceCommandService", return_value=lifecycle
-        ) as lifecycle_factory,
+        patch("commands.knowledge_fs.build_control_space_commands", return_value=lifecycle) as lifecycle_factory,
         patch("commands.knowledge_fs.get_knowledge_fs_lifecycle_remote") as remote_factory,
     ):
         assert commands._management_service() is management

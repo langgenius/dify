@@ -15,8 +15,8 @@ from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_dto import KnowledgeFSResearchTaskLimits
 from services.knowledge_fs.product_operations import is_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
+from services.knowledge_fs.query_image_files import QueryImageFileChecks
 from services.knowledge_fs.query_image_previews.adapters import QueryImageReply
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, json_object, resolve_product_path
 from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.retrieval.contracts import (
@@ -298,14 +298,6 @@ class RemoteRetrievalStreams:
                 )
             )
         )
-
-
-class QueryImageFileChecks(Protocol):
-    """Checks uploaded query-image files and marks them used when asked."""
-
-    def check_references(
-        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool
-    ) -> Sequence[KnowledgeFSQueryImageMetadata]: ...
 
 
 class UploadedQueryImageReferences:

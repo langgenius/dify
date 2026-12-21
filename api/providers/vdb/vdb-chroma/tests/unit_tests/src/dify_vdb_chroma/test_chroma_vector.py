@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_chroma_modules() -> FakeModule:
@@ -182,12 +182,16 @@ def test_factory_init_vector_uses_existing_or_generated_collection(
     chroma_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factory = chroma_module.ChromaVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
-    monkeypatch.setattr(chroma_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
     monkeypatch.setattr(chroma_module.dify_config, "CHROMA_HOST", "localhost")
     monkeypatch.setattr(chroma_module.dify_config, "CHROMA_PORT", 8000)
     monkeypatch.setattr(chroma_module.dify_config, "CHROMA_TENANT", None)
@@ -196,8 +200,8 @@ def test_factory_init_vector_uses_existing_or_generated_collection(
     monkeypatch.setattr(chroma_module.dify_config, "CHROMA_AUTH_CREDENTIALS", None)
 
     with patch.object(chroma_module, "ChromaVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
     assert result_1 == "vector"
     assert result_2 == "vector"

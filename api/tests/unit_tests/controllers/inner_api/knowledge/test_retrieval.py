@@ -17,7 +17,7 @@ from extensions.application_services.knowledge import KnowledgeServices
 from extensions.ext_application_services import ApplicationServices
 from models.dataset import ExternalKnowledgeApis, ExternalKnowledgeBindings
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
-from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.knowledge_retrieval import (
     InnerKnowledgeRetrieveAppNotFoundError,
     InnerKnowledgeRetrieveConfigError,
@@ -30,10 +30,11 @@ from services.knowledge.entities.inner_retrieval import InnerKnowledgeRetrieveRe
 from services.knowledge.entities.retrieval import Source, SourceMetadata
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalDatasetRetrievalService
-from services.knowledge.retrieval.adapters import (
-    DataPostProcessorReranker,
+from services.knowledge.keyword.extraction import keyword_scores
+from services.knowledge.retrieval.adapters.post_processing import DocumentReranker
+from services.knowledge.retrieval.adapters.search import (
     DatasetCandidateRetriever,
-    SQLAlchemyInnerKnowledgeRetrievalScope,
+    capture_worker_context,
 )
 from services.knowledge.retrieval.application import (
     InnerKnowledgeRetrievalService,
@@ -79,17 +80,23 @@ def inner_api_app(sqlite_session_factory: sessionmaker[Session]) -> Flask:
         gateway=ExternalKnowledgeGateway(),
     )
     retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    reranker = DocumentReranker(files=retrieval_repository)
     services.knowledge.inner_retrieval = InnerKnowledgeRetrievalService(
-        scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=sqlite_session_factory),
+        scope=retrieval_repository,
         retrieval=KnowledgeRetrievalApplicationService(
+            record_hits=retrieval_repository.increment_segment_hit_counts,
             repository=retrieval_repository,
             candidate_search=CandidateSearch(
-                internal_retrieval=DatasetCandidateRetriever(),
+                keyword_scores=keyword_scores,
+                capture_worker_context=capture_worker_context,
+                internal_retrieval=DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker),
                 external_retrieval=external_retrieval,
-                reranker=DataPostProcessorReranker(session_factory=sqlite_session_factory),
+                reranker=reranker,
             ),
             metadata_filters=MetadataFilterPlanner(repository=retrieval_repository),
-            finalizer=KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory),
+            finalizer=KnowledgeRetrievalFinalizer(
+                repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+            ),
             limits=_NoLimits(),
         ),
     )

@@ -14,7 +14,7 @@ from models.model import UploadFile
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import CreatedUploadArtifact, FileUploadActor
 from services.extraction.contracts import ExtractedImage
-from services.extraction.images import ExtractionImageWriter
+from services.extraction.images import ExtractionImages, ExtractionImageWriter
 from services.file_adapters import build_file_service
 
 TENANT_ID = "tenant-1"
@@ -30,8 +30,7 @@ def blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenDALStorage:
 
 
 def _writer(
-    session: Session,
-    files: UploadFileRepository,
+    files: ExtractionImages,
     save_blob: Callable[[str, bytes], None],
     *,
     source_file_id: str | None,
@@ -39,7 +38,6 @@ def _writer(
     on_artifact_created: Callable[[CreatedUploadArtifact], None] | None = None,
 ) -> ExtractionImageWriter:
     return ExtractionImageWriter(
-        session=session,
         files=files,
         tenant_id=tenant_id,
         user_id="user-1",
@@ -64,10 +62,13 @@ def test_writer_registers_compensation_evidence_before_publishing(
         assert not blobs.exists(key)
         blobs.save(key, content)
 
-    with sqlite_session_factory() as session:
-        writer = _writer(session, files, save, source_file_id=None, on_artifact_created=artifacts.append)
-        reference = writer.write(IMAGE)
-        session.commit()
+    batch = ExtractionImages(files)
+    writer = _writer(batch, save, source_file_id=None, on_artifact_created=artifacts.append)
+    reference = writer.write(IMAGE)
+    assert files.get_file(tenant_id=TENANT_ID, file_id=artifacts[0].id) is None
+    pending = batch.get_files(tenant_id=TENANT_ID, file_ids=[artifacts[0].id])
+    assert pending[artifacts[0].id].key == artifacts[0].key
+    batch.publish()
 
     record = files.get_file(tenant_id=TENANT_ID, file_id=artifacts[0].id)
     assert record is not None
@@ -90,11 +91,10 @@ def test_writer_keeps_artifact_when_blob_result_is_unknown(
         blobs.save(key, content)
         raise RuntimeError("storage response lost")
 
-    with sqlite_session_factory() as session:
-        writer = _writer(session, files, save_then_fail, source_file_id=SOURCE_FILE_ID)
-        with pytest.raises(RuntimeError, match="storage response lost"):
-            writer.write(IMAGE)
-        session.rollback()
+    batch = ExtractionImages(files)
+    writer = _writer(batch, save_then_fail, source_file_id=SOURCE_FILE_ID)
+    with pytest.raises(RuntimeError, match="storage response lost"):
+        writer.write(IMAGE)
 
     (artifact,) = writer.created_upload_artifacts
     assert files.get_file(tenant_id=TENANT_ID, file_id=artifact.id) is None
@@ -108,12 +108,13 @@ def test_writer_reuses_source_scoped_image_identity(
     sqlite_session_factory: sessionmaker[Session], blobs: OpenDALStorage, legacy_key: bool
 ) -> None:
     files = UploadFileRepository(session_factory=sqlite_session_factory)
+    batch = ExtractionImages(files)
     with sqlite_session_factory() as session:
-        writer = _writer(session, files, blobs.save, source_file_id=SOURCE_FILE_ID)
+        writer = _writer(batch, blobs.save, source_file_id=SOURCE_FILE_ID)
         reference = writer.write(IMAGE)
         assert writer.write(IMAGE) == reference
         assert len(writer.created_upload_artifacts) == 1
-        session.commit()
+        batch.publish()
         (artifact,) = writer.created_upload_artifacts
         row = session.get(UploadFile, artifact.id)
         assert row is not None
@@ -125,8 +126,9 @@ def test_writer_reuses_source_scoped_image_identity(
             session.commit()
         key = row.key
 
+    batch = ExtractionImages(files)
     with sqlite_session_factory() as session:
-        repeated = _writer(session, files, blobs.save, source_file_id=SOURCE_FILE_ID)
+        repeated = _writer(batch, blobs.save, source_file_id=SOURCE_FILE_ID)
         assert repeated.write(IMAGE) == reference
         assert repeated.created_upload_artifacts == ()
         assert len(session.scalars(select(UploadFile)).all()) == 1
@@ -145,14 +147,14 @@ def test_image_identity_does_not_reuse_an_ordinary_upload_with_the_same_name(
         text="unrelated generated text",
         text_name=name,
     )
-    with sqlite_session_factory() as session:
-        writer = _writer(session, files, blobs.save, source_file_id=SOURCE_FILE_ID)
-        reference = writer.write(IMAGE)
-        assert reference.preview_url != f"https://files.example.test/files/{ordinary_file.id}/file-preview"
-        (artifact,) = writer.created_upload_artifacts
-        assert blobs.load_once(artifact.key) == IMAGE.content
-        assert writer.write(IMAGE) == reference
-        session.commit()
+    batch = ExtractionImages(files)
+    writer = _writer(batch, blobs.save, source_file_id=SOURCE_FILE_ID)
+    reference = writer.write(IMAGE)
+    assert reference.preview_url != f"https://files.example.test/files/{ordinary_file.id}/file-preview"
+    (artifact,) = writer.created_upload_artifacts
+    assert blobs.load_once(artifact.key) == IMAGE.content
+    assert writer.write(IMAGE) == reference
+    batch.publish()
 
 
 @pytest.mark.parametrize("commit_before_cleanup", [False, True])
@@ -161,26 +163,26 @@ def test_concurrent_extraction_cleanup_preserves_other_committed_image(
 ) -> None:
     files = UploadFileRepository(session_factory=sqlite_session_factory)
     service = build_file_service(session_factory=sqlite_session_factory)
-    with sqlite_session_factory() as first_session, sqlite_session_factory() as second_session:
-        second = _writer(second_session, files, blobs.save, source_file_id=SOURCE_FILE_ID)
+    first_session = ExtractionImages(files)
+    second_session = ExtractionImages(files)
+    second = _writer(second_session, blobs.save, source_file_id=SOURCE_FILE_ID)
 
-        def save_after_competing_commit(key: str, content: bytes) -> None:
-            # Both lookups miss: B publishes after A's lookup but before A stages
-            # its upload. This interleaving needs no timing-dependent threads.
-            second.write(IMAGE)
-            second_session.commit()
-            blobs.save(key, content)
+    def save_after_competing_commit(key: str, content: bytes) -> None:
+        # Both lookups miss: B publishes after A's lookup but before A stages
+        # its upload. This interleaving needs no timing-dependent threads.
+        second.write(IMAGE)
+        second_session.publish()
+        blobs.save(key, content)
 
-        first = _writer(first_session, files, save_after_competing_commit, source_file_id=SOURCE_FILE_ID)
-        first.write(IMAGE)
-        (first_artifact,) = first.created_upload_artifacts
-        (second_artifact,) = second.created_upload_artifacts
-        if commit_before_cleanup:
-            first_session.commit()
-            service.delete_file(tenant_id=TENANT_ID, file_id=first_artifact.id)
-        else:
-            first_session.rollback()
-            service.delete_uncommitted_artifact(artifact=first_artifact)
+    first = _writer(first_session, save_after_competing_commit, source_file_id=SOURCE_FILE_ID)
+    first.write(IMAGE)
+    (first_artifact,) = first.created_upload_artifacts
+    (second_artifact,) = second.created_upload_artifacts
+    if commit_before_cleanup:
+        first_session.publish()
+        service.delete_file(tenant_id=TENANT_ID, file_id=first_artifact.id)
+    else:
+        service.delete_uncommitted_artifact(artifact=first_artifact)
 
     assert files.get_file(tenant_id=TENANT_ID, file_id=first_artifact.id) is None
     surviving = files.get_file(tenant_id=TENANT_ID, file_id=second_artifact.id)
@@ -205,10 +207,11 @@ def test_image_reuse_keeps_tenants_sources_and_content_separate(
         ),
     )
     references = set()
+    batch = ExtractionImages(files)
     with sqlite_session_factory() as session:
         for tenant_id, source_file_id, image in variants:
-            writer = _writer(session, files, blobs.save, source_file_id=source_file_id, tenant_id=tenant_id)
+            writer = _writer(batch, blobs.save, source_file_id=source_file_id, tenant_id=tenant_id)
             references.add(writer.write(image).preview_url)
-        session.commit()
+        batch.publish()
         assert len(session.scalars(select(UploadFile)).all()) == len(variants)
     assert len(references) == len(variants)

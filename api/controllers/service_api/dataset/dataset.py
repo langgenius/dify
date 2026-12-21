@@ -43,7 +43,7 @@ from fields.service_api.dataset import (
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.dataset import DatasetPermissionEnum
+from models.enums import PermissionEnum
 from services.errors.dataset import DatasetInUseError as DatasetInUseFailure
 from services.errors.dataset import DatasetNameDuplicateError as DatasetNameDuplicateFailure
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
@@ -64,7 +64,7 @@ from services.tag_application_service import (
     UpdateTagInput,
 )
 
-register_enum_models(service_api_ns, DatasetPermissionEnum)
+register_enum_models(service_api_ns, PermissionEnum)
 
 
 def _raise_dataset_error(error: Exception) -> Never:
@@ -300,7 +300,7 @@ class DatasetApi(DatasetApiResource):
             update_data["permission"] = str(payload.permission)
         if payload.retrieval_model is not None:
             update_data["retrieval_model"] = payload.retrieval_model.model_dump()
-        if payload.permission == DatasetPermissionEnum.PARTIAL_TEAM and not payload.partial_member_list:
+        if payload.permission == PermissionEnum.PARTIAL_TEAM and not payload.partial_member_list:
             update_data.pop("partial_member_list", None)
         try:
             result = application_services().knowledge.datasets.update_dataset(

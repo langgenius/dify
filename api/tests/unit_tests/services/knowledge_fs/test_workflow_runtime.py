@@ -2,18 +2,16 @@
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import cast
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_fs_node_dependencies, build_knowledge_index_files
 from extensions import ext_application_services
-from extensions.application_services.tracing import TracingServices, build_tracing_services
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import StringSegment
@@ -54,59 +52,31 @@ class _FakeRuntime:
     app_bindings: _RecordingPort = field(default_factory=_RecordingPort)
 
 
-@dataclass
-class _RuntimeResolver:
-    """Stands in for get_knowledge_fs_runtime and records every session maker it receives."""
-
-    resolve: Callable[[sessionmaker[Session]], object]
-    calls: list[sessionmaker[Session]] = field(default_factory=list)
-
-    def __call__(self, session_maker: sessionmaker[Session]) -> object:
-        self.calls.append(session_maker)
-        return self.resolve(session_maker)
-
-
-class _FakeIdentity:
-    def load_user(self, account_id: str) -> None:
-        raise AssertionError(f"workflow runtime registration must not load account {account_id}")
-
-    def load_account(self, account_id: str) -> None:
-        raise AssertionError(f"workflow runtime registration must not load account {account_id}")
-
-
-@dataclass
-class _FakeAccounts:
-    identity: _FakeIdentity = field(default_factory=_FakeIdentity)
-
-
-@dataclass
-class _FakeApplicationServices:
-    tracing: TracingServices
-    accounts: _FakeAccounts = field(default_factory=_FakeAccounts)
-
-
-def test_application_registers_lazy_workflow_runtime_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_application_registers_lazy_workflow_runtime_dependencies(
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ext_application_services.ApplicationServices,
+) -> None:
     app = Flask(__name__)
-    session_maker = sessionmaker[Session]()
     runtime = _FakeRuntime()
-    resolve_runtime = _RuntimeResolver(resolve=lambda _session_maker: runtime)
-    monkeypatch.setattr(workflow_runtime, "get_knowledge_fs_runtime", resolve_runtime)
-    monkeypatch.setattr(workflow_runtime.session_factory, "get_session_maker", lambda: session_maker)
-    monkeypatch.setattr(ext_application_services, "get_session_maker", lambda: session_maker)
-    tracing = build_tracing_services(database_client=session_maker)
-    monkeypatch.setattr(
-        ext_application_services,
-        "build_application_services",
-        lambda **_kwargs: _FakeApplicationServices(tracing=tracing),
+    calls: list[None] = []
+
+    def resolve_runtime() -> runtime_module.KnowledgeFSRuntime:
+        calls.append(None)
+        return cast(runtime_module.KnowledgeFSRuntime, runtime)
+
+    services = replace(
+        application_service_graph,
+        knowledge_fs=replace(application_service_graph.knowledge_fs, load_runtime=resolve_runtime),
     )
+    monkeypatch.setattr(ext_application_services, "build_application_services", lambda **_kwargs: services)
 
     ext_application_services.init_app(app)
-    assert resolve_runtime.calls == []
+    assert calls == []
 
     with app.app_context():
         ports = build_knowledge_fs_node_dependencies()
 
-    assert resolve_runtime.calls == []
+    assert calls == []
     capabilities = ports["capability_service"]
     assert isinstance(capabilities, workflow_runtime._LazyWorkflowCapabilities)
     assert ports["binding_service"] is capabilities
@@ -140,23 +110,28 @@ def test_application_registers_lazy_workflow_runtime_dependencies(monkeypatch: p
     assert runtime.app_bindings.calls["upsert_for_app"] == [
         {"tenant_id": "tenant", "actor_account_id": "actor", "control_space_id": "space", "payload": binding_payload}
     ]
-    assert len(resolve_runtime.calls) == 3
-    assert resolve_runtime.calls[-1] is session_maker
-    assert ports["query_image_issuer"] is workflow_runtime.issue_workflow_query_image_reference
+    assert len(calls) == 3
+    assert ports["query_image_issuer"] == services.knowledge_fs.image_reader.issue
     assert ports["failed_retrieval_dispatcher"] is workflow_runtime.enqueue_workflow_failed_retrieval_capture
 
 
 def test_graph_can_create_unused_retrieval_node_without_knowledge_fs_config(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    application_service_graph: ext_application_services.ApplicationServices,
 ) -> None:
     config_overrides(KNOWLEDGE_FS_BASE_URL=None)
     monkeypatch.setattr(runtime_module, "_runtime_cache", None)
-    resolve_runtime = _RuntimeResolver(resolve=runtime_module.get_knowledge_fs_runtime)
-    monkeypatch.setattr(workflow_runtime, "get_knowledge_fs_runtime", resolve_runtime)
-    session_maker = sessionmaker[Session]()
-    monkeypatch.setattr(workflow_runtime.session_factory, "get_session_maker", lambda: session_maker)
+    calls: list[None] = []
+
+    def resolve_runtime() -> runtime_module.KnowledgeFSRuntime:
+        calls.append(None)
+        return application_service_graph.knowledge_fs.load_runtime()
+
     app = Flask(__name__)
-    app.extensions["knowledge_fs_node_dependencies"] = workflow_runtime.build_knowledge_fs_node_dependencies
+    app.extensions["knowledge_fs_node_dependencies"] = lambda: workflow_runtime.build_knowledge_fs_node_dependencies(
+        load_runtime=resolve_runtime, query_image_issuer=application_service_graph.knowledge_fs.image_reader.issue
+    )
     pool = VariablePool()
     pool.add(["start", "query"], StringSegment(value="test query"))
     factory = DifyNodeFactory(
@@ -179,10 +154,10 @@ def test_graph_can_create_unused_retrieval_node_without_knowledge_fs_config(
             }
         )
         assert isinstance(node, KnowledgeRetrievalV2Node)
-        assert resolve_runtime.calls == []
+        assert calls == []
         # A skipped branch never initializes KnowledgeFS. Executing it still reports
         # the real configuration error rather than silently disabling retrieval.
         result = node._run()
         assert result.status == WorkflowNodeExecutionStatus.FAILED
         assert result.error == "Agent Knowledge Base draft binding could not be enabled for this workflow"
-        assert len(resolve_runtime.calls) == 1
+        assert len(calls) == 1

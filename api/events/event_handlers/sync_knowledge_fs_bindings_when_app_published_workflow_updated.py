@@ -2,17 +2,15 @@ from __future__ import annotations
 
 from typing import cast
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
 from domain.workflow.agent_node import is_dify_agent_node_data
 from events.app_event import app_published_workflow_was_updated
-from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType
+from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from models.model import App
 from models.workflow import Workflow
-from repositories.knowledge_fs_app_bindings import collect_workflow_agent_knowledge_space_ids
-from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
+from repositories.knowledge_fs.publication import collect_workflow_agent_knowledge_space_ids, has_app_bindings
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.knowledge_retrieval_v2.validation import collect_control_space_ids
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
@@ -23,7 +21,6 @@ def handle(
     sender: object,
     *,
     session: Session,
-    app_bindings: KnowledgeFSAppBindingManagementService | None = None,
     **kwargs: object,
 ) -> None:
     """Reconcile an admitted publication in the caller's transaction when KnowledgeFS is available.
@@ -58,30 +55,23 @@ def handle(
             )
         )
 
-    if not control_space_ids:
-        existing_binding = session.scalar(
-            select(AppKnowledgeFSSpaceJoin.id)
-            .where(
-                AppKnowledgeFSSpaceJoin.tenant_id == app.tenant_id,
-                AppKnowledgeFSSpaceJoin.app_id == app.id,
-                AppKnowledgeFSSpaceJoin.join_type == KnowledgeFSAppSpaceJoinType.WORKFLOW,
-            )
-            .limit(1)
-        )
-        if existing_binding is None:
-            return
-
-    bindings_service = (
-        app_bindings
-        if app_bindings is not None
-        else get_knowledge_fs_runtime(session_factory.get_session_maker()).app_bindings
+    if not control_space_ids and not has_app_bindings(
+        session, tenant_id=app.tenant_id, app_id=app.id, caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW
+    ):
+        return
+    runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
+    targets = runtime.app_bindings.authorize_bindings(
+        tenant_id=app.tenant_id,
+        actor_account_id=published_workflow.created_by,
+        control_space_ids=list(control_space_ids),
     )
-    bindings_service.sync_workflow_bindings(
+    runtime.binding_store.stage_authorized_bindings(
+        session=session,
         tenant_id=app.tenant_id,
         actor_account_id=published_workflow.created_by,
         app_id=app.id,
-        control_space_ids=list(control_space_ids),
-        session=session,
+        control_space_ids=targets,
+        caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW,
     )
 
 

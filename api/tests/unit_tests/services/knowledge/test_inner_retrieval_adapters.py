@@ -10,6 +10,7 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from machinery.context import RequestContext
 from models.dataset import Dataset
 from models.model import App, AppMode
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.knowledge_retrieval import (
     ExternalKnowledgeRetrievalError,
     InnerKnowledgeRetrieveAppNotFoundError,
@@ -29,7 +30,6 @@ from services.knowledge.entities.retrieval import (
     Source,
     SourceMetadata,
 )
-from services.knowledge.retrieval.adapters import SQLAlchemyInnerKnowledgeRetrievalScope
 from services.knowledge.retrieval.application import InnerKnowledgeRetrievalService
 from tests.helpers.unit.model_factories import make_app, make_dataset
 
@@ -176,7 +176,7 @@ class TestInnerKnowledgeRetrievalAdapters:
         self.session_factory = sqlite_session_factory
         self.retrieval = RecordingKnowledgeRetriever()
         self.service_instance = InnerKnowledgeRetrievalService(
-            scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=sqlite_session_factory),
+            scope=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory),
             retrieval=self.retrieval,
         )
 

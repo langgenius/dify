@@ -3,13 +3,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import override
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
 from core.db.session_factory import session_factory
-from enums.creator import CreatorUserRole
 from models import ToolFile, UploadFile
+from repositories.file.file_grant_repository import apply_tool_file_filters, apply_upload_file_filters
 from services.entities.file_access import FileAccessScopeView
 
 from .protocols import FileAccessControllerProtocol
@@ -57,27 +57,7 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
         scope: FileAccessScopeView | None = None,
     ) -> Select[tuple[UploadFile]]:
         """Constrain an upload query using trusted scope facts; preserve all existing predicates."""
-        resolved_scope = scope or self.current_scope()
-        if resolved_scope is None:
-            return stmt
-
-        scoped_stmt = stmt.where(UploadFile.tenant_id == resolved_scope.tenant_id)
-        if not resolved_scope.requires_user_ownership:
-            return scoped_stmt
-
-        user_owned_filter = and_(
-            UploadFile.created_by_role == CreatorUserRole.END_USER,
-            UploadFile.created_by == resolved_scope.user_id,
-        )
-        if not resolved_scope.granted_upload_file_ids:
-            return scoped_stmt.where(user_owned_filter)
-
-        return scoped_stmt.where(
-            or_(
-                user_owned_filter,
-                UploadFile.id.in_(resolved_scope.granted_upload_file_ids),
-            )
-        )
+        return apply_upload_file_filters(stmt, scope=scope or self.current_scope())
 
     @override
     def apply_tool_file_filters(
@@ -87,24 +67,7 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
         scope: FileAccessScopeView | None = None,
     ) -> Select[tuple[ToolFile]]:
         """Constrain a tool-file query using trusted scope facts; preserve all existing predicates."""
-        resolved_scope = scope or self.current_scope()
-        if resolved_scope is None:
-            return stmt
-
-        scoped_stmt = stmt.where(ToolFile.tenant_id == resolved_scope.tenant_id)
-        if not resolved_scope.requires_user_ownership:
-            return scoped_stmt
-
-        user_owned_filter = ToolFile.user_id == resolved_scope.user_id
-        if not resolved_scope.granted_tool_file_ids:
-            return scoped_stmt.where(user_owned_filter)
-
-        return scoped_stmt.where(
-            or_(
-                user_owned_filter,
-                ToolFile.id.in_(resolved_scope.granted_tool_file_ids),
-            )
-        )
+        return apply_tool_file_filters(stmt, scope=scope or self.current_scope())
 
     @override
     def get_upload_file(

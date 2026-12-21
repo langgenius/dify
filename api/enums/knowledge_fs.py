@@ -113,3 +113,20 @@ class KnowledgeFSAppSpaceJoinType(StrEnum):
 class KnowledgeFSAppSpaceJoinStatus(StrEnum):
     ACTIVE = "active"
     REVOKED = "revoked"
+
+
+class KnowledgeFSUpgradeJobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class KnowledgeFSUpgradeStage(StrEnum):
+    VALIDATING = "validating"
+    WAITING_FOR_SPACE = "waiting_for_space"
+    CREATING_SOURCES = "creating_sources"
+    SUBMITTING_DOCUMENTS = "submitting_documents"
+    MIGRATING_ACCESS = "migrating_access"
+    FINALIZING = "finalizing"
+    COMPLETED = "completed"

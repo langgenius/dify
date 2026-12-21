@@ -15,7 +15,7 @@ from dify_vdb_analyticdb.analyticdb_vector_sql import (
 from psycopg2.extensions import TRANSACTION_STATUS_IDLE, make_dsn, parse_dsn
 from psycopg2.pool import PoolError, SimpleConnectionPool
 
-from core.rag.models.document import Document
+from services.knowledge.entities.document import Document
 
 type _SqlVectorAndCursor = tuple[AnalyticdbVectorBySql, MagicMock]
 

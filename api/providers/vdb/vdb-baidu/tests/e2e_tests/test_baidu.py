@@ -2,7 +2,7 @@ from typing import override
 
 from dify_vdb_baidu.baidu_vector import BaiduConfig, BaiduVector
 
-from core.rag.datasource.vdb.vector_integration_test_support import AbstractVectorTest, get_example_text
+from providers.vdb.integration_test_support import AbstractVectorTest, get_example_text
 
 
 class BaiduVectorTest(AbstractVectorTest):

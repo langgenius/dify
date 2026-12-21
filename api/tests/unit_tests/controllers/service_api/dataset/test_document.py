@@ -33,8 +33,7 @@ from controllers.service_api.dataset.document import (
     DocumentUpdateByTextApi,
 )
 from controllers.service_api.dataset.error import ArchivedDocumentImmutableError
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from enums.knowledge import KnowledgeProviderFailure
+from enums.knowledge import IndexStructureType, KnowledgeProviderFailure
 from fields.service_api.document import DocumentListQuery, DocumentTextCreatePayload, DocumentTextUpdate
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext

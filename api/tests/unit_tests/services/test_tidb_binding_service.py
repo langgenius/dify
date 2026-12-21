@@ -4,7 +4,7 @@ from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Unpack
+from typing import Never, Unpack
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -13,20 +13,17 @@ from dify_vdb_tidb_on_qdrant.tidb_service import TidbService
 from redis.exceptions import LockError
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from core.rag.embedding.embedding_base import Embeddings
 from models.account import Tenant
 from models.dataset import Dataset, TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
-from services import tidb_binding_service as service
+from repositories.knowledge.embedding.tidb_binding_repository import SQLAlchemyTidbBindingRepository
+from services.knowledge.embedding import tidb as service
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.embedding.vector import Vector
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingCallable
-
-
-@dataclass(frozen=True)
-class _Db:
-    engine: Engine
 
 
 @dataclass(frozen=True)
@@ -36,6 +33,8 @@ class _Redis:
 
 @dataclass(frozen=True)
 class _Environment:
+    bindings: service.TidbBindingService
+    store: SQLAlchemyTidbBindingRepository
     engine: Engine
     tenants: list[Tenant]
     redis: _Redis
@@ -57,6 +56,10 @@ class _BindingFields(TypedDict, total=False, closed=True):
     status: TidbAuthBindingStatus
 
 
+def _unused(_value: object) -> Never:
+    raise AssertionError("Unexpected vector dependency")
+
+
 class _UnusedEmbeddings(Embeddings):
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         raise NotImplementedError
@@ -75,7 +78,8 @@ class _UnusedEmbeddings(Embeddings):
 def environment(
     sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
 ) -> Generator[_Environment]:
-    monkeypatch.setattr(service, "db", _Db(engine=sqlite_engine))
+    store = SQLAlchemyTidbBindingRepository(sessionmaker(sqlite_engine))
+    binding_service = service.TidbBindingService(store)
     lock = threading.Lock()
 
     @contextmanager
@@ -109,7 +113,15 @@ def environment(
             },
         ) as get,
     ):
-        yield _Environment(engine=sqlite_engine, tenants=tenants, redis=redis, create=create, get=get)
+        yield _Environment(
+            bindings=binding_service,
+            store=store,
+            engine=sqlite_engine,
+            tenants=tenants,
+            redis=redis,
+            create=create,
+            get=get,
+        )
 
 
 def add_binding(env: _Environment, *, tenant: str | None = None, **changes: Unpack[_BindingFields]) -> TidbAuthBinding:
@@ -137,7 +149,7 @@ def test_existing_binding_routes_to_its_tenant_without_allocation(environment: _
     env = environment
     other = add_binding(env, tenant=env.tenants[1].id, active=True)
     own = add_binding(env, tenant=env.tenants[0].id, active=True)
-    result = service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+    result = environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert result.id == own.id != other.id
     env.redis.lock.assert_not_called()
     env.create.assert_not_called()
@@ -146,7 +158,7 @@ def test_existing_binding_routes_to_its_tenant_without_allocation(environment: _
 
 def test_read_without_binding_never_allocates(environment: _Environment) -> None:
     with pytest.raises(service.TidbBindingUnavailableError, match="no active"):
-        service.resolve_tidb_auth_binding(environment.tenants[0].id, allow_create=False)
+        environment.bindings.resolve(environment.tenants[0].id, allow_create=False)
     environment.create.assert_not_called()
     environment.redis.lock.assert_not_called()
     assert bindings(environment) == []
@@ -158,7 +170,7 @@ def test_idle_claim_is_persisted_without_cloud_credentials(
     env = environment
     idle = add_binding(env)
     config_overrides(TIDB_PUBLIC_KEY=None, TIDB_PRIVATE_KEY=None)
-    result = service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+    result = environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert result.id == idle.id
     assert result.active
     assert result.tenant_id == env.tenants[0].id
@@ -182,7 +194,7 @@ def test_unusable_idle_cluster_is_not_claimed(environment: _Environment, invalid
     env = environment
     unusable = add_binding(env, **invalid)
     usable = add_binding(env)
-    result = service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+    result = environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert result.id == usable.id != unusable.id
     env.create.assert_not_called()
 
@@ -191,7 +203,7 @@ def test_assigned_inactive_cluster_cannot_be_claimed_by_another_tenant(environme
     env = environment
     assigned = add_binding(env, tenant=env.tenants[1].id)
     idle = add_binding(env)
-    assert service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True).id == idle.id
+    assert environment.bindings.resolve(env.tenants[0].id, allow_create=True).id == idle.id
     assert next(item for item in bindings(env) if item.id == assigned.id).tenant_id == env.tenants[1].id
 
 
@@ -200,7 +212,7 @@ def test_legacy_global_endpoint_fallback_can_claim_idle_cluster(
 ) -> None:
     idle = add_binding(environment, qdrant_endpoint=None)
     config_overrides(TIDB_ON_QDRANT_URL="https://legacy.test")
-    assert service.resolve_tidb_auth_binding(environment.tenants[0].id, allow_create=True).id == idle.id
+    assert environment.bindings.resolve(environment.tenants[0].id, allow_create=True).id == idle.id
 
 
 def test_creation_reserves_before_cloud_call_and_resumes_same_cluster(environment: _Environment) -> None:
@@ -219,13 +231,13 @@ def test_creation_reserves_before_cloud_call_and_resumes_same_cluster(environmen
 
     env.create.side_effect = create
     with pytest.raises(service.TidbBindingPendingError):
-        service.resolve_tidb_auth_binding(tenant_id, allow_create=True)
+        environment.bindings.resolve(tenant_id, allow_create=True)
     assert bindings(env)[0].cluster_id == "created-id"
     env.get.return_value = {"state": "CREATING"}
     with pytest.raises(service.TidbBindingPendingError):
-        service.resolve_tidb_auth_binding(tenant_id, allow_create=True)
+        environment.bindings.resolve(tenant_id, allow_create=True)
     env.get.return_value = {"state": "ACTIVE", "userPrefix": "prefix", "endpoints": {"public": {"host": "host.test"}}}
-    ready = service.resolve_tidb_auth_binding(tenant_id, allow_create=True)
+    ready = environment.bindings.resolve(tenant_id, allow_create=True)
     assert ready.account == "prefix.root"
     assert ready.qdrant_endpoint == "https://qdrant-host.test"
     assert ready.status == TidbAuthBindingStatus.ACTIVE
@@ -244,7 +256,7 @@ def test_pending_cluster_is_not_marked_ready_until_endpoint_and_account_exist(
     add_binding(env, tenant=env.tenants[0].id, active=True, status=TidbAuthBindingStatus.CREATING)
     env.get.return_value = cluster
     with pytest.raises(service.TidbBindingPendingError):
-        service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert bindings(env)[0].status == TidbAuthBindingStatus.CREATING
     env.create.assert_not_called()
 
@@ -254,7 +266,7 @@ def test_readiness_network_failure_keeps_cluster_for_retry(environment: _Environ
     own = add_binding(env, tenant=env.tenants[0].id, active=True, status=TidbAuthBindingStatus.CREATING)
     env.get.side_effect = RuntimeError("secret provider response")
     with pytest.raises(service.TidbBindingPendingError) as error:
-        service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert "secret" not in str(error.value)
     assert bindings(env)[0].cluster_id == own.cluster_id
     env.create.assert_not_called()
@@ -264,9 +276,9 @@ def test_uncertain_create_is_not_reissued_on_retry(environment: _Environment) ->
     env = environment
     env.create.side_effect = TimeoutError("private cloud credentials")
     with pytest.raises(service.TidbBindingUnavailableError, match="reconciliation"):
-        service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     with pytest.raises(service.TidbBindingUnavailableError, match="reconciliation"):
-        service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert bindings(env)[0].status == TidbAuthBindingStatus.FAILED
     assert bindings(env)[0].tenant_id == env.tenants[0].id
     env.create.assert_called_once()
@@ -277,14 +289,14 @@ def test_missing_config_does_not_reserve_or_call_cloud(
 ) -> None:
     config_overrides(TIDB_PRIVATE_KEY=None)
     with pytest.raises(service.TidbBindingUnavailableError, match="not configured"):
-        service.resolve_tidb_auth_binding(environment.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(environment.tenants[0].id, allow_create=True)
     assert bindings(environment) == []
     environment.create.assert_not_called()
 
 
 def test_unknown_tenant_cannot_allocate_cluster(environment: _Environment) -> None:
     with pytest.raises(service.TidbBindingUnavailableError, match="does not exist"):
-        service.resolve_tidb_auth_binding(str(uuid.uuid4()), allow_create=True)
+        environment.bindings.resolve(str(uuid.uuid4()), allow_create=True)
     assert bindings(environment) == []
     environment.create.assert_not_called()
 
@@ -292,7 +304,7 @@ def test_unknown_tenant_cannot_allocate_cluster(environment: _Environment) -> No
 def test_lock_contention_is_retryable_and_never_creates_without_lock(environment: _Environment) -> None:
     environment.redis.lock.side_effect = LockError("busy")
     with pytest.raises(service.TidbBindingPendingError):
-        service.resolve_tidb_auth_binding(environment.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(environment.tenants[0].id, allow_create=True)
     assert bindings(environment) == []
     environment.create.assert_not_called()
 
@@ -300,8 +312,8 @@ def test_lock_contention_is_retryable_and_never_creates_without_lock(environment
 def test_binding_created_by_another_request_is_rechecked_under_lock(environment: _Environment) -> None:
     env = environment
     own = add_binding(env, tenant=env.tenants[0].id, active=True)
-    with patch.object(service, "_load_binding", return_value=None):
-        assert service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True).id == own.id
+    with patch.object(environment.store, "get", return_value=None):
+        assert environment.bindings.resolve(env.tenants[0].id, allow_create=True).id == own.id
     env.create.assert_not_called()
 
 
@@ -316,7 +328,7 @@ def test_concurrent_first_writes_create_once(environment: _Environment) -> None:
 
     def resolve() -> None:
         with pytest.raises(service.TidbBindingPendingError):
-            service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+            environment.bindings.resolve(env.tenants[0].id, allow_create=True)
 
     env.create.side_effect = create
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -337,7 +349,7 @@ def test_concurrent_tenants_claim_different_idle_clusters(environment: _Environm
     idle = {add_binding(env).id, add_binding(env).id}
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [
-            executor.submit(service.resolve_tidb_auth_binding, tenant.id, allow_create=True) for tenant in env.tenants
+            executor.submit(environment.bindings.resolve, tenant.id, allow_create=True) for tenant in env.tenants
         ]
         results = [future.result(timeout=5) for future in futures]
     assert {result.id for result in results} == idle
@@ -359,7 +371,7 @@ def test_binding_revoked_during_readiness_is_not_reactivated(environment: _Envir
 
     env.get.side_effect = revoke
     with pytest.raises(service.TidbBindingUnavailableError, match="changed"):
-        service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     assert not bindings(env)[0].active
 
 
@@ -370,7 +382,7 @@ def test_incomplete_active_binding_is_not_silently_replaced(
     env = environment
     add_binding(env, tenant=env.tenants[0].id, active=True, **missing)
     with pytest.raises(service.TidbBindingUnavailableError, match="incomplete"):
-        service.resolve_tidb_auth_binding(env.tenants[0].id, allow_create=True)
+        environment.bindings.resolve(env.tenants[0].id, allow_create=True)
     env.create.assert_not_called()
 
 
@@ -414,19 +426,27 @@ def test_invalid_create_response_never_becomes_a_cluster_binding(response: httpx
             )
 
 
-def test_legacy_dataset_factory_uses_shared_binding_and_resumes_pending(environment: _Environment) -> None:
-    from dify_vdb_tidb_on_qdrant import tidb_on_qdrant_vector as legacy
+def test_tidb_vector_factory_uses_shared_binding_and_resumes_pending(environment: _Environment) -> None:
+    from dify_vdb_tidb_on_qdrant import tidb_on_qdrant_vector
+    from flask import current_app
+
+    from services.knowledge.embedding.vector import VectorRuntime
 
     binding = add_binding(environment, tenant=environment.tenants[0].id, active=True)
-    dataset = Dataset(id=str(uuid.uuid4()), tenant_id=environment.tenants[0].id, index_struct=None)
+    dataset = Dataset(id=str(uuid.uuid4()), tenant_id=environment.tenants[0].id)
     with (
+        patch.dict(
+            current_app.extensions,
+            knowledge_vectors=VectorRuntime(embedding=_unused, collection_name=_unused, tidb=environment.bindings),
+        ),
+        patch.object(Vector, "get_vector_factory", return_value=tidb_on_qdrant_vector.TidbOnQdrantVectorFactory),
         patch.object(
-            legacy, "resolve_tidb_auth_binding", side_effect=[service.TidbBindingPendingError(), binding]
+            environment.bindings, "resolve", side_effect=[service.TidbBindingPendingError(), binding]
         ) as resolve,
-        patch.object(legacy.time, "sleep") as sleep,
-        patch.object(legacy, "TidbOnQdrantVector") as vector,
+        patch.object(service.time, "sleep") as sleep,
+        patch.object(tidb_on_qdrant_vector, "TidbOnQdrantVector") as vector,
     ):
-        legacy.TidbOnQdrantVectorFactory().init_vector(dataset, [], _UnusedEmbeddings(), session=None)
+        Vector(dataset, [], vector_type="tidb_on_qdrant", embeddings=_UnusedEmbeddings())
     assert resolve.call_count == 2
     resolve.assert_called_with(binding.tenant_id, allow_create=True)
     sleep.assert_called_once_with(5)
@@ -434,15 +454,46 @@ def test_legacy_dataset_factory_uses_shared_binding_and_resumes_pending(environm
     assert vector.call_args.kwargs["config"].api_key == "account:password"
 
 
-def test_legacy_dataset_factory_bounds_readiness_wait(environment: _Environment) -> None:
-    from dify_vdb_tidb_on_qdrant import tidb_on_qdrant_vector as legacy
+def test_tidb_vector_factory_bounds_readiness_wait(environment: _Environment) -> None:
+    from dify_vdb_tidb_on_qdrant import tidb_on_qdrant_vector
+    from flask import current_app
+
+    from services.knowledge.embedding.vector import VectorRuntime
 
     dataset = Dataset(id=str(uuid.uuid4()), tenant_id=environment.tenants[0].id)
     with (
-        patch.object(legacy, "resolve_tidb_auth_binding", side_effect=service.TidbBindingPendingError()),
-        patch.object(legacy.time, "monotonic", side_effect=[0, 901]),
-        patch.object(legacy.time, "sleep") as sleep,
+        patch.dict(
+            current_app.extensions,
+            knowledge_vectors=VectorRuntime(embedding=_unused, collection_name=_unused, tidb=environment.bindings),
+        ),
+        patch.object(Vector, "get_vector_factory", return_value=tidb_on_qdrant_vector.TidbOnQdrantVectorFactory),
+        patch.object(environment.bindings, "resolve", side_effect=service.TidbBindingPendingError()),
+        patch.object(service.time, "monotonic", side_effect=[0, 901]),
+        patch.object(service.time, "sleep") as sleep,
     ):
         with pytest.raises(service.TidbBindingPendingError):
-            legacy.TidbOnQdrantVectorFactory().init_vector(dataset, [], _UnusedEmbeddings(), session=None)
+            Vector(dataset, [], vector_type="tidb_on_qdrant", embeddings=_UnusedEmbeddings())
     sleep.assert_not_called()
+
+
+def test_refresh_idle_clusters_preserves_pending_and_skips_claimed(environment: _Environment) -> None:
+    store = environment.store
+    store.add_idle(
+        [
+            service.ProvisionedTidbCluster(cluster_id=key, cluster_name=key, account="root", password="secret")
+            for key in ("a", "b", "c")
+        ]
+    )
+    assert store.idle_count() == 3
+    assert store.pending() == {"a": None, "b": None, "c": None}
+    with Session(environment.engine) as session, session.begin():
+        row = session.scalars(select(TidbAuthBinding).where(TidbAuthBinding.cluster_id == "c")).one()
+        row.active = True
+        row.account = "claimed"
+    store.update_idle({"a": ("ready.root", "url"), "b": ("pending.root", None), "c": ("stale", "url")})
+    rows = {row.cluster_id: row for row in bindings(environment)}
+    assert rows["a"].status == TidbAuthBindingStatus.ACTIVE
+    assert rows["a"].qdrant_endpoint == "url"
+    assert rows["b"].status == TidbAuthBindingStatus.CREATING
+    assert rows["c"].account == "claimed"
+    assert store.pending() == {"b": None}

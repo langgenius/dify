@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import posixpath
@@ -12,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime
 from tempfile import NamedTemporaryFile
 from typing import Protocol
-from uuid import UUID, uuid4
+from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from constants import DOCUMENT_EXTENSIONS
@@ -193,7 +192,9 @@ class FileService:
             allowed_extensions=allowed_extensions,
             default_file_size_limit=default_file_size_limit,
         )
-        return self._new_file(
+        return UploadFileRecord.from_content(
+            storage_type=self._storage_type,
+            created_at=self._clock(),
             actor=actor,
             tenant_id=tenant_id,
             filename=filename,
@@ -219,7 +220,9 @@ class FileService:
         """
         self._validate_identity(actor=actor, tenant_id=tenant_id)
         content = text.encode("utf-8")
-        file = self._new_file(
+        file = UploadFileRecord.from_content(
+            storage_type=self._storage_type,
+            created_at=self._clock(),
             actor=actor,
             tenant_id=tenant_id,
             filename=text_name[:200],
@@ -235,33 +238,6 @@ class FileService:
     def _validate_identity(*, actor: FileUploadActor, tenant_id: str) -> None:
         if not tenant_id or not actor.id:
             raise ValueError("An upload requires its tenant and creator identity")
-
-    def _new_file(
-        self,
-        *,
-        actor: FileUploadActor,
-        tenant_id: str,
-        filename: str,
-        extension: str,
-        content: bytes,
-        mimetype: str,
-        source_url: str,
-    ) -> UploadFileRecord:
-        return UploadFileRecord(
-            id=str(uuid4()),
-            tenant_id=tenant_id,
-            storage_type=self._storage_type,
-            key=f"upload_files/{tenant_id}/{uuid4()}.{extension}",
-            name=filename,
-            size=len(content),
-            extension=extension,
-            mime_type=mimetype,
-            created_by_role=actor.creator_role,
-            created_by=actor.id,
-            created_at=self._clock(),
-            hash=hashlib.sha3_256(content).hexdigest(),
-            source_url=source_url,
-        )
 
     def _store_upload(
         self, *, file: UploadFileRecord, content: bytes, compensate_storage_failure: bool = True

@@ -14,8 +14,8 @@ import tasks.document_indexing_task as task_module
 import tasks.recover_document_indexing_task as recovery_module
 import tasks.retry_document_indexing_task as retry_module
 import tasks.sync_website_document_indexing_task as website_module
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums import DeploymentEdition
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef

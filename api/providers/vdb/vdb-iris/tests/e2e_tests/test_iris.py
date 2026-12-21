@@ -2,7 +2,7 @@
 
 from dify_vdb_iris.iris_vector import IrisVector, IrisVectorConfig
 
-from core.rag.datasource.vdb.vector_integration_test_support import (
+from providers.vdb.integration_test_support import (
     AbstractVectorTest,
 )
 

@@ -11,9 +11,9 @@ from dify_vdb_relyt.relyt_vector import RelytConfig
 from pydantic import ValidationError
 from sqlalchemy import JSON, create_engine, event, inspect, text
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 
 @pytest.fixture(autouse=True)
@@ -289,12 +289,16 @@ def test_delete_drops_table(sql_vector: relyt_module.RelytVector) -> None:
 
 def test_relyt_factory_existing_and_generated_collection(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = relyt_module.RelytVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
-    monkeypatch.setattr(relyt_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
     monkeypatch.setattr(relyt_module.dify_config, "RELYT_HOST", "localhost")
     monkeypatch.setattr(relyt_module.dify_config, "RELYT_PORT", 5432)
     monkeypatch.setattr(relyt_module.dify_config, "RELYT_USER", "postgres")
@@ -302,8 +306,8 @@ def test_relyt_factory_existing_and_generated_collection(monkeypatch: pytest.Mon
     monkeypatch.setattr(relyt_module.dify_config, "RELYT_DATABASE", "relyt")
 
     with patch.object(relyt_module, "RelytVector", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
     assert result_1 == "vector"
     assert result_2 == "vector"

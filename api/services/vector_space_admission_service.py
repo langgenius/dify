@@ -2,26 +2,24 @@ import json
 import logging
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.model_manager import ModelManager
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.cached_embedding import CacheEmbedding
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.models.document import Document
 from enums import CloudPlan, DeploymentEdition
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from enums.vector_store import VectorType
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import Dataset
 from services.billing_service import BillingService
 from services.feature_service import FeatureService
+from services.knowledge.embedding.vector import build_cached_embedding
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -253,7 +251,7 @@ class VectorSpaceAdmissionService:
         doc_form: str,
         documents: list[Document],
         include_summaries: bool,
-        session: Session,
+        vector_route: Callable[[Dataset], str],
     ) -> None:
         self._ensure_can_write(
             dataset=dataset,
@@ -263,7 +261,7 @@ class VectorSpaceAdmissionService:
                 documents,
                 include_summaries=include_summaries,
             ),
-            session=session,
+            vector_route=vector_route,
         )
 
     def ensure_pipeline_can_be_indexed(
@@ -274,7 +272,7 @@ class VectorSpaceAdmissionService:
         chunk_structure: str,
         chunks: Any,
         include_summaries: bool,
-        session: Session,
+        vector_route: Callable[[Dataset], str],
     ) -> None:
         self._ensure_can_write(
             dataset=dataset,
@@ -284,7 +282,7 @@ class VectorSpaceAdmissionService:
                 chunks,
                 include_summaries=include_summaries,
             ),
-            session=session,
+            vector_route=vector_route,
         )
 
     def _ensure_can_write(
@@ -293,7 +291,7 @@ class VectorSpaceAdmissionService:
         dataset: Dataset,
         document_id: str,
         workload: VectorStorageWorkload,
-        session: Session,
+        vector_route: Callable[[Dataset], str],
     ) -> None:
         if (
             dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD
@@ -302,15 +300,7 @@ class VectorSpaceAdmissionService:
             or workload.probe_text is None
         ):
             return
-        if (
-            Vector.resolve_vector_type(
-                dataset,
-                session=session,
-                vector_store=dify_config.VECTOR_STORE,
-                whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
-            )
-            != VectorType.TIDB_ON_QDRANT
-        ):
+        if vector_route(dataset) != VectorType.TIDB_ON_QDRANT:
             return
 
         plan = self._get_plan(dataset.tenant_id)
@@ -469,7 +459,7 @@ class VectorSpaceAdmissionService:
                 model_type=ModelType.TEXT_EMBEDDING,
             )
 
-        embeddings = CacheEmbedding(model_instance).embed_documents([probe_text])
+        embeddings = build_cached_embedding(model_instance).embed_documents([probe_text])
         if not embeddings or not embeddings[0]:
             raise VectorSpaceAdmissionUnavailableError(
                 "Unable to estimate vector storage for this document. Please try again later."

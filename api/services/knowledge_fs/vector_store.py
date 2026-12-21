@@ -151,7 +151,7 @@ def configured_vector_client(
     url: str | None
     api_key: str | None
     if backend == "tidb_on_qdrant":
-        from services.tidb_binding_service import resolve_tidb_auth_binding
+        from services.knowledge.embedding.vector import resolve_tidb_auth_binding
 
         binding = resolve_tidb_auth_binding(tenant_id, allow_create=allow_create)
         url = binding.qdrant_endpoint or dify_config.TIDB_ON_QDRANT_URL

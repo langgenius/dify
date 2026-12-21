@@ -106,7 +106,7 @@ from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
 )
-from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
+from repositories.knowledge_fs.publication import StageAgentPublicationBindings
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
 from services.agent.agent_app_contracts import (

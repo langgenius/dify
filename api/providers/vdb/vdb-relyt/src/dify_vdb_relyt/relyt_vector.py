@@ -9,10 +9,9 @@ from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import JSON, TEXT
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from models.dataset import Dataset
+from enums.vector_store import VectorType
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from services.knowledge.embedding.contracts import Embeddings
 
 try:
     from sqlalchemy.orm import declarative_base
@@ -20,9 +19,9 @@ except ImportError:
     from sqlalchemy.ext.declarative import declarative_base
 
 from configs import dify_config
-from core.rag.datasource.vdb.vector_base import BaseVector
-from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
+from providers.vdb.vector_base import BaseVector
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -302,15 +301,12 @@ class RelytVector(BaseVector):
 
 class RelytVectorFactory(AbstractVectorFactory):
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> RelytVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> RelytVector:
         if dataset.index_struct_dict:
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix
         else:
-            dataset_id = dataset.id
-            collection_name = Dataset.gen_collection_name_by_id(dataset_id)
+            collection_name = dataset.collection_name
             dataset.index_struct = json.dumps(self.gen_index_struct_dict(VectorType.RELYT, collection_name))
 
         return RelytVector(

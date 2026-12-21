@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums.knowledge import IndexTechniqueType
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig
 
 

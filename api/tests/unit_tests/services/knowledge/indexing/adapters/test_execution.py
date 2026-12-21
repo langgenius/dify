@@ -1,7 +1,7 @@
 import json
 import threading
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Generator, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from typing import override
@@ -9,25 +9,23 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from flask import Flask
-from sqlalchemy import Connection, Engine, event, inspect, select
+from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound
 
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError, QuotaExceededError
 from core.plugin.impl.exc import PluginDaemonClientSideError
-from core.rag.datasource.keyword.jieba.jieba import Jieba
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.models.document import AttachmentDocument, ChildDocument
-from core.rag.models.document import Document as IndexDocument
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from extensions.storage.storage_type import StorageType
 from models import Account
 from models.dataset import Dataset, DatasetKeywordTable, DatasetProcessRule, Document, DocumentSegment
 from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, SegmentStatus
 from models.model import UploadFile
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.entities.upload_file import CreatedUploadArtifact
@@ -39,14 +37,19 @@ from services.extraction.contracts import (
     UploadFileExtractionInput,
 )
 from services.extraction.images import ExtractionImageWriter
+from services.file_scan import FileScanService
 from services.file_service import FileService
+from services.knowledge.entities.document import AttachmentDocument, ChildDocument
+from services.knowledge.entities.document import Document as IndexDocument
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.cleanup import clean_document_indexes
 from services.knowledge.indexing.adapters.execution import IndexingExecutionAdapter
 from services.knowledge.indexing.adapters.sources import CompositeStoredSourceResolver, WebsiteSourceAdapter
-from services.knowledge.indexing.contracts import IndexingDocument
+from services.knowledge.indexing.contracts import IndexDataset, IndexingDocument
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.execution import DocumentIndexingService
+from services.knowledge.keyword.jieba import Jieba, KeywordStore
+from services.vector_space_admission_service import VectorSpaceAdmissionService
 from tests.unit_tests.repositories.knowledge.test_document_repository import _dataset, _document
 from tests.unit_tests.services.data_source.website_crawl.conftest import CrawlWorld
 from tests.unit_tests.services.knowledge.indexing.test_execution import _TestIndexingLock
@@ -100,8 +103,9 @@ def website_pages() -> WebsitePageService:
 
 @pytest.fixture
 def backend(
-    sqlite_session_factory: sessionmaker[Session], website_pages: WebsitePageService
+    sqlite_session_factory: sessionmaker[Session], website_pages: WebsitePageService, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[BackendFixture]:
+    monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [_dataset("dataset-1", "workspace-1"), _document("document-1", status=IndexingStatus.SPLITTING)]
@@ -111,7 +115,9 @@ def backend(
     sources = MagicMock()
     sources.resolve.return_value = ExtractSetting(datasource_type=DatasourceType.WEBSITE)
     adapter = IndexingExecutionAdapter(
-        session_factory=sqlite_session_factory,
+        scanner=FileScanService(sqlite_session_factory),
+        admission=VectorSpaceAdmissionService(),
+        images=UploadFileRepository(session_factory=sqlite_session_factory),
         documents=documents,
         segments=segments,
         sources=sources,
@@ -122,7 +128,7 @@ def backend(
     document = documents.get_indexing_document(ref)
     assert document is not None
     job = replace(document, processing_rule={"mode": "automatic", "rules": {}})
-    with patch(f"{MODULE}.redis_client") as redis:
+    with patch(f"{MODULE}.redis_client") as redis, patch("services.knowledge.keyword.jieba.redis_client", redis):
         redis.get.return_value = None
         yield adapter, documents, segments, sources, job, redis
 
@@ -202,7 +208,7 @@ def test_vector_io_releases_transactions_and_preserves_chunk_structure(
     def external_call(*_args: object, **_kwargs: object) -> None:
         assert not active_transactions, "Index I/O must not hold a database transaction"
 
-    vector_backend = MagicMock()
+    vector_backend = MagicMock(initial_index_struct=None)
     vector_backend.create.side_effect = external_call
     vector_backend.create_multimodal.side_effect = external_call
 
@@ -210,8 +216,7 @@ def test_vector_io_releases_transactions_and_preserves_chunk_structure(
         external_call()
         return vector_backend
 
-    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", side_effect=vector_factory) as vector:
-        vector.resolve_vector_type.side_effect = lambda *_args, **_kwargs: "qdrant"
+    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", side_effect=vector_factory):
         DocumentIndexingService(
             documents=documents,
             segments=segments,
@@ -265,19 +270,21 @@ def test_keyword_io_releases_transactions_and_commits_before_unlocking(
         assert not active_transactions, "Keyword I/O must not hold a database transaction"
 
     with (
-        patch("core.rag.datasource.keyword.jieba.jieba.redis_client", redis),
-        patch("core.rag.datasource.keyword.jieba.jieba.storage") as storage,
-        patch("core.rag.datasource.keyword.jieba.jieba.JiebaKeywordTableHandler") as handler,
+        patch("services.knowledge.keyword.jieba.redis_client", redis),
+        patch("services.knowledge.keyword.jieba.storage") as storage,
+        patch("services.knowledge.keyword.jieba.JiebaKeywordTableHandler") as handler,
     ):
         storage.load_once.side_effect = lambda *_args: (external_call(), original.encode())[1]
         storage.exists.side_effect = lambda *_args: (external_call(), True)[1]
         storage.delete.side_effect = external_call
         storage.save.side_effect = external_call
         handler.return_value.extract_keywords.side_effect = lambda *_args: (external_call(), {"hello"})[1]
-        adapter._process_chunk(Flask(__name__), job.ref, [chunk], True)
+        dataset, _ = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory).get_indexing_models(job.ref)
+        target = IndexDataset.model_validate(dataset)
+        adapter._process_chunk(Flask(__name__), job, [chunk], target)
 
     assert not locked
-    _, encoded = segments.get_keyword_table(job.ref.dataset)
+    _, encoded = segments.keywords.get_keyword_table(job.ref.dataset)
     if storage_type == "file":
         encoded = storage.save.call_args.args[1]
     assert encoded is not None
@@ -323,7 +330,9 @@ def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit
     sources.resolve.return_value = _file_extract_setting()
     files = create_autospec(FileService, instance=True, spec_set=True)
     adapter = IndexingExecutionAdapter(
-        session_factory=sqlite_session_factory,
+        scanner=FileScanService(sqlite_session_factory),
+        admission=VectorSpaceAdmissionService(),
+        images=UploadFileRepository(session_factory=sqlite_session_factory),
         documents=documents,
         segments=segments,
         sources=sources,
@@ -387,7 +396,9 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
     )
     files = create_autospec(FileService, instance=True, spec_set=True)
     adapter = IndexingExecutionAdapter(
-        session_factory=session_factory,
+        scanner=FileScanService(session_factory),
+        admission=VectorSpaceAdmissionService(),
+        images=UploadFileRepository(session_factory=session_factory),
         documents=documents,
         segments=segments,
         sources=sources,
@@ -484,7 +495,6 @@ def test_transform_selects_embedding_model_and_preserves_processor_options(
             manager.return_value.get_model_instance if provider else manager.return_value.get_default_model_instance
         )
         selected.assert_called_once()
-        assert processor.transform.call_args.kwargs["embedding_model_instance"] is selected.return_value
         assert processor.transform.call_args.kwargs["process_rule"] == job.processing_rule
         assert processor.transform.call_args.args == ([], user.return_value)
 
@@ -514,11 +524,11 @@ def test_transform_failure_cleans_uploads_reported_by_the_processor(backend: Bac
     delete_file.assert_called_once_with(tenant_id="workspace-1", file_id="upload-1")
 
 
-def test_hash_groups_load_worker_owned_inputs_before_completion(
+def test_hash_groups_share_one_immutable_target_before_completion(
     backend: BackendFixture,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    adapter, _, segments, _, job, _ = backend
+    adapter, documents, segments, _, job, _ = backend
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, "dataset-1").indexing_technique = IndexTechniqueType.HIGH_QUALITY
     chunks = [
@@ -526,25 +536,23 @@ def test_hash_groups_load_worker_owned_inputs_before_completion(
         for i, content in enumerate(["same", "other", "same"])
     ]
     segments.save_for_indexing(job, chunks, [3, 5, 7])
-    calls: list[tuple[Dataset, list[str]]] = []
+    calls: list[tuple[IndexDataset, list[str]]] = []
     main_thread = threading.get_ident()
 
-    def vector(dataset: Dataset, *, session: Session | None, vector_type: str) -> MagicMock:
+    def vector(dataset: IndexDataset, *, vector_type: str) -> MagicMock:
         assert threading.get_ident() != main_thread
-        assert inspect(dataset).detached
-        assert session is None
+        assert isinstance(dataset, IndexDataset)
         assert vector_type == "qdrant"
-        result = MagicMock()
+        result = MagicMock(initial_index_struct=None)
         result.create.side_effect = lambda group: calls.append((dataset, [chunk.page_content for chunk in group]))
         return result
 
-    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", side_effect=vector) as factory:
-        factory.resolve_vector_type.return_value = "qdrant"
+    with Flask(__name__).app_context(), patch(f"{MODULE}.Vector", side_effect=vector):
         adapter.load(job, chunks)
 
     assert sum(group.count("same") for _, group in calls) == 2
     assert sum("same" in group for _, group in calls) == 1
-    assert len({id(dataset) for dataset, _ in calls}) == len(calls)
+    assert all(dataset is calls[0][0] for dataset, _ in calls)
     assert segments.resume_indexing(job) == ([], 15)
 
 
@@ -561,7 +569,7 @@ def test_worker_failure_marks_document_error_and_keeps_retryable_segments(
     segments.save_for_indexing(job, chunks, [9])
     with (
         Flask(__name__).app_context(),
-        patch(f"{MODULE}.Jieba") as keyword,
+        patch(f"{CLEANUP_MODULE}.Jieba") as keyword,
         patch(f"{MODULE}.Vector") as vector,
     ):
         keyword.return_value.update_texts.side_effect = RuntimeError("worker failed")
@@ -581,7 +589,7 @@ def test_worker_failure_marks_document_error_and_keeps_retryable_segments(
 
 
 def test_worker_pause_does_not_mark_segments_complete(backend: BackendFixture) -> None:
-    adapter, _, segments, _, job, redis = backend
+    adapter, documents, segments, _, job, redis = backend
     chunks = [IndexDocument(page_content="text", metadata={"doc_id": "node", "doc_hash": "hash"})]
     segments.save_for_indexing(job, chunks, [9])
     redis.get.return_value = b"paused"
@@ -621,8 +629,8 @@ def test_full_indexing_commits_phases_through_real_repositories(
         patch(f"{MODULE}.IndexProcessorFactory") as factory,
         patch(f"{MODULE}.ModelManager.for_tenant"),
         patch(f"{MODULE}.calculate_segment_token_counts", return_value=[19]),
-        patch(f"{MODULE}.Jieba"),
-        patch(f"{MODULE}.Vector"),
+        patch(f"{CLEANUP_MODULE}.Jieba"),
+        patch(f"{MODULE}.Vector", return_value=MagicMock(initial_index_struct=None)),
     ):
         processor = factory.return_value.init_index_processor.return_value
         processor.transform.return_value = [chunk]
@@ -680,7 +688,9 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(stored_sources=crawl_world.stored_sources)}
     )
     adapter = IndexingExecutionAdapter(
-        session_factory=sqlite_session_factory,
+        scanner=FileScanService(sqlite_session_factory),
+        admission=VectorSpaceAdmissionService(),
+        images=UploadFileRepository(session_factory=sqlite_session_factory),
         documents=documents,
         segments=segments,
         sources=sources,
@@ -700,7 +710,7 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     with (
         Flask(__name__).app_context(),
         patch(f"{MODULE}.calculate_segment_token_counts", return_value=[18]),
-        patch(f"{MODULE}.Jieba"),
+        patch(f"{CLEANUP_MODULE}.Jieba"),
     ):
         service.run([job.ref])
 
@@ -742,7 +752,7 @@ def test_document_changed_during_worker_io_cannot_be_completed(
         backend=adapter,
         indexing_locks=_TestIndexingLock(),
     )
-    with Flask(__name__).app_context(), patch(f"{MODULE}.Jieba") as keyword:
+    with Flask(__name__).app_context(), patch(f"{CLEANUP_MODULE}.Jieba") as keyword:
         keyword.return_value.update_texts.side_effect = change_document
         if change == "paused":
             with pytest.raises(DocumentIsPausedError):
@@ -785,6 +795,7 @@ def test_partial_worker_failure_retries_only_incomplete_segments_and_keeps_total
         patch(f"{MODULE}.helper.generate_text_hash", side_effect=lambda content: "0" if content == "good" else "1"),
     ):
         vector = factory.return_value
+        vector.initial_index_struct = None
         vector.create.side_effect = load
         service.run_in_indexing_status(job.ref)
         pending, tokens = segments.resume_indexing(job)
@@ -826,11 +837,11 @@ def test_discard_removes_keywords_written_for_a_deleted_document(
         )
     _delete_document_row(sqlite_session_factory)
 
-    with patch(f"{CLEANUP_MODULE}.redis_client", redis):
+    with patch("services.knowledge.keyword.jieba.redis_client", redis):
         adapter.discard(job, [IndexDocument(page_content="hello world", metadata={"doc_id": "node"})])
 
     assert redis.lock.call_args.args == ("keyword_indexing_lock_dataset-1",)
-    _, encoded = segments.get_keyword_table(job.ref.dataset)
+    _, encoded = segments.keywords.get_keyword_table(job.ref.dataset)
     assert encoded is not None
     assert json.loads(encoded)["__data__"]["table"] == {"existing": ["old-node"], "hello": ["old-node"]}
 
@@ -857,7 +868,6 @@ def test_discard_deletes_the_vectors_load_writes(
     )
 
     with (
-        patch(f"{MODULE}.Vector.resolve_vector_type", return_value="qdrant"),
         patch(f"{CLEANUP_MODULE}.Vector") as vector,
     ):
         adapter.discard(job, [chunk])
@@ -877,7 +887,7 @@ def test_discard_leaves_index_cleanup_to_dataset_deletion(
         assert dataset is not None
         session.delete(dataset)
 
-    with patch(f"{CLEANUP_MODULE}.Vector") as vector, patch(f"{CLEANUP_MODULE}.redis_client", redis):
+    with patch(f"{CLEANUP_MODULE}.Vector") as vector, patch("services.knowledge.keyword.jieba.redis_client", redis):
         adapter.discard(job, [IndexDocument(page_content="hello", metadata={"doc_id": "node"})])
 
     vector.assert_not_called()
@@ -902,10 +912,8 @@ def test_document_deleted_during_its_keyword_write_leaves_no_orphan_keywords(
     def cleanup_wins_the_race(
         self: Jieba,
         texts: Sequence[IndexDocument],
+        store: KeywordStore,
         *,
-        read: Callable[[], tuple[str, str | None]],
-        write: Callable[[str, str, Mapping[str, Sequence[str]]], None],
-        lock: AbstractContextManager[object],
         keywords_list: Sequence[Sequence[str] | None] | None = None,
         replace_existing: bool = False,
         deleted_ids: Sequence[str] = (),
@@ -920,14 +928,12 @@ def test_document_deleted_during_its_keyword_write_leaves_no_orphan_keywords(
                 dataset_id="dataset-1",
                 document_ids=["document-1"],
                 doc_form=job.doc_form,
-                new_session=sqlite_session_factory,
+                store=SQLAlchemySegmentRepository(session_factory=sqlite_session_factory),
             )
         write_keywords(
             self,
             texts,
-            read=read,
-            write=write,
-            lock=lock,
+            store,
             keywords_list=keywords_list,
             replace_existing=replace_existing,
             deleted_ids=deleted_ids,
@@ -936,7 +942,7 @@ def test_document_deleted_during_its_keyword_write_leaves_no_orphan_keywords(
     with (
         Flask(__name__).app_context(),
         patch.object(Jieba, "update_texts", cleanup_wins_the_race),
-        patch(f"{CLEANUP_MODULE}.redis_client", redis),
+        patch("services.knowledge.keyword.jieba.redis_client", redis),
     ):
         if paused_first:
             with pytest.raises(DocumentIsPausedError):
@@ -944,7 +950,7 @@ def test_document_deleted_during_its_keyword_write_leaves_no_orphan_keywords(
         else:
             service.run_in_indexing_status(job.ref)
 
-    _, encoded = segments.get_keyword_table(job.ref.dataset)
+    _, encoded = segments.keywords.get_keyword_table(job.ref.dataset)
     assert encoded is not None
     assert all("node" not in node_ids for node_ids in json.loads(encoded)["__data__"]["table"].values())
 
@@ -983,9 +989,8 @@ def test_discard_touches_no_index_when_load_wrote_nothing(
     _delete_document_row(sqlite_session_factory)
 
     with (
-        patch(f"{MODULE}.Vector.resolve_vector_type", return_value="qdrant"),
         patch(f"{CLEANUP_MODULE}.Vector") as vector,
-        patch(f"{CLEANUP_MODULE}.redis_client", redis),
+        patch("services.knowledge.keyword.jieba.redis_client", redis),
     ):
         adapter.discard(job, [chunk])
 
@@ -1002,14 +1007,14 @@ def test_extract_scans_the_uploaded_file_under_the_dataset_policy(backend: Backe
 
     adapter, _, _, sources, job, _ = backend
     with (
-        patch(f"{MODULE}.FileScanService") as scan_service,
+        patch.object(FileScanService, "scan_upload_file") as scan_service,
         patch(f"{MODULE}.ExtractProcessor.extract", return_value=ExtractionResult(documents=[])),
     ):
-        scan_service.return_value.scan_upload_file.return_value = ScanOutcome(allowed=True, status="clean")
+        scan_service.return_value = ScanOutcome(allowed=True, status="clean")
 
         adapter.extract(_file_job(job))
 
-    scan_service.return_value.scan_upload_file.assert_called_once_with(
+    scan_service.assert_called_once_with(
         tenant_id="workspace-1", upload_file_id="file-1", scope=ScanScope("dataset", "dataset-1")
     )
     sources.resolve.assert_called_once()
@@ -1026,8 +1031,8 @@ def test_extract_stops_before_reading_a_file_the_malware_scan_rejects(backend: B
         file_name="report.docx",
         threats=("Win.Trojan.Agent-123",),
     )
-    with patch(f"{MODULE}.FileScanService") as scan_service:
-        scan_service.return_value.scan_upload_file.return_value = blocked
+    with patch.object(FileScanService, "scan_upload_file") as scan_service:
+        scan_service.return_value = blocked
         with pytest.raises(FileScanBlockedError) as error:
             adapter.extract(_file_job(job))
 
@@ -1041,7 +1046,7 @@ def test_extract_stops_before_reading_a_file_the_malware_scan_rejects(backend: B
 def test_extract_does_not_scan_sources_that_are_not_uploaded_files(backend: BackendFixture) -> None:
     adapter, _, _, _, job, _ = backend
     with (
-        patch(f"{MODULE}.FileScanService") as scan_service,
+        patch.object(FileScanService, "scan_upload_file") as scan_service,
         patch(f"{MODULE}.ExtractProcessor.extract", return_value=ExtractionResult(documents=[])),
     ):
         adapter.extract(job)

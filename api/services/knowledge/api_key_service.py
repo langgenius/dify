@@ -3,48 +3,16 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
-from typing import Protocol
 
 from machinery.context import RequestContext
 from services.auth.api_key_contracts import ApiKeyCache, ApiKeyRecord, ApiKeyResourceNotFoundError
 from services.errors.base import NoPermissionError
+from services.knowledge.api_key_contracts import DatasetApiKeyStore
 from services.knowledge.dataset_access import (
     DatasetAccess,
     DatasetAccessDeniedError,
     DatasetNotFoundError,
 )
-
-
-class DatasetApiKeyStore(Protocol):
-    def list_keys(self, workspace_id: str, dataset_id: str) -> tuple[ApiKeyRecord, ...]: ...
-
-    def create_key(self, workspace_id: str, dataset_id: str, *, max_keys: int, prefix: str) -> ApiKeyRecord: ...
-
-    def delete_key(self, workspace_id: str, dataset_id: str, key_id: str) -> ApiKeyRecord: ...
-
-    def list_workspace_keys(self, workspace_id: str) -> tuple[ApiKeyRecord, ...]: ...
-
-    def create_workspace_key(
-        self,
-        workspace_id: str,
-        dataset_ids: tuple[str, ...],
-        *,
-        knowledge_space_ids: tuple[str, ...] = (),
-        max_keys: int,
-        prefix: str,
-    ) -> ApiKeyRecord: ...
-
-    def delete_workspace_key(self, workspace_id: str, key_id: str) -> ApiKeyRecord: ...
-
-
-class UnknownDatasetIdsError(Exception):
-    def __init__(self, dataset_ids: list[str]) -> None:
-        super().__init__(f"Unknown knowledge base id(s): {', '.join(dataset_ids)}")
-
-
-class UnknownKnowledgeSpaceIdsError(Exception):
-    def __init__(self, space_ids: list[str]) -> None:
-        super().__init__(f"Unknown knowledge space id(s): {', '.join(space_ids)}")
 
 
 class DatasetApiKeyService:

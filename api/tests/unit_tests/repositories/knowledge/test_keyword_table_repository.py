@@ -5,10 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
-from repositories.knowledge.keyword_table_repository import (
+from repositories.knowledge.keyword_table_repository import persist_keyword_table
+from services.knowledge.keyword.jieba import (
     keyword_file_key,
     load_keyword_table,
-    persist_keyword_table,
     save_keyword_table,
 )
 

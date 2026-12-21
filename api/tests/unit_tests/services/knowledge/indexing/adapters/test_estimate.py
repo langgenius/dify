@@ -11,13 +11,14 @@ from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import IndexingEstimate
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.plugin.impl.exc import PluginDaemonClientSideError
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.rag.models.document import ChildDocument, Document
 from enums import DeploymentEdition
+from enums.knowledge import IndexTechniqueType
 from graphon.model_runtime.entities.message_entities import UserPromptMessage
 from models.dataset import Dataset, DatasetProcessRule
 from models.enums import ProcessRuleMode
 from models.model import UploadFile
+from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.entities.upload_file import CreatedUploadArtifact
@@ -31,8 +32,9 @@ from services.extraction.contracts import (
 )
 from services.extraction.images import ExtractionImageWriter
 from services.file_service import FileService
+from services.knowledge.entities.document import ChildDocument, Document
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
+from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter
 from services.knowledge.indexing.estimate import (
     IndexingEstimateApplicationService,
     IndexingEstimateExecutionError,
@@ -146,13 +148,15 @@ def test_process_rule_reader_loads_tenant_scoped_rule(sqlite_session_factory: se
         rule.id = "rule-1"
         session.add(rule)
 
-    reader = SQLAlchemyProcessRuleReader(session_factory=sqlite_session_factory)
+    reader = SQLAlchemyDatasetRepository(
+        session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+    )
 
-    assert reader.get_by_id(dataset_ref=DatasetRef("workspace-1", "dataset-1"), process_rule_id="rule-1") == {
+    assert reader.get_process_rule(dataset_ref=DatasetRef("workspace-1", "dataset-1"), process_rule_id="rule-1") == {
         "mode": "custom",
         "rules": {"segmentation": {"separator": "\n", "max_tokens": 100}},
     }
-    assert reader.get_by_id(dataset_ref=DatasetRef("workspace-2", "dataset-1"), process_rule_id="rule-1") is None
+    assert reader.get_process_rule(dataset_ref=DatasetRef("workspace-2", "dataset-1"), process_rule_id="rule-1") is None
 
 
 @pytest.mark.parametrize(
@@ -194,7 +198,12 @@ def test_estimates_segments_and_limits_previews(
         ),
     ):
         result = IndexingEstimateAdapter(
-            session_factory=sqlite_session_factory, files=files, website=website_pages
+            datasets=SQLAlchemyDatasetRepository(
+                session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+            ),
+            images=UploadFileRepository(session_factory=sqlite_session_factory),
+            files=files,
+            website=website_pages,
         ).run(
             "workspace-1",
             [ExtractSetting(datasource_type=DatasourceType.WEBSITE)],
@@ -225,7 +234,14 @@ def test_estimate_enforces_batch_limit(
     files = _FileServiceFake()
 
     with pytest.raises(IndexingEstimateExecutionError, match="batch upload limit"):
-        IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages).run(
+        IndexingEstimateAdapter(
+            datasets=SQLAlchemyDatasetRepository(
+                session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+            ),
+            images=UploadFileRepository(session_factory=sqlite_session_factory),
+            files=files,
+            website=website_pages,
+        ).run(
             "workspace-1",
             [ExtractSetting(datasource_type=DatasourceType.WEBSITE)] * 2,
             {"mode": "automatic"},
@@ -251,7 +267,12 @@ def test_preview_cleans_file_reported_by_transform_callback(
         ),
     ):
         result = IndexingEstimateAdapter(
-            session_factory=sqlite_session_factory, files=files, website=website_pages
+            datasets=SQLAlchemyDatasetRepository(
+                session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+            ),
+            images=UploadFileRepository(session_factory=sqlite_session_factory),
+            files=files,
+            website=website_pages,
         ).run(
             "workspace-1",
             [ExtractSetting(datasource_type=DatasourceType.WEBSITE)],
@@ -287,7 +308,14 @@ def test_preview_extract_failure_deletes_only_uncommitted_artifact_keys(
         patch("services.knowledge.indexing.adapters.estimate.storage.save"),
     ):
         with pytest.raises(IndexingEstimateExecutionError, match="extract failed"):
-            IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages).run(
+            IndexingEstimateAdapter(
+                datasets=SQLAlchemyDatasetRepository(
+                    session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+                ),
+                images=UploadFileRepository(session_factory=sqlite_session_factory),
+                files=files,
+                website=website_pages,
+            ).run(
                 "workspace-1",
                 [_file_extract_setting()],
                 {"mode": "automatic"},
@@ -327,7 +355,14 @@ def test_preview_transform_failure_cleans_extraction_and_published_artifacts_by_
         patch("services.knowledge.indexing.adapters.estimate.storage.save"),
     ):
         with pytest.raises(IndexingEstimateExecutionError, match="transform failed"):
-            IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages).run(
+            IndexingEstimateAdapter(
+                datasets=SQLAlchemyDatasetRepository(
+                    session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+                ),
+                images=UploadFileRepository(session_factory=sqlite_session_factory),
+                files=files,
+                website=website_pages,
+            ).run(
                 "workspace-1",
                 [_file_extract_setting()],
                 {"mode": "automatic", "rules": {}},
@@ -372,7 +407,14 @@ def test_preview_commit_failure_never_deletes_by_uncommitted_blob_key(
         patch("services.knowledge.indexing.adapters.estimate.storage.save"),
     ):
         with pytest.raises(IndexingEstimateExecutionError, match="commit result unknown"):
-            IndexingEstimateAdapter(session_factory=session_factory, files=files, website=website_pages).run(
+            IndexingEstimateAdapter(
+                datasets=SQLAlchemyDatasetRepository(
+                    session_factory=session_factory, revoke_keys_after_commit=lambda *_: None
+                ),
+                images=UploadFileRepository(session_factory=session_factory),
+                files=files,
+                website=website_pages,
+            ).run(
                 "workspace-1",
                 [_file_extract_setting()],
                 {"mode": "automatic", "rules": {}},
@@ -397,7 +439,14 @@ def test_estimate_selects_dataset_embedding_and_rejects_foreign_tenant(
         dataset.embedding_model = "embedding-model"
         session.add(dataset)
     files = _FileServiceFake()
-    adapter = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages)
+    adapter = IndexingEstimateAdapter(
+        datasets=SQLAlchemyDatasetRepository(
+            session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+        ),
+        images=UploadFileRepository(session_factory=sqlite_session_factory),
+        files=files,
+        website=website_pages,
+    )
 
     with (
         patch("services.knowledge.indexing.adapters.estimate.ModelManager.for_tenant") as manager,
@@ -429,7 +478,14 @@ def test_estimate_translates_infrastructure_errors(
     website_pages: WebsitePageService,
 ) -> None:
     files = _FileServiceFake()
-    adapter = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages)
+    adapter = IndexingEstimateAdapter(
+        datasets=SQLAlchemyDatasetRepository(
+            session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+        ),
+        images=UploadFileRepository(session_factory=sqlite_session_factory),
+        files=files,
+        website=website_pages,
+    )
 
     with (
         patch("services.knowledge.indexing.adapters.estimate.IndexProcessorFactory", side_effect=processor_error),
@@ -466,7 +522,10 @@ def test_estimate_adapter_and_application_preserve_moderation_errors(
 
     with pytest.raises(ModerationInvocationError) as rejected:
         BoundEstimateAdapter(
-            session_factory=sqlite_session_factory,
+            datasets=SQLAlchemyDatasetRepository(
+                session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+            ),
+            images=UploadFileRepository(session_factory=sqlite_session_factory),
             files=_FileServiceFake(),
             website=CrawlWorld().pages,
         ).run("test-tenant-id", [], {"mode": "automatic"})

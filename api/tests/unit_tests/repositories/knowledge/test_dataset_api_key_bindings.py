@@ -11,7 +11,7 @@ from sqlalchemy.orm import ORMExecuteState, Session
 from models.enums import ApiTokenBindingResourceType, ApiTokenType
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge import dataset_api_key_bindings
+from repositories.knowledge.api_keys import dataset_api_key_bindings
 
 
 def _dataset_token(session: Session) -> ApiToken:

@@ -25,13 +25,13 @@ from graphon.model_runtime.entities.rerank_entities import RerankDocument, Reran
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import FileSegment, SecretSegment, SecretVariable, StringSegment
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
-from services.knowledge_fs import query_images as query_image_dependencies
 from services.knowledge_fs.app_admission_service import (
     KnowledgeFSAppAdmissionError,
     KnowledgeFSAppAuthorizationNotReadyError,
     KnowledgeFSAppChannelDisabledError,
     KnowledgeFSAppSpaceUnavailableError,
 )
+from services.knowledge_fs.errors import KnowledgeFSWorkflowQueryImageReference
 from services.knowledge_fs.knowledge_retrieval_v2 import knowledge_retrieval_v2_node as node_module
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import KnowledgeFSMetadataExtraction
 from services.knowledge_fs.knowledge_retrieval_v2.entities import (
@@ -42,7 +42,9 @@ from services.knowledge_fs.knowledge_retrieval_v2.exc import (
     KnowledgeFSRetrievalConfigurationError,
     KnowledgeFSRetrievalContractError,
 )
-from services.knowledge_fs.knowledge_retrieval_v2.knowledge_retrieval_v2_node import KnowledgeRetrievalV2Node
+from services.knowledge_fs.knowledge_retrieval_v2.knowledge_retrieval_v2_node import (
+    KnowledgeRetrievalV2Node,
+)
 from services.knowledge_fs.knowledge_retrieval_v2.validation import (
     collect_control_space_ids,
     missing_control_space_ids,
@@ -53,7 +55,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSRetrievalTestResponse,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
-from services.knowledge_fs.query_images import KnowledgeFSWorkflowQueryImageReference
+from services.knowledge_fs.query_image_files import QueryImageIssuer
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestItemResponse
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
@@ -449,8 +451,17 @@ def _runtime_state(query: object = "camera") -> RuntimeState:
     return RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=time.perf_counter())
 
 
+def _issue_image(*, app_id: str, file: File, tenant_id: str) -> KnowledgeFSWorkflowQueryImageReference:
+    assert (app_id, tenant_id) == ("app-1", "tenant-1")
+    assert file.reference is not None
+    return KnowledgeFSWorkflowQueryImageReference(
+        upload_file_id=file.reference, access_grant="short-lived-grant", byte_size=12, mime_type="image/png"
+    )
+
+
 def _node(
     *,
+    query_image_issuer: QueryImageIssuer | None = None,
     service: RecordingCapabilityService,
     spaces: list[str],
     top_n: int = 10,
@@ -484,9 +495,7 @@ def _node(
             user_from=user_from,
         ),
         runtime_state=runtime_state or _runtime_state(),
-        query_image_issuer=lambda app_id, file, tenant_id: (
-            query_image_dependencies.issue_workflow_query_image_reference(app_id=app_id, file=file, tenant_id=tenant_id)
-        ),
+        query_image_issuer=query_image_issuer,
         failed_retrieval_dispatcher=lambda tenant_id, app_id, control_space_id, query, mode, retrieval_trace_id: (
             failed_retrieval_dependencies.enqueue_workflow_failed_retrieval_capture(
                 tenant_id=tenant_id,
@@ -710,9 +719,7 @@ def test_retrieval_output_includes_chat_citation_compatibility_metadata() -> Non
     assert metadata["page"] == 3
 
 
-def test_workflow_query_image_is_forwarded_to_every_space_with_independent_degradation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_workflow_query_image_is_forwarded_to_every_space_with_independent_degradation() -> None:
     runtime_state = _runtime_state()
     runtime_state.variable_pool.add(
         ["start", "image"],
@@ -727,16 +734,6 @@ def test_workflow_query_image_is_forwarded_to_every_space_with_independent_degra
             )
         ),
     )
-    monkeypatch.setattr(
-        query_image_dependencies,
-        "issue_workflow_query_image_reference",
-        lambda **_kwargs: KnowledgeFSWorkflowQueryImageReference(
-            upload_file_id="00000000-0000-4000-8000-000000000001",
-            access_grant="short-lived-grant",
-            byte_size=12,
-            mime_type="image/png",
-        ),
-    )
     service = RecordingCapabilityService(
         {
             "vision-space": _response(mode="fast", score=0.9, space="vision-space", text="visual"),
@@ -745,6 +742,7 @@ def test_workflow_query_image_is_forwarded_to_every_space_with_independent_degra
     )
 
     result = _node(
+        query_image_issuer=_issue_image,
         service=service,
         spaces=["vision-space", "text-space"],
         runtime_state=runtime_state,
@@ -833,9 +831,7 @@ def test_node_data_requires_a_query_text_or_a_query_image_variable() -> None:
             )
 
 
-def test_image_only_query_retrieves_without_text_and_skips_the_text_reranker(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_image_only_query_retrieves_without_text_and_skips_the_text_reranker() -> None:
     runtime_state = _runtime_state("")
     runtime_state.variable_pool.add(
         ["start", "image"],
@@ -850,16 +846,6 @@ def test_image_only_query_retrieves_without_text_and_skips_the_text_reranker(
             )
         ),
     )
-    monkeypatch.setattr(
-        query_image_dependencies,
-        "issue_workflow_query_image_reference",
-        lambda **_kwargs: KnowledgeFSWorkflowQueryImageReference(
-            upload_file_id="00000000-0000-4000-8000-000000000001",
-            access_grant="short-lived-grant",
-            byte_size=12,
-            mime_type="image/png",
-        ),
-    )
     service = RecordingCapabilityService(
         {
             "space-a": _response(mode="fast", score=0.6, space="a", text="A"),
@@ -869,6 +855,7 @@ def test_image_only_query_retrieves_without_text_and_skips_the_text_reranker(
     rerank_model_manager = RecordingRerankModelManager()
 
     result = _node(
+        query_image_issuer=_issue_image,
         service=service,
         spaces=["space-a", "space-b"],
         runtime_state=runtime_state,

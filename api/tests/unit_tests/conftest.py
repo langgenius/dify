@@ -128,7 +128,7 @@ def tenant_queue_commands(
     redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
 ) -> MagicMock:
     """Run tenant queue serialization and command building without Redis I/O."""
-    from core.rag.pipeline import queue
+    from services.rag_pipeline.adapters import queue
 
     redis, commands = redis_transport
     monkeypatch.setattr(queue, "redis_client", redis)

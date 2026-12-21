@@ -14,8 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import tasks.duplicate_document_indexing_task as task_module
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums import DeploymentEdition
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef

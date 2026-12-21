@@ -8,8 +8,8 @@ import psycopg2.extras
 import psycopg2.pool
 from pydantic import BaseModel, model_validator
 
-from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
+from services.knowledge.entities.document import Document
 
 
 class AnalyticdbVectorBySqlConfig(BaseModel):

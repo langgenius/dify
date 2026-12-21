@@ -5,10 +5,9 @@ import click
 from celery import shared_task
 
 from core.db.session_factory import session_factory
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums.knowledge import IndexTechniqueType
 from models.dataset import Dataset
-from repositories.knowledge.dataset_read_repository import get_dataset_collection_binding
+from repositories.knowledge.datasets.dataset_read_repository import get_dataset_collection_binding
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +38,9 @@ def delete_annotation_index_task(annotation_id: str, app_id: str, tenant_id: str
 
         try:
             with session_factory.create_session() as session:
-                vector = Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+                from extensions.application_services.knowledge import build_index_vector
+
+                vector = build_index_vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
             vector.delete_by_metadata_field("annotation_id", annotation_id)
         except Exception:
             logger.exception("Delete annotation index failed when annotation deleted.")

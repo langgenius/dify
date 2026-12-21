@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from core.db.session_factory import session_factory
 from models.dataset import Dataset, Document
-from repositories.knowledge.dataset_read_repository import get_dataset_doc_form
+from repositories.knowledge.datasets.dataset_read_repository import get_dataset_doc_form
 from services.knowledge.indexing.adapters.cleanup import document_cleanup_batches, hold_document_cleanup_locks
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
 from tasks.clean_document_task import (

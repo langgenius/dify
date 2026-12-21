@@ -3049,9 +3049,12 @@ def test_execute_retrieval_targets_preserves_worker_account_and_tenant_scope(
         "records": [{"segment": {"content": "matched content"}, "score": 0.9}],
     }
     rate_limit_checks: list[str] = []
+    from extensions.ext_application_services import application_services
+
+    services = application_services()
+    knowledge = replace(services.knowledge, check_rate_limit=rate_limit_checks.append)
     monkeypatch.setattr(
-        "services.evaluation_service.enforce_knowledge_rate_limit",
-        rate_limit_checks.append,
+        "extensions.ext_application_services.application_services", lambda: replace(services, knowledge=knowledge)
     )
 
     results, errors = EvaluationService.execute_retrieval_test_targets(

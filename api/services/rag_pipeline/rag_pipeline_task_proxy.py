@@ -9,7 +9,6 @@ from celery.canvas import Signature
 
 from configs import dify_config
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import (
     CloudPlan,
     DeploymentEdition,
@@ -18,6 +17,7 @@ from enums.creator import CreatorUserRole
 from services.entities.upload_file import FileUploadActor
 from services.feature_service import FeatureService
 from services.file_service import FileService
+from services.rag_pipeline.adapters.queue import TenantIsolatedTaskQueue
 
 logger = logging.getLogger(__name__)
 

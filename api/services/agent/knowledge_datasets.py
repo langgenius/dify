@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from libs.uuid_utils import filter_uuid_strings
 from models.agent_config_entities import AgentSoulConfig
-from repositories.knowledge.dataset_read_repository import list_datasets_by_ids
+from repositories.knowledge.datasets.dataset_read_repository import list_datasets_by_ids
 
 
 def get_tenant_knowledge_dataset_rows(*, session: Session, tenant_id: str, dataset_ids: list[str]) -> dict[str, Any]:

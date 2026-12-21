@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from services.entities.file_access import FileAccessScopeView
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.external import (
     ExternalRetrievalCandidate,
     ExternalRetrievalConfig,
@@ -14,6 +16,7 @@ from services.knowledge.entities.retrieval import (
     KnowledgeRetrievalResult,
     RetrievableDataset,
 )
+from services.knowledge.indexing.contracts import IndexDataset
 
 
 class KnowledgeRetriever(Protocol):
@@ -84,8 +87,6 @@ class RetrievalRepository(Protocol):
         user_id: str,
     ) -> None: ...
 
-    def increment_segment_hit_counts(self, segment_ids: Sequence[str]) -> None: ...
-
 
 class ExternalDatasetRetriever(Protocol):
     """Retrieve normalized candidates from a tenant-owned external dataset."""
@@ -101,3 +102,46 @@ class ExternalDatasetRetriever(Protocol):
     ) -> list[ExternalRetrievalCandidate]:
         """Use the dataset's effective settings when retrieval_model is None."""
         ...
+
+
+class SearchDataset(IndexDataset):
+    """Detached search input for one authorized dataset."""
+
+    provider: str
+
+
+class RerankFiles(Protocol):
+    def rerank_file_keys(
+        self,
+        *,
+        tenant_id: str,
+        query_file_id: str | None,
+        scope: FileAccessScopeView | None,
+        attachment_ids: Sequence[str],
+        dataset_document_filters: Mapping[str, Sequence[str] | None],
+    ) -> tuple[str | None, dict[str, str]]: ...
+
+
+class KeywordReader(Protocol):
+    def keyword_inputs(
+        self, dataset: IndexDataset, document_ids: Sequence[str] | None
+    ) -> tuple[str, str | None, set[str] | None] | None: ...
+    def keyword_documents(
+        self, dataset: IndexDataset, node_ids: Sequence[str], document_ids: Sequence[str] | None
+    ) -> list[Document]: ...
+
+
+class SearchRepository(RerankFiles, KeywordReader, Protocol):
+    """Search reads release their connections before any model or storage request."""
+
+    def search_dataset(self, dataset_id: str) -> SearchDataset | None: ...
+    def verify_target(self, dataset: SearchDataset) -> None: ...
+    def search_route(
+        self,
+        dataset: SearchDataset,
+        *,
+        vector_store: str | None,
+        whitelist_enabled: bool,
+        query_file_id: str | None,
+        scope: FileAccessScopeView | None,
+    ) -> tuple[str, str | None]: ...

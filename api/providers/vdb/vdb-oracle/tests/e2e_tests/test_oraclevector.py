@@ -2,11 +2,11 @@ from typing import override
 
 from dify_vdb_oracle.oraclevector import OracleVector, OracleVectorConfig
 
-from core.rag.datasource.vdb.vector_integration_test_support import (
+from providers.vdb.integration_test_support import (
     AbstractVectorTest,
     get_example_text,
 )
-from core.rag.models.document import Document
+from services.knowledge.entities.document import Document
 
 
 class OracleVectorTest(AbstractVectorTest):

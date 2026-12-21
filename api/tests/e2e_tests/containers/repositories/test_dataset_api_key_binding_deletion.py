@@ -12,7 +12,7 @@ from models.account import Tenant
 from models.enums import ApiTokenBindingResourceType, ApiTokenType
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge import dataset_api_key_bindings
+from repositories.knowledge.api_keys import dataset_api_key_bindings
 from tests.helpers.db_containers import set_lock_timeout
 
 

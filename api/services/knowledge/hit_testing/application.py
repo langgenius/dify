@@ -4,7 +4,7 @@ import json
 import logging
 from typing import Protocol
 
-from core.rag.index_processor.constant.query_type import QueryType
+from enums.knowledge import QueryType
 from machinery.context import RequestContext
 from services.errors.knowledge_retrieval import ExternalKnowledgeRetrievalError
 from services.knowledge.dataset_access import DatasetAccess, DatasetAccessError

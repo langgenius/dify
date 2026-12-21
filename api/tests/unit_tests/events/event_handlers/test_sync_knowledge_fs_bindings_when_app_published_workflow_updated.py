@@ -21,9 +21,12 @@ from models.knowledge_fs import (
 )
 from models.model import App, AppMode
 from models.workflow import Workflow
+from repositories.knowledge_fs.app_bindings import SQLAlchemyAppBindings, SQLKnowledgeFSAppCatalog
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
+from repositories.knowledge_fs.product_spaces import SQLAlchemyProductSpaces
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from services.knowledge_fs.app_binding_management import (
     KnowledgeFSAppBindingManagementService,
-    SQLKnowledgeFSAppCatalog,
 )
 from services.knowledge_fs.batch_capability import KnowledgeFSBatchCapabilityBroker
 from services.knowledge_fs.cutover import KnowledgeFSWorkspaceCutoverService
@@ -34,7 +37,6 @@ from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRB
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 from services.knowledge_fs.remote_registry import get_knowledge_fs_lifecycle_remote
-from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -48,14 +50,18 @@ def enabled_knowledge_fs(monkeypatch: pytest.MonkeyPatch) -> None:
 class _RecordingAppBindings:
     calls: list[dict[str, object]] = field(default_factory=list)
 
-    def sync_workflow_bindings(self, **kwargs: object) -> list[object]:
+    def authorize_bindings(self, *, control_space_ids: list[str], **_kwargs: object) -> list[str]:
+        return control_space_ids
+
+    def stage_authorized_bindings(self, **kwargs: object) -> list[object]:
         self.calls.append(kwargs)
         return []
 
 
 @dataclass
 class _Runtime:
-    app_bindings: _RecordingAppBindings
+    app_bindings: _RecordingAppBindings | KnowledgeFSAppBindingManagementService
+    binding_store: _RecordingAppBindings | SQLAlchemyAppBindings
 
 
 class _FlushRecordingSession(Session):
@@ -126,7 +132,7 @@ def test_missing_space_validation_preserves_requested_order(sqlite_session: Sess
 
 def test_publish_handler_exactly_syncs_workflow_bindings(monkeypatch: pytest.MonkeyPatch) -> None:
     bindings = _RecordingAppBindings()
-    monkeypatch.setattr(handler, "get_knowledge_fs_runtime", lambda _session_maker: _Runtime(bindings))
+    monkeypatch.setattr(handler, "get_knowledge_fs_runtime", lambda _session_maker: _Runtime(bindings, bindings))
     workflow = _workflow(["space-a", "space-b"])
     publish_session = Session()
 
@@ -139,13 +145,14 @@ def test_publish_handler_exactly_syncs_workflow_bindings(monkeypatch: pytest.Mon
             "app_id": "app-1",
             "control_space_ids": ["space-a", "space-b"],
             "session": publish_session,
+            "caller_kind": KnowledgeFSAppSpaceJoinType.WORKFLOW,
         }
     ]
 
 
 def test_publish_union_includes_modern_agent_and_uses_the_publish_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
     bindings = _RecordingAppBindings()
-    monkeypatch.setattr(handler, "get_knowledge_fs_runtime", lambda _: _Runtime(bindings))
+    monkeypatch.setattr(handler, "get_knowledge_fs_runtime", lambda _: _Runtime(bindings, bindings))
     publish_session = _FlushRecordingSession()
 
     def frozen_spaces(**kwargs: object) -> tuple[str, ...]:
@@ -164,7 +171,7 @@ def test_publish_union_includes_modern_agent_and_uses_the_publish_transaction(mo
     assert bindings.calls[0]["session"] is publish_session
 
 
-def _real_app_bindings(session_maker: sessionmaker[Session]) -> KnowledgeFSAppBindingManagementService:
+def _real_app_bindings(session_maker: sessionmaker[Session]) -> _Runtime:
     cutover = KnowledgeFSWorkspaceCutoverService(
         session_maker,
         remote_factory=get_knowledge_fs_lifecycle_remote,
@@ -172,33 +179,33 @@ def _real_app_bindings(session_maker: sessionmaker[Session]) -> KnowledgeFSAppBi
     initializer = KnowledgeFSWorkspaceGreenfieldInitializer(session_maker, cutover=cutover)
     cutover_gate = SQLKnowledgeFSWorkspaceRuntimeGate(session_maker, initializer=initializer)
     product = KnowledgeFSProductService(
-        session_maker,
-        batch_capabilities=KnowledgeFSBatchCapabilityBroker(session_maker, cutover_gate=cutover_gate, issuer=None),
+        SQLAlchemyProductSpaces(session_maker),
+        batch_capabilities=KnowledgeFSBatchCapabilityBroker(
+            SQLAlchemyKnowledgeFSAuthorization(session_maker), cutover_gate=cutover_gate, issuer=None
+        ),
         cutover_gate=cutover_gate,
         remote=UnavailableKnowledgeFSProductRemote(),
         rbac=DifyKnowledgeFSProductRBACPort(),
     )
-    return KnowledgeFSAppBindingManagementService(
-        session_maker,
-        product=product,
-        apps=SQLKnowledgeFSAppCatalog(),
-        revocations=KnowledgeFSRevocationCommandProducer(),
+    store = SQLAlchemyAppBindings(
+        session_maker, apps=SQLKnowledgeFSAppCatalog(), revocations=KnowledgeFSRevocationCommandProducer()
     )
+    return _Runtime(KnowledgeFSAppBindingManagementService(store, product=product), store)
 
 
 def test_publish_without_control_spaces_or_workflow_binding_skips_sync(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app_bindings = _real_app_bindings(sqlite_session_factory)
+    monkeypatch.setattr(handler, "get_knowledge_fs_runtime", lambda _: _real_app_bindings(sqlite_session_factory))
 
-    # _app() is not persisted in sqlite_session, so calling sync_workflow_bindings would fail app eligibility.
-    handler.handle(_app(), published_workflow=_workflow(), session=sqlite_session, app_bindings=app_bindings)
+    # _app() is not persisted in sqlite_session, so staging a binding would fail app eligibility.
+    handler.handle(_app(), published_workflow=_workflow(), session=sqlite_session)
 
     assert sqlite_session.scalars(select(AppKnowledgeFSSpaceJoin)).all() == []
 
 
 def test_publish_without_control_spaces_syncs_an_empty_set_when_a_workflow_binding_exists(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = App(
         id="app-1",
@@ -228,9 +235,9 @@ def test_publish_without_control_spaces_syncs_an_empty_set_when_a_workflow_bindi
     sqlite_session.add_all([app, space, revision, binding])
     # Flushed but not committed: only a lookup and sync through the publish session can see and revoke this binding.
     sqlite_session.flush()
-    app_bindings = _real_app_bindings(sqlite_session_factory)
+    monkeypatch.setattr(handler, "get_knowledge_fs_runtime", lambda _: _real_app_bindings(sqlite_session_factory))
 
-    handler.handle(app, published_workflow=_workflow(), session=sqlite_session, app_bindings=app_bindings)
+    handler.handle(app, published_workflow=_workflow(), session=sqlite_session)
 
     assert binding.status is KnowledgeFSAppSpaceJoinStatus.REVOKED
     assert binding.revoked_by_account_id == "account-1"

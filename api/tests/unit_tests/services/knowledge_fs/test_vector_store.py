@@ -1228,13 +1228,17 @@ class TestKnowledgeFsVectorStoreCases:
 
     @staticmethod
     def test_no_binding_never_allocates_a_paid_cluster(config_overrides: Callable[..., None]) -> None:
-        from services.tidb_binding_service import TidbBindingUnavailableError
+        from services.knowledge.embedding.tidb import TidbBindingUnavailableError
 
         config_overrides(VECTOR_STORE="tidb_on_qdrant")
-        with patch("services.tidb_binding_service._load_binding", return_value=None):
+        with patch(
+            "services.knowledge.embedding.vector.resolve_tidb_auth_binding",
+            side_effect=TidbBindingUnavailableError("no active"),
+        ) as resolve:
             with pytest.raises(TidbBindingUnavailableError, match="no active"):
                 with configured_vector_client(TENANT):
                     pytest.fail("unconfigured backend was opened")
+            resolve.assert_called_once_with(TENANT, allow_create=False)
 
     @staticmethod
     def test_unsupported_backend_fails_explicitly(config_overrides: Callable[..., None]) -> None:
@@ -1265,7 +1269,7 @@ class TestKnowledgeFsVectorStoreCases:
             return client
 
         with (
-            patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=binding) as resolve,
+            patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=binding) as resolve,
             patch("qdrant_client.QdrantClient", side_effect=open_client),
         ):
             with configured_vector_client(TENANT, allow_create=allow_create) as configured:

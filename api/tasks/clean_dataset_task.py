@@ -10,7 +10,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.workflow.file_reference import resolve_local_file_record_id
 from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_storage import storage
@@ -39,12 +38,13 @@ from models.file_scan import FileScanPolicy
 from models.model import Tag, TagBinding
 from models.workflow import Workflow
 from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.knowledge.upgrades.file_leases import reserve_upgrade_file_cleanup
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_storage_cleanup_service import cleanup_workflow_execution_storage
-from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
 from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import trusted_upload_file_ids
-from services.knowledge.indexing.contracts import pending_upload_cleanup_ids
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
+from services.knowledge.indexing.contracts import IndexDataset, pending_upload_cleanup_ids
 from tasks.refresh_billing_vector_space_task import schedule_billing_vector_space_refresh
 
 logger = logging.getLogger(__name__)
@@ -74,11 +74,19 @@ def _delete_unreferenced_files_in_session(
     )
 
 
-def _clean_index(session: Session, dataset: Dataset, doc_form: str) -> None:
+def _clean_index(dataset: Dataset | IndexDataset, doc_form: str) -> None:
+    """Remove the committed index for a deleted dataset, preserving child rows on failure."""
+    from extensions.application_services.knowledge import build_index_maintenance
+
     index_processor = IndexProcessorFactory(doc_form).init_index_processor()
     # Child content remains the durable candidate evidence for file cleanup.
-    index_processor.clean(dataset, None, with_keywords=True, delete_child_chunks=False, session=session)
-    session.commit()
+    index_processor.clean(
+        dataset,
+        None,
+        with_keywords=True,
+        delete_child_chunks=False,
+        maintenance=build_index_maintenance(session_factory.get_session_maker()),
+    )
     logger.info(click.style(f"Successfully cleaned vector database for dataset: {dataset.id}", fg="green"))
 
 
@@ -366,8 +374,8 @@ def clean_dataset_task(
         doc_form = "text_model"
         logger.info(click.style(f"Invalid doc_form; using {doc_form} for cleanup", fg="yellow"))
 
-    dataset = Dataset(
-        id=dataset_id,
+    dataset = IndexDataset.for_cleanup(
+        dataset_id=dataset_id,
         tenant_id=tenant_id,
         indexing_technique=indexing_technique,
         index_struct=index_struct,
@@ -380,8 +388,7 @@ def clean_dataset_task(
         )
         if not index_cleanup_done:
             if indexing_technique:
-                with session_factory.create_session() as session:
-                    _run_step(dataset_id, "dataset index", lambda: _clean_index(session, dataset, doc_form))
+                _run_step(dataset_id, "dataset index", lambda: _clean_index(dataset, doc_form))
                 schedule_billing_vector_space_refresh(tenant_id)
             else:
                 logger.info(

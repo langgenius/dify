@@ -5,9 +5,8 @@ from datetime import UTC, datetime
 from sqlalchemy import Table, insert
 from sqlalchemy.orm import Session
 
-from core.rag.entities import ParentMode
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
 from models.dataset import ChildChunk, Dataset, DatasetProcessRule, Document, DocumentSegment, SegmentAttachmentBinding
 from models.enums import (
@@ -19,7 +18,7 @@ from models.enums import (
 )
 from models.model import UploadFile
 from models.tools import ToolFile
-from repositories.knowledge.segment_query_repository import (
+from repositories.knowledge.segments.segment_query_repository import (
     get_content_file_ids,
     get_segment_attachment_files,
     get_segment_child_chunks,
@@ -27,8 +26,9 @@ from repositories.knowledge.segment_query_repository import (
     get_segment_document,
     get_segments_for_document,
     retrieved_segment_statement,
-    segment_content_file_ids,
 )
+from services.file_reference_parser import segment_content_file_ids
+from services.knowledge.entities.processing import ParentMode
 
 _TENANT_ID = "00000000-0000-0000-0000-000000000001"
 _OTHER_TENANT_ID = "00000000-0000-0000-0000-000000000002"

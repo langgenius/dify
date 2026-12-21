@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, nullcontext
-from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal, Protocol
@@ -22,8 +21,10 @@ from services.knowledge.documents.contracts import (
     DocumentCreationDefaults,
     DocumentCreationGateway,
     DocumentCreationProjection,
+    DocumentDetailProjection,
     DocumentIndexingJobs,
     DocumentListFilter,
+    DocumentMetadataDetail,
     DocumentPageProjection,
     DocumentPersistenceArchivedError,
     DocumentPersistenceDatasetNotFoundError,
@@ -37,6 +38,7 @@ from services.knowledge.documents.contracts import (
     DocumentStatusMutation,
     DocumentStatusRollback,
     DocumentSummaryConfiguration,
+    DocumentTextUpload,
     DocumentWriteConfig,
     DocumentZip,
 )
@@ -44,6 +46,7 @@ from services.knowledge.documents.creation import (
     prepare_document_creation,
     validate_document_creation,
 )
+from services.knowledge.documents.presentation import format_document_creation, format_document_read_projection
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
@@ -57,14 +60,6 @@ from services.knowledge.indexing.locks import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class DocumentTextUpload:
-    """Caller-supplied text and filename; the adapter owns the upload lifecycle."""
-
-    text: str
-    name: str
 
 
 class DocumentApplicationError(Exception):
@@ -174,14 +169,6 @@ class DocumentSourceAuthorization(Protocol):
     def validate_stored_website(self, context: RequestContext, source_info: Mapping[str, object]) -> None: ...
 
 
-class DocumentResponsePresenter(Protocol):
-    """Materialize document projections at the presentation boundary."""
-
-    def creation(self, result: DocumentCreationProjection) -> dict[str, Any]: ...
-
-    def document(self, result: DocumentReadProjection) -> dict[str, Any]: ...
-
-
 class DocumentTaskDispatcher(Protocol):
     """Publish document work through existing Celery messages."""
 
@@ -216,17 +203,27 @@ class DocumentDatasetRepository(Protocol):
     def delete_with_relations(self, dataset_ref: DatasetRef) -> DatasetCleanupRecord | None: ...
 
 
+class DocumentQueries(Protocol):
+    """Materialized reads used by the document presentation adapter."""
+
+    def get_process_rule(self, ref: DatasetRef) -> dict[str, Any] | None: ...
+    def get_detail(
+        self, ref: DocumentRef, *, metadata_only: bool
+    ) -> DocumentDetailProjection | DocumentMetadataDetail: ...
+    def get_summary_status(self, ref: DocumentRef) -> dict[str, Any]: ...
+    def list_documents(self, ref: DatasetRef, query: DocumentListFilter) -> DocumentPageProjection: ...
+    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]: ...
+    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]: ...
+    def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]: ...
+    def get_upload_file_ids(self, dataset_ref: DatasetRef, document_ids: Sequence[str]) -> dict[str, str] | None: ...
+
+
 class DocumentRepository(Protocol):
     """Document identity and state lookups needed before invoking document operations."""
 
     def find_ref(self, *, workspace_id: str, document_id: str) -> DocumentRef | None: ...
     def get_state(self, ref: DocumentRef) -> DocumentState | None: ...
     def get_states(self, ref: DatasetRef, document_ids: Sequence[str]) -> Sequence[DocumentState]: ...
-    def list_documents(self, ref: DatasetRef, query: DocumentListFilter) -> DocumentPageProjection: ...
-    def get_indexing_status(self, ref: DocumentRef) -> dict[str, Any]: ...
-    def get_batch_indexing_status(self, ref: DatasetRef, batch: str) -> dict[str, Any]: ...
-    def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]: ...
-    def get_upload_file_ids(self, dataset_ref: DatasetRef, document_ids: Sequence[str]) -> dict[str, str] | None: ...
     def get_creation_dataset(
         self,
         ref: DatasetRef,
@@ -308,7 +305,6 @@ class DatasetDocumentApplicationService:
         source_authorization: DocumentSourceAuthorization,
         creator_access: DatasetCreatorAccess,
         tasks: DocumentTaskDispatcher,
-        presenter: DocumentResponsePresenter,
     ) -> None:
         self._dataset_access = dataset_access
         self._datasets = datasets
@@ -322,7 +318,6 @@ class DatasetDocumentApplicationService:
         self._source_authorization = source_authorization
         self._creator_access = creator_access
         self._tasks = tasks
-        self._presenter = presenter
 
     def _creation_defaults(self, ref: DatasetRef) -> DocumentCreationDefaults:
         defaults = self._datasets.get_document_creation_defaults(ref)
@@ -463,7 +458,7 @@ class DatasetDocumentApplicationService:
                 initial_permission=initial_permission,
             )
             self._tasks.dispatch_indexing(jobs, priority=priority)
-            return self._presenter.creation(result)
+            return format_document_creation(result)
         except DocumentPersistenceDatasetNotFoundError as error:
             raise DatasetNotFoundError() from error
         except DocumentPersistenceNotFoundError as error:
@@ -557,9 +552,33 @@ class DatasetDocumentApplicationService:
         dataset_id: str,
         settings: Mapping[str, Any],
         created_from: DocumentCreatedFrom = DocumentCreatedFrom.WEB,
-        text_upload: DocumentTextUpload | None = None,
     ) -> dict[str, Any]:
         ref = self._dataset(context, dataset_id)
+        return self._persist_documents(context, ref, settings, created_from=created_from, text_upload=None)
+
+    def ingest_text(
+        self, context: RequestContext, *, dataset_id: str, original_document_id: str | None, settings: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Ingest validated text or edit an existing document in the admitted workspace.
+
+        New documents cannot overwrite a namesake. Reject unsupported providers and
+        missing indexing settings before allocating any upload.
+        """
+        ref = self._dataset(context, dataset_id)
+        defaults = self._creation_defaults(ref)
+        values, upload = prepare_text_ingestion(defaults, settings, original_document_id)
+        return self._persist_documents(context, ref, values, created_from=DocumentCreatedFrom.API, text_upload=upload)
+
+    def _persist_documents(
+        self,
+        context: RequestContext,
+        ref: DatasetRef,
+        settings: Mapping[str, Any],
+        *,
+        created_from: DocumentCreatedFrom,
+        text_upload: DocumentTextUpload | None,
+    ) -> dict[str, Any]:
+        """Validate original ownership and availability before upload. Release unused text on failure."""
         original_id = settings.get("original_document_id")
         if original_id:
             original = self._documents.get_state(ref.document(str(original_id)))
@@ -1018,7 +1037,7 @@ class DatasetDocumentApplicationService:
     ) -> dict[str, Any]:
         ref, _ = self._document(context, dataset_id, document_id)
         try:
-            return self._presenter.document(self._documents.rename_document(ref, name))
+            return format_document_read_projection(self._documents.rename_document(ref, name))
         except DocumentPersistenceNotFoundError as error:
             raise DocumentNotFoundError(str(error)) from error
 
@@ -1069,3 +1088,34 @@ class DatasetDocumentApplicationService:
         target_ids = [state.id for state in targets]
         self._documents.enable_summary(ref, target_ids)
         self._tasks.generate_summary(ref, target_ids)
+
+
+def prepare_text_ingestion(
+    defaults: DocumentCreationDefaults,
+    settings: Mapping[str, Any],
+    original_document_id: str | None,
+) -> tuple[dict[str, Any], DocumentTextUpload | None]:
+    """Resolve validated text settings without I/O. A missing original ID means create."""
+    if defaults.provider == "external":
+        raise DocumentTextSettingsError("External datasets do not support local documents.")
+    values = dict(settings)
+    text = values.pop("text", None)
+    values["doc_form"] = values.get("doc_form") or defaults.doc_form or "text_model"
+    values["indexing_technique"] = values.get("indexing_technique") or defaults.indexing_technique
+    if values["indexing_technique"] is None:
+        raise DocumentTextSettingsError("indexing_technique is required for the first document of a knowledge base.")
+    if original_document_id is None:
+        values["doc_language"] = values.get("doc_language") or "English"
+        values["duplicate"] = False
+    else:
+        values["original_document_id"] = original_document_id
+    upload = (
+        DocumentTextUpload(text=text, name=values.get("name") or defaults.name or "document")
+        if text is not None
+        else None
+    )
+    return values, upload
+
+
+class DocumentTextSettingsError(ValueError):
+    """The requested text ingestion conflicts with the dataset settings."""

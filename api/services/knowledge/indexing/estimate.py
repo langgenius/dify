@@ -79,7 +79,7 @@ class StoredEstimateSourceResolver(Protocol):
 
 
 class ProcessRuleReader(Protocol):
-    def get_by_id(self, *, dataset_ref: DatasetRef, process_rule_id: str) -> Mapping[str, object] | None: ...
+    def get_process_rule(self, *, dataset_ref: DatasetRef, process_rule_id: str) -> Mapping[str, object] | None: ...
 
 
 class IndexingEstimateRunner(Protocol):
@@ -278,7 +278,7 @@ class IndexingEstimateApplicationService:
         process_rule_id = document.dataset_process_rule_id
         if not process_rule_id:
             return {"mode": "automatic", "rules": {}}
-        process_rule = self._process_rules.get_by_id(
+        process_rule = self._process_rules.get_process_rule(
             dataset_ref=DatasetRef(dataset.workspace_id, dataset.id),
             process_rule_id=process_rule_id,
         )

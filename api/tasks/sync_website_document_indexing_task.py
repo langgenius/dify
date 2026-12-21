@@ -11,17 +11,18 @@ from sqlalchemy import delete, select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import DeploymentEdition
 from extensions.application_services.data_sources import build_website_stored_sources_for_worker
+from extensions.application_services.knowledge import build_document_indexing_service
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, DocumentSegment
 from models.enums import DataSourceType, IndexingStatus
-from repositories.knowledge.document_repository import _get_document, _lock_document
+from repositories.knowledge.documents.document_query_repository import _get_document
+from repositories.knowledge.documents.document_repository import _lock_document
 from services.feature_service import FeatureService
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.adapters.execution import build_document_indexing_service
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -315,6 +316,8 @@ def _run_website_document_sync(
                 return
 
             # clean old data
+            from extensions.application_services.knowledge import build_index_maintenance
+
             index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
 
             segments = session.scalars(
@@ -330,8 +333,13 @@ def _run_website_document_sync(
                 if index_node_ids:
                     sync_lease.assert_owned()
                     indexing_lease.assert_owned()
+                    session.commit()
                     index_processor.clean(
-                        dataset, index_node_ids, with_keywords=True, delete_child_chunks=True, session=session
+                        dataset,
+                        index_node_ids,
+                        with_keywords=True,
+                        delete_child_chunks=True,
+                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
                     )
                     sync_lease.assert_owned()
                     indexing_lease.assert_owned()

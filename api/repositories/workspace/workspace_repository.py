@@ -676,7 +676,7 @@ class WorkspaceRepository(
             # Membership writes repair missing Contact identities for existing accounts.
             SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(account_id))
             if previous_role != role:
-                from services.knowledge_fs.membership_changes import (
+                from repositories.knowledge_fs.membership_changes import (
                     KnowledgeFSWorkspaceMembershipChange,
                     apply_workspace_membership_change,
                 )
@@ -765,7 +765,7 @@ class WorkspaceRepository(
                 .where(Dataset.tenant_id == workspace_id, Dataset.maintainer == account_id)
                 .values(maintainer=owner_id)
             )
-            from services.knowledge_fs.membership_changes import (
+            from repositories.knowledge_fs.membership_changes import (
                 KnowledgeFSWorkspaceMembershipChange,
                 apply_workspace_membership_change,
             )
@@ -839,7 +839,7 @@ class WorkspaceRepository(
                 actor_membership.role = TenantAccountRole.NORMAL
                 affected_account_ids.append(actor_account_id)
             membership.role = role
-            from services.knowledge_fs.membership_changes import (
+            from repositories.knowledge_fs.membership_changes import (
                 KnowledgeFSWorkspaceMembershipChange,
                 apply_workspace_membership_change,
             )

@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Never, Self
-from unittest import mock
 from unittest.mock import create_autospec
 
 import pytest
@@ -21,8 +20,9 @@ from core.datasource.entities.datasource_entities import (
     WebSiteInfo,
     WebSiteInfoDetail,
 )
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from extensions.application_services.rag_pipeline import build_pipeline_node_engine, build_rag_pipeline_service
+from enums.knowledge import IndexStructureType
+from extensions.application_services.rag_pipeline import build_pipeline_node_engine
+from extensions.ext_application_services import ApplicationServices
 from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -35,6 +35,7 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from models import Account, Tenant
+from models.account import TenantAccountJoin, TenantAccountRole
 from models.dataset import (
     Dataset,
     Document,
@@ -45,18 +46,14 @@ from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.workflow import Workflow, WorkflowNodeExecutionModel
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
+from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.file_service import FileService
+from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
-from services.rag_pipeline.rag_pipeline import RagPipelineService, stream_datasource_node
+from services.rag_pipeline.rag_pipeline import stream_datasource_node
 from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVariableSaver
-
-
-@dataclass
-class RagPipelineServiceTestContext:
-    service: RagPipelineService
-    session: Session
 
 
 @dataclass
@@ -215,42 +212,6 @@ def _failed_step_with_document_variables() -> tuple[StartNode, NodeRunFailedEven
 
 
 class TestRagPipelineServiceCases:
-    @pytest.fixture
-    @staticmethod
-    def pipeline_generator(mocker: MockerFixture) -> PipelineGenerator:
-        return mocker.create_autospec(PipelineGenerator, instance=True, spec_set=True)
-
-    @pytest.fixture
-    @staticmethod
-    def rag_pipeline_service(sqlite_session: Session) -> RagPipelineServiceTestContext:
-        return RagPipelineServiceTestContext(build_rag_pipeline_service(session=sqlite_session), sqlite_session)
-
-    @staticmethod
-    def test_get_published_workflow_returns_none_when_pipeline_has_no_workflow_id(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        pipeline = _make_pipeline(workflow_id=None)
-
-        result = rag_pipeline_service.service.get_published_workflow(pipeline)
-
-        assert result is None
-
-    @staticmethod
-    def test_is_workflow_exist_returns_true_when_draft_exists(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        _persist(rag_pipeline_service.session, _make_workflow())
-
-        pipeline = _make_pipeline()
-        assert rag_pipeline_service.service.is_workflow_exist(pipeline) is True
-
-    @staticmethod
-    def test_is_workflow_exist_returns_false_when_no_draft(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        pipeline = _make_pipeline()
-        assert rag_pipeline_service.service.is_workflow_exist(pipeline) is False
-
     @staticmethod
     @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_stream_datasource_node_website_crawl(mocker: MockerFixture, source_node_id: str) -> None:
@@ -360,37 +321,71 @@ class TestRagPipelineServiceCases:
         assert result.metadata == {WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10}
 
     @staticmethod
-    def test_retry_error_document_success(
-        rag_pipeline_service: RagPipelineServiceTestContext, pipeline_generator: PipelineGenerator
+    @pytest.mark.parametrize(
+        ("missing", "message"),
+        [
+            ("log", "Document pipeline execution log not found"),
+            ("pipeline", "Pipeline not found"),
+            ("workflow", "Workflow not found"),
+            ("wrong_workspace", "Document not found"),
+            (None, None),
+        ],
+    )
+    def test_retry_requires_the_bound_published_workflow(
+        sqlite_session: Session,
+        account_application_services: ApplicationServices,
+        monkeypatch: pytest.MonkeyPatch,
+        missing: str | None,
+        message: str | None,
     ) -> None:
-        dataset = _make_dataset(pipeline_id="p-1", tenant_id="tenant-id")
-        document = _make_document(tenant_id="tenant-id")
+        dataset = _make_dataset()
+        document = _make_document()
+        account = _make_account()
+        tenant = Tenant(name="Tenant")
+        tenant.id = dataset.tenant_id
+        membership = TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER)
+        if missing != "log":
+            sqlite_session.add(
+                DocumentPipelineExecutionLog(
+                    pipeline_id="p1",
+                    document_id=document.id,
+                    datasource_type="online_document",
+                    datasource_info='{"credential_id": "notion-private"}',
+                    datasource_node_id="node-id",
+                    input_data={},
+                    created_by=account.id,
+                )
+            )
+        if missing != "pipeline":
+            sqlite_session.add(_make_pipeline(workflow_id="wf-1", is_published=True))
+        if missing != "workflow":
+            sqlite_session.add(_make_workflow(version="published"))
+        _persist(sqlite_session, tenant, account, membership, dataset, document)
+        ref = DatasetRef("foreign" if missing == "wrong_workspace" else tenant.id, dataset.id).document(document.id)
+        calls: list[dict[str, object]] = []
 
-        document.created_from = DocumentCreatedFrom.WEB
-        log = DocumentPipelineExecutionLog(
-            pipeline_id="p-1",
-            document_id="doc-1",
-            datasource_type="online_document",
-            datasource_info='{"credential_id": "notion-private"}',
-            datasource_node_id="node-id",
-            input_data={},
-            created_by="account-id",
-        )
-        # Ensure it's a string if it's used as JSON later
+        def generate(_self: object, *, session: Session, **kwargs: object) -> None:
+            assert not session.in_transaction()
+            calls.append(kwargs)
 
-        pipeline = Pipeline(tenant_id="tenant-id", name="Test Pipeline", workflow_id="wf-1", is_published=True)
-        pipeline.id = "p-1"
-
-        workflow = _make_workflow(version="published", workflow_id="wf-1", tenant_id="tenant-id", app_id="p-1")
-        _persist(rag_pipeline_service.session, log, pipeline, workflow)
-
-        user = _make_account(account_id="account-id", tenant_id=dataset.tenant_id)
-        rag_pipeline_service.service.retry_error_document(dataset, document, user, generator=pipeline_generator)
-        generate = pipeline_generator.generate
-        assert isinstance(generate, mock.Mock)
-        call = generate.call_args.kwargs
-        assert call["credential_actor_id"] == user.id
-        assert call["args"]["datasource_info_list"] == [{"credential_id": "notion-private"}]
+        monkeypatch.setattr(PipelineGenerator, "generate", generate)
+        runs = account_application_services.knowledge.pipeline.runs
+        if message:
+            with pytest.raises(RagPipelineResourceNotFoundError, match=message):
+                runs.retry_document(ref, account.id)
+            assert not calls
+            return
+        runs.retry_document(ref, account.id)
+        [call] = calls
+        assert call["credential_actor_id"] == account.id
+        assert call["is_retry"] is True
+        assert call["args"] == {
+            "inputs": {},
+            "start_node_id": "node-id",
+            "datasource_type": "online_document",
+            "datasource_info_list": [{"credential_id": "notion-private"}],
+            "original_document_id": document.id,
+        }
 
     @staticmethod
     def test_set_datasource_variables_success(mocker: MockerFixture, node_engine: NodeEngineContext) -> None:
@@ -457,34 +452,6 @@ class TestRagPipelineServiceCases:
         # 3. Assertions
         mock_repo_instance.save.assert_called_once()
         mock_saver_instance.save.assert_called_once()
-
-    @staticmethod
-    def test_get_draft_workflow_success(rag_pipeline_service: RagPipelineServiceTestContext) -> None:
-        # 1. Setup mocks
-        pipeline = _make_pipeline()
-
-        workflow = _make_workflow()
-        _persist(rag_pipeline_service.session, workflow)
-
-        # 2. Run test
-        result = rag_pipeline_service.service.get_draft_workflow(pipeline)
-
-        # 3. Assertions
-        assert result == workflow
-
-    @staticmethod
-    def test_get_published_workflow_success(rag_pipeline_service: RagPipelineServiceTestContext) -> None:
-        # 1. Setup mocks
-        pipeline = _make_pipeline(workflow_id="wf-pub", is_published=True)
-
-        workflow = _make_workflow(workflow_id="wf-pub", version="published")
-        _persist(rag_pipeline_service.session, workflow)
-
-        # 2. Run test
-        result = rag_pipeline_service.service.get_published_workflow(pipeline)
-
-        # 3. Assertions
-        assert result == workflow
 
     @staticmethod
     def test_run_draft_workflow_node_raises_when_workflow_missing(
@@ -833,16 +800,6 @@ class TestRagPipelineServiceCases:
         assert "doc failed" in events[1]["error"]
 
     @staticmethod
-    def test_retry_error_document_raises_when_execution_log_not_found(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-        pipeline_generator: PipelineGenerator,
-    ) -> None:
-        with pytest.raises(ValueError, match="Document pipeline execution log not found"):
-            rag_pipeline_service.service.retry_error_document(
-                _make_dataset(), _make_document(), _make_account(), generator=pipeline_generator
-            )
-
-    @staticmethod
     def test_handle_node_run_result_raises_when_no_terminal_event(node_engine: NodeEngineContext) -> None:
         node_instance = _make_start_node()
         started = NodeRunStartedEvent(
@@ -975,49 +932,6 @@ class TestRagPipelineServiceCases:
         assert events[1]["data"] == [bucket.model_dump()]
 
     @staticmethod
-    def test_retry_error_document_raises_when_pipeline_missing(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-        pipeline_generator: PipelineGenerator,
-    ) -> None:
-        exec_log = DocumentPipelineExecutionLog(
-            pipeline_id="p1",
-            document_id="doc-1",
-            datasource_type="local_file",
-            datasource_info="{}",
-            datasource_node_id="node-1",
-            input_data={},
-            created_by="u1",
-        )
-        _persist(rag_pipeline_service.session, exec_log)
-
-        with pytest.raises(ValueError, match="Pipeline not found"):
-            rag_pipeline_service.service.retry_error_document(
-                _make_dataset(), _make_document(), _make_account(), generator=pipeline_generator
-            )
-
-    @staticmethod
-    def test_retry_error_document_raises_when_workflow_missing(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-        pipeline_generator: PipelineGenerator,
-    ) -> None:
-        exec_log = DocumentPipelineExecutionLog(
-            pipeline_id="p1",
-            document_id="doc-1",
-            datasource_type="local_file",
-            datasource_info="{}",
-            datasource_node_id="node-1",
-            input_data={},
-            created_by="u1",
-        )
-        pipeline = _make_pipeline(workflow_id="wf-1")
-        _persist(rag_pipeline_service.session, exec_log, pipeline)
-
-        with pytest.raises(ValueError, match="Workflow not found"):
-            rag_pipeline_service.service.retry_error_document(
-                _make_dataset(), _make_document(), _make_account(), generator=pipeline_generator
-            )
-
-    @staticmethod
     def test_set_datasource_variables_raises_when_workflow_missing(
         mocker: MockerFixture, node_engine: NodeEngineContext
     ) -> None:
@@ -1029,14 +943,3 @@ class TestRagPipelineServiceCases:
                 {"start_node_id": "n1"},
                 _make_account(),
             )
-
-    @staticmethod
-    def test_get_pipeline_by_id_uses_provided_session(sqlite_session: Session) -> None:
-        pipeline = _make_pipeline()
-        sqlite_session.add(pipeline)
-        sqlite_session.flush()
-
-        result = RagPipelineService.get_pipeline_by_id("p1", "t1", session=sqlite_session)
-
-        assert result is pipeline
-        assert RagPipelineService.get_pipeline_by_id("p1", "other-tenant", session=sqlite_session) is None

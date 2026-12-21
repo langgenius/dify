@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_dataset_task as task_module
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import build_file_reference
+from enums.knowledge import IndexStructureType
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.dataset import Document, DocumentSegment, DocumentSegmentSummary, Pipeline
@@ -108,7 +108,7 @@ def test_dataset_cleanup_retry_remembers_completed_index_cleanup(
     monkeypatch.setattr(
         task_module,
         "_clean_index",
-        lambda _session, dataset, _doc_form: cleaned_indexes.append(dataset.id),
+        lambda dataset, _doc_form: cleaned_indexes.append(dataset.id),
     )
     monkeypatch.setattr(task_module, "schedule_billing_vector_space_refresh", refreshed.append)
     monkeypatch.setattr(task_module, "_delete_child_chunks", lambda **_kwargs: None)

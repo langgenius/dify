@@ -4,7 +4,7 @@ from fields.message_fields import ExploreMessageListItem, MessageListItem, Retri
 
 
 def _retrieved_video_resource() -> dict[str, object]:
-    # Shaped like a real stored retriever_resources entry (core/rag/entities/citation_metadata.py's
+    # Shaped like a real stored retriever_resources entry (services/knowledge/entities/citation.py's
     # RetrievalSourceMetadata, the write-side model) for a video citation with a start/end offset.
     return {
         "position": 1,

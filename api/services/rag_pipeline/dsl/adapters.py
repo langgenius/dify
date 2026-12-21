@@ -15,8 +15,6 @@ from pydantic import ValidationError
 
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.plugin.entities.plugin import PluginDependency
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.rag.rerank.rerank_type import RerankMode
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
@@ -26,6 +24,7 @@ from core.workflow.nodes.datasource.entities import DatasourceNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from domain.plugins.provider_id import InvalidProviderIdError
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
+from enums.knowledge import IndexTechniqueType, RerankMode
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import ModelConfig

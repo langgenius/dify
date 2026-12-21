@@ -190,6 +190,7 @@ def batch_import_routes(
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+    monkeypatch.setattr(wraps, "check_knowledge_rate_limit", lambda _workspace_id: None)
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     segments.start_batch_import.return_value = SegmentBatchImport(job_id="job-1", job_status="waiting")
     monkeypatch.setattr(
@@ -315,22 +316,33 @@ def test_update_and_delete_segment_delegate_owned_ids(app: Flask) -> None:
     assert segments.delete_segment.call_args.kwargs["segment_id"] == "segment-1"
 
 
-def test_existing_segment_update_does_not_use_add_segment_plan_gate() -> None:
-    def decorator_chain(view: Callable[..., object]) -> list[str]:
-        names = []
-        current = view
-        while True:
-            names.append(current.__code__.co_qualname)
-            wrapped = current.__dict__.get("__wrapped__")
-            if wrapped is None:
-                return names
-            current = wrapped
+@pytest.mark.parametrize("create", [True, False])
+def test_only_new_segments_require_a_paid_plan(app: Flask, monkeypatch: pytest.MonkeyPatch, create: bool) -> None:
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+    identity = AccountWithTenant(
+        account=make_account(account_id="actor", role=TenantAccountRole.EDITOR), tenant_id="workspace"
+    )
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    checks: list[str] = []
 
-    create_chain = decorator_chain(DatasetDocumentSegmentAddApi.post)
-    update_chain = decorator_chain(DatasetDocumentSegmentUpdateApi.patch)
+    def check_plan(workspace_id: str) -> None:
+        checks.append("plan:" + workspace_id)
+        raise Forbidden()
 
-    assert any("cloud_edition_billing_knowledge_limit_check" in name for name in create_chain)
-    assert all("cloud_edition_billing_knowledge_limit_check" not in name for name in update_chain)
+    def charge(workspace_id: str) -> None:
+        checks.append("charge:" + workspace_id)
+        raise Forbidden()
+
+    monkeypatch.setattr(
+        wraps, "check_knowledge_vector_space", lambda workspace_id: checks.append("vector:" + workspace_id)
+    )
+    monkeypatch.setattr(wraps, "check_paid_segment_plan", check_plan)
+    monkeypatch.setattr(wraps, "check_knowledge_rate_limit", charge)
+    resource = DatasetDocumentSegmentAddApi() if create else DatasetDocumentSegmentUpdateApi()
+    method = DatasetDocumentSegmentAddApi.post if create else DatasetDocumentSegmentUpdateApi.patch
+    with app.test_request_context("/"), pytest.raises(Forbidden):
+        _admission_layer(method)(resource, dataset_id=uuid4(), document_id=uuid4())
+    assert checks == ["vector:workspace", "plan:workspace" if create else "charge:workspace"]
 
 
 def test_batch_import_delegates_and_preserves_dispatch_failure_response(app: Flask) -> None:

@@ -7,13 +7,16 @@ from typing import Protocol, runtime_checkable
 from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import Flask
 from psycopg2.errors import LockNotAvailable
-from sqlalchemy import event
+from sqlalchemy import Engine, event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from extensions.ext_application_services import ApplicationServices
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary, SegmentAttachmentBinding
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus, SummaryStatus
@@ -130,29 +133,38 @@ def _record_transaction_events(
         event.remove(session_type, "after_commit", after_commit)
 
 
-def test_disable_segment_commits_index_cleanup(
+def test_disable_segment_releases_connection_before_vector_cleanup(
     indexed_segment: tuple[Dataset, Document, DocumentSegment],
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
+    sqlite_engine: Engine,
 ) -> None:
+    """A committed segment can be removed from the provider without holding a SQL connection."""
     dataset, _document, segment = indexed_segment
-    phase_events: list[str] = []
-    processor = MagicMock()
-    processor.clean.side_effect = lambda *_args, **_kwargs: phase_events.append("clean")
-    disable_summaries = MagicMock(side_effect=lambda *_args, **_kwargs: phase_events.append("summary"))
+    dataset.indexing_technique = IndexTechniqueType.HIGH_QUALITY
+    dataset.index_struct = '{"type": "qdrant"}'
+    sqlite_session.commit()
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    calls: list[tuple[str, int]] = []
+
+    class Vector:
+        def __init__(self, target: Dataset, *_args: object, **_kwargs: object) -> None:
+            calls.append((target.id, pool.checkedout()))
+
+        def delete_by_ids(self, ids: list[str]) -> None:
+            checked_out = pool.checkedout()
+            calls.extend((node_id, checked_out) for node_id in ids)
 
     with (
-        _record_transaction_events(sqlite_session_factory, phase_events),
-        patch("tasks.disable_segment_from_index_task.IndexProcessorFactory") as processor_factory,
+        patch("extensions.application_services.knowledge.Vector", Vector),
         patch(
-            "services.knowledge.summaries.adapters.SummaryIndexAdapter.disable_summaries_for_segments",
-            disable_summaries,
-        ),
+            "services.knowledge.summaries.adapters.SummaryIndexAdapter.disable_summaries_for_segments"
+        ) as disable_summaries,
         patch("tasks.disable_segment_from_index_task.redis_client.delete"),
     ):
-        processor_factory.return_value.init_index_processor.return_value = processor
         disable_segment_from_index_task.run(segment.id)
 
-    assert phase_events == ["clean", "commit", "summary"]
+    assert calls == [(dataset.id, 0), ("node-1", 0)]
     disable_summaries.assert_called_once()
     assert disable_summaries.call_args.kwargs["dataset"].id == dataset.id
     assert disable_summaries.call_args.kwargs["segment_ids"] == [segment.id]
@@ -208,7 +220,7 @@ def test_disable_segments_commits_index_cleanup(
         processor_factory.return_value.init_index_processor.return_value = processor
         disable_segments_from_index_task.run([segment.id], dataset.id, document.id)
 
-    assert phase_events == ["clean", "commit", "summary"]
+    assert phase_events == ["commit", "clean", "summary"]
     disable_summaries.assert_called_once()
     assert disable_summaries.call_args.kwargs["dataset"].id == dataset.id
     assert disable_summaries.call_args.kwargs["segment_ids"] == [segment.id]
@@ -259,7 +271,7 @@ def test_delete_segment_commits_index_cleanup_without_attachments(
         processor_factory.return_value.init_index_processor.return_value = processor
         delete_segment_from_index_task.run(["node-1"], dataset.id, document.id, [segment.id])
 
-    assert phase_events == ["clean", "commit"]
+    assert phase_events == ["commit", "clean", "commit"]
 
 
 @pytest.mark.parametrize("document_state", ["disabled", "archived"])
@@ -303,6 +315,7 @@ def test_delete_segment_cleans_document_scoped_summary_after_owner_row_is_gone(
 ) -> None:
     dataset, document, segment = indexed_segment
     dataset.indexing_technique = IndexTechniqueType.HIGH_QUALITY
+    dataset.index_struct = '{"type":"qdrant"}'
     foreign_document = Document(
         id=str(uuid.uuid4()),
         tenant_id=dataset.tenant_id,
@@ -365,8 +378,7 @@ def test_delete_segment_cleans_document_scoped_summary_after_owner_row_is_gone(
             [target_segment_id, foreign_segment.id],
         )
 
-    processor = processor_factory.return_value.init_index_processor.return_value
-    assert processor.clean.call_args.kwargs["delete_summaries"] is False
+    processor_factory.return_value.init_index_processor.return_value.clean.assert_called_once()
     delete_summary_vectors.assert_called_once()
     assert delete_summary_vectors.call_args.args[1] == ["target-summary-node"]
     sqlite_session.expire_all()
@@ -808,3 +820,10 @@ def test_disable_segments_clears_indexing_flags_when_a_stale_delivery_is_skipped
         disable_segments_from_index_task.run([segment.id], dataset.id, document.id)
 
     clear_cache.assert_called_once_with(f"segment_{segment.id}_indexing")
+
+
+@pytest.fixture(autouse=True)
+def _wire_summary_services(
+    app: Flask, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)

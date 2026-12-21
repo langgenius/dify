@@ -6,7 +6,7 @@ from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalN
 from events.app_event import app_published_workflow_was_updated
 from graphon.nodes import BuiltinNodeTypes
 from models.workflow import Workflow
-from repositories.knowledge.dataset_repository import sync_app_dataset_joins
+from repositories.knowledge.datasets.dataset_repository import sync_app_dataset_joins
 
 
 @app_published_workflow_was_updated.connect

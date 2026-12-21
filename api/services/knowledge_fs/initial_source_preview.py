@@ -15,7 +15,11 @@ from core.datasource.entities.datasource_entities import (
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
-from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
+from services.data_source.credential_gateway import (
+    ActorDatasourceCredentialResolver,
+    DatasourceCredentialNotFoundError,
+    DatasourceCredentialStore,
+)
 from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePreviewDocumentResponse,
     KnowledgeFSInitialSourcePreviewFileResponse,
@@ -28,13 +32,6 @@ from services.knowledge_fs.product_dto import (
 _MAX_PREVIEW_ITEMS = 200
 
 
-@dataclass(frozen=True, slots=True)
-class _CredentialActor:
-    """The member a credential lookup acts for; the lookup reads only the id."""
-
-    id: str
-
-
 class KnowledgeFSInitialSourcePreviewCanceledError(RuntimeError):
     pass
 
@@ -44,9 +41,10 @@ def _raise_if_canceled(is_canceled: Callable[[], bool] | None) -> None:
         raise KnowledgeFSInitialSourcePreviewCanceledError("Datasource preview was canceled")
 
 
+@dataclass(frozen=True, slots=True)
 class KnowledgeFSInitialSourcePreviewService:
-    def __init__(self, session_maker) -> None:
-        self._session_maker = session_maker
+    credentials: DatasourceCredentialStore
+    resolver: ActorDatasourceCredentialResolver
 
     def require_visible_credential(
         self,
@@ -55,7 +53,7 @@ class KnowledgeFSInitialSourcePreviewService:
         account_id: str,
         payload: KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSInitialWebsiteSourcePreviewPayload,
     ) -> None:
-        credential = SQLAlchemyDatasourceCredentialRepository(session_factory=self._session_maker).get_visible(
+        credential = self.credentials.get_visible(
             workspace_id=tenant_id,
             actor_id=account_id,
             credential_id=payload.credential_id,
@@ -81,17 +79,16 @@ class KnowledgeFSInitialSourcePreviewService:
         persist a source or alter credentials, and plugin failures propagate to the caller.
         """
         _raise_if_canceled(is_canceled)
-        self.require_visible_credential(tenant_id=tenant_id, account_id=account_id, payload=payload)
-        from extensions.application_services.data_sources import build_data_source_credentials
-
-        providers = build_data_source_credentials(database_client=self._session_maker).providers
-        credentials = providers.get_datasource_credentials(
-            tenant_id=tenant_id,
-            provider=payload.provider,
-            plugin_id=payload.plugin_id,
-            credential_id=payload.credential_id,
-            current_user=_CredentialActor(id=account_id),
-        )
+        try:
+            credentials = self.resolver.resolve(
+                workspace_id=tenant_id,
+                actor_id=account_id,
+                provider=payload.provider,
+                plugin_id=payload.plugin_id,
+                credential_id=payload.credential_id,
+            )
+        except DatasourceCredentialNotFoundError as error:
+            raise PermissionError("Datasource credential is unavailable") from error
         if not credentials:
             raise PermissionError("Datasource credential is unavailable")
         provider_type = DatasourceProviderType(payload.kind)

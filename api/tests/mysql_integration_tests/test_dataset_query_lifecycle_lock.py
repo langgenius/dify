@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from enums.creator import CreatorUserRole
 from models.dataset import Dataset, DatasetQuery
 from models.enums import DatasetQuerySource
-from repositories.knowledge.dataset_read_repository import stage_dataset_queries
+from repositories.knowledge.datasets.dataset_read_repository import stage_dataset_queries
 
 
 def test_query_history_writers_share_parent_lock_and_block_dataset_deletion(mysql_session: Session) -> None:

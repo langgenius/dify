@@ -171,7 +171,7 @@ def test_uses_existing_dify_tenant_binding_and_tls_metadata_endpoint(config_over
     )
     _sql_endpoint.cache_clear()
     with (
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=binding) as resolver,
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=binding) as resolver,
         patch(
             "dify_vdb_tidb_on_qdrant.tidb_service.TidbService.get_tidb_serverless_cluster",
             return_value={"endpoints": {"public": {"host": "tenant.example.test", "port": 4000}}},
@@ -213,7 +213,7 @@ def test_first_text_write_initializes_database_without_a_vector_write(
     tenant_binding: TidbAuthBinding, database_exists: bool
 ) -> None:
     with (
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=tenant_binding) as resolver,
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=tenant_binding) as resolver,
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.example.test", 4000)),
         patch("pymysql.connect") as connect,
     ):
@@ -258,7 +258,7 @@ def test_database_initialization_failure_closes_connection_and_preserves_error(
 ) -> None:
     error = pymysql.err.OperationalError(1142, "database permission denied")
     with (
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=tenant_binding),
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=tenant_binding),
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.example.test", 4000)),
         patch("pymysql.connect") as connect,
     ):
@@ -283,7 +283,7 @@ def test_database_connection_errors_are_not_retried_or_hidden(
 ) -> None:
     error = pymysql.err.OperationalError(1045, "access denied")
     with (
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=tenant_binding),
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=tenant_binding),
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.example.test", 4000)),
         patch("pymysql.connect", side_effect=error) as connect,
     ):
@@ -309,7 +309,7 @@ def test_non_creating_operations_check_index_before_selecting_database(
         return connection
 
     with (
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding") as resolver,
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding") as resolver,
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.example.test", 4000)),
         patch("pymysql.connect", side_effect=connect) as open_connection,
     ):
@@ -339,7 +339,7 @@ def test_non_creating_operations_preserve_database_errors(
     if stage == "lookup":
         connection.cursor_double.execute_error = error
     with (
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding"),
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding"),
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.example.test", 4000)),
         patch("pymysql.connect", side_effect=error if stage == "connect" else None, return_value=connection),
         patch.object(connection, "select_db", side_effect=error if stage == "select" else None),
@@ -371,7 +371,7 @@ def test_search_connection_and_each_sql_share_the_remaining_deadline(tenant_bind
 
     with (
         patch("services.knowledge_fs.search_deadline.time.monotonic", return_value=100) as clock,
-        patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=tenant_binding),
+        patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=tenant_binding),
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.test", 4000)),
         patch("pymysql.connect") as connect,
     ):
@@ -422,7 +422,7 @@ def test_search_deadline_closes_real_pymysql_socket_when_server_never_replies(
     started = time.monotonic()
     try:
         with (
-            patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=tenant_binding),
+            patch("services.knowledge.embedding.vector.resolve_tidb_auth_binding", return_value=tenant_binding),
             patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.test", 4000)),
             patch("pymysql.connect", return_value=connection),
         ):

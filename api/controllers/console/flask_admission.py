@@ -1,6 +1,7 @@
 """Flask adapter for Console API admission."""
 
 from collections.abc import Callable, Sequence
+from enum import StrEnum
 from functools import wraps
 from http import HTTPStatus
 from typing import Concatenate
@@ -11,6 +12,7 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.common.wraps import bearer_feature_required
+from controllers.console import wraps as console_checks
 from controllers.console.admin import admin_required
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
@@ -100,6 +102,14 @@ def console_email_registration_admission[T, **P, R](
     return setup_required(check_registration_features)
 
 
+class KnowledgeWritePolicy(StrEnum):
+    """Console mutations charge the workspace only after role and resource checks."""
+
+    REQUEST = "request"
+    VECTOR = "vector"
+    ADD_SEGMENT = "add_segment"
+
+
 def console_account_admission[T, **P, R](
     *,
     editions: frozenset[DeploymentEdition] | None = None,
@@ -109,6 +119,7 @@ def console_account_admission[T, **P, R](
     require_owner_transfer_enabled: bool = False,
     billing_resource: str | None = None,
     billing_rate_limit: str | None = None,
+    knowledge_write: KnowledgeWritePolicy | None = None,
     require_oauth_bearer_enabled: bool = False,
     allowed_roles: frozenset[TenantAccountRole] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
@@ -126,7 +137,9 @@ def console_account_admission[T, **P, R](
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
     """
-    if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None):
+    if not require_active_workspace and (
+        allowed_roles is not None or rbac_checks is not None or knowledge_write is not None
+    ):
         raise ValueError("Workspace role checks require an active workspace.")
 
     def decorator(
@@ -155,6 +168,14 @@ def console_account_admission[T, **P, R](
                     checks=rbac_checks,
                     path_args=kwargs,
                 )
+            # Charge dataset mutations after access checks. Hit testing and pipeline
+            # creation retain their earlier billing policy before resource checks.
+            if knowledge_write is not None:
+                if knowledge_write != KnowledgeWritePolicy.REQUEST:
+                    console_checks.check_knowledge_vector_space(tenant_id)
+                if knowledge_write == KnowledgeWritePolicy.ADD_SEGMENT:
+                    console_checks.check_paid_segment_plan(tenant_id)
+                console_checks.check_knowledge_rate_limit(tenant_id)
             request_context = RequestContext(
                 account_id=account.id,
                 active_workspace_id=tenant_id,

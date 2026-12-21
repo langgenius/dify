@@ -7,17 +7,16 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
-from enums.knowledge import DocumentCreatedFrom, ProcessRuleMode
+from enums.knowledge import DocumentCreatedFrom, IndexStructureType, ProcessRuleMode
 from extensions.storage.storage_type import StorageType
 from models import Account
 from models.account import AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset, DatasetProcessRule, Document
 from models.enums import DataSourceType, IndexingStatus
 from models.model import UploadFile
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.knowledge.documents.contracts import (
     DocumentPersistenceDatasetNotFoundError,
     DocumentWriteConfig,

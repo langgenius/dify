@@ -1,7 +1,7 @@
 import logging
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -9,10 +9,7 @@ from httpx import DigestAuth
 
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
-from models.dataset import TidbAuthBinding
-from models.enums import TidbAuthBindingStatus
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +146,7 @@ class TidbService:
             max_retries = 30
             while retry_count < max_retries:
                 cluster_response = TidbService.get_tidb_serverless_cluster(api_url, public_key, private_key, cluster_id)
-                if cluster_response["state"] == "ACTIVE":
+                if cluster_response is not None and cluster_response["state"] == "ACTIVE":
                     user_prefix = cluster_response["userPrefix"]
                     qdrant_endpoint = TidbService.extract_qdrant_endpoint(cluster_response)
                     logger.info(
@@ -168,7 +165,7 @@ class TidbService:
                 logger.info(
                     "Cluster %s state=%s, retry %d/%d",
                     cluster_id,
-                    cluster_response["state"],
+                    cluster_response["state"] if cluster_response is not None else "unknown",
                     retry_count + 1,
                     max_retries,
                 )
@@ -253,55 +250,34 @@ class TidbService:
             response.raise_for_status()
 
     @staticmethod
-    def batch_update_tidb_serverless_cluster_status(
-        tidb_serverless_list: Sequence[TidbAuthBinding],
-        project_id: str,
+    def batch_get_ready_clusters(
+        endpoints: Mapping[str, str | None],
         api_url: str,
-        iam_url: str,
         public_key: str,
         private_key: str,
-    ):
-        """
-        Update the status of a new TiDB Serverless cluster.
-        :param tidb_serverless_list: The TiDB serverless list (required).
-        :param project_id: The project ID of the TiDB Cloud project (required).
-        :param api_url: The URL of the TiDB Cloud API (required).
-        :param iam_url: The URL of the TiDB Cloud IAM API (required).
-        :param public_key: The public key for the API (required).
-        :param private_key: The private key for the API (required).
-
-        :return: The response from the API.
-        """
-        tidb_serverless_list_map = {item.cluster_id: item for item in tidb_serverless_list}
-        cluster_ids = [item.cluster_id for item in tidb_serverless_list]
-        params = {"clusterIds": cluster_ids, "view": "BASIC"}
+    ) -> dict[str, tuple[str, str | None]]:
+        """Fetch active cloud accounts and their Qdrant endpoints, without local database access."""
         response = _tidb_http_client.get(
-            f"{api_url}/clusters:batchGet", params=params, auth=DigestAuth(public_key, private_key)
+            f"{api_url}/clusters:batchGet",
+            params={"clusterIds": list(endpoints), "view": "BASIC"},
+            auth=DigestAuth(public_key, private_key),
         )
-
-        if response.status_code == 200:
-            response_data = response.json()
-            for item in response_data["clusters"]:
-                state = item["state"]
-                user_prefix = item["userPrefix"]
-                if state == "ACTIVE" and len(user_prefix) > 0:
-                    cluster_info = tidb_serverless_list_map[item["clusterId"]]
-                    cluster_info.account = f"{user_prefix}.root"
-                    if not cluster_info.qdrant_endpoint:
-                        cluster_info.qdrant_endpoint = TidbService.extract_qdrant_endpoint(
-                            item
-                        ) or TidbService.fetch_qdrant_endpoint(api_url, public_key, private_key, item["clusterId"])
-                    if cluster_info.qdrant_endpoint:
-                        cluster_info.status = TidbAuthBindingStatus.ACTIVE
-                    else:
-                        logger.warning(
-                            "Cluster %s is ACTIVE but qdrant endpoint is not ready; will retry later",
-                            item["clusterId"],
-                        )
-                    db.session.add(cluster_info)
-            db.session.commit()
-        else:
+        if response.status_code != 200:
             response.raise_for_status()
+        ready = {}
+        for item in response.json()["clusters"]:
+            cluster_id = item["clusterId"]
+            if cluster_id not in endpoints or item["state"] != "ACTIVE" or not item["userPrefix"]:
+                continue
+            endpoint = (
+                endpoints[cluster_id]
+                or TidbService.extract_qdrant_endpoint(item)
+                or TidbService.fetch_qdrant_endpoint(api_url, public_key, private_key, cluster_id)
+            )
+            if not endpoint:
+                logger.warning("Cluster %s is ACTIVE but qdrant endpoint is not ready; will retry later", cluster_id)
+            ready[cluster_id] = (f"{item['userPrefix']}.root", endpoint)
+        return ready
 
     @staticmethod
     def batch_create_tidb_serverless_cluster(

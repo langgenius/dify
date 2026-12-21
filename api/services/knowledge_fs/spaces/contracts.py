@@ -143,6 +143,7 @@ class SpaceCreation:
     retrieval: RetrievalProfileChoice | None
     idempotency_key: str | None
     initial_source: InitialSource | None
+    upgrade_job_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,3 +273,13 @@ class InitialSourceImports(Protocol):
     ) -> None:
         """Import the first source once the knowledge base is provisioned, in the background."""
         ...
+
+
+@dataclass(frozen=True)
+class KnowledgeFSInitialSourceSubmission:
+    """Source creation result; the first import is deliberately best-effort."""
+
+    connection_id: str
+    source_id: str
+    workflow_id: str | None
+    workflow_error: str | None = None

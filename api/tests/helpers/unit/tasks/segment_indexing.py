@@ -6,14 +6,12 @@ from pathlib import Path
 from typing import Never, override
 
 from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
-from sqlalchemy.orm import Session
 
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.index_processor.index_processor import IndexProcessorFactory
-from core.rag.index_processor.index_processor_base import BaseIndexProcessor
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset, DocumentSegment
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
+from services.knowledge.indexing.adapters.index_processor_base import BaseIndexProcessor
 from tasks.create_segment_to_index_task import create_segment_to_index
 
 
@@ -57,16 +55,17 @@ class SegmentIndex:
 
     def run(self, segment_id: str, keywords: list[str] | None = None) -> None:
         create_segment_to_index(
-            segment_id, keywords, processor_factory=self.processor, delete_marker=redis_client.delete
+            segment_id,
+            keywords,
+            processor_factory=self.processor,
+            delete_marker=redis_client.delete,
+            embeddings=self.embeddings,
         )
 
     def processor(self, form: str | None) -> BaseIndexProcessor:
-        processor = IndexProcessorFactory(form).init_index_processor(load_vector_factory=self._load_vector)
+        processor = IndexProcessorFactory(form).init_index_processor()
         self.processors.append(type(processor))
         return processor
-
-    def _load_vector(self, dataset: Dataset, session: Session) -> Vector:
-        return Vector(dataset, session=session, embeddings=self.embeddings)
 
     def vector(self, dataset: Dataset) -> QdrantVector:
         return QdrantVector(

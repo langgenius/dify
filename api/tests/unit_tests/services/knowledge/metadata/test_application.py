@@ -11,12 +11,12 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql import Select
 
-from core.rag.index_processor.constant.built_in_field import BuiltInField
+from enums.knowledge import BuiltInField
 from fields.dataset_fields import MetadataValueType
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetMetadataBinding, Document, build_built_in_field_values
 from models.enums import DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.metadata_repository import (
     SQLAlchemyMetadataRepository,
     lock_metadata_dataset,

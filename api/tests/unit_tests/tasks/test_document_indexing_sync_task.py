@@ -15,10 +15,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.document_indexing_sync_task as task_module
 from core.db import session_factory as session_factory_module
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from models.dataset import Dataset, Document, DocumentSegment
+from enums.knowledge import IndexStructureType
+from models.dataset import Dataset, DatasetKeywordTable, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError
 from tasks.document_indexing_sync_task import document_indexing_sync_task
@@ -60,7 +60,7 @@ class _IndexingLockStub:
 
 pytestmark = pytest.mark.parametrize(
     "sqlite_session",
-    [(Dataset, Document, DocumentSegment)],
+    [(Dataset, DatasetKeywordTable, Document, DocumentSegment)],
     indirect=True,
 )
 
@@ -668,10 +668,8 @@ def test_interrupted_document_resumes_under_the_owned_lease(
         resumed = builder.return_value.run_in_splitting_status
     resumed.assert_called_once()
     assert resumed.call_args.kwargs.get("owned_lease") or resumed.call_args.kwargs.get("owned_leases")
-    if status == IndexingStatus.CLEANING:
-        processor_factory.return_value.init_index_processor.return_value.clean.assert_called_once()
-    else:
-        processor_factory.assert_not_called()
+    # This document has no nodes, including when resuming CLEANING.
+    processor_factory.assert_not_called()
 
     datasource_provider.get_stored_notion_access_token.assert_not_called()
     notion_extractor["class"].assert_not_called()
@@ -723,3 +721,40 @@ def test_non_notion_document_is_skipped(
 
     datasource_provider.get_stored_notion_access_token.assert_not_called()
     notion_extractor["class"].assert_not_called()
+
+
+def test_resume_empty_document_preserves_other_document_keywords(
+    sqlite_session: Session, dataset: Dataset, document: Document
+) -> None:
+    from tests.helpers.unit.model_factories import make_document
+
+    document.indexing_status = IndexingStatus.CLEANING
+    other = make_document(document_id=str(uuid.uuid4()), dataset_id=dataset.id, tenant_id=dataset.tenant_id, position=2)
+    table = DatasetKeywordTable(dataset_id=dataset.id, keyword_table='{"__data__":{"table":{"alpha":["other"]}}}')
+    sqlite_session.add_all(
+        [
+            other,
+            table,
+            DocumentSegment(
+                tenant_id=other.tenant_id,
+                dataset_id=dataset.id,
+                document_id=other.id,
+                position=1,
+                content="alpha",
+                index_node_id="other",
+                word_count=1,
+                tokens=1,
+                created_by=other.created_by,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    with patch("tasks.document_indexing_sync_task.build_document_indexing_service") as builder:
+        task_module._run_document_indexing_sync_task(dataset.id, document.id, lease=_OwnedLease())
+    builder.return_value.run.assert_called_once()
+    sqlite_session.expire_all()
+    assert (
+        sqlite_session.scalars(select(DatasetKeywordTable)).one().keyword_table
+        == '{"__data__":{"table":{"alpha":["other"]}}}'
+    )
+    assert sqlite_session.scalars(select(DocumentSegment.index_node_id)).one() == "other"

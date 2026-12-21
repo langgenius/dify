@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
+from core.app.file_access import DatabaseFileAccessController
 from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
@@ -28,8 +29,8 @@ from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageR
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
+from repositories.knowledge_fs.publication import stage_published_agent_knowledge_bindings
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
-from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.plugin_end_user_repository import PluginEndUserRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -87,7 +88,6 @@ from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
@@ -127,7 +127,7 @@ def build_agent_app_repository(*, database_client: sessionmaker[Session]) -> Age
         stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
         stage_publication_bindings=partial(
             stage_published_agent_knowledge_bindings,
-            load_stager=lambda: get_knowledge_fs_runtime(database_client).app_bindings,
+            load_stager=lambda: get_knowledge_fs_runtime(database_client).binding_store,
         ),
     )
 
@@ -150,7 +150,7 @@ def build_agent_knowledge_authorization(
 
     def authorize_bindings(*, tenant_id: str, actor_account_id: str, control_space_ids: list[str]) -> None:
         """Use the product binding manager to authorize the requested publication targets."""
-        get_knowledge_fs_runtime(database_client).app_bindings.authorize_agent_bindings(
+        get_knowledge_fs_runtime(database_client).app_bindings.authorize_bindings(
             tenant_id=tenant_id,
             actor_account_id=actor_account_id,
             control_space_ids=control_space_ids,
@@ -166,13 +166,9 @@ def build_workflow_composer(
 ) -> tuple[WorkflowComposerStore, WorkflowComposer]:
     """Share one Composer store across detached reads and saves, with post-commit App and Agent effects."""
 
-    def load_binding_manager() -> KnowledgeFSAppBindingManagementService:
-        """Resolve KnowledgeFS only when a save has relevant bindings."""
-        return get_knowledge_fs_runtime(database_client).app_bindings
-
     def authorize_bindings(context: RequestContext, control_space_ids: list[str]) -> None:
         """Authorize roster binding targets before opening the Composer write transaction."""
-        load_binding_manager().authorize_agent_bindings(
+        get_knowledge_fs_runtime(database_client).app_bindings.authorize_bindings(
             tenant_id=context.active_workspace_id,
             actor_account_id=context.account_id,
             control_space_ids=control_space_ids,
@@ -194,7 +190,10 @@ def build_workflow_composer(
 
     store = WorkflowComposerRepository(
         session_factory=database_client,
-        stage_publication_bindings=partial(stage_published_agent_knowledge_bindings, load_stager=load_binding_manager),
+        stage_publication_bindings=partial(
+            stage_published_agent_knowledge_bindings,
+            load_stager=lambda: get_knowledge_fs_runtime(database_client).binding_store,
+        ),
     )
     knowledge = build_agent_knowledge_authorization(
         database_client=database_client, store=AgentKnowledgeRepository(session_factory=database_client)
@@ -275,7 +274,9 @@ def build_agent_app_services(
             configs=configs,
             contexts=knowledge_store,
             load_runtime=lambda: get_knowledge_fs_runtime(database_client),
-            validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
+            validate_query_images=SQLAlchemyQueryImageFileRepository(
+                session_maker=database_client, file_access=DatabaseFileAccessController()
+            ).check_references,
         ),
         composer=AgentAppComposer(
             store=apps,

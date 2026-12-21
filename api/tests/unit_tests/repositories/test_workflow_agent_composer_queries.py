@@ -21,7 +21,7 @@ from models.agent import (
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import App, AppMode
 from models.workflow import Workflow
-from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
+from repositories.knowledge_fs.publication import stage_published_agent_knowledge_bindings
 from repositories.workflow_agent_composer_queries import (
     WorkflowComposerRepository,
     project_workflow_composer_state,
@@ -318,7 +318,7 @@ def workflow_composer_store(sqlite_session_factory: sessionmaker[Session]) -> Wo
         session_factory=sqlite_session_factory,
         stage_publication_bindings=partial(
             stage_published_agent_knowledge_bindings,
-            load_stager=lambda: get_knowledge_fs_runtime(sqlite_session_factory).app_bindings,
+            load_stager=lambda: get_knowledge_fs_runtime(sqlite_session_factory).binding_store,
         ),
     )
 

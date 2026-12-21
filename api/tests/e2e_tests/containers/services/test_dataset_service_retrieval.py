@@ -15,22 +15,21 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from enums import IconType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexTechniqueType
 from models import AccountStatus, TenantStatus
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import (
     AppDatasetJoin,
     Dataset,
     DatasetPermission,
-    DatasetPermissionEnum,
     DatasetProcessRule,
     DatasetQuery,
 )
-from models.enums import DatasetQuerySource, DataSourceType, ProcessRuleMode, TagType
+from models.enums import DatasetQuerySource, DataSourceType, PermissionEnum, ProcessRuleMode, TagType
 from models.model import App, AppMode, Tag, TagBinding
-from repositories.knowledge.dataset_read_repository import (
+from repositories.knowledge.datasets.dataset_read_repository import (
     get_dataset_for_tenant,
     get_dataset_process_rules,
     list_dataset_queries,
@@ -138,7 +137,7 @@ class DatasetRetrievalTestDataFactory:
         tenant_id: str,
         created_by: str,
         name: str = "Test Dataset",
-        permission: DatasetPermissionEnum = DatasetPermissionEnum.ONLY_ME,
+        permission: PermissionEnum = PermissionEnum.ONLY_ME,
     ) -> Dataset:
         """Create a dataset."""
         dataset = Dataset(
@@ -245,7 +244,7 @@ class TestListVisibleDatasets:
                 tenant_id=tenant.id,
                 created_by=account.id,
                 name=f"Dataset {i}",
-                permission=DatasetPermissionEnum.ALL_TEAM,
+                permission=PermissionEnum.ALL_TEAM,
             )
 
         # Act
@@ -270,14 +269,14 @@ class TestListVisibleDatasets:
             tenant_id=tenant.id,
             created_by=account.id,
             name="Test Dataset",
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
         DatasetRetrievalTestDataFactory.create_dataset(
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=account.id,
             name="Another Dataset",
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
 
         # Act
@@ -305,13 +304,13 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=account.id,
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
         DatasetRetrievalTestDataFactory.create_dataset(
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=account.id,
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
 
         # Act
@@ -340,7 +339,7 @@ class TestListVisibleDatasets:
                 tenant_id=tenant.id,
                 created_by=account.id,
                 name=f"dataset-{i}",
-                permission=DatasetPermissionEnum.ALL_TEAM,
+                permission=PermissionEnum.ALL_TEAM,
             )
 
         # Act
@@ -365,21 +364,21 @@ class TestListVisibleDatasets:
             tenant_id=tenant.id,
             created_by=creator.id,
             name="Support Handbook",
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
         other_creator_dataset = DatasetRetrievalTestDataFactory.create_dataset(
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=other_creator.id,
             name="Support Handbook Archive",
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
         DatasetRetrievalTestDataFactory.create_dataset(
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=creator.id,
             name="Engineering Handbook",
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
         tag = Tag(tenant_id=tenant.id, type=TagType.KNOWLEDGE, name="support", created_by=creator.id)
         db_session_with_containers.add(tag)
@@ -435,13 +434,13 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=account.id,
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
         DatasetRetrievalTestDataFactory.create_dataset(
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=account.id,
-            permission=DatasetPermissionEnum.ONLY_ME,
+            permission=PermissionEnum.ONLY_ME,
         )
 
         # Act
@@ -460,9 +459,7 @@ class TestListVisibleDatasets:
             db_session_with_containers, role=TenantAccountRole.OWNER
         )
 
-        for i, permission in enumerate(
-            [DatasetPermissionEnum.ONLY_ME, DatasetPermissionEnum.ALL_TEAM, DatasetPermissionEnum.PARTIAL_TEAM]
-        ):
+        for i, permission in enumerate([PermissionEnum.ONLY_ME, PermissionEnum.ALL_TEAM, PermissionEnum.PARTIAL_TEAM]):
             DatasetRetrievalTestDataFactory.create_dataset(
                 db_session_with_containers,
                 tenant_id=tenant.id,
@@ -496,7 +493,7 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=user.id,
-            permission=DatasetPermissionEnum.ONLY_ME,
+            permission=PermissionEnum.ONLY_ME,
         )
 
         # Act
@@ -526,7 +523,7 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=owner.id,
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
 
         # Act
@@ -556,7 +553,7 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=owner.id,
-            permission=DatasetPermissionEnum.PARTIAL_TEAM,
+            permission=PermissionEnum.PARTIAL_TEAM,
         )
         DatasetRetrievalTestDataFactory.create_dataset_permission(
             db_session_with_containers, dataset.id, tenant.id, user.id
@@ -589,7 +586,7 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=owner.id,
-            permission=DatasetPermissionEnum.ONLY_ME,
+            permission=PermissionEnum.ONLY_ME,
         )
         DatasetRetrievalTestDataFactory.create_dataset_permission(
             db_session_with_containers, dataset.id, tenant.id, operator.id
@@ -621,7 +618,7 @@ class TestListVisibleDatasets:
             db_session_with_containers,
             tenant_id=tenant.id,
             created_by=owner.id,
-            permission=DatasetPermissionEnum.ALL_TEAM,
+            permission=PermissionEnum.ALL_TEAM,
         )
 
         # Act
@@ -859,7 +856,7 @@ def test_query_history_invalid_image_uuid_is_readable(db_session_with_containers
 
     from extensions.storage.storage_type import StorageType
     from models.model import UploadFile
-    from services.knowledge.dataset_read_service import get_dataset_queries
+    from repositories.knowledge.datasets.dataset_read_repository import get_dataset_queries
 
     session = db_session_with_containers
     account, tenant = DatasetRetrievalTestDataFactory.create_account_with_tenant(session)
@@ -893,7 +890,7 @@ def test_query_history_invalid_image_uuid_is_readable(db_session_with_containers
         created_by=account.id,
         content=content,
     )
-    result = get_dataset_queries(query, session=session)
+    result = get_dataset_queries([query], session=session)[0]
     assert [row["content"] for row in result] == ["example", "", "not-a-uuid", upload.id]
     assert result[1]["file_info"] is None
     assert result[2]["file_info"] is None

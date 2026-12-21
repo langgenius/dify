@@ -5,18 +5,17 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.orm import Session
 
+from domain.knowledge_fs.control_space import (
+    KnowledgeFSControlSpaceVersionConflictError,
+    KnowledgeFSInvalidLifecycleTransitionError,
+    KnowledgeFSSpaceRegistrationConflictError,
+)
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from repositories.knowledge_fs_control_space_repository import KnowledgeFSControlSpaceCASUpdate
 from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
     SQLAlchemyKnowledgeFSControlSpaceRepository,
 )
-from services.knowledge_fs.control_space_lifecycle import (
-    KnowledgeFSControlSpaceLifecycleService,
-    KnowledgeFSControlSpaceVersionConflictError,
-    KnowledgeFSInvalidLifecycleTransitionError,
-    KnowledgeFSSpaceRegistrationConflictError,
-    KnowledgeFSWorkspaceDeletionBlockedError,
-)
+from services.knowledge_fs.control_space_lifecycle import KnowledgeFSControlSpaceLifecycleService
 from tests.helpers.unit.tasks.knowledge_fs_task_fakes import RecordingKnowledgeFSMetrics
 
 
@@ -96,7 +95,7 @@ def test_lifecycle_service_uses_compare_and_set_resource_versions(
 
 
 @pytest.mark.parametrize("sqlite_session", [(KnowledgeFSControlSpace,)], indirect=True)
-def test_lifecycle_service_rejects_invalid_transitions_and_fences_workspace_deletion(
+def test_lifecycle_service_rejects_invalid_transitions(
     sqlite_session: Session,
     repository: SQLAlchemyKnowledgeFSControlSpaceRepository,
 ) -> None:
@@ -117,14 +116,6 @@ def test_lifecycle_service_rejects_invalid_transitions_and_fences_workspace_dele
             new_state=KnowledgeFSControlSpaceState.DELETED,
             lifecycle_operation_id="operation-1",
         )
-
-    with pytest.raises(KnowledgeFSWorkspaceDeletionBlockedError) as exc_info:
-        service.assert_workspace_deletion_allowed(tenant_id="tenant-1")
-    assert exc_info.value.control_space_ids == (control_space.id,)
-
-    control_space.state = KnowledgeFSControlSpaceState.DELETED
-    sqlite_session.commit()
-    service.assert_workspace_deletion_allowed(tenant_id="tenant-1")
 
 
 @pytest.mark.parametrize("sqlite_session", [(KnowledgeFSControlSpace,)], indirect=True)
@@ -157,7 +148,7 @@ def test_remote_revision_is_monotonic_and_irreversible_deletion_blocks_recovery(
                 knowledge_space_revision=6,
             )
         )
-        is False
+        is None
     )
     assert repository.mark_deletion_irreversible(
         tenant_id="tenant-1",

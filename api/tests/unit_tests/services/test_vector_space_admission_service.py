@@ -9,13 +9,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.models.document import AttachmentDocument, ChildDocument, Document
 from enums import CloudPlan, DeploymentEdition
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from enums.vector_store import VectorType
 from models.dataset import Dataset
 from services.billing_client import billing
 from services.errors.billing import BillingUpstreamUnavailableError
+from services.knowledge.entities.document import AttachmentDocument, ChildDocument, Document
 from services.vector_space_admission_service import (
     VECTOR_SPACE_ADMISSION_ERROR_CODE,
     VectorSpaceAdmissionError,
@@ -113,10 +113,6 @@ def _check_estimate(
         patch.object(service, "_get_plan", return_value=plan),
         patch.object(service, "_get_embedding_dimension", return_value=3072),
         patch(
-            "services.vector_space_admission_service.Vector.resolve_vector_type",
-            return_value=VectorType.TIDB_ON_QDRANT,
-        ),
-        patch(
             "services.vector_space_admission_service.estimate_tidb_storage_bytes",
             return_value=estimated_mb * _MEBIBYTE,
         ),
@@ -130,7 +126,7 @@ def _check_estimate(
             dataset=_dataset(session),
             document_id=document_id,
             workload=_workload(),
-            session=session,
+            vector_route=lambda _: VectorType.TIDB_ON_QDRANT,
         )
     return service
 
@@ -247,31 +243,28 @@ def test_admission_is_cloud_only(sqlite_session: Session, config_overrides: Call
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     service = VectorSpaceAdmissionService()
     with (
-        patch("services.vector_space_admission_service.Vector.resolve_vector_type") as resolve_vector_type,
         patch("services.vector_space_admission_service.FeatureService.get_workspace_plan") as get_workspace_plan,
     ):
         service._ensure_can_write(
             dataset=_dataset(sqlite_session),
             document_id="document-1",
             workload=_workload(),
-            session=sqlite_session,
+            vector_route=lambda _: pytest.fail("unexpected route lookup"),
         )
 
-    resolve_vector_type.assert_not_called()
     get_workspace_plan.assert_not_called()
 
 
 def test_admission_skips_non_tidb_vector_backends(sqlite_session: Session) -> None:
     service = VectorSpaceAdmissionService()
     with (
-        patch("services.vector_space_admission_service.Vector.resolve_vector_type", return_value=VectorType.QDRANT),
         patch("services.vector_space_admission_service.FeatureService.get_workspace_plan") as get_workspace_plan,
     ):
         service._ensure_can_write(
             dataset=_dataset(sqlite_session),
             document_id="document-1",
             workload=_workload(),
-            session=sqlite_session,
+            vector_route=lambda _: VectorType.QDRANT,
         )
 
     get_workspace_plan.assert_not_called()
@@ -369,10 +362,6 @@ def test_usage_lookup_is_refreshed_for_each_document(sqlite_session: Session) ->
         patch.object(service, "_get_plan", return_value=CloudPlan.SANDBOX),
         patch.object(service, "_get_embedding_dimension", return_value=3072),
         patch(
-            "services.vector_space_admission_service.Vector.resolve_vector_type",
-            return_value=VectorType.TIDB_ON_QDRANT,
-        ),
-        patch(
             "services.vector_space_admission_service.estimate_tidb_storage_bytes",
             side_effect=[20 * _MEBIBYTE, 1 * _MEBIBYTE],
         ),
@@ -386,14 +375,14 @@ def test_usage_lookup_is_refreshed_for_each_document(sqlite_session: Session) ->
             dataset=_dataset(sqlite_session),
             document_id="document-1",
             workload=_workload(),
-            session=sqlite_session,
+            vector_route=lambda _: VectorType.TIDB_ON_QDRANT,
         )
         with pytest.raises(VectorSpaceAdmissionError):
             service._ensure_can_write(
                 dataset=_dataset(sqlite_session),
                 document_id="document-2",
                 workload=_workload(),
-                session=sqlite_session,
+                vector_route=lambda _: VectorType.TIDB_ON_QDRANT,
             )
 
     assert get_vector_space.call_args_list == [call("tenant-1"), call("tenant-1")]
@@ -671,10 +660,6 @@ def test_unavailable_billing_quota_fails_before_embedding_or_reservation(
     with (
         patch.object(service, "_get_plan", return_value=CloudPlan.SANDBOX),
         patch(
-            "services.vector_space_admission_service.Vector.resolve_vector_type",
-            return_value=VectorType.TIDB_ON_QDRANT,
-        ),
-        patch(
             "services.vector_space_admission_service.BillingService.get_vector_space",
             return_value=quota,
         ),
@@ -686,7 +671,7 @@ def test_unavailable_billing_quota_fails_before_embedding_or_reservation(
                 dataset=_dataset(sqlite_session),
                 document_id="document-1",
                 workload=_workload(),
-                session=sqlite_session,
+                vector_route=lambda _: VectorType.TIDB_ON_QDRANT,
             )
 
     dimension.assert_not_called()

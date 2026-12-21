@@ -3,8 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import IndexTechniqueType, RetrievalMethod
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
 from services.data_source.entities.notion_import import NotionPageType

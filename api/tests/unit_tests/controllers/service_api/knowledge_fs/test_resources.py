@@ -7,7 +7,6 @@ import pytest
 from flask import Flask
 from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
-from werkzeug.datastructures import FileStorage
 
 from controllers.service_api.knowledge_fs import resources
 from controllers.service_api.knowledge_fs.error import (
@@ -18,6 +17,7 @@ from enums import DeploymentEdition
 from fields.knowledge_fs.documents import KnowledgeFSBulkDocumentDeletePayload, KnowledgeFSLogicalDocumentDeletePayload
 from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from libs.exception import BaseHTTPException
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSBulkJobResponse,
@@ -29,7 +29,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSServiceSourceCreatePayload,
     KnowledgeFSServiceSourceUpdatePayload,
 )
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import (
     FakeComponent,
@@ -401,28 +400,26 @@ def test_service_preserves_temporary_failure_status_and_safe_violations(status: 
     assert error.value.data["violations"] == [{"field": ["query"], "type": "too_long"}]
 
 
-@pytest.mark.usefixtures("runtime")
-def test_service_image_upload_uses_authenticated_profile_and_typed_response(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_service_image_upload_uses_authenticated_profile_and_typed_response(runtime: FakeRuntime) -> None:
     import io
 
     upload = Recorder({"upload_file_id": "image-1", "byte_size": 8, "mime_type": "image/png"})
-    monkeypatch.setattr(resources, "upload_service_query_image", upload)
+    runtime.query_images = FakeComponent(upload=upload)
     with Flask(__name__).test_request_context("/", method="POST", data={"file": (io.BytesIO(b"fakepng"), "image.png")}):
         response, status = resources.KnowledgeFSServiceQueryImagesApi().post("control-1")
     assert status == 201
     assert response == {"upload_file_id": "image-1", "byte_size": 8, "mime_type": "image/png"}
     assert narrowed(upload.last_call.kwargs["profile"], KnowledgeFSServiceApiProfile).tenant_id == "tenant-1"
-    assert narrowed(upload.last_call.kwargs["file"], FileStorage).filename == "image.png"
+    assert upload.last_call.kwargs["filename"] == "image.png"
+    assert upload.last_call.kwargs["mime_type"] == "image/png"
 
 
-def test_image_admission_checks_ownership_before_issuing_a_capability(
-    runtime: FakeRuntime, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError
+def test_image_admission_checks_ownership_before_issuing_a_capability(runtime: FakeRuntime) -> None:
+    from services.knowledge_fs.errors import KnowledgeFSQueryImageError
 
     runtime.broker = FakeComponent(issue_service=Recorder())
-    validator = Recorder(raises=KnowledgeFSProductRequestRejectedError(status_code=422))
-    monkeypatch.setattr(resources, "validate_service_query_image_references", validator)
+    validator = Recorder(raises=KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found"))
+    runtime.query_images = FakeComponent(validate_references=validator)
     with Flask(__name__).test_request_context(
         "/",
         method="POST",
@@ -431,6 +428,8 @@ def test_image_admission_checks_ownership_before_issuing_a_capability(
         with pytest.raises(BaseHTTPException) as error:
             resources.KnowledgeFSServiceQueryAdmissionApi().post("control-1")
     assert error.value.code == 422
+    assert error.value.data is not None
+    assert error.value.data["violations"] == [{"field": ["queryImages"], "type": "QUERY_IMAGE_NOT_FOUND"}]
     assert runtime.broker.issue_service.calls == []
     assert len(validator.calls) == 1
 
@@ -716,3 +715,28 @@ def test_durable_source_contracts_bind_the_original_profile_and_resource(
         forwarded = narrowed(call["payload"], BaseModel).model_dump(by_alias=True, exclude_none=True)
         for field, value in body.items():
             assert forwarded[field] == value
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "field"),
+    [
+        ("missing", 400, "file"),
+        ("invalid_filename", 422, "file"),
+        ("QUERY_IMAGE_TOO_LARGE", 413, "queryImages"),
+    ],
+)
+def test_query_image_upload_http_errors(runtime: FakeRuntime, code: str, status: int, field: str) -> None:
+    from io import BytesIO
+
+    from services.knowledge_fs.errors import KnowledgeFSQueryImageError
+
+    upload = Recorder(raises=KnowledgeFSQueryImageError(code, "Invalid image"))
+    runtime.query_images = FakeComponent(upload=upload)
+    data = {} if code == "missing" else {"file": (BytesIO(b"image"), "image.png")}
+    with Flask(__name__).test_request_context("/", method="POST", data=data):
+        with pytest.raises(BaseHTTPException) as error:
+            resources.KnowledgeFSServiceQueryImagesApi().post("control-1")
+    assert error.value.code == status
+    assert error.value.data is not None
+    assert error.value.data["violations"] == [{"field": [field], "type": code}]
+    assert len(upload.calls) == int(code != "missing")

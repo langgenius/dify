@@ -37,9 +37,9 @@ from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipe
 from models.enums import DataSourceType, IndexingStatus, PermissionEnum
 from models.oauth import DatasourceProvider
 from models.workflow import Workflow
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
-from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import get_pipeline_workflow
+from repositories.knowledge.rag_pipeline.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway

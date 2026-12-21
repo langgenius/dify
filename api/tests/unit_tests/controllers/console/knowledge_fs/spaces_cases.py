@@ -9,16 +9,17 @@ from dataclasses import replace
 
 from pydantic import JsonValue
 
-from models.knowledge_fs import KnowledgeFSLifecycleOperation
+from enums.knowledge_fs import KnowledgeFSControlSpaceState
 from services.knowledge_fs import product_dto
+from services.knowledge_fs.authorization import AuthorizedKnowledgeFSControlSpace, ProductSpace
 from services.knowledge_fs.control_space_commands import (
     KnowledgeFSDeletionIntentResult,
     KnowledgeFSProvisionIntentResult,
 )
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
-from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
+from services.knowledge_fs.spaces.intents import DeletionOutcome
 from tests.helpers.unit.knowledge_fs_console import REMOTE_ERRORS
-from tests.helpers.unit.knowledge_fs_console_engines import Answer, control_space, lifecycle_outbox
+from tests.helpers.unit.knowledge_fs_console_engines import SPACE_ID, Answer, control_space
 from tests.helpers.unit.knowledge_fs_console_routes import IDEMPOTENCY, RouteCase, standard_cases
 from tests.unit_tests.controllers.console.knowledge_fs.route_samples import (
     COMMAND_FAILURES,
@@ -43,7 +44,7 @@ SPACES = "/console/api/knowledge-fs/spaces"
 
 def _authorized(**changes: str | int | None) -> Answer:
     return lambda: AuthorizedKnowledgeFSControlSpace(
-        control_space=control_space(**changes),
+        control_space=ProductSpace.model_validate(control_space(**changes)),
         permission=KnowledgeFSProductPermission.EDIT,
         permission_keys=(KnowledgeFSProductPermission.READ, KnowledgeFSProductPermission.EDIT),
     )
@@ -51,14 +52,15 @@ def _authorized(**changes: str | int | None) -> Answer:
 
 def _provisioned(*, model_setup_required: bool) -> Answer:
     return lambda: KnowledgeFSProvisionIntentResult(
-        control_space=control_space(state="provisioning"),
-        outbox=lifecycle_outbox(KnowledgeFSLifecycleOperation.PROVISION),
+        control_space_id=SPACE_ID,
+        state=KnowledgeFSControlSpaceState.PROVISIONING,
+        outbox_id="outbox-1",
         model_setup_required=model_setup_required,
     )
 
 
 _DELETING: Answer = lambda: KnowledgeFSDeletionIntentResult(  # noqa: E731
-    control_space=control_space(state="deleting"), outbox=lifecycle_outbox(KnowledgeFSLifecycleOperation.DELETE)
+    SPACE_ID, "operation-1", "outbox-1", DeletionOutcome.CREATED
 )
 _DETAIL = replies("KnowledgeFSSpaceDetailResponse")
 _ALLOWED: Answer = lambda: True  # noqa: E731

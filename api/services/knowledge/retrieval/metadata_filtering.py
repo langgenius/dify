@@ -4,7 +4,6 @@ import json
 import logging
 import re
 from collections.abc import Generator, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from core.app.apps.exc import ModerationInvocationError
@@ -28,6 +27,7 @@ from services.errors.knowledge_retrieval import (
 )
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest
+from services.knowledge.retrieval.contracts import MetadataFilterPlan
 from services.knowledge.retrieval.retrieval import RetrievalRepository
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
 from services.knowledge.retrieval.template_prompts import (
@@ -41,13 +41,6 @@ from services.knowledge.retrieval.template_prompts import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class MetadataFilterPlan:
-    document_ids: dict[str, list[str]] | None
-    condition: MetadataFilteringCondition | None
-    usage: LLMUsage
 
 
 class MetadataFilterPlanner:

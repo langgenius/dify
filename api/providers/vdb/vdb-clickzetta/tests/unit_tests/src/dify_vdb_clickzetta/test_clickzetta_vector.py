@@ -9,9 +9,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_clickzetta_module() -> FakeModule:
@@ -223,9 +223,8 @@ def test_search_by_like_returns_documents_with_default_score(clickzetta_module: 
 
 def test_factory_initializes_clickzetta_vector(clickzetta_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     factory = clickzetta_module.ClickzettaVectorFactory()
-    dataset = Dataset(id="dataset-1")
+    dataset = VectorDataset(collection_name="COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-1")
 
-    monkeypatch.setattr(clickzetta_module.Dataset, "gen_collection_name_by_id", lambda _id: "COLLECTION")
     monkeypatch.setattr(clickzetta_module.dify_config, "CLICKZETTA_USERNAME", "username")
     monkeypatch.setattr(clickzetta_module.dify_config, "CLICKZETTA_PASSWORD", "password")
     monkeypatch.setattr(clickzetta_module.dify_config, "CLICKZETTA_INSTANCE", "instance")
@@ -240,7 +239,7 @@ def test_factory_initializes_clickzetta_vector(clickzetta_module: ModuleType, mo
     monkeypatch.setattr(clickzetta_module.dify_config, "CLICKZETTA_VECTOR_DISTANCE_FUNCTION", "cosine_distance")
 
     with patch.object(clickzetta_module, "ClickzettaVector", return_value="vector") as vector_cls:
-        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=None)
+        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock())
 
     assert result == "vector"
     assert vector_cls.call_args.kwargs["collection_name"] == "collection"

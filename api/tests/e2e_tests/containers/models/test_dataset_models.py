@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.dataset_read_repository import build_dataset_detail_prefetch
-from repositories.knowledge.document_query_repository import get_document_hit_count, get_document_segment_count
-from repositories.knowledge.segment_query_repository import get_segment_document
+from repositories.knowledge.datasets.dataset_read_repository import build_dataset_detail_prefetch
+from repositories.knowledge.documents.document_query_repository import load_document_read_batch
+from repositories.knowledge.segments.segment_query_repository import get_segment_document
 
 
 class TestDatasetDocumentProperties:
@@ -121,7 +121,8 @@ class TestDatasetDocumentProperties:
             db_session_with_containers.add(seg)
         db_session_with_containers.flush()
 
-        assert get_document_segment_count(doc, session=db_session_with_containers) == 3
+        batch = load_document_read_batch([doc], session=db_session_with_containers)
+        assert batch.segment_counts[doc.id] == 3
 
     def test_document_hit_count_aggregation(self, db_session_with_containers: Session) -> None:
         """Test document can aggregate hit count from segments."""
@@ -162,7 +163,8 @@ class TestDatasetDocumentProperties:
             db_session_with_containers.add(seg)
         db_session_with_containers.flush()
 
-        assert get_document_hit_count(doc, session=db_session_with_containers) == 25
+        batch = load_document_read_batch([doc], session=db_session_with_containers)
+        assert batch.hit_counts[doc.id] == 25
 
 
 class TestDocumentSegmentNavigationProperties:

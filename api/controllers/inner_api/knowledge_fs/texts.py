@@ -16,6 +16,7 @@ from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
 from fields.base import ResponseModel
 from libs.helper import dump_response
+from services.knowledge.embedding.tidb import TidbBindingPendingError
 from services.knowledge_fs.text_search_deadline import TextSearchDeadline
 from services.knowledge_fs.text_store import (
     TextIndexPendingError,
@@ -25,7 +26,6 @@ from services.knowledge_fs.text_store import (
     execute_text_request,
 )
 from services.knowledge_fs.text_store_diagnostics import text_backend_diagnostics, text_backend_stage
-from services.tidb_binding_service import TidbBindingPendingError
 
 
 class TextMatchResponse(ResponseModel):

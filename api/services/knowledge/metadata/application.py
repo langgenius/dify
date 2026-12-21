@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from core.rag.index_processor.constant.built_in_field import BuiltInField
+from enums.knowledge import BuiltInField
 from machinery.context import RequestContext
 from services.errors.metadata import MetadataInvalidActionError
 from services.knowledge.dataset_access import DatasetAccess

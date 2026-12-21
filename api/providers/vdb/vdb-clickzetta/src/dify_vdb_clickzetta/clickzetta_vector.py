@@ -12,18 +12,16 @@ from typing import TYPE_CHECKING, Any, override
 
 import clickzetta  # type: ignore
 from pydantic import BaseModel, model_validator
-from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
     from clickzetta.connector.v0.connection import Connection  # type: ignore
 
 from configs import dify_config
-from core.rag.datasource.vdb.field import Field, parse_metadata_json
-from core.rag.datasource.vdb.vector_base import BaseVector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.field import Field, parse_metadata_json
+from providers.vdb.vector_base import BaseVector
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -1070,9 +1068,7 @@ class ClickzettaVectorFactory(AbstractVectorFactory):
     """Factory for creating Clickzetta vector instances."""
 
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> BaseVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> BaseVector:
         """Initialize a Clickzetta vector instance."""
         # Get configuration from environment variables or dataset config
         config = ClickzettaConfig(
@@ -1091,6 +1087,6 @@ class ClickzettaVectorFactory(AbstractVectorFactory):
         )
 
         # Use dataset collection name as table name
-        collection_name = Dataset.gen_collection_name_by_id(dataset.id).lower()
+        collection_name = dataset.collection_name.lower()
 
         return ClickzettaVector(collection_name=collection_name, config=config)

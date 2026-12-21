@@ -288,13 +288,13 @@ def persisted_keys_app(
         ]
     )
     sqlite_session.commit()
-    dataset_access = build_dataset_dependencies(
+    dependencies = build_dataset_dependencies(
         database_client=sqlite_session_factory,
         workspace_roles=WorkspaceRepository(session_factory=sqlite_session_factory),
-    ).access
+    )
     service = build_dataset_api_key_service(
-        database_client=sqlite_session_factory,
-        dataset_access=dataset_access,
+        keys=dependencies.keys,
+        dataset_access=dependencies.access,
     )
     services = Mock(dataset_api_keys=service)
     monkeypatch.setattr(apikey, "application_services", lambda: services)

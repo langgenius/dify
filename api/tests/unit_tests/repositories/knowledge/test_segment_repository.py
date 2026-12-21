@@ -8,11 +8,10 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import AttachmentDocument, ChildDocument
-from core.rag.models.document import Document as IndexDocument
 from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
+from extensions.application_services.knowledge import build_summary_index_adapter
 from extensions.storage.storage_type import StorageType
 from graphon.file import FileTransferMethod, FileType
 from models import MessageFile
@@ -20,11 +19,12 @@ from models.dataset import ChildChunk, Dataset, DatasetProcessRule, Document, Do
 from models.enums import IndexingStatus, ProcessRuleMode, SegmentStatus
 from models.model import UploadFile
 from repositories.file.upload_file_repository import UploadFileRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
-from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer
+from services.knowledge.entities.document import AttachmentDocument, ChildDocument
+from services.knowledge.entities.document import Document as IndexDocument
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import IndexingDocument
 from services.knowledge.indexing.errors import DocumentIsDeletedPausedError
@@ -388,9 +388,9 @@ def test_attachment_gateway_does_not_publish_valid_subset_when_another_requested
     monkeypatch.setattr(segment_indexing, "Vector", build_vector)
     gateway = segment_indexing.SegmentIndexingGateway(
         segments=segments,
-        uploads=SQLAlchemyKnowledgeUploadRepository(session_factory=sqlite_session_factory),
+        uploads=UploadFileRepository(session_factory=sqlite_session_factory),
         redis=_IndexRedisStub(),
-        new_session=sqlite_session_factory,
+        summaries=build_summary_index_adapter(sqlite_session_factory),
         delete_task=lambda *_args: None,
         enable_task=lambda *_args: None,
         disable_task=lambda *_args: None,

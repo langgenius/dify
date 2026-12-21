@@ -7,14 +7,14 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.index_processor import IndexProcessorFactory
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from extensions.application_services.knowledge import build_document_indexing_service
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.adapters.execution import build_document_indexing_service
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import (
@@ -131,6 +131,8 @@ def _run_document_indexing_update_task(
             session.commit()
 
             try:
+                from extensions.application_services.knowledge import build_index_maintenance
+
                 index_processor = IndexProcessorFactory(index_type).init_index_processor()
                 if index_node_ids:
                     lease.assert_owned()
@@ -139,7 +141,7 @@ def _run_document_indexing_update_task(
                         index_node_ids,
                         with_keywords=True,
                         delete_child_chunks=True,
-                        session=session,
+                        maintenance=build_index_maintenance(session_factory.get_session_maker()),
                     )
                     lease.assert_owned()
                     end_at = time.perf_counter()

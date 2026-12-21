@@ -6,19 +6,17 @@ from typing import Any, override
 from opensearchpy import NotFoundError, OpenSearch, helpers
 from opensearchpy.helpers import BulkIndexError
 from pydantic import BaseModel, model_validator
-from sqlalchemy.orm import Session
 from tenacity import retry, stop_after_attempt, wait_exponential
 from typing_extensions import TypedDict
 
 from configs import dify_config
-from core.rag.datasource.vdb.field import Field
-from core.rag.datasource.vdb.vector_base import BaseVector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
+from enums.vector_store import VectorType
 from extensions.ext_redis import redis_client
-from models.dataset import Dataset
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.field import Field
+from providers.vdb.vector_base import BaseVector
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -388,9 +386,7 @@ class LindormVectorStore(BaseVector):
 
 class LindormVectorStoreFactory(AbstractVectorFactory):
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> LindormVectorStore:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> LindormVectorStore:
         lindorm_config = LindormVectorStoreConfig(
             hosts=dify_config.LINDORM_URL,
             username=dify_config.LINDORM_USERNAME,
@@ -419,7 +415,7 @@ class LindormVectorStoreFactory(AbstractVectorFactory):
         else:
             embedding_vector = embeddings.embed_query("hello word")
             dimension = len(embedding_vector)
-            class_prefix = Dataset.gen_collection_name_by_id(dataset.id)
+            class_prefix = dataset.collection_name
             index_struct_dict = {
                 "type": VectorType.LINDORM,
                 "vector_store": {"class_prefix": class_prefix},

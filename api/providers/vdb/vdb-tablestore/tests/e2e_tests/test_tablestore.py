@@ -10,7 +10,7 @@ from dify_vdb_tablestore.tablestore_vector import (
     TableStoreVector,
 )
 
-from core.rag.datasource.vdb.vector_integration_test_support import (
+from providers.vdb.integration_test_support import (
     AbstractVectorTest,
     get_example_document,
     get_example_text,

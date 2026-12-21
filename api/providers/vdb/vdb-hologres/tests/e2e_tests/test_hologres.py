@@ -5,8 +5,8 @@ from typing import cast, override
 from dify_vdb_hologres.hologres_vector import HologresVector, HologresVectorConfig
 from holo_search_sdk.types import BaseQuantizationType, DistanceType, TokenizerType
 
-from core.rag.datasource.vdb.vector_integration_test_support import AbstractVectorTest, get_example_text
-from core.rag.models.document import Document
+from providers.vdb.integration_test_support import AbstractVectorTest, get_example_text
+from services.knowledge.entities.document import Document
 
 MOCK = os.getenv("MOCK_SWITCH", "false").lower() == "true"
 

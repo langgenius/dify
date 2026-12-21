@@ -15,13 +15,14 @@ from sqlalchemy import Connection, Engine, select
 from sqlalchemy.orm import Session
 
 import tasks.document_indexing_update_task as task_module
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.model import UploadFile
 from services.knowledge.entities.resource_scope import DocumentRef
+from services.knowledge.indexing.adapters.index_processor_base import IndexMaintenance
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -382,7 +383,7 @@ def test_cleans_vectors_and_leaves_persisted_segments_for_indexing_service(
     document_indexing_update_task(dataset.id, document.id)
 
     processor.clean.assert_called_once()
-    assert isinstance(processor.clean.call_args.kwargs["session"], Session)
+    assert isinstance(processor.clean.call_args.kwargs["maintenance"], IndexMaintenance)
     assert (
         len(sqlite_session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document.id)).all())
         == 1

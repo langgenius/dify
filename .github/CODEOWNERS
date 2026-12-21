@@ -64,8 +64,6 @@
 /api/core/human_input_v2/ @QuantumGhost
 /api/core/llm_generator/ @wylswz @crazywoola @Mairuis
 /api/core/prompt/ @laipz8200 @asukaminato0721
-/api/core/rag/ @JohnJyong @41tair
-/api/core/rag/index_processor/ @JohnJyong @41tair @FFXN
 /api/core/repositories/ @laipz8200 @QuantumGhost
 /api/core/tools/ @laipz8200
 /api/core/tools/builtin_tool/ @hjlarry @41tair @Mairuis
@@ -188,7 +186,6 @@
 /api/tests/unit_tests/core/evaluation/ @FFXN
 /api/tests/unit_tests/core/human_input_v2/ @QuantumGhost
 /api/tests/unit_tests/core/mcp/ @asukaminato0721 @laipz8200
-/api/tests/unit_tests/core/rag/ @41tair @asukaminato0721
 /api/tests/unit_tests/core/repositories/ @laipz8200 @asukaminato0721 @41tair
 /api/tests/unit_tests/core/tools/ @asukaminato0721 @laipz8200
 /api/tests/unit_tests/core/workflow/ @laipz8200 @Mairuis @zyssyz123

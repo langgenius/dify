@@ -2,7 +2,7 @@
 
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelInstance, ModelManager
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from enums.knowledge import IndexTechniqueType
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from services.knowledge.entities.model_configuration import (
     DatasetModelConfiguration,

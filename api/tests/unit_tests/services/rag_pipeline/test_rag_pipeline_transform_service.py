@@ -19,9 +19,9 @@ from models.account import TenantAccountJoin, TenantPluginInstallPermission, Ten
 from models.dataset import Dataset, DatasetProcessRule, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, DocumentCreatedFrom, ProcessRuleMode
 from models.workflow import Workflow
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import DatasetPipelineConversionRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetAccessService

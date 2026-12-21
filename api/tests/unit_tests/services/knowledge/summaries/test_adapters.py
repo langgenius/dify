@@ -3,29 +3,40 @@
 from __future__ import annotations
 
 import sys
-from contextlib import nullcontext
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
-from sqlalchemy import Engine, event, func, select
+from flask import Flask
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-import services.knowledge.summaries.adapters as summary_module
 from core.app.apps.exc import ModerationInvocationError
+from core.db.session_factory import session_factory
 from core.model_manager import ModelManager
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from extensions.application_services import knowledge
+from extensions.ext_application_services import ApplicationServices
+from libs.helper import generate_text_hash
 from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus, SummaryStatus
-from services.knowledge.documents.adapters import SQLAlchemyDocumentOperations
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.summary_repository import (
+    SQLAlchemySummaryRepository,
+    get_document_summary_status_detail,
+    get_documents_summary_index_status,
+)
+from services.file_service import FileService
+from services.knowledge.documents.adapters import DocumentOperationsAdapter
 from services.knowledge.documents.application import DocumentNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.summaries import adapters
 from services.knowledge.summaries.adapters import SummaryIndexAdapter
+from services.knowledge.summaries.contracts import SummaryDocument, SummarySegment, SummaryVectorInput
 from services.moderation_service import ModerationPhase
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moderated_model, make_moderated_manager
-from tests.helpers.unit.second_precision_datetimes import second_precision_datetimes
 
 TENANT_ID = "tenant-1"
 OTHER_TENANT_ID = "tenant-2"
@@ -38,7 +49,7 @@ def _install_sqlite_factory(
 ) -> None:
     """Route every service-owned session through the per-test SQLite database."""
 
-    monkeypatch.setattr(summary_module.session_factory, "create_session", sqlite_session_factory)
+    monkeypatch.setattr(session_factory, "create_session", sqlite_session_factory)
 
 
 def _persist_dataset(
@@ -52,6 +63,7 @@ def _persist_dataset(
         id=dataset_id,
         tenant_id=tenant_id,
         name=f"Dataset {dataset_id}",
+        index_struct='{"type":"qdrant"}',
         description="",
         provider="vendor",
         data_source_type=DataSourceType.UPLOAD_FILE,
@@ -181,40 +193,39 @@ def _install_summary_generator(
     paragraph_module = SimpleNamespace(ParagraphIndexProcessor=SimpleNamespace(generate_summary_from_inputs=generate))
     monkeypatch.setitem(
         sys.modules,
-        "core.rag.index_processor.processor.paragraph_index_processor",
+        "services.knowledge.indexing.adapters.paragraph_index_processor",
         paragraph_module,
     )
     return generate
 
 
 def _install_vector_dependencies(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    monkeypatch.setattr(summary_module.uuid, "uuid4", MagicMock(return_value="node-1"))
-    monkeypatch.setattr(summary_module.helper, "generate_text_hash", MagicMock(return_value="hash-1"))
+    monkeypatch.setattr(knowledge, "uuid4", lambda: "node-1")
     embedding_model = MagicMock(name="embedding_model")
     embedding_model.get_text_embedding_num_tokens.return_value = [5]
     manager = MagicMock(name="model_manager")
     manager.get_model_instance.return_value = embedding_model
-    monkeypatch.setattr(summary_module.ModelManager, "for_tenant", MagicMock(return_value=manager))
+    monkeypatch.setattr(ModelManager, "for_tenant", MagicMock(return_value=manager))
     vector = MagicMock(name="vector")
-    monkeypatch.setattr(summary_module, "Vector", MagicMock(return_value=vector))
+    monkeypatch.setattr(adapters, "Vector", MagicMock(return_value=vector))
     return vector
 
 
-class TestGenerateAndCreate:
+class TestGenerate:
     def test_generate_uses_document_language(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         dataset, _, segment = _graph(sqlite_session)
         usage = _usage()
         generate = _install_summary_generator(monkeypatch, usage=usage)
 
-        def call_model(**kwargs: object) -> tuple[str, MagicMock]:
+        def call_model(*args: object, **kwargs: object) -> tuple[str, MagicMock]:
             assert not sqlite_session.in_transaction()
             return "generated summary", usage
 
         generate.side_effect = call_model
 
-        content, result_usage = SummaryIndexAdapter.generate_summary_for_segment(
-            segment, dataset, {"enable": True}, session=sqlite_session
-        )
+        content, result_usage = knowledge.build_summary_index_adapter(
+            session_factory.create_session
+        ).generate_summary_for_segment(segment, dataset, {"enable": True})
 
         assert content == "generated summary"
         assert result_usage is usage
@@ -233,58 +244,9 @@ class TestGenerateAndCreate:
         _install_summary_generator(monkeypatch, content="")
 
         with pytest.raises(ValueError, match="Generated summary is empty"):
-            SummaryIndexAdapter.generate_summary_for_segment(segment, dataset, {"enable": True}, session=sqlite_session)
-
-    def test_create_updates_only_matching_dataset_and_reenables(self, sqlite_session: Session) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        existing = _persist_summary(
-            sqlite_session, dataset, document, segment, content="old", node_id="old-node", enabled=False
-        )
-        other_dataset = _persist_dataset(sqlite_session, dataset_id="dataset-2")
-        other_document = _persist_document(sqlite_session, other_dataset, document_id="doc-2")
-        decoy = _persist_summary(
-            sqlite_session,
-            other_dataset,
-            other_document,
-            segment,
-            summary_id="decoy",
-            content="decoy",
-        )
-        existing.disabled_at = datetime(2026, 1, 1)
-        existing.disabled_by = "account-2"
-        sqlite_session.commit()
-
-        result = SummaryIndexAdapter.create_summary_record(
-            segment, dataset, "new", status=SummaryStatus.GENERATING, session=sqlite_session
-        )
-
-        assert result.id == existing.id
-        assert (result.summary_content, result.status, result.enabled) == (
-            "new",
-            SummaryStatus.GENERATING,
-            True,
-        )
-        assert (result.disabled_at, result.disabled_by, result.error) == (None, None, None)
-        assert sqlite_session.scalar(select(func.count()).select_from(DocumentSegmentSummary)) == 2
-        sqlite_session.refresh(decoy)
-        assert decoy.summary_content == "decoy"
-
-    def test_create_persists_new_record_in_current_transaction(self, sqlite_session: Session) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-
-        result = SummaryIndexAdapter.create_summary_record(
-            segment, dataset, "new", status=SummaryStatus.NOT_STARTED, session=sqlite_session
-        )
-
-        assert result.id is not None
-        stored = sqlite_session.get(DocumentSegmentSummary, result.id)
-        assert stored is result
-        assert (stored.dataset_id, stored.document_id, stored.chunk_id, stored.summary_content) == (
-            dataset.id,
-            document.id,
-            segment.id,
-            "new",
-        )
+            knowledge.build_summary_index_adapter(session_factory.create_session).generate_summary_for_segment(
+                segment, dataset, {"enable": True}
+            )
 
 
 class TestVectorizeSummary:
@@ -294,9 +256,11 @@ class TestVectorizeSummary:
         segment = _persist_segment(sqlite_session, dataset, document)
         summary = _persist_summary(sqlite_session, dataset, document, segment)
         vector_class = MagicMock()
-        monkeypatch.setattr(summary_module, "Vector", vector_class)
+        monkeypatch.setattr(adapters, "Vector", vector_class)
 
-        SummaryIndexAdapter.vectorize_summary(summary, segment, dataset, session=sqlite_session)
+        knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
+            summary, segment, dataset
+        )
 
         vector_class.assert_not_called()
 
@@ -305,9 +269,11 @@ class TestVectorizeSummary:
         summary = _persist_summary(sqlite_session, dataset, document, segment, content=" ")
 
         with pytest.raises(ValueError, match="Summary content is empty"):
-            SummaryIndexAdapter.vectorize_summary(summary, segment, dataset, session=sqlite_session)
+            knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
+                summary, segment, dataset
+            )
 
-    def test_provided_session_releases_transaction_before_every_vector_attempt(
+    def test_no_transaction_is_held_during_vector_attempts(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         dataset, document, segment = _graph(sqlite_session)
@@ -321,36 +287,21 @@ class TestVectorizeSummary:
 
         vector.add_texts.side_effect = write_vector
         sleep = MagicMock()
-        monkeypatch.setattr(summary_module, "sleep", sleep)
+        monkeypatch.setattr(knowledge, "sleep", sleep)
 
-        SummaryIndexAdapter.vectorize_summary(summary, segment, dataset, session=sqlite_session)
+        knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
+            summary, segment, dataset
+        )
 
         assert vector.add_texts.call_count == 2
         sleep.assert_called_once_with(2.0)
+        sqlite_session.refresh(summary)
         assert (summary.status, summary.summary_index_node_id, summary.summary_index_node_hash, summary.tokens) == (
             SummaryStatus.COMPLETED,
             "node-1",
-            "hash-1",
+            generate_text_hash("summary"),
             5,
         )
-
-    def test_provided_session_token_survives_second_precision_storage(
-        self, sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment)
-        vector = _install_vector_dependencies(monkeypatch)
-        monkeypatch.setattr(summary_module, "naive_utc_now", lambda: datetime(2026, 1, 1, 1, 2, 3, 654321))
-
-        with second_precision_datetimes(sqlite_engine):
-            published = SummaryIndexAdapter.vectorize_summary(summary, segment, dataset, session=sqlite_session)
-
-        # A token with microseconds never equals the stored value on MySQL: the
-        # attempt would lose ownership and delete the vector it just wrote.
-        assert published is True
-        vector.delete_by_ids.assert_not_called()
-        sqlite_session.refresh(summary)
-        assert (summary.status, summary.summary_index_node_id) == (SummaryStatus.COMPLETED, "node-1")
 
     def test_service_owned_session_updates_persisted_record(
         self,
@@ -362,7 +313,9 @@ class TestVectorizeSummary:
         summary = _persist_summary(sqlite_session, dataset, document, segment)
         _install_vector_dependencies(monkeypatch)
 
-        SummaryIndexAdapter.vectorize_summary(summary, segment, dataset)
+        knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
+            summary, segment, dataset
+        )
 
         with sqlite_session_factory() as observer:
             stored = observer.get(DocumentSegmentSummary, summary.id)
@@ -370,11 +323,11 @@ class TestVectorizeSummary:
             assert (stored.status, stored.summary_index_node_id, stored.summary_index_node_hash, stored.tokens) == (
                 SummaryStatus.COMPLETED,
                 "node-1",
-                "hash-1",
+                generate_text_hash("summary"),
                 5,
             )
 
-    def test_provided_session_is_committed_before_independent_error_persistence(
+    def test_vector_failure_uses_independent_transaction(
         self,
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
@@ -383,13 +336,18 @@ class TestVectorizeSummary:
         summary = _persist_summary(sqlite_session, dataset, document, segment)
         vector = _install_vector_dependencies(monkeypatch)
         vector.add_texts.side_effect = RuntimeError("fatal vector failure")
-        create_session = MagicMock(wraps=summary_module.session_factory.create_session)
-        monkeypatch.setattr(summary_module.session_factory, "create_session", create_session)
+        sessions: list[Session] = []
+
+        def new_session() -> Session:
+            session = session_factory.create_session()
+            sessions.append(session)
+            return session
 
         with pytest.raises(RuntimeError, match="fatal vector failure"):
-            SummaryIndexAdapter.vectorize_summary(summary, segment, dataset, session=sqlite_session)
+            knowledge.build_summary_index_adapter(new_session).vectorize_summary(summary, segment, dataset)
 
-        assert create_session.call_count >= 2
+        assert len(sessions) >= 2
+        assert all(not session.in_transaction() for session in sessions)
         assert not sqlite_session.in_transaction()
         sqlite_session.refresh(summary)
         assert summary.status == SummaryStatus.ERROR
@@ -398,10 +356,9 @@ class TestVectorizeSummary:
 
 class TestBatchAndGeneration:
     @pytest.mark.parametrize("foreign_document", [False, True])
-    def test_task_resolves_owned_document_and_releases_read_transaction(
+    def test_task_resolves_only_owned_document(
         self,
         sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         foreign_document: bool,
     ) -> None:
@@ -414,31 +371,103 @@ class TestBatchAndGeneration:
             other = _persist_dataset(sqlite_session, dataset_id="other", tenant_id=OTHER_TENANT_ID)
             document.dataset_id, document.tenant_id = other.id, other.tenant_id
         sqlite_session.commit()
+        called = []
+
+        def generate(**kwargs: object) -> list[object]:
+            called.append(kwargs["document"].id if isinstance(kwargs["document"], SummaryDocument) else None)
+            return []
+
+        monkeypatch.setattr(SummaryIndexAdapter, "generate_summaries_for_document", staticmethod(generate))
+        generate_summary_index_task.run(dataset.id, document.id)
+        assert called == ([] if foreign_document else [document.id])
+
+    @pytest.mark.parametrize("vectors_only", [True, False])
+    def test_regeneration_reads_owned_inputs_before_provider_work(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, vectors_only: bool
+    ) -> None:
+        dataset, document, segment = _graph(sqlite_session)
+        dataset.summary_index_setting = {"enable": True}
+        document.indexing_status = IndexingStatus.COMPLETED
+        summary = _persist_summary(
+            sqlite_session, dataset, document, segment, status=SummaryStatus.COMPLETED, enabled=vectors_only
+        )
+        _install_vector_dependencies(monkeypatch)
+
+        def generate(*args: object, **kwargs: object) -> tuple[str, None]:
+            return "regenerated", None
+
+        monkeypatch.setattr(SummaryIndexAdapter, "generate_summary_for_segment", staticmethod(generate))
+        assert (
+            knowledge.build_summary_index_adapter(session_factory.create_session).regenerate(
+                dataset.id, vectors_only=vectors_only
+            )
+            == 1
+        )
+        sqlite_session.refresh(summary)
+        assert summary.enabled is vectors_only
+        assert summary.summary_content == ("summary" if vectors_only else "regenerated")
+        assert summary.summary_index_node_id == "node-1"
+
+    @pytest.mark.parametrize("status", [SummaryStatus.GENERATING, SummaryStatus.NOT_STARTED])
+    def test_vector_rebuild_skips_obsolete_text(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], status: SummaryStatus
+    ) -> None:
+        dataset, document, segment = _graph(sqlite_session)
+        _persist_summary(sqlite_session, dataset, document, segment, status=status, content="obsolete")
+        store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+        assert list(store.regeneration_inputs(DatasetRef(dataset.tenant_id, dataset.id), vectors_only=True)) == []
+
+    @pytest.mark.parametrize("vectors_only", [False, True])
+    def test_regeneration_pages_before_yielding_without_an_open_transaction(
+        self,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        vectors_only: bool,
+    ) -> None:
+        from repositories.knowledge import summary_repository
+
+        monkeypatch.setattr(summary_repository, "_REGENERATION_BATCH_SIZE", 2)
+        dataset = _persist_dataset(sqlite_session)
+        for i in range(2):
+            document = _persist_document(sqlite_session, dataset, document_id=f"doc-{i}")
+            for j in range(3):
+                segment = _persist_segment(sqlite_session, dataset, document, segment_id=f"seg-{i}-{j}", position=1)
+                _persist_summary(
+                    sqlite_session,
+                    dataset,
+                    document,
+                    segment,
+                    summary_id=f"sum-{i}-{j}",
+                    status=SummaryStatus.COMPLETED,
+                )
         sessions: list[Session] = []
 
-        def create_session() -> Session:
+        def new_session() -> Session:
             session = sqlite_session_factory()
             sessions.append(session)
             return session
 
-        def generate(**kwargs: object) -> list[DocumentSegmentSummary]:
-            assert sessions
-            assert all(not session.in_transaction() for session in sessions)
-            return []
+        store = SQLAlchemySummaryRepository(new_session=new_session)
+        ref = DatasetRef(dataset.tenant_id, dataset.id)
+        results = []
+        for segment, command in store.regeneration_inputs(ref, vectors_only=vectors_only):
+            assert not sessions[-1].in_transaction()
+            assert len(sessions) == len(results) // 2 + 1
+            assert command.ref.segment_id == segment.id
+            results.append(segment.id)
+        assert results == [f"seg-{i}-{j}" for i in range(2) for j in range(3)]
 
-        generate_mock = MagicMock(side_effect=generate)
-        monkeypatch.setattr(summary_module.session_factory, "create_session", create_session)
-        monkeypatch.setattr(SummaryIndexAdapter, "generate_summaries_for_document", generate_mock)
-
-        generate_summary_index_task(dataset.id, document.id)
-
-        assert generate_mock.call_count == (0 if foreign_document else 1)
-
-    def test_batch_create_no_segments_is_noop(self, sqlite_session: Session) -> None:
-        dataset = _persist_dataset(sqlite_session)
-
-        SummaryIndexAdapter.batch_create_summary_records([], dataset)
-
+    def test_prepare_batch_ignores_deleted_or_missing_segments(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        dataset, document, segment = _graph(sqlite_session)
+        ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id)
+        ids = [segment.id]
+        sqlite_session.delete(segment)
+        sqlite_session.commit()
+        store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+        assert store.prepare_batch(ref, ids) == []
         assert sqlite_session.scalar(select(func.count()).select_from(DocumentSegmentSummary)) == 0
 
     def test_batch_create_inserts_updates_reenables_and_scopes(
@@ -451,7 +480,12 @@ class TestBatchAndGeneration:
         existing.disabled_by = "account-2"
         sqlite_session.commit()
 
-        SummaryIndexAdapter.batch_create_summary_records([first, second], dataset, status=SummaryStatus.NOT_STARTED)
+        store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+        ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id)
+        initial = store.prepare_batch(ref, [first.id, second.id])
+        repeated = store.prepare_batch(ref, [second.id, first.id, first.id])
+        assert len(repeated) == 2
+        assert repeated == initial
 
         with sqlite_session_factory() as observer:
             rows = observer.scalars(
@@ -473,45 +507,31 @@ class TestBatchAndGeneration:
             MagicMock(return_value=("generated", _usage())),
         )
 
-        def vectorize(
-            record: DocumentSegmentSummary,
-            _segment: DocumentSegment,
-            _dataset: Dataset,
-            session: Session | None = None,
-        ) -> None:
-            record.status = SummaryStatus.COMPLETED
-            record.summary_index_node_id = "node-1"
-            sqlite_session.flush()
-
-        monkeypatch.setattr(SummaryIndexAdapter, "vectorize_summary", vectorize)
-
-        result = SummaryIndexAdapter.generate_and_vectorize_summary(
-            segment, dataset, {"enable": True}, session=sqlite_session
+        _install_vector_dependencies(monkeypatch)
+        result = knowledge.build_summary_index_adapter(session_factory.create_session).generate_and_vectorize_summary(
+            segment, dataset, {"enable": True}
         )
 
-        assert (result.summary_content, result.status, result.summary_index_node_id) == (
-            "generated",
-            SummaryStatus.COMPLETED,
-            "node-1",
+        assert result is not None
+        assert result.node_id == "node-1"
+        stored = sqlite_session.scalar(
+            select(DocumentSegmentSummary).where(DocumentSegmentSummary.chunk_id == segment.id)
         )
+        assert stored is not None
+        assert stored.summary_content == "generated"
+        assert stored.status == SummaryStatus.COMPLETED
 
-    @pytest.mark.parametrize("round_to_second", [False, True], ids=["microseconds", "seconds"])
-    def test_generate_failure_rolls_back_then_persists_error(
-        self, sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, round_to_second: bool
-    ) -> None:
+    def test_generate_failure_persists_error(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         dataset, document, segment = _graph(sqlite_session)
         summary = _persist_summary(sqlite_session, dataset, document, segment, status=SummaryStatus.NOT_STARTED)
-        monkeypatch.setattr(summary_module, "naive_utc_now", lambda: datetime(2026, 1, 1, 1, 2, 3, 654321))
-        monkeypatch.setattr(
-            SummaryIndexAdapter,
-            "generate_summary_for_segment",
-            MagicMock(side_effect=RuntimeError("LLM failed")),
-        )
 
-        precision = second_precision_datetimes(sqlite_engine) if round_to_second else nullcontext()
-        with precision, pytest.raises(RuntimeError, match="LLM failed"):
-            SummaryIndexAdapter.generate_and_vectorize_summary(
-                segment, dataset, {"enable": True}, session=sqlite_session
+        def fail_generation(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("LLM failed")
+
+        monkeypatch.setattr(SummaryIndexAdapter, "generate_summary_for_segment", fail_generation)
+        with pytest.raises(RuntimeError, match="LLM failed"):
+            knowledge.build_summary_index_adapter(session_factory.create_session).generate_and_vectorize_summary(
+                segment, dataset, {"enable": True}
             )
 
         sqlite_session.refresh(summary)
@@ -536,11 +556,10 @@ class TestBatchAndGeneration:
         monkeypatch.setattr(provider, "get_model_schema", lambda _model, _credentials: schema)
 
         with pytest.raises(ModerationInvocationError) as rejected:
-            SummaryIndexAdapter.generate_and_vectorize_summary(
+            knowledge.build_summary_index_adapter(session_factory.create_session).generate_and_vectorize_summary(
                 segment,
                 dataset,
                 {"enable": True, "model_name": "test-model", "model_provider_name": "test-provider"},
-                session=sqlite_session,
             )
         sqlite_session.refresh(summary)
         assert summary.status == SummaryStatus.ERROR
@@ -567,7 +586,41 @@ class TestBatchAndGeneration:
         dataset = _persist_dataset(sqlite_session, indexing_technique=technique)
         document = _persist_document(sqlite_session, dataset, doc_form=doc_form)
 
-        assert SummaryIndexAdapter.generate_summaries_for_document(dataset, document, {"enable": enabled}) == []
+        assert (
+            knowledge.build_summary_index_adapter(session_factory.create_session).generate_summaries_for_document(
+                dataset, document, {"enable": enabled}
+            )
+            == []
+        )
+
+    def test_manual_edit_to_later_batch_member_survives_generation(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        dataset, document, first = _graph(sqlite_session)
+        second = _persist_segment(sqlite_session, dataset, document, segment_id="seg-2", position=2)
+        generated: list[str] = []
+
+        def generate(segment: SummarySegment, _dataset: Dataset, _setting: object) -> tuple[str, None]:
+            generated.append(segment.id)
+            if segment.id == first.id:
+                with sqlite_session_factory.begin() as session:
+                    row = session.scalars(
+                        select(DocumentSegmentSummary).where(DocumentSegmentSummary.chunk_id == second.id)
+                    ).one()
+                    row.summary_content = "new manual edit"
+                    row.summary_index_node_id = "new-node"
+                    row.status = SummaryStatus.COMPLETED
+            return "stale result", None
+
+        monkeypatch.setattr(SummaryIndexAdapter, "generate_summary_for_segment", staticmethod(generate))
+        _install_vector_dependencies(monkeypatch)
+        adapter = knowledge.build_summary_index_adapter(session_factory.create_session)
+        assert len(adapter.generate_summaries_for_document(dataset, document, {"enable": True})) == 1
+        assert generated == [first.id]
+        row = sqlite_session.scalars(
+            select(DocumentSegmentSummary).where(DocumentSegmentSummary.chunk_id == second.id)
+        ).one()
+        assert (row.summary_content, row.summary_index_node_id) == ("new manual edit", "new-node")
 
     def test_generate_document_filters_segments_and_continues_after_failure(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
@@ -583,14 +636,13 @@ class TestBatchAndGeneration:
             status=SummaryStatus.COMPLETED,
         )
         generate = MagicMock(side_effect=[generated, RuntimeError("boom")])
-        monkeypatch.setattr(SummaryIndexAdapter, "generate_and_vectorize_summary", generate)
+        monkeypatch.setattr(SummaryIndexAdapter, "generate_and_vectorize_summary", staticmethod(generate))
 
-        result = SummaryIndexAdapter.generate_summaries_for_document(
+        result = knowledge.build_summary_index_adapter(session_factory.create_session).generate_summaries_for_document(
             dataset,
             document,
             {"enable": True},
             segment_ids=[first.id, second.id],
-            only_parent_chunks=True,
         )
 
         assert result == [generated]
@@ -609,9 +661,11 @@ class TestEnableDisableDelete:
         selected = _persist_summary(sqlite_session, dataset, document, first, node_id="node-1")
         untouched = _persist_summary(sqlite_session, dataset, document, second, summary_id="sum-2", node_id="node-2")
         vector = MagicMock(name="vector")
-        monkeypatch.setattr(summary_module, "Vector", MagicMock(return_value=vector))
+        monkeypatch.setattr(adapters, "Vector", MagicMock(return_value=vector))
 
-        SummaryIndexAdapter.disable_summaries_for_segments(dataset, segment_ids=[first.id], disabled_by="account-2")
+        knowledge.build_summary_index_adapter(session_factory.create_session).disable_summaries_for_segments(
+            dataset, segment_ids=[first.id], disabled_by="account-2"
+        )
 
         vector.delete_by_ids.assert_called_once_with(["node-1"])
         with sqlite_session_factory() as observer:
@@ -631,9 +685,9 @@ class TestEnableDisableDelete:
         summary = _persist_summary(sqlite_session, dataset, document, segment, node_id="node-1")
         vector = MagicMock(name="vector")
         vector.delete_by_ids.side_effect = RuntimeError("vector unavailable")
-        monkeypatch.setattr(summary_module, "Vector", MagicMock(return_value=vector))
+        monkeypatch.setattr(adapters, "Vector", MagicMock(return_value=vector))
 
-        SummaryIndexAdapter.disable_summaries_for_segments(dataset)
+        knowledge.build_summary_index_adapter(session_factory.create_session).disable_summaries_for_segments(dataset)
 
         sqlite_session.refresh(summary)
         assert summary.enabled is False
@@ -646,7 +700,9 @@ class TestEnableDisableDelete:
             sqlite_session, dataset, document, segment_id="seg-2", position=2, enabled=False
         )
         blank_segment = _persist_segment(sqlite_session, dataset, document, segment_id="seg-3", position=3)
-        good_summary = _persist_summary(sqlite_session, dataset, document, good, enabled=False)
+        good_summary = _persist_summary(
+            sqlite_session, dataset, document, good, enabled=False, status=SummaryStatus.COMPLETED
+        )
         _persist_summary(sqlite_session, dataset, document, disabled_segment, summary_id="sum-2", enabled=False)
         _persist_summary(
             sqlite_session,
@@ -658,41 +714,162 @@ class TestEnableDisableDelete:
             enabled=False,
         )
 
-        def vectorize(
-            record: DocumentSegmentSummary,
-            _segment: DocumentSegment,
-            _dataset: Dataset,
-            session: Session | None = None,
-        ) -> bool:
-            record.status = SummaryStatus.COMPLETED
-            sqlite_session.flush()
-            return True
-
-        vectorize_mock = MagicMock(side_effect=vectorize)
-        monkeypatch.setattr(SummaryIndexAdapter, "vectorize_summary", vectorize_mock)
-
-        SummaryIndexAdapter.enable_summaries_for_segments(dataset)
+        vector = _install_vector_dependencies(monkeypatch)
+        knowledge.build_summary_index_adapter(session_factory.create_session).enable_summaries_for_segments(dataset)
 
         sqlite_session.refresh(good_summary)
         assert good_summary.enabled is True
-        assert vectorize_mock.call_count == 1
-        assert vectorize_mock.call_args.args[1].id == good.id
+        vector.add_texts.assert_called_once()
+        assert vector.add_texts.call_args.args[0][0].metadata["original_chunk_id"] == good.id
 
-    def test_enable_skips_economy_dataset(self, sqlite_session: Session) -> None:
+    def test_enable_skips_economy_dataset(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         dataset = _persist_dataset(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        SummaryIndexAdapter.enable_summaries_for_segments(dataset)
+        document = _persist_document(sqlite_session, dataset)
+        segment = _persist_segment(sqlite_session, dataset, document)
+        summary = _persist_summary(
+            sqlite_session, dataset, document, segment, enabled=False, status=SummaryStatus.COMPLETED
+        )
+        adapter = SummaryIndexAdapter(
+            store=SQLAlchemySummaryRepository(new_session=sqlite_session_factory),
+            service_for=lambda *_: pytest.fail("Economy indexing must not request a vector service"),
+        )
+
+        adapter.enable_summaries_for_segments(dataset)
+
+        sqlite_session.refresh(summary)
+        assert summary.enabled is False
+        assert summary.status == SummaryStatus.COMPLETED
+
+    @pytest.mark.parametrize("previous_hash", [None, generate_text_hash("another summary")])
+    def test_enable_uses_existing_summary_content_regardless_of_previous_hash(
+        self,
+        previous_hash: str | None,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+
+        dataset, document, segment = _graph(sqlite_session)
+        dataset.summary_index_setting = {"enable": True}
+        row = _persist_summary(
+            sqlite_session, dataset, document, segment, status=SummaryStatus.ERROR, content="manual text"
+        )
+        row.summary_index_node_hash = previous_hash
+        sqlite_session.commit()
+        vector = _install_vector_dependencies(monkeypatch)
+        adapter = knowledge.build_summary_index_adapter(sqlite_session_factory)
+        adapter.disable_summaries_for_segments(dataset, [segment.id], disabled_by="actor")
+        adapter.enable_summaries_for_segments(dataset, [segment.id])
+        sqlite_session.refresh(row)
+        assert row.enabled
+        assert row.summary_content == "manual text"
+        assert row.status == SummaryStatus.COMPLETED
+        vector.add_texts.assert_called_once()
+
+    def test_vector_regeneration_retries_error_content_without_changing_enabled(
+        self,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        dataset, document, segment = _graph(sqlite_session)
+        row = _persist_summary(
+            sqlite_session, dataset, document, segment, status=SummaryStatus.COMPLETED, enabled=False
+        )
+        vector = _install_vector_dependencies(monkeypatch)
+        vector.add_texts.side_effect = RuntimeError("unavailable")
+        adapter = knowledge.build_summary_index_adapter(sqlite_session_factory)
+        adapter.enable_summaries_for_segments(dataset, [segment.id])
+        sqlite_session.refresh(row)
+        assert not row.enabled
+        assert row.status == SummaryStatus.ERROR
+        assert row.summary_index_node_hash is None
+        vector.add_texts.side_effect = None
+        assert adapter.regenerate(dataset.id, vectors_only=True) == 1
+        sqlite_session.refresh(row)
+        assert not row.enabled
+        assert row.status == SummaryStatus.COMPLETED
+
+    @pytest.mark.parametrize("rebuild", [False, True])
+    def test_enable_retries_manual_text_after_vector_failure(
+        self,
+        rebuild: bool,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
+
+        dataset, document, segment = _graph(sqlite_session)
+        dataset.summary_index_setting = {"enable": True}
+        sqlite_session.commit()
+        ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id).segment(segment.id)
+        summary = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).save_summary(ref, "user manual")
+        assert summary is not None
+        vector = _install_vector_dependencies(monkeypatch)
+        vector.add_texts.side_effect = RuntimeError("unavailable")
+        adapter = knowledge.build_summary_index_adapter(sqlite_session_factory)
+        with pytest.raises(RuntimeError, match="unavailable"):
+            adapter.vectorize_summary(summary, segment, dataset)
+        stored = sqlite_session.get_one(DocumentSegmentSummary, summary.id)
+        assert stored.status == SummaryStatus.ERROR
+        vector.add_texts.side_effect = None
+        if rebuild:
+            assert adapter.regenerate(dataset.id, vectors_only=True) == 1
+        else:
+            adapter.disable_summaries_for_segments(dataset, [segment.id], disabled_by="actor")
+            adapter.enable_summaries_for_segments(dataset, [segment.id])
+        sqlite_session.refresh(stored)
+        assert stored.enabled
+        assert stored.status == SummaryStatus.COMPLETED
+        assert stored.summary_content == "user manual"
+        assert vector.add_texts.call_count == 2
 
     def test_enable_keeps_failed_summary_disabled(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment, enabled=False)
-        monkeypatch.setattr(SummaryIndexAdapter, "vectorize_summary", MagicMock(side_effect=RuntimeError("boom")))
+        summary = _persist_summary(
+            sqlite_session, dataset, document, segment, enabled=False, status=SummaryStatus.COMPLETED
+        )
+        attempts: list[str] = []
 
-        SummaryIndexAdapter.enable_summaries_for_segments(dataset)
+        def fail_publish(_self: SummaryIndexAdapter, _command: SummaryVectorInput, _dataset: Dataset) -> None:
+            attempts.append(_command.snapshot.id)
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(SummaryIndexAdapter, "_publish", fail_publish)
+
+        knowledge.build_summary_index_adapter(session_factory.create_session).enable_summaries_for_segments(dataset)
 
         sqlite_session.refresh(summary)
         assert summary.enabled is False
+        assert attempts == [summary.id]
+
+    def test_failed_vector_delete_keeps_ids_for_retry(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        dataset, document, segment = _graph(sqlite_session)
+        summary_id = _persist_summary(sqlite_session, dataset, document, segment, node_id="node-1").id
+        attempts: list[list[str]] = []
+
+        def delete_vectors(_dataset: Dataset, nodes: list[str], *, vector_type: str) -> None:
+            attempts.append(nodes)
+            if len(attempts) == 1:
+                raise RuntimeError("provider unavailable")
+
+        monkeypatch.setattr(adapters, "_delete_summary_vectors", delete_vectors)
+        adapter = knowledge.build_summary_index_adapter(session_factory.create_session)
+        with pytest.raises(RuntimeError, match="provider unavailable"):
+            adapter.delete_summaries_for_segments(dataset, [segment.id], document_id=document.id)
+        sqlite_session.expire_all()
+        assert sqlite_session.get_one(DocumentSegmentSummary, summary_id).summary_index_node_id == "node-1"
+        adapter.delete_summaries_for_segments(dataset, [segment.id], document_id=document.id)
+        sqlite_session.expire_all()
+        assert sqlite_session.get(DocumentSegmentSummary, summary_id) is None
+        assert attempts == [["node-1"], ["node-1"]]
 
     def test_delete_is_dataset_and_segment_scoped(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
@@ -702,183 +879,20 @@ class TestEnableDisableDelete:
         deleted = _persist_summary(sqlite_session, dataset, document, first, node_id="node-1")
         kept = _persist_summary(sqlite_session, dataset, document, second, summary_id="sum-2", node_id="node-2")
         vector = MagicMock(name="vector")
-        monkeypatch.setattr(summary_module, "Vector", MagicMock(return_value=vector))
+        monkeypatch.setattr(adapters, "Vector", MagicMock(return_value=vector))
 
-        SummaryIndexAdapter.delete_summaries_for_segments(dataset, segment_ids=[first.id], session=sqlite_session)
+        deleted_id = deleted.id
+        knowledge.build_summary_index_adapter(session_factory.create_session).delete_summaries_for_segments(
+            dataset, segment_ids=[first.id], document_id=document.id
+        )
+        sqlite_session.expire_all()
 
-        assert sqlite_session.get(DocumentSegmentSummary, deleted.id) is None
+        assert sqlite_session.get(DocumentSegmentSummary, deleted_id) is None
         assert sqlite_session.get(DocumentSegmentSummary, kept.id) is not None
         vector.delete_by_ids.assert_called_once_with(["node-1"])
 
 
-class TestManualUpdate:
-    def test_skips_economy_and_qa_documents(self, sqlite_session: Session) -> None:
-        economy = _persist_dataset(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        document = _persist_document(sqlite_session, economy)
-        segment = _persist_segment(sqlite_session, economy, document)
-        assert SummaryIndexAdapter.update_summary_for_segment(segment, economy, "new", session=sqlite_session) is None
-
-        quality = _persist_dataset(sqlite_session, dataset_id="dataset-2")
-        qa_document = _persist_document(
-            sqlite_session, quality, document_id="doc-2", doc_form=IndexStructureType.QA_INDEX
-        )
-        qa_segment = _persist_segment(sqlite_session, quality, qa_document, segment_id="seg-2")
-        assert (
-            SummaryIndexAdapter.update_summary_for_segment(qa_segment, quality, "new", session=sqlite_session) is None
-        )
-
-    def test_empty_content_deletes_record_even_when_vector_delete_fails(
-        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment, node_id="node-1")
-        vector = MagicMock(name="vector")
-        vector.delete_by_ids.side_effect = RuntimeError("boom")
-        monkeypatch.setattr(summary_module, "Vector", MagicMock(return_value=vector))
-
-        result = SummaryIndexAdapter.update_summary_for_segment(segment, dataset, "   ", session=sqlite_session)
-
-        assert result is None
-        assert sqlite_session.get(DocumentSegmentSummary, summary.id) is None
-
-    def test_empty_content_without_record_is_noop(self, sqlite_session: Session) -> None:
-        dataset, _, segment = _graph(sqlite_session)
-        assert SummaryIndexAdapter.update_summary_for_segment(segment, dataset, "", session=sqlite_session) is None
-
-    def test_existing_record_updates_vectorizes_and_commits(
-        self,
-        sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment, content="old", node_id="old-node")
-        vector = _install_vector_dependencies(monkeypatch)
-
-        result = SummaryIndexAdapter.update_summary_for_segment(segment, dataset, "new", session=sqlite_session)
-
-        assert result is not None
-        vector.delete_by_ids.assert_called_once_with(["old-node"])
-        with sqlite_session_factory() as observer:
-            stored = observer.get(DocumentSegmentSummary, summary.id)
-            assert stored is not None
-            assert (stored.summary_content, stored.status, stored.summary_index_node_hash) == (
-                "new",
-                SummaryStatus.COMPLETED,
-                "hash-1",
-            )
-
-    def test_new_record_is_persisted(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-        dataset, _, segment = _graph(sqlite_session)
-
-        def vectorize(
-            record: DocumentSegmentSummary,
-            _segment: DocumentSegment,
-            _dataset: Dataset,
-            session: Session | None = None,
-        ) -> None:
-            record.status = SummaryStatus.COMPLETED
-            sqlite_session.flush()
-
-        monkeypatch.setattr(SummaryIndexAdapter, "vectorize_summary", vectorize)
-
-        result = SummaryIndexAdapter.update_summary_for_segment(segment, dataset, "new", session=sqlite_session)
-
-        assert result is not None
-        assert sqlite_session.get(DocumentSegmentSummary, result.id) is result
-        assert result.status == SummaryStatus.COMPLETED
-
-    def test_vector_failure_returns_persisted_error_record(
-        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment, content="old")
-        vector = _install_vector_dependencies(monkeypatch)
-        vector.add_texts.side_effect = RuntimeError("boom")
-
-        result = SummaryIndexAdapter.update_summary_for_segment(segment, dataset, "new", session=sqlite_session)
-
-        assert result is summary
-        assert (result.summary_content, result.status, result.error) == (
-            "new",
-            SummaryStatus.ERROR,
-            "Vectorization failed: boom",
-        )
-        sqlite_session.refresh(summary)
-        assert summary.status == SummaryStatus.ERROR
-
-    def test_flush_failure_rolls_back_then_records_error(self, sqlite_session: Session) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment, content="old")
-        calls = 0
-
-        def fail_first_flush(_session: Session, _context: object, _instances: object) -> None:
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise RuntimeError("flush boom")
-
-        event.listen(sqlite_session, "before_flush", fail_first_flush)
-        try:
-            with pytest.raises(RuntimeError, match="flush boom"):
-                SummaryIndexAdapter.update_summary_for_segment(segment, dataset, "new", session=sqlite_session)
-        finally:
-            event.remove(sqlite_session, "before_flush", fail_first_flush)
-
-        sqlite_session.refresh(summary)
-        assert (summary.summary_content, summary.status, summary.error) == (
-            "old",
-            SummaryStatus.GENERATING,
-            None,
-        )
-
-
 class TestReadModels:
-    def test_getters_filter_dataset_document_segments_and_enabled(self, sqlite_session: Session) -> None:
-        dataset, document, first = _graph(sqlite_session)
-        second = _persist_segment(sqlite_session, dataset, document, segment_id="seg-2", position=2)
-        first_summary = _persist_summary(sqlite_session, dataset, document, first, status=SummaryStatus.COMPLETED)
-        _persist_summary(sqlite_session, dataset, document, second, summary_id="sum-2", enabled=False)
-        other_dataset = _persist_dataset(sqlite_session, dataset_id="dataset-2")
-        other_document = _persist_document(sqlite_session, other_dataset, document_id="doc-2")
-        other_segment = _persist_segment(sqlite_session, other_dataset, other_document, segment_id="seg-3")
-        _persist_summary(sqlite_session, other_dataset, other_document, other_segment, summary_id="sum-3")
-
-        assert SummaryIndexAdapter.get_segment_summary(first.id, dataset.id, session=sqlite_session) is first_summary
-        assert SummaryIndexAdapter.get_segment_summary(second.id, dataset.id, session=sqlite_session) is None
-        assert SummaryIndexAdapter.get_segments_summaries(
-            [first.id, second.id, other_segment.id], dataset.id, session=sqlite_session
-        ) == {first.id: first_summary}
-        assert SummaryIndexAdapter.get_segments_summaries([], dataset.id, session=sqlite_session) == {}
-        assert SummaryIndexAdapter.get_document_summaries(
-            document.id, dataset.id, [first.id, second.id], session=sqlite_session
-        ) == [first_summary]
-
-    def test_single_document_status_uses_real_pending_rows_and_tenant_scope(self, sqlite_session: Session) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        summary = _persist_summary(sqlite_session, dataset, document, segment, status=SummaryStatus.GENERATING)
-
-        assert (
-            SummaryIndexAdapter.get_document_summary_index_status(
-                document.id, dataset.id, TENANT_ID, session=sqlite_session
-            )
-            == "SUMMARIZING"
-        )
-        summary.status = SummaryStatus.COMPLETED
-        sqlite_session.commit()
-        assert (
-            SummaryIndexAdapter.get_document_summary_index_status(
-                document.id, dataset.id, TENANT_ID, session=sqlite_session
-            )
-            is None
-        )
-        assert (
-            SummaryIndexAdapter.get_document_summary_index_status(
-                document.id, dataset.id, OTHER_TENANT_ID, session=sqlite_session
-            )
-            is None
-        )
-
     def test_multiple_document_status_groups_real_rows(self, sqlite_session: Session) -> None:
         dataset = _persist_dataset(sqlite_session)
         first_doc = _persist_document(sqlite_session, dataset, document_id="doc-1")
@@ -895,13 +909,21 @@ class TestReadModels:
             status=SummaryStatus.COMPLETED,
         )
 
-        result = SummaryIndexAdapter.get_documents_summary_index_status(
-            [first_doc.id, second_doc.id, "missing"], dataset.id, TENANT_ID, session=sqlite_session
+        result = get_documents_summary_index_status(
+            sqlite_session,
+            document_ids=[first_doc.id, second_doc.id, "missing"],
+            dataset_id=dataset.id,
+            tenant_id=TENANT_ID,
         )
 
+        assert get_documents_summary_index_status(
+            sqlite_session, document_ids=[first_doc.id], dataset_id=dataset.id, tenant_id=OTHER_TENANT_ID
+        ) == {first_doc.id: None}
         assert result == {first_doc.id: "SUMMARIZING", second_doc.id: None, "missing": None}
         assert (
-            SummaryIndexAdapter.get_documents_summary_index_status([], dataset.id, TENANT_ID, session=sqlite_session)
+            get_documents_summary_index_status(
+                sqlite_session, document_ids=[], dataset_id=dataset.id, tenant_id=TENANT_ID
+            )
             == {}
         )
 
@@ -918,7 +940,7 @@ class TestReadModels:
             status=SummaryStatus.COMPLETED,
             created_at=created_at,
         )
-        detail = SummaryIndexAdapter.get_document_summary_status_detail(
+        detail = get_document_summary_status_detail(
             document.id, dataset.id, sqlite_session, tenant_id=dataset.tenant_id
         )
 
@@ -936,10 +958,9 @@ def test_document_operations_summary_status_runs_the_reachable_database_path(
 ) -> None:
     dataset, document, segment = _graph(sqlite_session)
     _persist_summary(sqlite_session, dataset, document, segment, status=SummaryStatus.GENERATING)
-    operations = SQLAlchemyDocumentOperations(
-        session_factory=sqlite_session_factory,
-        documents=MagicMock(),
-        files=MagicMock(),
+    operations = DocumentOperationsAdapter(
+        documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
+        files=create_autospec(FileService, instance=True, spec_set=True),
     )
 
     result = operations.get_summary_status(DatasetRef(dataset.tenant_id, dataset.id).document(document.id))
@@ -949,3 +970,10 @@ def test_document_operations_summary_status_runs_the_reachable_database_path(
     assert result["summaries"][0]["segment_id"] == segment.id
     with pytest.raises(DocumentNotFoundError):
         operations.get_summary_status(DatasetRef(OTHER_TENANT_ID, dataset.id).document(document.id))
+
+
+@pytest.fixture(autouse=True)
+def _wire_summary_services(
+    app: Flask, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)

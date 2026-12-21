@@ -2,17 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from celery.app.task import Context, Task
 
-from services.dataset_knowledge_fs_upgrade_service import (
-    UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS,
-    UPGRADE_DELIVERY_TIMEOUT,
-    KnowledgeFSUpgradeBusyError,
-    KnowledgeFSUpgradeNotReadyError,
-)
+from services.knowledge.upgrades.contracts import UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS, UPGRADE_DELIVERY_TIMEOUT
+from services.knowledge.upgrades.errors import KnowledgeFSUpgradeBusyError, KnowledgeFSUpgradeNotReadyError
 from tasks.knowledge_fs_upgrade_tasks import (
     KNOWLEDGE_FS_UPGRADE_QUEUE,
     cleanup_deferred_knowledge_fs_upgrade_files,
@@ -24,10 +20,9 @@ from tests.helpers.unit.tasks.task_options import task_options
 
 
 @pytest.fixture(autouse=True)
-def _stub_application_services() -> Iterator[None]:
+def upgrade_services() -> Iterator[Mock]:
     with patch("tasks.knowledge_fs_upgrade_tasks.application_services") as services:
-        services.return_value.knowledge_fs.uploads = "uploads-1"
-        yield
+        yield services.return_value
 
 
 @dataclass
@@ -63,38 +58,26 @@ def test_upgrade_tasks_are_pinned_to_the_dedicated_queue() -> None:
     assert task_options(cleanup_deferred_knowledge_fs_upgrade_files)["queue"] == KNOWLEDGE_FS_UPGRADE_QUEUE
 
 
-def test_deferred_file_cleanup_uses_the_upgrade_session_factory() -> None:
-    with (
-        patch("tasks.knowledge_fs_upgrade_tasks.session_factory.get_session_maker", return_value="maker"),
-        patch("tasks.knowledge_fs_upgrade_tasks.cleanup_deferred_upgrade_files", return_value=3) as cleanup,
-    ):
-        assert cleanup_deferred_knowledge_fs_upgrade_files.run() == 3
-
-    cleanup.assert_called_once_with("maker")
+def test_deferred_file_cleanup_uses_the_upgrade_session_factory(upgrade_services: Mock) -> None:
+    cleanup = upgrade_services.knowledge_fs.cleanup_upgrade_files
+    cleanup.return_value = 3
+    assert cleanup_deferred_knowledge_fs_upgrade_files.run() == 3
+    cleanup.assert_called_once_with()
 
 
 @pytest.mark.parametrize("has_more", [True, False])
-def test_worker_enqueues_only_the_expected_follow_up(has_more: bool) -> None:
+def test_worker_enqueues_only_the_expected_follow_up(has_more: bool, upgrade_services: Mock) -> None:
     runner = _UpgradeRunner(outcome=has_more)
-    with (
-        patch("tasks.knowledge_fs_upgrade_tasks.application_services") as services,
-        patch("tasks.knowledge_fs_upgrade_tasks.session_factory.get_session_maker", return_value="maker"),
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner) as runner_type,
-        patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as continue_upgrade,
-        patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations") as reconcile,
-    ):
-        services.return_value.knowledge_fs.uploads = "uploads-1"
-        services.return_value.knowledge_fs.documents = "documents-1"
-        services.return_value.knowledge_fs.spaces = "spaces-1"
+    upgrade_services.knowledge_fs.upgrade_runner = runner
+    with patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations") as reconcile:
         run_knowledge_fs_upgrade.run(job_id="job-1")
-
-    runner_type.assert_called_once_with("maker", uploads="uploads-1", documents="documents-1", spaces="spaces-1")
+    continue_upgrade = upgrade_services.knowledge.upgrades.enqueue
     assert len(runner.runs) == 1
     assert runner.runs[0]["job_id"] == "job-1"
     if has_more:
         assert runner.releases == [("job-1", None)]
         continue_upgrade.assert_called_once()
-        assert continue_upgrade.call_args.args[1:] == ("tenant-1", "job-1")
+        assert continue_upgrade.call_args.args == ("tenant-1", "job-1")
         reconcile.assert_not_called()
     else:
         assert runner.releases == []
@@ -102,24 +85,22 @@ def test_worker_enqueues_only_the_expected_follow_up(has_more: bool) -> None:
         reconcile.assert_called_once_with(job_id="job-1")
 
 
-def test_worker_skips_dispatch_when_the_job_moved_on() -> None:
+def test_worker_skips_dispatch_when_the_job_moved_on(upgrade_services: Mock) -> None:
+    continue_upgrade = upgrade_services.knowledge.upgrades.enqueue
     runner = _UpgradeRunner(outcome=True, released_tenant_id=None)
     with (
-        patch("tasks.knowledge_fs_upgrade_tasks.session_factory.get_session_maker", return_value="maker"),
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
-        patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as continue_upgrade,
+        patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
     ):
         run_knowledge_fs_upgrade.run(job_id="job-1")
 
     continue_upgrade.assert_not_called()
 
 
-def test_worker_marks_parent_failed_when_a_checkpoint_raises() -> None:
+def test_worker_marks_parent_failed_when_a_checkpoint_raises(upgrade_services: Mock) -> None:
     error = RuntimeError("ordinary document upload failed")
     runner = _UpgradeRunner(outcome=error)
     with (
-        patch("tasks.knowledge_fs_upgrade_tasks.session_factory.get_session_maker", return_value="maker"),
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
+        patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
         pytest.raises(RuntimeError, match="ordinary document upload failed"),
     ):
         run_knowledge_fs_upgrade.run(job_id="job-1")
@@ -127,14 +108,13 @@ def test_worker_marks_parent_failed_when_a_checkpoint_raises() -> None:
     assert runner.failures == [{"job_id": "job-1", "celery_task_id": None, "error": error}]
 
 
-def test_worker_marks_parent_failed_when_provisioning_retries_are_exhausted() -> None:
+def test_worker_marks_parent_failed_when_provisioning_retries_are_exhausted(upgrade_services: Mock) -> None:
     error = KnowledgeFSUpgradeNotReadyError("Space is still provisioning")
     runner = _UpgradeRunner(outcome=error)
     run_knowledge_fs_upgrade.request_stack.push(Context(retries=run_knowledge_fs_upgrade.max_retries))
     try:
         with (
-            patch("tasks.knowledge_fs_upgrade_tasks.session_factory.get_session_maker", return_value="maker"),
-            patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
+            patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
             pytest.raises(KnowledgeFSUpgradeNotReadyError, match="still provisioning"),
         ):
             run_knowledge_fs_upgrade.run(job_id="job-1")
@@ -154,11 +134,11 @@ def test_upgrade_checkpoint_is_redelivered_on_worker_loss_and_bounded_before_rec
     assert UPGRADE_DELIVERY_TIMEOUT.total_seconds() > UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
 
 
-def test_superseded_delivery_does_not_schedule_any_follow_up() -> None:
+def test_superseded_delivery_does_not_schedule_any_follow_up(upgrade_services: Mock) -> None:
+    dispatch = upgrade_services.knowledge.upgrades.enqueue
     runner = _UpgradeRunner(outcome=None)
     with (
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
-        patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as dispatch,
+        patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
         patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async") as reconcile,
     ):
         run_knowledge_fs_upgrade.run(job_id="job-1")
@@ -167,13 +147,15 @@ def test_superseded_delivery_does_not_schedule_any_follow_up() -> None:
 
 
 @pytest.mark.parametrize("busy", [False, True])
-def test_waiting_delivery_preserves_live_execution_and_releases_provisioning_retry(busy: bool) -> None:
+def test_waiting_delivery_preserves_live_execution_and_releases_provisioning_retry(
+    busy: bool, upgrade_services: Mock
+) -> None:
     error = KnowledgeFSUpgradeBusyError("busy") if busy else KnowledgeFSUpgradeNotReadyError("provisioning")
     runner = _UpgradeRunner(outcome=error)
     run_knowledge_fs_upgrade.request_stack.push(Context(id="task-1", retries=0))
     try:
         with (
-            patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
+            patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
             patch.object(run_knowledge_fs_upgrade, "retry", side_effect=RuntimeError("retry sent")) as retry,
             pytest.raises(RuntimeError, match="retry sent"),
         ):
@@ -185,14 +167,13 @@ def test_waiting_delivery_preserves_live_execution_and_releases_provisioning_ret
         run_knowledge_fs_upgrade.pop_request()
 
 
-def test_recovery_sweep_dispatches_each_abandoned_job_even_if_one_publish_fails() -> None:
-    with (
-        patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations", return_value=0),
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeSnapshotService") as snapshots,
-        patch(
-            "services.knowledge.datasets.upgrades.enqueue_upgrade_job", side_effect=[OSError("broker down"), None]
-        ) as dispatch,
-    ):
-        snapshots.return_value.recover_stalled_jobs.return_value = [("tenant-1", "job-1"), ("tenant-2", "job-2")]
+def test_recovery_sweep_dispatches_each_abandoned_job_even_if_one_publish_fails(
+    upgrade_services: Mock,
+) -> None:
+    with patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations", return_value=0):
+        upgrades = upgrade_services.knowledge.upgrades
+        upgrades.recover_stalled_jobs.return_value = [("tenant-1", "job-1"), ("tenant-2", "job-2")]
+        dispatch = upgrades.enqueue
+        dispatch.side_effect = [OSError("broker down"), None]
         assert recover_stalled_knowledge_fs_upgrades.run() == 2
-    assert [call.args[1:] for call in dispatch.call_args_list] == [("tenant-1", "job-1"), ("tenant-2", "job-2")]
+    assert [call.args for call in dispatch.call_args_list] == [("tenant-1", "job-1"), ("tenant-2", "job-2")]

@@ -13,10 +13,10 @@ from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.dataset import Dataset, Pipeline
 from models.workflow import Workflow, WorkflowType
-from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
-from repositories.knowledge.pipeline_query_repository import lock_pipeline_for_write
-from repositories.knowledge.pipeline_template_repository import WorkspaceTemplateRepository
-from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
+from repositories.knowledge.api_keys.dataset_api_key_repository import DatasetApiKeyRepository
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import lock_pipeline_for_write
+from repositories.knowledge.rag_pipeline.pipeline_template_repository import WorkspaceTemplateRepository
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from services.entities.knowledge_entities.rag_pipeline_entities import PublishedTemplateContent
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.rag_pipeline.dsl.contracts import PipelineImportWrite

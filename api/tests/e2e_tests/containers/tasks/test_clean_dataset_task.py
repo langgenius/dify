@@ -19,8 +19,8 @@ from faker import Faker
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from extensions.storage.storage_type import StorageType
 from models import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import (
@@ -42,7 +42,7 @@ from models.enums import (
     SegmentStatus,
 )
 from models.model import UploadFile
-from repositories.knowledge.dataset_read_repository import get_dataset_doc_form
+from repositories.knowledge.datasets.dataset_read_repository import get_dataset_doc_form
 from tasks.clean_dataset_task import clean_dataset_task
 
 

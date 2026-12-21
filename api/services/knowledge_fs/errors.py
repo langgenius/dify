@@ -115,3 +115,15 @@ class KnowledgeFSWorkflowQueryImageReference:
     access_grant: str = field(repr=False)
     byte_size: int
     mime_type: str
+
+
+class KnowledgeFSProductNotFoundError(RuntimeError):
+    """A missing and an unauthorized control-space deliberately share one error."""
+
+
+class KnowledgeFSRevocationCommandError(RuntimeError):
+    """A revoke command could not be bound to exact durable authorization state."""
+
+
+class KnowledgeFSSpaceTagValidationError(ValueError):
+    """The requested tag set is invalid for the tenant or resource type."""

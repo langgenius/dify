@@ -190,8 +190,18 @@ class AppResponseView:
         return None
 
     @property
-    def deleted_tools(self) -> list[Any]:
-        return self._app.deleted_tools_with_session(session=self._session)
+    def deleted_tools(self) -> list[dict[str, str]]:
+        """Resolve provider availability for the current app using the same lookup as console responses."""
+        from repositories.app.response import load_app_tool_references
+        from services.app.response_gateway import AppResponseGateway
+
+        config = self._app.app_model_config_with_session(session=self._session)
+        if not config or not config.agent_mode:
+            return []
+        references = load_app_tool_references(
+            tenant_id=self._app.tenant_id, tools=config.agent_mode_dict.get("tools", []), session=self._session
+        )
+        return AppResponseGateway.find_deleted_tools(self._app.tenant_id, references)
 
     @property
     def tags(self) -> Sequence[Any]:

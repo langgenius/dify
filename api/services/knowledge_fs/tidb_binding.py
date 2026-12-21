@@ -18,8 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from configs import dify_config
 from extensions.ext_redis import redis_client
+from services.knowledge.embedding.tidb import TidbBindingUnavailableError
+from services.knowledge.embedding.vector import resolve_tidb_auth_binding
 from services.knowledge_fs.text_store_tidb import resolve_tidb_sql_endpoint as _sql_endpoint
-from services.tidb_binding_service import TidbBindingUnavailableError, resolve_tidb_auth_binding
 from services.vector_space_admission_service import VectorSpaceAdmissionService
 
 _CLOCK_SKEW = 60

@@ -12,15 +12,15 @@ from celery.exceptions import Retry
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import Document as IndexDocument
 from enums import DeploymentEdition
+from enums.knowledge import IndexStructureType
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
 from models.enums import DataSourceType, IndexingStatus, SegmentStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.extraction.contracts import ExtractionResult
+from services.knowledge.entities.document import Document as IndexDocument
 from services.knowledge.entities.resource_scope import DocumentRef
 from services.knowledge.indexing.contracts import IndexingDocument
 from services.knowledge.indexing.execution import DocumentIndexingService, IndexingTransformResult

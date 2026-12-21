@@ -3,7 +3,6 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from core.rag.extractor.notion_extractor import NotionExtractor
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import (
@@ -18,6 +17,7 @@ from services.data_source.website_crawl.errors import (
     WebsiteCrawlStorageError,
 )
 from services.extraction.contracts import DatasourceType, ExtractSetting, UploadFileExtractionInput
+from services.extraction.extractors.notion_extractor import NotionExtractor
 from services.knowledge.entities.indexing_estimate import WebsiteJobSelection
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.sources import (

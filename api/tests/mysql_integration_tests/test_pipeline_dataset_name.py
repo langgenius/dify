@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from repositories.knowledge.dataset_repository import next_pipeline_dataset_name
+from repositories.knowledge.datasets.dataset_repository import next_pipeline_dataset_name
 from tests.helpers.unit.model_factories import make_dataset, make_tenant
 
 

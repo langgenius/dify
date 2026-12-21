@@ -6,18 +6,16 @@ from typing import Any, override
 
 import tablestore  # type: ignore
 from pydantic import BaseModel, model_validator
-from sqlalchemy.orm import Session
 from tablestore import BatchGetRowRequest, TableInBatchGetRowItem
 
 from configs import dify_config
-from core.rag.datasource.vdb.field import Field, parse_metadata_json
-from core.rag.datasource.vdb.vector_base import BaseVector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
+from enums.vector_store import VectorType
 from extensions.ext_redis import redis_client
-from models import Dataset
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.field import Field, parse_metadata_json
+from providers.vdb.vector_base import BaseVector
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -405,15 +403,12 @@ class TableStoreVector(BaseVector):
 
 class TableStoreVectorFactory(AbstractVectorFactory):
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> TableStoreVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> TableStoreVector:
         if dataset.index_struct_dict:
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix
         else:
-            dataset_id = dataset.id
-            collection_name = Dataset.gen_collection_name_by_id(dataset_id)
+            collection_name = dataset.collection_name
             dataset.index_struct = json.dumps(self.gen_index_struct_dict(VectorType.TABLESTORE, collection_name))
 
         return TableStoreVector(

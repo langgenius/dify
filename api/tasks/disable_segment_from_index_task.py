@@ -6,11 +6,11 @@ from celery import shared_task
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
 from models.dataset import DocumentSegment
 from models.enums import SegmentStatus
-from repositories.knowledge.segment_query_repository import get_segment_dataset, get_segment_document
+from repositories.knowledge.segments.segment_query_repository import get_segment_dataset, get_segment_document
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
 
 logger = logging.getLogger(__name__)
 
@@ -60,16 +60,22 @@ def disable_segment_from_index_task(segment_id: str):
                 return
 
             index_type = dataset_document.doc_form
+            from extensions.application_services.knowledge import build_index_maintenance
+
             index_processor = IndexProcessorFactory(index_type).init_index_processor()
             assert segment.index_node_id
-            index_processor.clean(dataset, [segment.index_node_id], session=session)
             session.commit()
+            index_processor.clean(
+                dataset,
+                [segment.index_node_id],
+                maintenance=build_index_maintenance(session_factory.get_session_maker()),
+            )
 
             # Disable summary index for this segment
-            from services.knowledge.summaries.adapters import SummaryIndexAdapter
+            from extensions.ext_application_services import application_services
 
             try:
-                SummaryIndexAdapter.disable_summaries_for_segments(
+                application_services().knowledge.summaries.disable_summaries_for_segments(
                     dataset=dataset,
                     segment_ids=[segment.id],
                     disabled_by=segment.disabled_by,

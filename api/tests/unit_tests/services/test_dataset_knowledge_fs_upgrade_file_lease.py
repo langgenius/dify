@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from datetime import timedelta
-from unittest.mock import patch
+from collections.abc import Callable
+from datetime import datetime, timedelta
 
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.dataset import Document
+from models.dataset import Document, SegmentAttachmentBinding
 from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.knowledge_fs import (
     KnowledgeFSUpgradeFileLease,
@@ -15,18 +16,31 @@ from models.knowledge_fs import (
     KnowledgeFSUpgradeJob,
 )
 from models.model import UploadFile
-from services.dataset_knowledge_fs_upgrade_file_lease import (
-    active_upgrade_file_ids,
-    cleanup_deferred_upgrade_files,
+from repositories.file.upload_file_repository import (
+    UploadFileRepository,
+    lock_and_validate_owned_upload_files_in_session,
+)
+from repositories.knowledge.upgrades.file_leases import (
+    SQLAlchemyUpgradeFileCleanup,
     release_upgrade_file_lease,
     reserve_upgrade_file_cleanup,
 )
+from services.errors.file import UploadFileReferenceNotFoundError
+from services.file_adapters import build_upload_file_reclaimer
+from services.knowledge.upgrades.application import cleanup_deferred_upgrade_files
 
 _TENANT_ID = "00000000-0000-0000-0000-000000000001"
 _ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
 _DATASET_ID = "00000000-0000-0000-0000-000000000003"
 _ACTIVE_FILE_ID = "00000000-0000-0000-0000-000000000004"
 _EXPIRED_FILE_ID = "00000000-0000-0000-0000-000000000005"
+
+
+def _cleanup_store(sessions: sessionmaker[Session], delete: Callable[[str], None]) -> SQLAlchemyUpgradeFileCleanup:
+    reclaimer = build_upload_file_reclaimer(
+        session_factory=sessions, files=UploadFileRepository(session_factory=sessions)
+    )
+    return SQLAlchemyUpgradeFileCleanup(sessions, reclaimer, delete)
 
 
 def test_only_active_unexpired_source_files_are_protected(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -63,7 +77,7 @@ def test_only_active_unexpired_source_files_are_protected(sqlite_session_factory
         )
 
     with sqlite_session_factory() as session:
-        assert active_upgrade_file_ids(
+        assert reserve_upgrade_file_cleanup(
             session,
             [_ACTIVE_FILE_ID, _EXPIRED_FILE_ID],
             now=now,
@@ -151,30 +165,39 @@ def test_last_lease_release_deletes_deferred_orphan_file(
         )
         session.add(lease)
 
-    with patch("services.dataset_knowledge_fs_upgrade_file_lease.storage") as storage:
-        assert cleanup_deferred_upgrade_files(sqlite_session_factory, now=now) == 0
-        storage.delete.assert_not_called()
-        with sqlite_session_factory.begin() as session:
-            assert (
-                release_upgrade_file_lease(
-                    session,
-                    job_id=job.id,
-                    upload_file_id=upload_file.id,
-                    now=now,
-                )
-                is True
+    attempted: list[str] = []
+
+    def fail(key: str) -> None:
+        attempted.append(key)
+        raise OSError("storage offline")
+
+    store = _cleanup_store(sqlite_session_factory, fail)
+    with sqlite_session_factory() as session:
+        release_upgrade_file_lease(session, job_id=job.id, upload_file_id=upload_file.id, now=now)
+        session.rollback()
+    assert cleanup_deferred_upgrade_files(store, now=now) == 0
+    assert not attempted
+    with sqlite_session_factory.begin() as session:
+        assert session.get(UploadFile, upload_file.id) is not None
+        release_upgrade_file_lease(session, job_id=job.id, upload_file_id=upload_file.id, now=now)
+
+    assert cleanup_deferred_upgrade_files(store, now=now) == 1
+    assert cleanup_deferred_upgrade_files(store, now=now + timedelta(minutes=1)) == 0
+    assert attempted == [upload_file.key]
+    with sqlite_session_factory() as session:
+        persisted = session.get_one(KnowledgeFSUpgradeFileLease, lease.id)
+        assert persisted.status is KnowledgeFSUpgradeFileLeaseStatus.RELEASED
+        assert persisted.cleanup_requested_at is None
+        with pytest.raises(UploadFileReferenceNotFoundError):
+            lock_and_validate_owned_upload_files_in_session(
+                session, tenant_id=_TENANT_ID, upload_file_ids=[upload_file.id]
             )
 
-    storage.delete.assert_called_once_with(upload_file.key)
-    with sqlite_session_factory() as session:
-        assert session.get(UploadFile, upload_file.id) is None
-        persisted_lease = session.get(KnowledgeFSUpgradeFileLease, lease.id)
-        assert persisted_lease is not None
-        assert persisted_lease.status is KnowledgeFSUpgradeFileLeaseStatus.RELEASED
 
-
-def test_lease_release_keeps_file_referenced_by_another_legacy_document(
+@pytest.mark.parametrize("reference", ["document", "attachment"])
+def test_lease_release_keeps_file_with_another_knowledge_reference(
     sqlite_session_factory: sessionmaker[Session],
+    reference: str,
 ) -> None:
     now = naive_utc_now()
     job = KnowledgeFSUpgradeJob(
@@ -225,21 +248,25 @@ def test_lease_release_keeps_file_referenced_by_another_legacy_document(
             expires_at=now + timedelta(minutes=1),
             cleanup_requested_at=now,
         )
-        session.add_all([document, lease])
-
-    with patch("services.dataset_knowledge_fs_upgrade_file_lease.storage") as storage:
-        with sqlite_session_factory.begin() as session:
-            assert (
-                release_upgrade_file_lease(
-                    session,
-                    job_id=job.id,
-                    upload_file_id=upload_file.id,
-                    now=now,
+        session.add(lease)
+        if reference == "document":
+            session.add(document)
+        else:
+            session.add(
+                SegmentAttachmentBinding(
+                    tenant_id=_TENANT_ID,
+                    dataset_id=_DATASET_ID,
+                    document_id="00000000-0000-0000-0000-000000000020",
+                    segment_id="00000000-0000-0000-0000-000000000021",
+                    attachment_id=upload_file.id,
                 )
-                is False
             )
 
-    storage.delete.assert_not_called()
+    with sqlite_session_factory.begin() as session:
+        release_upgrade_file_lease(session, job_id=job.id, upload_file_id=upload_file.id, now=now)
+    deleted: list[str] = []
+    assert cleanup_deferred_upgrade_files(_cleanup_store(sqlite_session_factory, deleted.append), now=now) == 0
+    assert not deleted
     with sqlite_session_factory() as session:
         assert session.get(UploadFile, upload_file.id) is not None
 
@@ -284,12 +311,54 @@ def test_expired_lease_sweeper_deletes_deferred_orphan_file(
         )
         session.add(lease)
 
-    with patch("services.dataset_knowledge_fs_upgrade_file_lease.storage") as storage:
-        assert cleanup_deferred_upgrade_files(sqlite_session_factory, now=now) == 1
-
-    storage.delete.assert_called_once_with(upload_file.key)
+    deleted: list[str] = []
+    assert cleanup_deferred_upgrade_files(_cleanup_store(sqlite_session_factory, deleted.append), now=now) == 1
+    assert deleted == [upload_file.key]
     with sqlite_session_factory() as session:
         assert session.get(UploadFile, upload_file.id) is None
         persisted_lease = session.get(KnowledgeFSUpgradeFileLease, lease.id)
         assert persisted_lease is not None
         assert persisted_lease.status is KnowledgeFSUpgradeFileLeaseStatus.EXPIRED
+
+
+def test_database_failure_does_not_starve_other_files(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = naive_utc_now()
+    with sqlite_session_factory.begin() as session:
+        job = KnowledgeFSUpgradeJob(
+            tenant_id=_TENANT_ID,
+            old_dataset_id=_DATASET_ID,
+            requested_by_account_id=_ACCOUNT_ID,
+            owner_account_id=_ACCOUNT_ID,
+            idempotency_key="fair",
+            snapshot_at=now,
+            config_snapshot={},
+            permission_snapshot={},
+            app_binding_snapshot=[],
+            tag_ids_snapshot=[],
+        )
+        session.add(job)
+        session.flush()
+        for index, file_id in enumerate((_ACTIVE_FILE_ID, _EXPIRED_FILE_ID)):
+            session.add(
+                KnowledgeFSUpgradeFileLease(
+                    job_id=job.id,
+                    old_upload_file_id=file_id,
+                    status=KnowledgeFSUpgradeFileLeaseStatus.RELEASED,
+                    expires_at=now,
+                    cleanup_requested_at=now - timedelta(minutes=2 - index),
+                )
+            )
+    store = _cleanup_store(sqlite_session_factory, lambda _key: None)
+    original = store.cleanup_file
+
+    def fail_first(file_id: str, now: datetime) -> bool:
+        if file_id == _ACTIVE_FILE_ID:
+            raise RuntimeError("database error")
+        return original(file_id, now)
+
+    monkeypatch.setattr(store, "cleanup_file", fail_first)
+    assert cleanup_deferred_upgrade_files(store, now=now, limit=2) == 0
+    assert store.pending_cleanup(now=now, limit=5) == []
+    assert store.pending_cleanup(now=now + timedelta(minutes=1), limit=5) == [_ACTIVE_FILE_ID]

@@ -10,6 +10,7 @@ from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
 from fields.base import ResponseModel
 from libs.helper import dump_response
+from services.knowledge.embedding.tidb import TidbBindingPendingError
 from services.knowledge_fs.tidb_binding import (
     InvalidBindingSignatureError,
     TidbBindingRequest,
@@ -17,7 +18,6 @@ from services.knowledge_fs.tidb_binding import (
     binding_key,
     sealed_lookup,
 )
-from services.tidb_binding_service import TidbBindingPendingError
 from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
 
 

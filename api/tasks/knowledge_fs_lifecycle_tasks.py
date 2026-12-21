@@ -10,11 +10,11 @@ from celery import shared_task
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.application_services.knowledge_fs import build_orphan_reconciler
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import naive_utc_now
 from services.knowledge_fs.lifecycle_readiness import get_configured_knowledge_fs_lifecycle_worker_readiness
 from services.knowledge_fs.lifecycle_saga import KnowledgeFSLifecycleSagaRunner
-from services.knowledge_fs.orphan_reconciler import KnowledgeFSOrphanReconciler
 from services.knowledge_fs.remote_registry import get_knowledge_fs_lifecycle_remote
 
 
@@ -48,12 +48,17 @@ def run_knowledge_fs_lifecycle_worker() -> KnowledgeFSLifecycleWorkerResult:
             break
         dispatched += 1
         completed += result.completed
-    report = KnowledgeFSOrphanReconciler(session_maker, remote).reconcile(
+    report = build_orphan_reconciler(session_maker, remote).reconcile(
         limit=dify_config.KNOWLEDGE_FS_LIFECYCLE_BATCH_SIZE,
         apply_repairs=True,
     )
     reconciled = len(report.repaired_control_space_ids) + len(report.cleanup_control_space_ids)
-    return {"status": "ok", "dispatched": dispatched, "completed": completed, "reconciled": reconciled}
+    return {
+        "status": "ok",
+        "dispatched": dispatched,
+        "completed": completed,
+        "reconciled": reconciled,
+    }
 
 
 @shared_task(queue="knowledge_fs_lifecycle")

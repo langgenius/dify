@@ -11,9 +11,9 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.types import UserDefinedType
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 
 def _build_fake_pgvecto_modules() -> dict[str, FakeModule]:
@@ -335,12 +335,16 @@ def test_factory_uses_existing_or_generated_collection(
 ) -> None:
     module, _ = pgvecto_module
     factory = module.PGVectoRSFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
-    monkeypatch.setattr(module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
     monkeypatch.setattr(module.dify_config, "PGVECTO_RS_HOST", "localhost")
     monkeypatch.setattr(module.dify_config, "PGVECTO_RS_PORT", 5432)
     monkeypatch.setattr(module.dify_config, "PGVECTO_RS_USER", "postgres")
@@ -351,8 +355,8 @@ def test_factory_uses_existing_or_generated_collection(
     embeddings.embed_query.return_value = [0.1, 0.2, 0.3]
 
     with patch.object(module, "PGVectoRS", return_value="vector") as vector_cls:
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=embeddings, session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=embeddings, session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=embeddings)
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=embeddings)
 
     assert result_1 == "vector"
     assert result_2 == "vector"

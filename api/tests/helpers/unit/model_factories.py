@@ -10,8 +10,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
 from graphon.variables import VariableBase
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus

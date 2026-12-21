@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import Dataset, ExternalKnowledgeApis, ExternalKnowledgeBindings
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
-from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
+from repositories.knowledge.retrieval.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.knowledge_retrieval import ExternalKnowledgeRetrievalError
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.external import (
@@ -25,7 +25,12 @@ from services.knowledge.external.application import (
     ExternalKnowledgeRepository,
     ExternalKnowledgeRetrieval,
 )
-from services.knowledge.retrieval.adapters import DataPostProcessorReranker, DatasetCandidateRetriever
+from services.knowledge.keyword.extraction import keyword_scores
+from services.knowledge.retrieval.adapters.post_processing import DocumentReranker
+from services.knowledge.retrieval.adapters.search import (
+    DatasetCandidateRetriever,
+    capture_worker_context,
+)
 from services.knowledge.retrieval.candidate_search import CandidateSearch
 from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
 
@@ -185,13 +190,17 @@ def test_runtime_retrieval_missing_fields_map_and_rank_safely(
         tenant_id="tenant", dataset_id="dataset"
     )
     assert dataset is not None
+    retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    reranker = DocumentReranker(files=retrieval_repository)
     search = CandidateSearch(
-        internal_retrieval=DatasetCandidateRetriever(),
+        keyword_scores=keyword_scores,
+        capture_worker_context=capture_worker_context,
+        internal_retrieval=DatasetCandidateRetriever(store=retrieval_repository, reranker=reranker),
         external_retrieval=ExternalDatasetRetrievalService(
             repository=SQLAlchemyExternalKnowledgeRepository(session_factory=sqlite_session_factory),
             gateway=ExternalKnowledgeGateway(),
         ),
-        reranker=DataPostProcessorReranker(session_factory=sqlite_session_factory),
+        reranker=reranker,
     )
     with patch(
         "services.knowledge.external.adapters.ssrf_proxy.post",
@@ -216,7 +225,9 @@ def test_runtime_retrieval_missing_fields_map_and_rank_safely(
             metadata_condition=None,
         )
 
-    selected = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+    selected = KnowledgeRetrievalFinalizer(
+        repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    ).finalize_response(
         candidates=result.candidates,
         tenant_id="tenant",
         dataset_ids=["dataset"],

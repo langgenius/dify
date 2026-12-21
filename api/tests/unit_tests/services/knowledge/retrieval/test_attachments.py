@@ -10,18 +10,22 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from core.rag.datasource.retrieval_service import RetrievalService
-from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import Document as RagDocument
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
 from extensions.storage.storage_type import StorageType
-from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
-from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
+from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary, SegmentAttachmentBinding
+from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus, SummaryStatus
 from models.model import UploadFile
-from repositories.knowledge.retrieval_source_repository import expand_attachment_document_filter
+from models.tools import ToolFile
+from repositories.knowledge.retrieval import retrieval_hits
+from repositories.knowledge.retrieval.retrieval_source_repository import (
+    SQLAlchemyRetrievalRepository,
+    expand_attachment_document_filter,
+)
+from services.knowledge.entities.document import Document as RagDocument
 from services.knowledge.retrieval import finalization as retrieval_finalization
 from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
-from services.knowledge.retrieval.records import RetrievalSegments
+from services.knowledge.retrieval.records import segment_score
 
 
 @pytest.fixture
@@ -123,7 +127,9 @@ def test_finalizer_rejects_non_attachment_candidates_outside_logical_document_fi
         },
     )
 
-    result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+    result = KnowledgeRetrievalFinalizer(
+        repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    ).finalize_response(
         candidates=[candidate],
         tenant_id=dataset.tenant_id,
         dataset_ids=[dataset.id],
@@ -158,7 +164,9 @@ def test_published_retrieval_grants_bound_images_before_signing(
         invoke_from=InvokeFrom.WEB_APP,
     )
     with bind_file_access_scope(scope):
-        result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+        result = KnowledgeRetrievalFinalizer(
+            repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+        ).finalize_response(
             candidates=candidates,
             tenant_id=dataset.tenant_id,
             dataset_ids=[dataset.id],
@@ -235,7 +243,9 @@ def test_unselected_attachment_candidate_cannot_authorize_selected_segment_conte
     )
 
     with bind_file_access_scope(scope):
-        result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+        result = KnowledgeRetrievalFinalizer(
+            repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+        ).finalize_response(
             candidates=raw_candidates,
             tenant_id=dataset.tenant_id,
             dataset_ids=[dataset.id],
@@ -313,9 +323,9 @@ def test_finalizer_recheck_drops_attachment_unbound_after_formatter_read(
             },
         ),
     ]
-    format_documents = RetrievalService.format_retrieval_documents
+    format_documents = retrieval_hits.format_retrieval_documents
 
-    def format_then_unbind(session: Session, candidates: list[RagDocument]) -> list[RetrievalSegments]:
+    def format_then_unbind(session: Session, candidates: list[RagDocument]) -> list[retrieval_hits.SegmentHit]:
         records = format_documents(session, candidates)
         assert records[0].files is not None
         assert {file["id"] for file in records[0].files} == {attachment_id, retained_attachment.id}
@@ -330,9 +340,9 @@ def test_finalizer_recheck_drops_attachment_unbound_after_formatter_read(
         return records
 
     monkeypatch.setattr(
-        RetrievalService,
+        retrieval_hits,
         "format_retrieval_documents",
-        staticmethod(format_then_unbind),
+        format_then_unbind,
     )
     signed_file_ids: list[str] = []
 
@@ -348,7 +358,9 @@ def test_finalizer_recheck_drops_attachment_unbound_after_formatter_read(
         invoke_from=InvokeFrom.WEB_APP,
     )
     with bind_file_access_scope(scope):
-        result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+        result = KnowledgeRetrievalFinalizer(
+            repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+        ).finalize_response(
             candidates=candidates,
             tenant_id=dataset.tenant_id,
             dataset_ids=[dataset.id],
@@ -488,7 +500,9 @@ def test_shared_attachment_hit_expands_only_current_source_dataset_bindings(
             "score": 0.91,
         },
     )
-    result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+    result = KnowledgeRetrievalFinalizer(
+        repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    ).finalize_response(
         candidates=[candidate],
         tenant_id=dataset.tenant_id,
         dataset_ids=[dataset.id, other_dataset.id],
@@ -533,9 +547,9 @@ def test_finalizer_publishes_only_rechecked_attachment_metadata(
             metadata={"score": 1.0, "dataset_id": "external-dataset"},
         ),
     ]
-    format_documents = RetrievalService.format_retrieval_documents
+    format_documents = retrieval_hits.format_retrieval_documents
 
-    def format_then_update(session: Session, internal_candidates: list[RagDocument]) -> list[RetrievalSegments]:
+    def format_then_update(session: Session, internal_candidates: list[RagDocument]) -> list[retrieval_hits.SegmentHit]:
         records = format_documents(session, internal_candidates)
         assert records[0].files == [
             {
@@ -559,9 +573,9 @@ def test_finalizer_publishes_only_rechecked_attachment_metadata(
         return records
 
     monkeypatch.setattr(
-        RetrievalService,
+        retrieval_hits,
         "format_retrieval_documents",
-        staticmethod(format_then_update),
+        format_then_update,
     )
     signed_files: list[tuple[str, str]] = []
 
@@ -578,7 +592,9 @@ def test_finalizer_publishes_only_rechecked_attachment_metadata(
         granted_upload_file_ids=frozenset({file_ids["unbound"]}),
     )
     with bind_file_access_scope(scope):
-        result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+        result = KnowledgeRetrievalFinalizer(
+            repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+        ).finalize_response(
             candidates=candidates,
             tenant_id=dataset.tenant_id,
             dataset_ids=[dataset.id],
@@ -652,7 +668,9 @@ def test_invalid_segment_owner_chain_grants_no_access(
         },
     )
     with bind_file_access_scope(scope):
-        result = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+        result = KnowledgeRetrievalFinalizer(
+            repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+        ).finalize_response(
             candidates=[candidate],
             tenant_id=dataset.tenant_id,
             dataset_ids=[dataset.id],
@@ -680,7 +698,9 @@ def test_workflow_retrieval_releases_owned_connections_and_preserves_caller_tran
     if not with_image:
         segment.content = "Plain text"
         sqlite_session.commit()
-    finalizer = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory)
+    finalizer = KnowledgeRetrievalFinalizer(
+        repository=SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    )
     candidates = [
         RagDocument(
             page_content=segment.content,
@@ -691,7 +711,7 @@ def test_workflow_retrieval_releases_owned_connections_and_preserves_caller_tran
     if signing_fails:
         monkeypatch.setattr(
             retrieval_finalization,
-            "sign_segment_content",
+            "sign_segment_text",
             MagicMock(side_effect=RuntimeError("signing failed")),
         )
     scope = FileAccessScope(
@@ -751,3 +771,247 @@ def test_workflow_retrieval_releases_owned_connections_and_preserves_caller_tran
         event.remove(engine, "checkin", track_checkin)
         for session in sessions:
             session.close()
+
+
+def test_file_access_queries_are_batched_and_scoped_per_segment(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+) -> None:
+    dataset, document, first, files = graph
+    tool = ToolFile(
+        user_id="actor", tenant_id=dataset.tenant_id, conversation_id=None, file_key="tool.png", mimetype="image/png"
+    )
+    sqlite_session.add(tool)
+    first.content += f" /files/tools/{tool.id}.png"
+    segments = [first]
+    for position in range(2, 6):
+        row = DocumentSegment(
+            tenant_id=dataset.tenant_id,
+            dataset_id=dataset.id,
+            document_id=document.id,
+            position=position,
+            content=first.content,
+            word_count=1,
+            tokens=1,
+            created_by="admin",
+            index_node_id=str(uuid4()),
+            index_node_hash="hash",
+            status=SegmentStatus.COMPLETED,
+        )
+        sqlite_session.add(row)
+        segments.append(row)
+    sqlite_session.commit()
+    candidates = [
+        RagDocument(
+            page_content=row.content,
+            provider="dify",
+            metadata={"doc_id": row.index_node_id, "document_id": document.id, "dataset_id": dataset.id, "score": 1.0},
+        )
+        for row in segments
+    ]
+    queries: list[str] = []
+
+    def count(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        queries.append(statement.lower())
+
+    repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
+    event.listen(sqlite_engine, "before_cursor_execute", count)
+    try:
+        hits = repository.read_internal_candidates(
+            candidates=candidates, tenant_id=dataset.tenant_id, dataset_ids=[dataset.id], scope=None
+        )
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", count)
+    assert len(hits) == len(candidates)
+    assert sum("from tool_files" in sql for sql in queries) == 1
+    assert sum("from upload_files" in sql for sql in queries) == 1
+    for hit in hits:
+        assert hit.file_access.tools == {tool.id}
+        assert hit.file_access.uploads == ({files["valid"]} if hit.segment.id == first.id else set())
+
+
+@pytest.mark.parametrize("mutation", ["delete", "content", "node", "disable", "status", "segment_node"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_summary_is_revalidated_after_formatting(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+    mixed: bool,
+) -> None:
+    dataset, document, segment, _ = graph
+    summary = DocumentSegmentSummary(
+        dataset_id=dataset.id,
+        document_id=document.id,
+        chunk_id=segment.id,
+        status=SummaryStatus.COMPLETED,
+        summary_index_node_id="summary-node",
+        summary_content="old summary",
+    )
+    sqlite_session.add(summary)
+    sqlite_session.commit()
+    metadata = {"document_id": document.id, "dataset_id": dataset.id}
+    candidates = [
+        RagDocument(
+            page_content="old summary",
+            provider="dify",
+            metadata={
+                **metadata,
+                "doc_id": "summary-node",
+                "original_chunk_id": segment.id,
+                "is_summary": True,
+                "score": 0.99,
+            },
+        )
+    ]
+    if mixed:
+        candidates.append(
+            RagDocument(
+                page_content=segment.content,
+                provider="dify",
+                metadata={**metadata, "doc_id": segment.index_node_id, "score": 0.35},
+            )
+        )
+    original = retrieval_hits.format_retrieval_documents
+
+    def change_after_read(session: Session, documents: list[RagDocument]) -> list[retrieval_hits.SegmentHit]:
+        records = original(session, documents)
+        assert records[0].summary_hit is not None
+        assert records[0].summary_hit.content == "old summary"
+        session.commit()
+        with sqlite_session_factory.begin() as writer:
+            row = writer.get_one(DocumentSegmentSummary, summary.id)
+            if mutation == "delete":
+                writer.delete(row)
+                writer.get_one(DocumentSegment, segment.id).content = "updated body"
+            elif mutation == "segment_node":
+                writer.get_one(DocumentSegment, segment.id).index_node_id = "replaced"
+                writer.delete(row)
+            elif mutation == "content":
+                row.summary_content = "updated summary"
+            elif mutation == "node":
+                row.summary_index_node_id = "other"
+            elif mutation == "disable":
+                row.enabled = False
+            else:
+                row.status = SummaryStatus.GENERATING
+        return records
+
+    monkeypatch.setattr(retrieval_hits, "format_retrieval_documents", change_after_read)
+    hits = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory).read_internal_candidates(
+        candidates=candidates, tenant_id=dataset.tenant_id, dataset_ids=[dataset.id], scope=None
+    )
+    if mixed and mutation != "segment_node":
+        assert len(hits) == 1
+        assert hits[0].summary is None
+        assert hits[0].score == 0.35
+        if mutation == "delete":
+            assert hits[0].segment.content == "updated body"
+    else:
+        assert hits == []
+
+
+@pytest.mark.parametrize("mutation", ["delete", "node", "owner", "keep_summary", "keep_second"])
+def test_child_hits_are_revalidated_with_summary(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+) -> None:
+    from enums.knowledge import IndexStructureType
+    from models.dataset import ChildChunk
+
+    dataset, document, segment, _ = graph
+    document.doc_form = IndexStructureType.PARENT_CHILD_INDEX
+    summary = DocumentSegmentSummary(
+        dataset_id=dataset.id,
+        document_id=document.id,
+        chunk_id=segment.id,
+        status=SummaryStatus.COMPLETED,
+        summary_index_node_id="summary-node",
+        summary_content="old summary",
+    )
+    sqlite_session.add(summary)
+    metadata = {"document_id": document.id, "dataset_id": dataset.id}
+    candidates = [
+        RagDocument(
+            page_content="old summary",
+            provider="dify",
+            metadata={
+                **metadata,
+                "doc_id": "summary-node",
+                "original_chunk_id": segment.id,
+                "is_summary": True,
+                "score": 0.6,
+            },
+        )
+    ]
+    children = []
+    for position, score in enumerate([0.9, 0.2] if mutation == "keep_second" else [0.9]):
+        child = ChildChunk(
+            tenant_id=dataset.tenant_id,
+            dataset_id=dataset.id,
+            document_id=document.id,
+            segment_id=segment.id,
+            position=position,
+            content="old child",
+            word_count=2,
+            index_node_id=f"child-{position}",
+            created_by=segment.created_by,
+        )
+        children.append(child)
+        sqlite_session.add(child)
+        candidates.append(
+            RagDocument(
+                page_content=child.content,
+                provider="dify",
+                metadata={**metadata, "doc_id": child.index_node_id, "score": score},
+            )
+        )
+    sqlite_session.commit()
+    original = retrieval_hits.format_retrieval_documents
+
+    def change_after_read(session: Session, documents: list[RagDocument]) -> list[retrieval_hits.SegmentHit]:
+        records = original(session, documents)
+        assert records[0].summary_hit
+        assert records[0].child_chunks
+        session.commit()
+        with sqlite_session_factory.begin() as writer:
+            if mutation != "keep_summary":
+                writer.delete(writer.get_one(DocumentSegmentSummary, summary.id))
+            first = writer.get_one(ChildChunk, children[0].id)
+            if mutation == "node":
+                first.index_node_id = "changed"
+            elif mutation == "owner":
+                first.segment_id = "other"
+            else:
+                writer.delete(first)
+            if mutation == "keep_second":
+                writer.get_one(ChildChunk, children[1].id).content = "fresh"
+        return records
+
+    monkeypatch.setattr(retrieval_hits, "format_retrieval_documents", change_after_read)
+    hits = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory).read_internal_candidates(
+        candidates=candidates, tenant_id=dataset.tenant_id, dataset_ids=[dataset.id], scope=None
+    )
+    if mutation == "keep_summary":
+        assert hits[0].score == 0.6
+        assert hits[0].summary == "old summary"
+        assert not hits[0].child_chunks
+    elif mutation == "keep_second":
+        assert hits[0].score == 0.2
+        assert hits[0].summary is None
+        assert [hit.content for hit in hits[0].child_chunks] == ["fresh"]
+    else:
+        assert hits == []
+
+
+def test_segment_score_preserves_independent_hits_and_zero_baseline() -> None:
+    assert segment_score(summary=None, direct=None, attachment=None, children=()) is None
+    assert segment_score(summary=None, direct=-0.1, attachment=None, children=()) == 0.0
+    assert segment_score(summary=0.2, direct=0.8, attachment=None, children=()) == 0.2
+    assert segment_score(summary=0.2, direct=0.8, attachment=0.5, children=()) == 0.5

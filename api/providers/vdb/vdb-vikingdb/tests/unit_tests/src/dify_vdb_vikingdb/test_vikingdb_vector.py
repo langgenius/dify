@@ -8,9 +8,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
-from core.rag.models.document import Document
-from models.dataset import Dataset
+from providers.vdb.contracts import VectorDataset
+from providers.vdb.integration_test_support import FakeModule
+from services.knowledge.entities.document import Document
 
 if TYPE_CHECKING:
     from dify_vdb_vikingdb.vikingdb_vector import VikingDBConfig
@@ -264,12 +264,15 @@ def test_vikingdb_factory_validates_config_and_builds_vector(
     vikingdb_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factory = vikingdb_module.VikingDBVectorFactory()
-    dataset_with_index = Dataset(
-        id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})
+    dataset_with_index = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}}),
     )
-    dataset_without_index = Dataset(id="dataset-2")
-
-    monkeypatch.setattr(vikingdb_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
+    dataset_without_index = VectorDataset(
+        collection_name="AUTO_COLLECTION", tenant_id="tenant-1", index_struct=None, id="dataset-2"
+    )
 
     with patch.object(vikingdb_module, "VikingDBVector", return_value="vector") as vector_cls:
         monkeypatch.setattr(vikingdb_module.dify_config, "VIKINGDB_ACCESS_KEY", "ak")
@@ -280,8 +283,8 @@ def test_vikingdb_factory_validates_config_and_builds_vector(
         monkeypatch.setattr(vikingdb_module.dify_config, "VIKINGDB_CONNECTION_TIMEOUT", 10)
         monkeypatch.setattr(vikingdb_module.dify_config, "VIKINGDB_SOCKET_TIMEOUT", 20)
 
-        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock(), session=None)
-        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock(), session=None)
+        result_1 = factory.init_vector(dataset_with_index, attributes=[], embeddings=MagicMock())
+        result_2 = factory.init_vector(dataset_without_index, attributes=[], embeddings=MagicMock())
 
     assert result_1 == "vector"
     assert result_2 == "vector"
@@ -304,7 +307,12 @@ def test_vikingdb_factory_raises_when_required_config_missing(
     vikingdb_module: ModuleType, monkeypatch: pytest.MonkeyPatch, field: str, message: str
 ) -> None:
     factory = vikingdb_module.VikingDBVectorFactory()
-    dataset = Dataset(id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "existing"}}))
+    dataset = VectorDataset(
+        collection_name="AUTO_COLLECTION",
+        tenant_id="tenant-1",
+        id="dataset-1",
+        index_struct=json.dumps({"vector_store": {"class_prefix": "existing"}}),
+    )
 
     monkeypatch.setattr(vikingdb_module.dify_config, "VIKINGDB_ACCESS_KEY", "ak")
     monkeypatch.setattr(vikingdb_module.dify_config, "VIKINGDB_SECRET_KEY", "sk")
@@ -314,4 +322,4 @@ def test_vikingdb_factory_raises_when_required_config_missing(
     monkeypatch.setattr(vikingdb_module.dify_config, field, None)
 
     with pytest.raises(ValueError, match=message):
-        factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=None)
+        factory.init_vector(dataset, attributes=[], embeddings=MagicMock())

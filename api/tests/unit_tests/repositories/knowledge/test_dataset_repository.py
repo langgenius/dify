@@ -2,15 +2,21 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType
+from models.account import TenantAccountJoin, TenantAccountRole
 from models.dataset import AppDatasetJoin, Dataset, DatasetPermission, DatasetQuery, Document
 from models.enums import DatasetQuerySource, DataSourceType, DocumentCreatedFrom
-from repositories.knowledge.dataset_read_repository import stage_dataset_queries
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, sync_app_dataset_joins
+from repositories.knowledge.datasets.dataset_read_repository import (
+    list_dataset_permission_member_ids,
+    list_visible_datasets,
+    stage_dataset_queries,
+)
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository, sync_app_dataset_joins
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetCreateMutation
 from services.knowledge.entities.resource_scope import DatasetRef
+from tests.helpers.unit.model_factories import make_account
 
 
 def _dataset(
@@ -230,3 +236,58 @@ def test_child_write_helpers_stage_valid_parents_in_stable_dataset_order(
             "dataset-a",
             "dataset-b",
         ]
+
+
+def test_list_detail_members_and_upgrade_visibility_excludes_foreign_and_disabled_grants(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_account(account_id="reader", role=TenantAccountRole.EDITOR))
+        session.add(TenantAccountJoin(tenant_id="workspace", account_id="reader", role=TenantAccountRole.EDITOR))
+        for key in ("allowed", "disabled", "foreign"):
+            session.add(_dataset(key, "workspace", permission="partial_members"))
+            session.add(
+                DatasetPermission(
+                    tenant_id="elsewhere" if key == "foreign" else "workspace",
+                    account_id="reader",
+                    dataset_id=key,
+                    has_permission=key != "disabled",
+                )
+            )
+        session.add(_dataset("other", "elsewhere", permission="all_team_members"))
+    visible = _repository(sqlite_session_factory).visible_upgrade_ids(
+        workspace_id="workspace",
+        actor_id="reader",
+        dataset_ids=["allowed", "disabled", "foreign", "other"],
+        accessible_ids=None,
+        include_own=False,
+        rbac_enabled=False,
+    )
+    assert visible == {"allowed"}
+    with sqlite_session_factory() as session:
+        rows, total = list_visible_datasets(
+            session,
+            tenant_id="workspace",
+            actor_id="reader",
+            actor_role=TenantAccountRole.EDITOR,
+            rbac_enabled=False,
+            include_all=False,
+            accessible_dataset_ids=None,
+            include_own_datasets=False,
+            account_visibility=True,
+            keyword=None,
+            tag_target_ids=None,
+            page=1,
+            per_page=10,
+        )
+        assert total == 1
+        assert {row.id for row in rows} == visible
+        assert list_dataset_permission_member_ids(
+            session, tenant_id="workspace", dataset_ids=["allowed", "disabled", "foreign"]
+        ) == {"allowed": ("reader",)}
+    for key in ("allowed", "disabled", "foreign"):
+        snapshot = _repository(sqlite_session_factory).get_access_snapshot(
+            workspace_id="workspace", dataset_id=key, actor_id="reader"
+        )
+        assert snapshot is not None
+        assert snapshot.actor_has_partial_access == (key in visible)

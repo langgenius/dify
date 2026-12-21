@@ -14,8 +14,8 @@ from core.plugin.entities.plugin_daemon import (
     PluginToolProviderEntity,
 )
 from core.plugin.impl.exc import PluginDaemonError
-from repositories.knowledge.pipeline_query_repository import read_pipeline_export
-from repositories.knowledge.rag_pipeline_repository import pipeline_export_source
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import read_pipeline_export
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import pipeline_export_source
 from services.entities.knowledge_entities.rag_pipeline_entities import PublishedTemplateContent
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService

@@ -9,8 +9,9 @@ import services.knowledge.datasets.adapters as dataset_adapters
 from enums import CloudPlan, DeploymentEdition
 from models import Dataset
 from models.dataset import DatasetAutoDisableLog
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from services.app.query_service import RelatedApps
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import DatasetOperationsAdapter
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
@@ -47,9 +48,11 @@ def _log(*, tenant_id: str, dataset_id: str, document_id: str, created_at: datet
     return log
 
 
-def _operations(session_factory: sessionmaker[Session]) -> SQLAlchemyDatasetOperations:
-    return SQLAlchemyDatasetOperations(
-        session_factory=session_factory,
+def _operations(session_factory: sessionmaker[Session]) -> DatasetOperationsAdapter:
+    return DatasetOperationsAdapter(
+        datasets=SQLAlchemyDatasetRepository(
+            session_factory=session_factory, revoke_keys_after_commit=lambda _session, _tokens: None
+        ),
         tags=create_autospec(TagTargetQuery, instance=True, spec_set=True),
         app_queries=create_autospec(RelatedApps, instance=True, spec_set=True),
         members=create_autospec(MemberService, instance=True, spec_set=True),

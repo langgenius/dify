@@ -9,9 +9,9 @@ from flask import Flask
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from enums.knowledge import IndexStructureType, IndexTechniqueType
 from extensions.ext_application_services import ApplicationServices
 from extensions.storage.storage_type import StorageType
 from models import Account, Tenant, TenantAccountJoin
@@ -130,7 +130,7 @@ def test_retry_uses_dataset_runtime(
         patch("tasks.retry_document_indexing_task.FeatureService.get_features", return_value=features),
         patch("tasks.retry_document_indexing_task.IndexProcessorFactory"),
         patch("tasks.retry_document_indexing_task.build_document_indexing_service") as indexing_runner,
-        patch("tasks.retry_document_indexing_task.build_rag_pipeline_service") as pipeline_service,
+        patch.object(account_application_services.knowledge.pipeline.runs, "retry_document") as pipeline_service,
         patch(
             "tasks.retry_document_indexing_task.RedisKnowledgeIndexingLock",
             return_value=indexing_locks,
@@ -194,13 +194,9 @@ def test_retry_uses_dataset_runtime(
     else:
         indexing_runner.assert_not_called()
         assert pipeline_service.call_count == 3
-        pipeline_service.assert_called_with(session=ANY)
-        retry = pipeline_service.return_value.retry_error_document
-        assert retry.call_count == 3
-        retry_dataset, retry_document, retry_user = retry.call_args.args
-        assert retry_dataset.id == dataset.id
-        assert retry.call_args.kwargs["generator"] is account_application_services.knowledge.pipeline_generator
-        assert (retry_document.id, retry_user.id) == (document.id, user.id)
+        ref, actor = pipeline_service.call_args.args
+        assert (ref.dataset.tenant_id, ref.dataset.dataset_id) == (dataset.tenant_id, dataset.id)
+        assert (ref.document_id, actor) == (document.id, user.id)
 
 
 def test_retry_requeues_the_unchanged_message_while_a_worker_owner_exists() -> None:

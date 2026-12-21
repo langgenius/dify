@@ -260,7 +260,7 @@ class KnowledgeFSLifecycleSagaRunner:
                 error_message="Provision was canceled before delivery by permanent cleanup",
             ):
                 return False
-            KnowledgeFSControlSpaceLifecycleService(control_repository).transition(
+            KnowledgeFSControlSpaceLifecycleService(control_repository, metrics=self._metrics).transition(
                 tenant_id=claimed.tenant_id,
                 control_space_id=claimed.control_space_id,
                 expected_resource_version=control_space.resource_version,
@@ -299,7 +299,7 @@ class KnowledgeFSLifecycleSagaRunner:
                 error_message="Remote absence was confirmed by permanent cleanup",
             ):
                 return False
-            KnowledgeFSControlSpaceLifecycleService(control_repository).transition(
+            KnowledgeFSControlSpaceLifecycleService(control_repository, metrics=self._metrics).transition(
                 tenant_id=claimed.tenant_id,
                 control_space_id=claimed.control_space_id,
                 expected_resource_version=control_space.resource_version,
@@ -410,7 +410,7 @@ class KnowledgeFSLifecycleSagaRunner:
             if not already_applied:
                 if control_space.lifecycle_operation_id != claimed.operation_id:
                     raise KnowledgeFSLifecycleLeaseLostError("Provision command no longer owns the control-space")
-                KnowledgeFSControlSpaceLifecycleService(control_repository).transition(
+                KnowledgeFSControlSpaceLifecycleService(control_repository, metrics=self._metrics).transition(
                     tenant_id=claimed.tenant_id,
                     control_space_id=claimed.control_space_id,
                     expected_resource_version=control_space.resource_version,
@@ -466,7 +466,7 @@ class KnowledgeFSLifecycleSagaRunner:
                     if control_space is None:
                         raise KnowledgeFSLifecycleLeaseLostError("Control-space disappeared during deletion")
             if progress.phase is KnowledgeFSDeletionPhase.COMPLETED:
-                KnowledgeFSControlSpaceLifecycleService(control_repository).transition(
+                KnowledgeFSControlSpaceLifecycleService(control_repository, metrics=self._metrics).transition(
                     tenant_id=claimed.tenant_id,
                     control_space_id=claimed.control_space_id,
                     expected_resource_version=control_space.resource_version,

@@ -41,7 +41,7 @@ from controllers.openapi._errors import (
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject, CheckWorkspaceMember
 from controllers.openapi.auth.subjects import AccountSubject
-from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
@@ -79,7 +79,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError
 
 _PATH_DESCRIPTION = "Canonical Agent Knowledge Base virtual path under /sources, /knowledge, /evidence, or /workspaces."
@@ -433,7 +432,7 @@ register_response_schema_models(
 def _knowledge_fs_facade() -> KnowledgeFSDataFacade:
     if not get_knowledge_fs_features().enabled:
         raise NotFound()
-    return get_knowledge_fs_runtime(session_factory.get_session_maker()).facade
+    return application_services().knowledge_fs.load_runtime().facade
 
 
 def _knowledge_fs_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:

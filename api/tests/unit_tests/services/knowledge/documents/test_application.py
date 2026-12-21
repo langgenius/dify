@@ -11,7 +11,6 @@ from enums.knowledge import KnowledgeProviderFailure
 from machinery.context import RequestContext
 from models.enums import DocumentCreatedFrom
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess, DatasetAccessDeniedError
-from services.knowledge.documents.adapters import DocumentResponsePresentationAdapter
 from services.knowledge.documents.application import (
     DatasetCreatorAccess,
     DatasetDocumentApplicationService,
@@ -215,7 +214,6 @@ def service(
         creator_access=creator_access,
         source_authorization=source_authorization,
         tasks=tasks,
-        presenter=DocumentResponsePresentationAdapter(),
     )
 
 
@@ -881,7 +879,6 @@ def _recording_service(
         creator_access=RecordingCreatorAccess(),
         source_authorization=RecordingSourceAuthorization(),
         tasks=create_autospec(DocumentTaskDispatcher, instance=True, spec_set=True),
-        presenter=DocumentResponsePresentationAdapter(),
     )
     return service, document_store, models
 

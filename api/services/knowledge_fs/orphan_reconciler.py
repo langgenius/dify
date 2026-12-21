@@ -3,17 +3,35 @@
 from __future__ import annotations
 
 import uuid
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
-from sqlalchemy.orm import Session, sessionmaker
-
-from models.knowledge_fs import KnowledgeFSControlSpaceState
-from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
-    SQLAlchemyKnowledgeFSControlSpaceRepository,
+from domain.knowledge_fs.control_space import (
+    ControlSpaceSnapshot,
+    KnowledgeFSControlSpaceNotFoundError,
+    KnowledgeFSControlSpaceVersionConflictError,
 )
+from enums.knowledge_fs import KnowledgeFSControlSpaceState
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceCommandService
-from services.knowledge_fs.control_space_lifecycle import KnowledgeFSControlSpaceLifecycleService
-from services.knowledge_fs.lifecycle_port import KnowledgeFSLifecycleRemotePort
+from services.knowledge_fs.lifecycle_port import (
+    KnowledgeFSLifecycleRemotePort,
+)
+
+
+class OrphanStore(Protocol):
+    def reconciliation_candidates(
+        self, limit: int
+    ) -> tuple[tuple[ControlSpaceSnapshot, ...], set[tuple[str, str]]]: ...
+    def activate_registration(
+        self,
+        *,
+        tenant_id: str,
+        control_space_id: str,
+        expected_resource_version: int,
+        knowledge_space_id: str,
+        knowledge_space_revision: int,
+        operation_id: str,
+        expected_snapshot: ControlSpaceSnapshot,
+    ) -> ControlSpaceSnapshot: ...
 
 
 class KnowledgeFSOrphanReport(NamedTuple):
@@ -24,86 +42,85 @@ class KnowledgeFSOrphanReport(NamedTuple):
 
 
 class KnowledgeFSOrphanReconciler:
-    """Repair identities proven by provisioning_key; report ambiguous drift fail-closed."""
+    """Match tenant-scoped provisioning keys and repair unchanged snapshots."""
 
-    def __init__(self, session_maker: sessionmaker[Session], remote: KnowledgeFSLifecycleRemotePort):
-        self._session_maker = session_maker
+    def __init__(
+        self,
+        store: OrphanStore,
+        remote: KnowledgeFSLifecycleRemotePort,
+        commands: KnowledgeFSControlSpaceCommandService,
+    ):
+        self._store = store
         self._remote = remote
+        self._commands = commands
 
     def reconcile(self, *, limit: int = 500, apply_repairs: bool = True) -> KnowledgeFSOrphanReport:
-        with self._session_maker() as session:
-            repository = SQLAlchemyKnowledgeFSControlSpaceRepository(session)
-            local_spaces = repository.list_for_reconciliation(limit=limit)
-            control_space_by_tenant: dict[str, str] = {}
-            for space in local_spaces:
-                control_space_by_tenant.setdefault(space.tenant_id, space.id)
-            local_keys = {
-                space.provisioning_key
-                for tenant_id in control_space_by_tenant
-                for space in repository.list_for_tenant(tenant_id=tenant_id)
-                if space.state is not KnowledgeFSControlSpaceState.DELETED
-            }
-        remote_spaces = tuple(
-            space
+        local_spaces, local_keys = self._store.reconciliation_candidates(limit)
+        control_space_by_tenant: dict[str, str] = {}
+        for space in local_spaces:
+            control_space_by_tenant.setdefault(space.tenant_id, space.id)
+        remote_by_key = {
+            (tenant_id, space.provisioning_key): space
             for tenant_id, control_space_id in sorted(control_space_by_tenant.items())
-            for space in self._remote.list_spaces(
-                namespace_id=tenant_id,
-                control_space_id=control_space_id,
-            )
-        )
-        remote_by_key = {space.provisioning_key: space for space in remote_spaces}
+            for space in self._remote.list_spaces(namespace_id=tenant_id, control_space_id=control_space_id)
+            if space.namespace_id == tenant_id
+        }
         repaired: list[str] = []
         local_missing: list[str] = []
         cleanup: list[str] = []
-
         for snapshot in local_spaces:
-            remote_space = remote_by_key.get(snapshot.provisioning_key)
+            remote_space = remote_by_key.get((snapshot.tenant_id, snapshot.provisioning_key))
             if apply_repairs and (
                 remote_space is not None
-                and remote_space.namespace_id == snapshot.tenant_id
                 and snapshot.state is KnowledgeFSControlSpaceState.PROVISIONING
                 and snapshot.deletion_irreversible_at is None
             ):
-                with self._session_maker.begin() as session:
-                    repository = SQLAlchemyKnowledgeFSControlSpaceRepository(session)
-                    current = repository.get(tenant_id=snapshot.tenant_id, control_space_id=snapshot.id)
-                    if current is not None and current.resource_version == snapshot.resource_version:
-                        KnowledgeFSControlSpaceLifecycleService(repository).transition(
-                            tenant_id=snapshot.tenant_id,
-                            control_space_id=snapshot.id,
-                            expected_resource_version=snapshot.resource_version,
-                            new_state=KnowledgeFSControlSpaceState.ACTIVE,
-                            lifecycle_operation_id=snapshot.lifecycle_operation_id or "orphan-reconcile",
-                            knowledge_space_id=remote_space.knowledge_space_id,
-                            knowledge_space_revision=remote_space.revision,
-                        )
-                        repaired.append(snapshot.id)
+                operation_id = snapshot.lifecycle_operation_id or str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        f"dify-kfs-orphan:{snapshot.tenant_id}:{snapshot.id}:{snapshot.resource_version}",
+                    )
+                )
+                try:
+                    self._store.activate_registration(
+                        tenant_id=snapshot.tenant_id,
+                        control_space_id=snapshot.id,
+                        expected_resource_version=snapshot.resource_version,
+                        knowledge_space_id=remote_space.knowledge_space_id,
+                        knowledge_space_revision=remote_space.revision,
+                        operation_id=operation_id,
+                        expected_snapshot=snapshot,
+                    )
+                except (KnowledgeFSControlSpaceNotFoundError, KnowledgeFSControlSpaceVersionConflictError):
+                    continue
+                repaired.append(snapshot.id)
                 continue
             if apply_repairs and snapshot.state is KnowledgeFSControlSpaceState.DELETING:
                 operation_id = str(
                     uuid.uuid5(
                         uuid.NAMESPACE_URL,
-                        f"dify-kfs-orphan-cleanup:{snapshot.tenant_id}:{snapshot.id}:{snapshot.resource_version}",
+                        f"dify-kfs-orphan-cleanup:{snapshot.tenant_id}:{snapshot.id}",
                     )
                 )
-                result = KnowledgeFSControlSpaceCommandService(self._session_maker).request_deletion(
-                    tenant_id=snapshot.tenant_id,
-                    control_space_id=snapshot.id,
-                    operation_id=operation_id,
-                    idempotency_key=f"orphan-cleanup:{snapshot.tenant_id}:{snapshot.id}",
-                )
-                if result.outbox is not None:
+                try:
+                    result = self._commands.request_deletion(
+                        tenant_id=snapshot.tenant_id,
+                        control_space_id=snapshot.id,
+                        operation_id=operation_id,
+                        idempotency_key=f"orphan-cleanup:{snapshot.tenant_id}:{snapshot.id}",
+                    )
+                except (KnowledgeFSControlSpaceNotFoundError, KnowledgeFSControlSpaceVersionConflictError):
+                    continue
+                if result.scheduled:
                     cleanup.append(snapshot.id)
                 continue
             if snapshot.knowledge_space_id is not None and remote_space is None:
                 local_missing.append(snapshot.id)
 
-        remote_orphans = tuple(
-            sorted(space.knowledge_space_id for space in remote_spaces if space.provisioning_key not in local_keys)
-        )
+        remote_orphans = [remote.knowledge_space_id for key, remote in remote_by_key.items() if key not in local_keys]
         return KnowledgeFSOrphanReport(
             repaired_control_space_ids=tuple(sorted(repaired)),
-            remote_orphan_space_ids=remote_orphans,
+            remote_orphan_space_ids=tuple(sorted(remote_orphans)),
             local_missing_remote_ids=tuple(sorted(local_missing)),
             cleanup_control_space_ids=tuple(sorted(cleanup)),
         )

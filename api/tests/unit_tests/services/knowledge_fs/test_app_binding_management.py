@@ -22,6 +22,11 @@ from models.knowledge_fs import (
     KnowledgeFSExternalAccessPolicy,
     KnowledgeFSLifecycleOutbox,
 )
+from repositories.knowledge_fs.app_bindings import SQLAlchemyAppBindings, SQLKnowledgeFSAppCatalog
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
+from repositories.knowledge_fs.product_spaces import SQLAlchemyProductSpaces
+from repositories.knowledge_fs.publication import stage_published_agent_knowledge_bindings
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from services.knowledge_fs.app_binding_management import (
     KnowledgeFSAppBindingAuthorizationPort,
     KnowledgeFSAppBindingManagementError,
@@ -33,7 +38,7 @@ from services.knowledge_fs.product_authorization import (
     DifyKnowledgeFSProductRBACPort,
     KnowledgeFSProductNotFoundError,
 )
-from services.knowledge_fs.product_dto import KnowledgeFSAppBindingPayload
+from services.knowledge_fs.product_dto import KnowledgeFSAppBindingPayload, KnowledgeFSAppBindingResponse
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 
@@ -67,7 +72,7 @@ class AppCatalog:
     def __init__(self, *, supported: bool = True) -> None:
         self.supported = supported
 
-    def supports_binding(self, **kwargs: object) -> bool:
+    def lock_for_binding(self, **kwargs: object) -> bool:
         _ = kwargs
         return self.supported
 
@@ -85,13 +90,61 @@ def _service(
     *,
     product: KnowledgeFSAppBindingAuthorizationPort | None = None,
     apps: AppCatalog | None = None,
-    revocations: Revocations | None = None,
+    revocations: Revocations | KnowledgeFSRevocationCommandProducer | None = None,
 ) -> KnowledgeFSAppBindingManagementService:
     return KnowledgeFSAppBindingManagementService(
+        _store(sqlite_session, apps, revocations), product=product or ProductAuthorization()
+    )
+
+
+def _store(
+    sqlite_session: Session,
+    apps: AppCatalog | SQLKnowledgeFSAppCatalog | None = None,
+    revocations: Revocations | KnowledgeFSRevocationCommandProducer | None = None,
+) -> SQLAlchemyAppBindings:
+    return SQLAlchemyAppBindings(
         sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
-        product=product or ProductAuthorization(),
         apps=apps or AppCatalog(),
-        revocations=revocations or Revocations(),  # type: ignore[arg-type]
+        revocations=revocations or KnowledgeFSRevocationCommandProducer(),  # type: ignore[arg-type]
+    )
+
+
+def _publish_workflow(
+    service: KnowledgeFSAppBindingManagementService,
+    session: Session,
+    *,
+    tenant_id: str,
+    actor_account_id: str,
+    app_id: str,
+    control_space_ids: list[str],
+    revocations: Revocations | None = None,
+) -> list[KnowledgeFSAppBindingResponse]:
+    targets = service.authorize_bindings(
+        tenant_id=tenant_id, actor_account_id=actor_account_id, control_space_ids=control_space_ids
+    )
+    return _store(session, revocations=revocations).stage_authorized_bindings(
+        session=session,
+        tenant_id=tenant_id,
+        actor_account_id=actor_account_id,
+        app_id=app_id,
+        control_space_ids=targets,
+        caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW,
+    )
+
+
+def _publish_agent(service: KnowledgeFSAppBindingManagementService, session: Session, args: _BindingSyncArgs) -> None:
+    targets = service.authorize_bindings(
+        tenant_id=args["tenant_id"],
+        actor_account_id=args["actor_account_id"],
+        control_space_ids=args["control_space_ids"],
+    )
+    stage_published_agent_knowledge_bindings(
+        session,
+        tenant_id=args["tenant_id"],
+        account_id=args["actor_account_id"],
+        app_id=args["app_id"],
+        control_space_ids=targets,
+        load_stager=lambda: _store(session),
     )
 
 
@@ -233,8 +286,9 @@ def test_binding_rejects_cross_tenant_or_wrong_app_kind_before_mutation(binding_
     indirect=True,
 )
 def test_binding_revoke_is_idempotent_and_enqueues_narrow_principal_revocation(binding_session: Session) -> None:
-    revocations = Revocations()
-    service = _service(binding_session, revocations=revocations)
+    from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
+
+    service = _service(binding_session, revocations=KnowledgeFSRevocationCommandProducer())
     space = binding_session.scalar(select(KnowledgeFSControlSpace))
     assert space is not None
     service.upsert(
@@ -244,6 +298,22 @@ def test_binding_revoke_is_idempotent_and_enqueues_narrow_principal_revocation(b
         payload=KnowledgeFSAppBindingPayload(app_id="app-1", caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW),
     )
 
+    binding_session.add(
+        KnowledgeFSCapabilityIssuanceAudit(
+            tenant_id=space.tenant_id,
+            control_space_id=space.id,
+            trace_id="trace-app",
+            jti_hash="sha256:" + "c" * 64,
+            claims_summary=claims_summary(
+                tenant_id=space.tenant_id,
+                control_space_id=space.id,
+                caller_kind="workflow",
+                grant_id="20000000-0000-4000-8000-000000000003",
+                subject="dify-app:app-1",
+            ),
+        )
+    )
+    binding_session.commit()
     service.revoke(
         tenant_id="tenant-1",
         actor_account_id="owner-1",
@@ -263,9 +333,13 @@ def test_binding_revoke_is_idempotent_and_enqueues_narrow_principal_revocation(b
     assert join is not None
     assert join.status is KnowledgeFSAppSpaceJoinStatus.REVOKED
     assert join.revision == 1
-    assert len(revocations.calls) == 1
-    assert revocations.calls[0]["subject"] == "dify-app:app-1"
-    assert revocations.calls[0]["caller_kinds"] == ("workflow",)
+    assert join.revoked_by_account_id == "owner-1"
+    [command] = binding_session.scalars(select(KnowledgeFSLifecycleOutbox))
+    assert revoke_payload(command)["principal"] == "dify-app:app-1"
+    assert revoke_payload(command)["reason_code"] == "app_binding_revoked"
+    revision = binding_session.scalars(select(KnowledgeFSAuthorizationRevision)).one()
+    assert revision.external_access_epoch == 6
+    assert revision.revoke_sequence == 1
 
 
 @pytest.mark.parametrize(
@@ -377,7 +451,10 @@ def test_workflow_binding_sync_is_exact_atomic_and_revokes_removed_spaces(bindin
         ),
     )
 
-    synced = service.sync_workflow_bindings(
+    synced = _publish_workflow(
+        service,
+        binding_session,
+        revocations=revocations,
         tenant_id="tenant-1",
         actor_account_id="owner-1",
         app_id="app-1",
@@ -412,7 +489,9 @@ def test_workflow_binding_sync_authorizes_every_target_before_mutation(binding_s
     service = _service(binding_session, product=ProductAuthorization(fail_on=space.id))
 
     with pytest.raises(PermissionError, match="forbidden"):
-        service.sync_workflow_bindings(
+        _publish_workflow(
+            service,
+            binding_session,
             tenant_id="tenant-1",
             actor_account_id="owner-1",
             app_id="app-1",
@@ -441,12 +520,13 @@ def test_workflow_binding_sync_can_join_the_publish_transaction(binding_session:
     assert space is not None
     service = _service(binding_session)
 
-    service.sync_workflow_bindings(
+    _publish_workflow(
+        service,
+        binding_session,
         tenant_id="tenant-1",
         actor_account_id="owner-1",
         app_id="app-1",
         control_space_ids=[space.id],
-        session=binding_session,
     )
 
     assert binding_session.scalar(select(AppKnowledgeFSSpaceJoin)) is not None
@@ -478,16 +558,17 @@ def test_agent_sync_preserves_workflow_channel_and_rolls_back_with_publish(bindi
         "app_id": "app-1",
         "control_space_ids": [space.id],
     }
-    service.sync_workflow_bindings(**args)
-    service.sync_agent_bindings(**args, session=binding_session)
+    _publish_workflow(service, binding_session, **args)
+    binding_session.commit()
+    _publish_agent(service, binding_session, args)
     assert len(list(binding_session.scalars(select(AppKnowledgeFSSpaceJoin)))) == 2
     binding_session.rollback()
     assert [row.join_type for row in binding_session.scalars(select(AppKnowledgeFSSpaceJoin))] == [
         KnowledgeFSAppSpaceJoinType.WORKFLOW
     ]
-    service.sync_agent_bindings(**args)
+    _publish_agent(service, binding_session, args)
     cleared: _BindingSyncArgs = {**args, "control_space_ids": []}
-    service.sync_agent_bindings(**cleared)
+    _publish_agent(service, binding_session, cleared)
     rows = {row.join_type: row for row in binding_session.scalars(select(AppKnowledgeFSSpaceJoin))}
     assert rows[KnowledgeFSAppSpaceJoinType.WORKFLOW].status is KnowledgeFSAppSpaceJoinStatus.ACTIVE
     assert rows[KnowledgeFSAppSpaceJoinType.AGENT].status is KnowledgeFSAppSpaceJoinStatus.REVOKED
@@ -509,8 +590,10 @@ def shared_binding_service(
     maker = sessionmaker(bind=binding_session.get_bind(), expire_on_commit=False)
     gate = ReadyWorkspace()
     product = KnowledgeFSProductService(
-        maker,
-        batch_capabilities=KnowledgeFSBatchCapabilityBroker(maker, cutover_gate=gate, issuer=None),
+        SQLAlchemyProductSpaces(maker),
+        batch_capabilities=KnowledgeFSBatchCapabilityBroker(
+            SQLAlchemyKnowledgeFSAuthorization(maker), cutover_gate=gate, issuer=None
+        ),
         cutover_gate=gate,
         remote=UnavailableKnowledgeFSProductRemote(),
         rbac=DifyKnowledgeFSProductRBACPort(),
@@ -519,6 +602,7 @@ def shared_binding_service(
 
 
 def _bind_for_app(
+    session: Session,
     service: KnowledgeFSAppBindingManagementService,
     *,
     space_id: str,
@@ -532,13 +616,16 @@ def _bind_for_app(
             payload=KnowledgeFSAppBindingPayload(app_id="app-1", caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW),
         )
     else:
-        sync = service.sync_workflow_bindings if operation == "workflow" else service.sync_agent_bindings
-        sync(
-            tenant_id="tenant-1",
-            actor_account_id="member-1",
-            app_id="app-1",
-            control_space_ids=[space_id],
-        )
+        args: _BindingSyncArgs = {
+            "tenant_id": "tenant-1",
+            "actor_account_id": "member-1",
+            "app_id": "app-1",
+            "control_space_ids": [space_id],
+        }
+        if operation == "agent":
+            _publish_agent(service, session, args)
+        else:
+            _publish_workflow(service, session, **args)
 
 
 @pytest.mark.parametrize(
@@ -583,7 +670,7 @@ class TestSharedSpaceBindings:
             )
         binding_session.commit()
 
-        _bind_for_app(shared_binding_service, space_id=space.id, operation=operation)
+        _bind_for_app(binding_session, shared_binding_service, space_id=space.id, operation=operation)
 
         binding = binding_session.scalar(select(AppKnowledgeFSSpaceJoin))
         assert binding is not None
@@ -613,7 +700,7 @@ class TestSharedSpaceBindings:
         binding_session.commit()
 
         with pytest.raises(KnowledgeFSProductNotFoundError):
-            _bind_for_app(shared_binding_service, space_id=space.id, operation=operation)
+            _bind_for_app(binding_session, shared_binding_service, space_id=space.id, operation=operation)
 
         assert binding_session.scalar(select(AppKnowledgeFSSpaceJoin)) is None
 
@@ -635,7 +722,7 @@ class TestSharedSpaceBindings:
         )
 
         with pytest.raises(PermissionError, match="forbidden"):
-            _bind_for_app(service, space_id=space.id, operation=operation)
+            _bind_for_app(binding_session, service, space_id=space.id, operation=operation)
 
         assert binding_session.scalar(select(AppKnowledgeFSSpaceJoin)) is None
 
@@ -677,3 +764,60 @@ class TestSharedSpaceBindings:
                 )
 
         assert binding_session.scalar(select(AppKnowledgeFSSpaceJoin)) is None
+
+
+def test_disjoint_publications_lock_the_same_app_before_reading_bindings(binding_session: Session) -> None:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Connection
+
+    from models.model import App, AppMode
+
+    first = binding_session.scalar(select(KnowledgeFSControlSpace))
+    assert first
+    second = KnowledgeFSControlSpace(tenant_id="tenant-1", owner_account_id="owner-1", provisioning_key="new")
+    binding_session.add_all(
+        [
+            App(
+                id="app-1",
+                tenant_id="tenant-1",
+                name="workflow",
+                mode=AppMode.WORKFLOW,
+                enable_site=False,
+                enable_api=False,
+            ),
+            second,
+            KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=second.id),
+        ]
+    )
+    binding_session.commit()
+    store = _store(binding_session, SQLKnowledgeFSAppCatalog())
+    statements: list[str] = []
+
+    def record(_conn: Connection, statement: object, *_args: object) -> None:
+        statements.append(str(statement))
+
+    connection = binding_session.connection()
+    event.listen(connection, "before_execute", record)
+    try:
+        for target in (first.id, second.id):
+            statements.clear()
+            store.stage_authorized_bindings(
+                session=binding_session,
+                tenant_id="tenant-1",
+                actor_account_id="owner-1",
+                app_id="app-1",
+                control_space_ids=[target],
+                caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW,
+            )
+            assert "FROM apps" in statements[0]
+            assert "FOR UPDATE" in statements[0]
+            assert AppKnowledgeFSSpaceJoin.__tablename__ in statements[1]
+    finally:
+        event.remove(connection, "before_execute", record)
+    assert list(
+        binding_session.scalars(
+            select(AppKnowledgeFSSpaceJoin.control_space_id).where(
+                AppKnowledgeFSSpaceJoin.status == KnowledgeFSAppSpaceJoinStatus.ACTIVE
+            )
+        )
+    ) == [second.id]

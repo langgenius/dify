@@ -1,25 +1,17 @@
 """Candidate planning, concurrent search, and reranking for knowledge retrieval."""
 
 import logging
-import math
 import threading
-from collections import Counter
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from typing import Protocol
 
-from flask import Flask, current_app
 from opentelemetry.trace import get_current_span
 from pydantic import TypeAdapter
 
 from core.entities.model_entities import ModelStatus
 from core.model_manager import ModelManager
-from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict
-from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.rag.index_processor.constant.query_type import QueryType
-from core.rag.models.document import Document
-from core.rag.rerank.rerank_type import RerankMode
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import IndexTechniqueType, QueryType, RerankMode, RetrievalMethod
 from extensions.otel import propagate_context, trace_span
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessageTool
@@ -33,10 +25,17 @@ from services.errors.knowledge_retrieval import (
     ModelNotSupportedError,
     ModelQuotaExceededError,
 )
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.external import ExternalRetrievalConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest
-from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
+from services.knowledge.entities.retrieval_settings import (
+    DefaultRetrievalModelDict,
+    RerankingModelDict,
+    WeightsDict,
+    default_retrieval_model,
+)
+from services.knowledge.retrieval.contracts import CandidateSearchResult, DatasetDocumentFilter, RoutedDataset
 from services.knowledge.retrieval.multi_dataset_function_call_router import FunctionCallMultiDatasetRouter
 from services.knowledge.retrieval.multi_dataset_react_route import ReactMultiDatasetRouter
 from services.knowledge.retrieval.retrieval import ExternalDatasetRetriever, RetrievalDatasetSnapshot
@@ -45,37 +44,6 @@ from services.knowledge.retrieval.routing_model import RoutingModelConfig
 logger = logging.getLogger(__name__)
 
 _RETRIEVAL_MODEL_ADAPTER = TypeAdapter(DefaultRetrievalModelDict)
-
-default_retrieval_model: DefaultRetrievalModelDict = {
-    "search_method": RetrievalMethod.SEMANTIC_SEARCH,
-    "reranking_enable": False,
-    "reranking_model": {"reranking_provider_name": "", "reranking_model_name": ""},
-    "top_k": 4,
-    "score_threshold_enabled": False,
-}
-
-
-@dataclass(frozen=True, slots=True)
-class DatasetDocumentFilter:
-    """Logical authorization scope and provider-facing physical identities."""
-
-    physical_document_ids: tuple[str, ...] | None
-    allowed_document_ids: tuple[str, ...] | None
-
-
-@dataclass(frozen=True, slots=True)
-class RoutedDataset:
-    dataset_id: str | None
-    usage: LLMUsage
-
-
-@dataclass(frozen=True, slots=True)
-class CandidateSearchResult:
-    candidates: tuple[Document, ...]
-    top_k: int
-    queried_dataset_ids: tuple[str, ...]
-    timer: Timing | None
-    usage: LLMUsage
 
 
 class InternalDatasetCandidateRetriever(Protocol):
@@ -104,12 +72,15 @@ class CandidateReranker(Protocol):
         reranking_mode: str,
         reranking_model: RerankingModelDict | None,
         weights: WeightsDict | None,
-        dataset_document_filters: Mapping[str, tuple[str, ...] | None],
+        dataset_document_filters: Mapping[str, Sequence[str] | None],
         documents: list[Document],
         query: str,
         query_type: QueryType,
-        score_threshold: float,
+        score_threshold: float | None,
     ) -> tuple[list[Document], bool]: ...
+
+
+type WorkerContext = Callable[[], AbstractContextManager[object]]
 
 
 class CandidateSearch:
@@ -118,13 +89,17 @@ class CandidateSearch:
     def __init__(
         self,
         *,
+        capture_worker_context: Callable[[], WorkerContext],
         internal_retrieval: InternalDatasetCandidateRetriever,
         external_retrieval: ExternalDatasetRetriever,
         reranker: CandidateReranker,
+        keyword_scores: Callable[[str, list[Document]], list[float]],
     ) -> None:
+        self._capture_worker_context = capture_worker_context
         self._internal_retrieval = internal_retrieval
         self._external_retrieval = external_retrieval
         self._reranker = reranker
+        self._keyword_scores = keyword_scores
 
     @staticmethod
     def _has_effective_reranker(
@@ -378,13 +353,13 @@ class CandidateSearch:
         threads: list[threading.Thread] = []
         exceptions: list[Exception] = []
         cancel = threading.Event()
-        flask_app = current_app._get_current_object()  # type: ignore
+        worker_context = self._capture_worker_context()
         with measure_time() as timer:
             for query, attachment_id in self._queries(request.query, request.attachment_ids):
                 thread = threading.Thread(
                     target=propagate_context(self._search_across_datasets_safely),
                     kwargs={
-                        "flask_app": flask_app,
+                        "worker_context": worker_context,
                         "datasets": tuple(datasets),
                         "document_filters": document_filters,
                         "metadata_condition": metadata_condition,
@@ -446,7 +421,7 @@ class CandidateSearch:
     def _search_across_datasets_safely(
         self,
         *,
-        flask_app: Flask,
+        worker_context: WorkerContext,
         datasets: Sequence[RetrievalDatasetSnapshot],
         document_filters: Mapping[str, DatasetDocumentFilter],
         metadata_condition: MetadataFilteringCondition | None,
@@ -460,7 +435,7 @@ class CandidateSearch:
     ) -> None:
         try:
             self._search_across_datasets(
-                flask_app=flask_app,
+                worker_context=worker_context,
                 datasets=datasets,
                 document_filters=document_filters,
                 metadata_condition=metadata_condition,
@@ -479,7 +454,7 @@ class CandidateSearch:
     def _search_across_datasets(
         self,
         *,
-        flask_app: Flask,
+        worker_context: WorkerContext,
         datasets: Sequence[RetrievalDatasetSnapshot],
         document_filters: Mapping[str, DatasetDocumentFilter],
         metadata_condition: MetadataFilteringCondition | None,
@@ -490,7 +465,7 @@ class CandidateSearch:
         attachment_id: str | None,
         cancel_event: threading.Event,
     ) -> None:
-        with flask_app.app_context():
+        with worker_context():
             documents: list[Document] = []
             filter_scope: dict[str, tuple[str, ...] | None] = {}
             threads: list[threading.Thread] = []
@@ -505,7 +480,7 @@ class CandidateSearch:
                 thread = threading.Thread(
                     target=propagate_context(self._retrieve_dataset_safely),
                     kwargs={
-                        "flask_app": flask_app,
+                        "worker_context": worker_context,
                         "dataset": dataset,
                         "query": query or "",
                         "top_k": request.top_k,
@@ -551,7 +526,7 @@ class CandidateSearch:
     def _retrieve_dataset_safely(
         self,
         *,
-        flask_app: Flask,
+        worker_context: WorkerContext,
         dataset: RetrievalDatasetSnapshot,
         query: str,
         top_k: int,
@@ -561,7 +536,7 @@ class CandidateSearch:
         all_documents: list[Document],
     ) -> None:
         try:
-            with flask_app.app_context():
+            with worker_context():
                 all_documents.extend(
                     self._retrieve_dataset(
                         dataset=dataset,
@@ -673,60 +648,8 @@ class CandidateSearch:
             attachment_ids=attachment_ids,
         )
 
-    @staticmethod
-    def calculate_keyword_score(query: str, documents: list[Document], top_k: int) -> list[Document]:
-        from core.rag.datasource.keyword.jieba.jieba_keyword_table_handler import JiebaKeywordTableHandler
-
-        keyword_table_handler = JiebaKeywordTableHandler()
-        query_keywords = keyword_table_handler.extract_keywords(query, None)
-        documents_keywords = []
-        for document in documents:
-            if document.metadata is not None:
-                document_keywords = keyword_table_handler.extract_keywords(document.page_content, None)
-                document.metadata["keywords"] = document_keywords
-                documents_keywords.append(document_keywords)
-
-        query_keyword_counts = Counter(query_keywords)
-        total_documents = len(documents)
-        all_keywords = set()
-        for document_keywords in documents_keywords:
-            all_keywords.update(document_keywords)
-
-        keyword_idf = {}
-        for keyword in all_keywords:
-            doc_count_containing_keyword = sum(1 for doc_keywords in documents_keywords if keyword in doc_keywords)
-            keyword_idf[keyword] = math.log((1 + total_documents) / (1 + doc_count_containing_keyword)) + 1
-
-        query_tfidf = {}
-        for keyword, count in query_keyword_counts.items():
-            tf = count
-            idf = keyword_idf.get(keyword, 0)
-            query_tfidf[keyword] = tf * idf
-
-        documents_tfidf = []
-        for document_keywords in documents_keywords:
-            document_keyword_counts = Counter(document_keywords)
-            document_tfidf = {}
-            for keyword, count in document_keyword_counts.items():
-                tf = count
-                idf = keyword_idf.get(keyword, 0)
-                document_tfidf[keyword] = tf * idf
-            documents_tfidf.append(document_tfidf)
-
-        def cosine_similarity(vec1, vec2):
-            intersection = set(vec1.keys()) & set(vec2.keys())
-            numerator = sum(vec1[x] * vec2[x] for x in intersection)
-            sum1 = sum(vec1[x] ** 2 for x in vec1)
-            sum2 = sum(vec2[x] ** 2 for x in vec2)
-            denominator = math.sqrt(sum1) * math.sqrt(sum2)
-            if not denominator:
-                return 0.0
-            return float(numerator) / denominator
-
-        similarities = []
-        for document_tfidf in documents_tfidf:
-            similarities.append(cosine_similarity(query_tfidf, document_tfidf))
-
+    def calculate_keyword_score(self, query: str, documents: list[Document], top_k: int) -> list[Document]:
+        similarities = self._keyword_scores(query, documents)
         for document, score in zip(documents, similarities, strict=False):
             if document.metadata is not None:
                 document.metadata["score"] = score

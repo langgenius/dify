@@ -1,13 +1,14 @@
 import json
+from unittest.mock import create_autospec
 
 import pytest
 from dify_vdb_elasticsearch.elasticsearch_ja_vector import ElasticSearchJaVector, ElasticSearchJaVectorFactory
 from dify_vdb_elasticsearch.elasticsearch_vector import ElasticSearchConfig
 from flask import Flask
 
-from core.rag.datasource.vdb.vector_factory import _LazyEmbeddings
-from core.rag.datasource.vdb.vector_type import VectorType
-from models.dataset import Dataset
+from enums.vector_store import VectorType
+from providers.vdb.contracts import VectorDataset
+from services.knowledge.embedding.contracts import Embeddings
 from tests.helpers.unit.elasticsearch_ja import CollectionCacheFake, InMemoryElasticsearch
 
 
@@ -90,14 +91,14 @@ def test_ja_factory_uses_existing_or_generated_collection(search: InMemoryElasti
     app = Flask(__name__)
     app.config.update(ELASTICSEARCH_USERNAME="elastic", ELASTICSEARCH_PASSWORD="secret")
     factory = ElasticSearchJaVectorFactory(client_factory=search)
-    dataset = Dataset(id="dataset-1")
-    name = "EXISTING_COLLECTION" if existing else Dataset.gen_collection_name_by_id(dataset.id)
+    dataset = VectorDataset(id="dataset-1", tenant_id="tenant-1", collection_name="AUTO_COLLECTION", index_struct=None)
+    name = "EXISTING_COLLECTION" if existing else dataset.collection_name
     expected = factory.gen_index_struct_dict(VectorType.ELASTICSEARCH_JA, name)
     if existing:
         dataset.index_struct = json.dumps(expected)
 
     with app.app_context():
-        vector = factory.init_vector(dataset, attributes=[], embeddings=_LazyEmbeddings(dataset), session=None)
+        vector = factory.init_vector(dataset, attributes=[], embeddings=create_autospec(Embeddings, instance=True))
 
     assert vector.collection_name == name.lower()
     assert dataset.index_struct_dict == expected

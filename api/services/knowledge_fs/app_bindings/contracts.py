@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from enums.knowledge_fs import KnowledgeFSAppSpaceJoinStatus, KnowledgeFSAppSpaceJoinType
+from services.knowledge_fs.errors import KnowledgeFSAppBindingManagementError
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,3 +40,13 @@ class AppBindingRecords(Protocol):
         app_id: str,
         caller_kind: KnowledgeFSAppSpaceJoinType,
     ) -> None: ...
+
+
+def normalize_binding_ids(control_space_ids: list[str] | tuple[str, ...]) -> list[str]:
+    """Validate the number and shape of distinct requested control spaces."""
+    normalized_space_ids = list(dict.fromkeys(space_id.strip() for space_id in control_space_ids))
+    if any(not space_id for space_id in normalized_space_ids):
+        raise KnowledgeFSAppBindingManagementError("KnowledgeFS control-space ids must be non-empty")
+    if len(normalized_space_ids) > 10:
+        raise KnowledgeFSAppBindingManagementError("An application can bind at most 10 KnowledgeFS Spaces")
+    return normalized_space_ids

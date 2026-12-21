@@ -8,6 +8,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpaceState,
 )
+from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
 from services.knowledge_fs.batch_capability import (
     KnowledgeFSBatchCapabilityBroker,
     KnowledgeFSBatchSpaceBinding,
@@ -72,7 +73,7 @@ def test_batch_capability_binds_exact_tenant_spaces_and_aggregates_revisions(sql
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSBatchCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
         issuer=issuer,  # type: ignore[arg-type]
     )
@@ -115,7 +116,7 @@ def test_batch_capability_fails_closed_for_cross_tenant_or_changed_registration(
     sqlite_session.commit()
     issuer = FakeIssuer()
     broker = KnowledgeFSBatchCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(),
         issuer=issuer,  # type: ignore[arg-type]
     )
@@ -147,7 +148,7 @@ def test_batch_capability_rejects_an_uncutover_workspace_before_database_or_issu
 ) -> None:
     issuer = FakeIssuer()
     broker = KnowledgeFSBatchCapabilityBroker(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        SQLAlchemyKnowledgeFSAuthorization(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
         cutover_gate=FakeCutoverGate(enabled=False),
         issuer=issuer,  # type: ignore[arg-type]
     )

@@ -13,7 +13,7 @@ from core.plugin.plugin_service import PluginService
 from core.rbac import RBACPermission
 from machinery.context import RequestContext
 from models.account import TenantPluginInstallPermission
-from repositories.knowledge.pipeline_query_repository import require_pipeline_actor
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import require_pipeline_actor
 from services.enterprise.rbac_service import RBACService
 from services.knowledge.dataset_access import DatasetAccessDeniedError
 from services.plugin.plugin_migration import PluginMigration

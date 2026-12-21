@@ -74,6 +74,7 @@ from services.knowledge_agent.errors import KnowledgeAgentError
 from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+from services.knowledge_fs.authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -98,7 +99,6 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySettings, TidySummary
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
@@ -319,7 +319,16 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
     """
 
     def __init__(self) -> None:
-        super().__init__(broker=RefusingCapabilityIssuer(), remote=UnavailableKnowledgeFSProductRemote())
+        """Reject unexpected image checks before any capability or remote access."""
+
+        def reject_images(_profile: object, _ids: object) -> NoReturn:
+            raise AssertionError("Unexpected query image admission")
+
+        super().__init__(
+            broker=RefusingCapabilityIssuer(),
+            remote=UnavailableKnowledgeFSProductRemote(),
+            validate_query_images=reject_images,
+        )
         self.calls: list[tuple[str, _RecordedArgs]] = []
         self.answers: _FacadeAnswers = {}
         self.failures: dict[str, Exception] = {}

@@ -7,11 +7,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import select
-
 from core.db.session_factory import session_factory
 from core.dify_builder.contract import KnowledgeChoiceDisabledReason
-from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
 from services.dify_builder.errors import PreflightError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
@@ -55,7 +52,8 @@ def _visible_spaces(
 
     sessions = session_factory.get_session_maker()
     try:
-        application = get_knowledge_fs_runtime(sessions).product
+        runtime = get_knowledge_fs_runtime(sessions)
+        application = runtime.product
         page = application.list_spaces(
             tenant_id=tenant_id, account_id=account_id, page=1, limit=50, control_space_ids=ids
         )
@@ -67,18 +65,9 @@ def _visible_spaces(
         raise KnowledgeSelectionError("The Agent Knowledge Base catalogue could not be loaded.") from exc
     if not candidates:
         return []
-    with sessions() as session:
-        enabled_ids = set(
-            session.scalars(
-                select(KnowledgeFSExternalAccessPolicy.control_space_id).where(
-                    KnowledgeFSExternalAccessPolicy.tenant_id == tenant_id,
-                    KnowledgeFSExternalAccessPolicy.control_space_id.in_(
-                        [space.control_space_id for space in candidates]
-                    ),
-                    KnowledgeFSExternalAccessPolicy.workflow_enabled.is_(True),
-                )
-            )
-        )
+    enabled_ids = runtime.control_plane.workflow_enabled_ids(
+        tenant_id, [space.control_space_id for space in candidates]
+    )
 
     def reason(space: KnowledgeFSSpaceListItemResponse) -> KnowledgeChoiceDisabledReason | None:
         if KnowledgeFSProductPermission.QUERY not in space.permission_keys:

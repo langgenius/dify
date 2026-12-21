@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from models.dataset import ChildChunk
-from repositories.knowledge.segment_repository import query_child_chunks
+from repositories.knowledge.segments.segment_query_repository import query_child_chunks
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.segments.application import (
     SegmentIndex,

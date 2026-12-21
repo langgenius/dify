@@ -6,7 +6,6 @@ from typing import Any, Concatenate, Protocol, cast, overload
 
 from flask import abort, request
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import select
 from werkzeug.exceptions import Forbidden, ServiceUnavailable, UnprocessableEntity
 
 from configs import dify_config
@@ -16,7 +15,6 @@ from controllers.console.auth.error import AuthenticationFailedError, EmailCodeE
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
-from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from libs.encryption import FieldEncryption
@@ -24,11 +22,10 @@ from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import Account
 from models.account import AccountStatus
-from models.model import DifySetup
 from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
-from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
+from services.knowledge.admission.limits import KnowledgeApiPaidPlanRequiredError, KnowledgeApiRateLimitExceededError
 from services.operation_service import OperationService, UtmInfo
 from services.system_feature_service import SystemFeatureService
 
@@ -101,8 +98,7 @@ def _is_setup_completed() -> bool:
     never leaves a request-scoped transaction open for the wrappers and view
     that follow (nor touches one the request already holds).
     """
-    with session_factory.create_session() as session:
-        return session.scalar(select(DifySetup).limit(1)) is not None
+    return application_services().setup.get_status().completed
 
 
 @overload
@@ -277,16 +273,11 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs):
             _, current_tenant_id = current_account_with_tenant()
-            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            if resource == "vector_space":
+                check_knowledge_vector_space(current_tenant_id)
                 return view(*args, **kwargs)
 
-            if resource == "vector_space":
-                vector_space = application_services().feature_queries.get_workspace_vector_space(current_tenant_id)
-                if 0 < vector_space.limit <= vector_space.size:
-                    abort(
-                        403,
-                        "The capacity of the knowledge storage space has reached the limit of your subscription.",
-                    )
+            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
                 return view(*args, **kwargs)
 
             features = FeatureService.get_features(current_tenant_id, exclude_vector_space=True)
@@ -313,34 +304,26 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
     return interceptor
 
 
-def cloud_edition_billing_knowledge_limit_check[**P, R](
-    resource: str,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    def interceptor(view: Callable[P, R]):
-        @wraps(view)
-        def decorated(*args: P.args, **kwargs: P.kwargs):
-            _, current_tenant_id = current_account_with_tenant()
-            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or resource != "add_segment":
-                return view(*args, **kwargs)
-
-            if FeatureService.get_workspace_plan(current_tenant_id) == CloudPlan.SANDBOX:
-                abort(
-                    403,
-                    "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",
-                )
-
-            return view(*args, **kwargs)
-
-        return decorated
-
-    return interceptor
+def check_knowledge_vector_space(workspace_id: str) -> None:
+    """For an authorized workspace, check quota only when subscription limits apply and abort with 403 if full."""
+    if not FeatureService.has_knowledge_subscription_limits():
+        return
+    vector_space = application_services().feature_queries.get_workspace_vector_space(workspace_id)
+    if 0 < vector_space.limit <= vector_space.size:
+        abort(403, "The capacity of the knowledge storage space has reached the limit of your subscription.")
 
 
-def check_knowledge_rate_limit(enforce: Callable[[str], None] = enforce_knowledge_rate_limit) -> None:
-    _, current_tenant_id = current_account_with_tenant()
+def check_paid_segment_plan(workspace_id: str) -> None:
+    if FeatureService.get_workspace_plan(workspace_id) == CloudPlan.SANDBOX:
+        abort(403, str(KnowledgeApiPaidPlanRequiredError()))
+
+
+def check_knowledge_rate_limit(workspace_id: str | None = None) -> None:
+    if workspace_id is None:
+        _, workspace_id = current_account_with_tenant()
     try:
-        enforce(current_tenant_id)
-    except KnowledgeRateLimitExceededError as error:
+        application_services().knowledge.check_rate_limit(workspace_id)
+    except KnowledgeApiRateLimitExceededError as error:
         abort(403, str(error))
 
 

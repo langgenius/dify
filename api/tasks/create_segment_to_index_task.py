@@ -7,18 +7,19 @@ from celery import shared_task
 from sqlalchemy import select, update
 
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
-from core.rag.index_processor.index_processor_base import BaseIndexProcessor
-from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import DocumentSegment
 from models.enums import IndexingStatus, SegmentStatus
-from repositories.knowledge.dataset_read_repository import get_dataset_doc_form
-from repositories.knowledge.segment_query_repository import (
+from repositories.knowledge.datasets.dataset_read_repository import get_dataset_doc_form
+from repositories.knowledge.segments.segment_query_repository import (
     get_segment_dataset,
     get_segment_document,
 )
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
+from services.knowledge.indexing.adapters.index_processor import IndexProcessorFactory
+from services.knowledge.indexing.adapters.index_processor_base import BaseIndexProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ def create_segment_to_index(
     *,
     processor_factory: Callable[[str | None], BaseIndexProcessor],
     delete_marker: Callable[[str], object],
+    embeddings: Embeddings | None = None,
 ) -> None:
     """Index a waiting segment with valid owners. Keywords are accepted for task compatibility.
 
@@ -47,6 +49,8 @@ def create_segment_to_index(
     invalid owner and propagates errors without reverting committed index updates.
     """
     logger.info(click.style(f"Start create segment to index: {segment_id}", fg="green"))
+    from extensions.application_services.knowledge import build_index_maintenance
+
     start_at = time.perf_counter()
 
     with session_factory.create_session() as session:
@@ -81,6 +85,7 @@ def create_segment_to_index(
                 logger.info(click.style(f"Segment {segment.id} document status is invalid, pass.", fg="cyan"))
                 return
 
+            index_type = get_dataset_doc_form(dataset, session=session)
             # Publish an in-progress state only after the complete owner chain
             # has been validated. Early exits must leave a retryable segment in
             # WAITING rather than stranding it in INDEXING.
@@ -100,9 +105,12 @@ def create_segment_to_index(
                 },
             )
 
-            index_type = get_dataset_doc_form(dataset, session=session)
             index_processor = processor_factory(index_type)
-            index_processor.load(dataset, [document], session=session)
+            index_processor.load(
+                dataset,
+                [document],
+                maintenance=build_index_maintenance(session_factory.get_session_maker(), embeddings=embeddings),
+            )
 
             # update segment to completed
             session.execute(

@@ -44,7 +44,7 @@ from services.auth.resource_access_token_contracts import is_resource_access_tok
 from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
-from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
+from services.knowledge.admission.limits import KnowledgeApiRateLimitExceededError
 
 logger = logging.getLogger(__name__)
 
@@ -311,8 +311,8 @@ def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
     if api_token.tenant_id is None:
         raise UnauthorizedError("Tenant id is required for this token.")
     try:
-        enforce_knowledge_rate_limit(api_token.tenant_id)
-    except KnowledgeRateLimitExceededError as error:
+        application_services().knowledge.check_rate_limit(api_token.tenant_id)
+    except KnowledgeApiRateLimitExceededError as error:
         raise Forbidden(str(error)) from error
 
 

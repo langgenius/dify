@@ -18,8 +18,8 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.dataset import Dataset, DatasetPermission, ExternalKnowledgeApis, ExternalKnowledgeBindings, Pipeline
 from models.enums import DatasetRuntimeMode
 from models.model import UploadFile
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, next_pipeline_dataset_name
-from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
+from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository, next_pipeline_dataset_name
+from repositories.knowledge.rag_pipeline.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessSnapshot
 from services.knowledge.datasets.application import (
     DatasetApplicationService,

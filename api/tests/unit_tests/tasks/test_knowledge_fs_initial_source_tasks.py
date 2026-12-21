@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
-from services.knowledge_fs.initial_source_import import KnowledgeFSInitialSourceNotReadyError
+from services.knowledge_fs.initial_source_import import InitialSourceImportService
 from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialOnlineDocumentSourcePayload,
     KnowledgeFSInitialOnlineDriveSourcePayload,
@@ -13,7 +13,20 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
+from services.knowledge_fs.spaces.errors import KnowledgeFSInitialSourceNotReadyError
+from tasks import knowledge_fs_initial_source_tasks
 from tasks.knowledge_fs_initial_source_tasks import import_initial_source, import_initial_website_source
+
+
+@pytest.fixture(autouse=True)
+def source_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Knowledge:
+        initial_sources = InitialSourceImportService
+
+    class Services:
+        knowledge_fs = Knowledge
+
+    monkeypatch.setattr(knowledge_fs_initial_source_tasks, "application_services", Services)
 
 
 def _payload(sync_policy: str = "daily") -> KnowledgeFSInitialWebsiteSourcePayload:
@@ -101,7 +114,7 @@ def _drive_payload() -> KnowledgeFSInitialOnlineDriveSourcePayload:
 def test_initial_website_source_task_returns_result_and_retries_not_ready_error() -> None:
     serialized_payload = _payload().model_dump(mode="json")
     with patch(
-        "tasks.knowledge_fs_initial_source_tasks.start_initial_website_source_import",
+        "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
         return_value="workflow-1",
     ):
         assert (
@@ -118,7 +131,7 @@ def test_initial_website_source_task_returns_result_and_retries_not_ready_error(
     retry_error = RuntimeError("retry requested")
     with (
         patch(
-            "tasks.knowledge_fs_initial_source_tasks.start_initial_website_source_import",
+            "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
             side_effect=KnowledgeFSInitialSourceNotReadyError("not ready"),
         ),
         patch.object(import_initial_website_source, "retry", side_effect=retry_error) as retry,
@@ -139,7 +152,7 @@ def test_initial_website_source_task_retries_with_workflow_id() -> None:
     retry_error = RuntimeError("retry requested")
     with (
         patch(
-            "tasks.knowledge_fs_initial_source_tasks.start_initial_website_source_import",
+            "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
             side_effect=KnowledgeFSInitialSourceNotReadyError(
                 "not ready",
                 workflow_id="workflow-1",
@@ -172,7 +185,7 @@ def test_initial_website_source_task_retries_with_workflow_id() -> None:
 def test_initial_source_task_validates_discriminated_connector_payload() -> None:
     serialized_payload = _document_payload().model_dump(mode="json", by_alias=True)
     with patch(
-        "tasks.knowledge_fs_initial_source_tasks.start_initial_source_import",
+        "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
         return_value="workflow-1",
     ) as start_import:
         assert (
@@ -197,7 +210,7 @@ def test_initial_source_task_retries_transient_remote_error() -> None:
     retry_error = RuntimeError("retry requested")
     with (
         patch(
-            "tasks.knowledge_fs_initial_source_tasks.start_initial_source_import",
+            "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
             side_effect=remote_error,
         ),
         patch.object(import_initial_source, "retry", side_effect=retry_error) as retry,
@@ -221,7 +234,7 @@ def test_initial_source_task_retries_rate_limited_request() -> None:
     retry_error = RuntimeError("retry requested")
     with (
         patch(
-            "tasks.knowledge_fs_initial_source_tasks.start_initial_source_import",
+            "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
             side_effect=rejected,
         ),
         patch.object(import_initial_source, "retry", side_effect=retry_error) as retry,
@@ -239,12 +252,32 @@ def test_initial_source_task_retries_rate_limited_request() -> None:
     retry.assert_called_once_with(exc=rejected)
 
 
+def test_legacy_website_task_propagates_rate_limit_without_retry() -> None:
+    """Existing website-only deliveries must preserve their terminal rejection policy."""
+    rejected = KnowledgeFSProductRequestRejectedError(status_code=429)
+    with (
+        patch.object(InitialSourceImportService, "start", side_effect=rejected),
+        patch.object(import_initial_website_source, "retry") as retry,
+        pytest.raises(KnowledgeFSProductRequestRejectedError) as error,
+    ):
+        import_initial_website_source.run(
+            tenant_id="tenant-1",
+            account_id="account-1",
+            control_space_id="control-1",
+            operation_id="operation-1",
+            payload=_legacy_payload().model_dump(mode="json", by_alias=True),
+        )
+
+    assert error.value is rejected
+    retry.assert_not_called()
+
+
 def test_initial_source_task_does_not_retry_authoritative_missing_resource() -> None:
     serialized_payload = _drive_payload().model_dump(mode="json", by_alias=True)
     missing_resource = KnowledgeFSProductResourceNotFoundError("workflow was not found")
     with (
         patch(
-            "tasks.knowledge_fs_initial_source_tasks.start_initial_source_import",
+            "services.knowledge_fs.initial_source_import.InitialSourceImportService.start",
             side_effect=missing_resource,
         ),
         patch.object(import_initial_source, "retry") as retry,

@@ -11,11 +11,13 @@ from uuid import uuid4
 import pytest
 from celery import Task
 from celery.exceptions import Retry
+from flask import Flask
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db import session_factory as session_factory_module
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
+from extensions.ext_application_services import ApplicationServices
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from services.knowledge.indexing.locks import (
@@ -192,11 +194,10 @@ def test_late_add_task_skips_document_rolled_back_to_disabled(
     monkeypatch.setattr(add_task_module, "RedisKnowledgeIndexingLock", lambda **_kwargs: locks)
     monkeypatch.setattr(add_task_module, "redis_client", redis)
 
-    class UnexpectedProcessorFactory:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            raise AssertionError("a stale add task must not publish vectors")
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("a stale add task must not publish keywords")
 
-    monkeypatch.setattr(add_task_module, "IndexProcessorFactory", UnexpectedProcessorFactory)
+    monkeypatch.setattr("services.knowledge.segments.indexing.SegmentIndexingGateway._write_keywords", unexpected)
     monkeypatch.setattr(
         SummaryIndexAdapter,
         "enable_summaries_for_segments",
@@ -390,3 +391,10 @@ def test_remove_task_restores_disabled_document_only_when_lock_busy_retries_are_
     assert persisted.enabled is expected_enabled
     assert persisted.archived is archived
     assert persisted.indexing_status == IndexingStatus.COMPLETED
+
+
+@pytest.fixture(autouse=True)
+def _wire_summary_services(
+    app: Flask, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)

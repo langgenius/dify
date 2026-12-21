@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from importlib import import_module
 from unittest.mock import create_autospec
 from uuid import uuid4
 
@@ -18,7 +17,6 @@ from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, TenantAccountRole
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess
-from services.knowledge.documents.adapters import DocumentResponsePresentationAdapter
 from services.knowledge.documents.application import (
     DatasetCreatorAccess,
     DatasetDocumentApplicationService,
@@ -145,9 +143,7 @@ def _document_client(
     identity = AccountWithTenant(account=account, tenant_id="tenant-1")
     monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
     monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
-    monkeypatch.setattr("controllers.console.wraps.check_knowledge_rate_limit", lambda: None)
-    datasets_document_controller = import_module("controllers.console.datasets.datasets_document")
-    monkeypatch.setattr(datasets_document_controller, "check_knowledge_rate_limit", lambda: None)
+    monkeypatch.setattr("controllers.console.wraps.check_knowledge_rate_limit", lambda _workspace_id=None: None)
 
     app.extensions["application_services"] = ApplicationServices(KnowledgeServices(documents))
     return app.test_client()
@@ -190,7 +186,6 @@ def document_application_route(
         source_authorization=source_authorization,
         creator_access=create_autospec(DatasetCreatorAccess, instance=True, spec_set=True),
         tasks=create_autospec(DocumentTaskDispatcher, instance=True, spec_set=True),
-        presenter=DocumentResponsePresentationAdapter(),
     )
     return _document_client(monkeypatch, config_overrides, service), repository, lifecycle_cache
 

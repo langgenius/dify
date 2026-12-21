@@ -18,12 +18,12 @@ from models import (
     AgentStatus,
     App,
     Dataset,
-    DatasetPermission,
-    DatasetPermissionEnum,
     Tenant,
     TenantAccountJoin,
     TenantAccountRole,
 )
+from models.enums import PermissionEnum
+from repositories.knowledge.datasets.dataset_read_repository import dataset_permission_members_query
 from services.enterprise.rbac_service import RBACService
 from services.rbac.contracts import (
     AgentRoleMigration,
@@ -370,19 +370,19 @@ def migrate_member_roles_to_rbac(
         )
 
 
-def _dataset_permission_enum(permission: DatasetPermissionEnum | str | None) -> DatasetPermissionEnum:
+def _dataset_permission_enum(permission: PermissionEnum | str | None) -> PermissionEnum:
     if permission is None:
-        return DatasetPermissionEnum.ONLY_ME
+        return PermissionEnum.ONLY_ME
     try:
-        return DatasetPermissionEnum(permission)
+        return PermissionEnum(permission)
     except ValueError as exc:
         raise ValueError(f"Unsupported legacy dataset permission: {permission}") from exc
 
 
-def _rbac_dataset_scope_for_legacy_permission(permission: DatasetPermissionEnum) -> RBACResourceWhitelistScope:
-    if permission is DatasetPermissionEnum.ALL_TEAM:
+def _rbac_dataset_scope_for_legacy_permission(permission: PermissionEnum) -> RBACResourceWhitelistScope:
+    if permission is PermissionEnum.ALL_TEAM:
         return RBACResourceWhitelistScope.ALL
-    if permission in {DatasetPermissionEnum.ONLY_ME, DatasetPermissionEnum.PARTIAL_TEAM}:
+    if permission in {PermissionEnum.ONLY_ME, PermissionEnum.PARTIAL_TEAM}:
         return RBACResourceWhitelistScope.SPECIFIC
     raise ValueError(f"Unsupported legacy dataset permission: {permission}")
 
@@ -1023,11 +1023,7 @@ def migrate_dataset_permissions_to_rbac(
 
             dataset_ids = [str(row.id) for row in dataset_rows]
             partial_members_by_dataset_id: dict[str, list[str]] = {item: [] for item in dataset_ids}
-            permission_rows = session.execute(
-                select(DatasetPermission.dataset_id, DatasetPermission.account_id).where(
-                    DatasetPermission.dataset_id.in_(dataset_ids)
-                )
-            ).all()
+            permission_rows = session.execute(dataset_permission_members_query(dataset_ids))
             for row in permission_rows:
                 partial_members_by_dataset_id[str(row.dataset_id)].append(str(row.account_id))
 
@@ -1038,7 +1034,7 @@ def migrate_dataset_permissions_to_rbac(
             permission_value = _dataset_permission_enum(dataset.permission)
             scope = _rbac_dataset_scope_for_legacy_permission(permission_value)
             partial_member_ids = sorted(set(partial_members_by_dataset_id[current_dataset_id]))
-            should_bind_partial_members = permission_value is DatasetPermissionEnum.PARTIAL_TEAM
+            should_bind_partial_members = permission_value is PermissionEnum.PARTIAL_TEAM
 
             click.echo(
                 f"tenant={workspace_id} dataset={current_dataset_id} "

@@ -7,12 +7,12 @@ from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.datasets.datasets_document import DocumentDetailResponse, DocumentWithSegmentsListResponse
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums.knowledge import IndexStructureType
 from models.dataset import Dataset, DatasetProcessRule, Document, DocumentPipelineExecutionLog, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, ProcessRuleMode, SegmentStatus
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.documents.document_repository import SQLAlchemyDocumentRepository
 from services.file_service import FileService
-from services.knowledge.documents.adapters import SQLAlchemyDocumentOperations
+from services.knowledge.documents.adapters import DocumentOperationsAdapter
 from services.knowledge.documents.application import DocumentListFilter, DocumentNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
 
@@ -88,18 +88,17 @@ def _segment(
 class TestDocumentAdaptersCases:
     @staticmethod
     @pytest.fixture
-    def operations(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyDocumentOperations:
+    def operations(sqlite_session_factory: sessionmaker[Session]) -> DocumentOperationsAdapter:
         with sqlite_session_factory.begin() as session:
             session.add_all([_dataset(), _document()])
-        return SQLAlchemyDocumentOperations(
-            session_factory=sqlite_session_factory,
+        return DocumentOperationsAdapter(
             documents=SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory),
             files=create_autospec(FileService, instance=True, spec_set=True),
         )
 
     @staticmethod
     def test_listing_filters_scope_and_materializes_values(
-        operations: SQLAlchemyDocumentOperations, sqlite_session_factory: sessionmaker[Session]
+        operations: DocumentOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add_all(
@@ -122,7 +121,7 @@ class TestDocumentAdaptersCases:
 
     @staticmethod
     def test_listing_hit_count_sort_and_exact_last_page(
-        operations: SQLAlchemyDocumentOperations, sqlite_session_factory: sessionmaker[Session]
+        operations: DocumentOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add_all(
@@ -142,7 +141,7 @@ class TestDocumentAdaptersCases:
 
     @staticmethod
     def test_status_counts_use_one_aggregate_and_complete_owner_chain(
-        operations: SQLAlchemyDocumentOperations, sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+        operations: DocumentOperationsAdapter, sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add_all(
@@ -174,14 +173,14 @@ class TestDocumentAdaptersCases:
         assert sum("FROM document_segments" in statement for statement in statements) == 1
 
     @staticmethod
-    def test_unknown_batch_is_not_found(operations: SQLAlchemyDocumentOperations) -> None:
+    def test_unknown_batch_is_not_found(operations: DocumentOperationsAdapter) -> None:
         with pytest.raises(DocumentNotFoundError):
             operations.get_batch_indexing_status(_DOCUMENT_ADAPTERS_REF, "missing")
 
     @staticmethod
     @pytest.mark.parametrize("rules", [None, {"segmentation": {"delimiter": "\\n", "max_tokens": 500}}])
     def test_process_rule_preserves_null_and_legacy_delimiter(
-        operations: SQLAlchemyDocumentOperations,
+        operations: DocumentOperationsAdapter,
         sqlite_session_factory: sessionmaker[Session],
         rules: dict[str, object] | None,
     ) -> None:
@@ -199,7 +198,7 @@ class TestDocumentAdaptersCases:
         assert result["rules"] == rules
 
     @staticmethod
-    def test_detail_is_serializable_after_session_closes(operations: SQLAlchemyDocumentOperations) -> None:
+    def test_detail_is_serializable_after_session_closes(operations: DocumentOperationsAdapter) -> None:
         result = operations.get_detail(_DOCUMENT_ADAPTERS_REF.document("document-1"), metadata_only=False)
         response = DocumentDetailResponse.model_validate(result).model_dump(mode="json")
         assert response["id"] == "document-1"
@@ -208,15 +207,15 @@ class TestDocumentAdaptersCases:
         assert response["created_at"] == int(datetime(2024, 1, 1).timestamp())
 
     @staticmethod
-    def test_metadata_only_avoids_loading_full_details(operations: SQLAlchemyDocumentOperations) -> None:
-        with patch("services.knowledge.documents.adapters.get_document_source_detail") as source:
+    def test_metadata_only_avoids_loading_full_details(operations: DocumentOperationsAdapter) -> None:
+        with patch("repositories.knowledge.documents.document_repository.get_dataset_process_rules") as source:
             result = operations.get_detail(_DOCUMENT_ADAPTERS_REF.document("document-1"), metadata_only=True)
         assert set(result) == {"id", "doc_type", "doc_metadata"}
         source.assert_not_called()
 
     @staticmethod
     def test_latest_pipeline_log_and_empty_result(
-        operations: SQLAlchemyDocumentOperations, sqlite_session_factory: sessionmaker[Session]
+        operations: DocumentOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         assert operations.get_execution_log(_DOCUMENT_ADAPTERS_REF.document("document-1")) == {}
         with sqlite_session_factory.begin() as session:

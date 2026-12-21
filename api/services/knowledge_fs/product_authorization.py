@@ -8,8 +8,9 @@ from typing import Protocol
 
 from configs import dify_config
 from core.rbac.entities import RBACResourceScope
-from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
+from enums.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.enterprise.rbac_service import RBACService
+from services.knowledge_fs.errors import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.operations import (
     RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
     KnowledgeFSProductPermission,
@@ -17,10 +18,6 @@ from services.knowledge_fs.operations import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class KnowledgeFSProductNotFoundError(RuntimeError):
-    """A missing and an unauthorized control-space deliberately share one error."""
 
 
 class KnowledgeFSProductRBACPort(Protocol):

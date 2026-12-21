@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from hashlib import sha256
 from typing import Literal
 
@@ -69,8 +70,27 @@ def _content_key(*, tenant_id: str, account_id: str, job_id: str) -> str:
 
 
 class KnowledgeFSInitialSourcePreviewJobService:
-    def __init__(self, session_maker) -> None:
-        self._preview_service = KnowledgeFSInitialSourcePreviewService(session_maker)
+    def __init__(
+        self,
+        preview_service: KnowledgeFSInitialSourcePreviewService,
+        active_member_role: Callable[[str, str], str | None],
+    ) -> None:
+        self._preview_service = preview_service
+        self._active_member_role = active_member_role
+
+    def preview(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        payload: KnowledgeFSInitialWebsiteSourcePreviewPayload,
+        is_canceled: Callable[[], bool],
+    ) -> KnowledgeFSInitialSourcePreviewResponse:
+        if self._active_member_role(tenant_id, account_id) is None:
+            raise PermissionError("Datasource preview account is not an active tenant member")
+        return self._preview_service.preview(
+            tenant_id=tenant_id, account_id=account_id, payload=payload, is_canceled=is_canceled
+        )
 
     def start(
         self,

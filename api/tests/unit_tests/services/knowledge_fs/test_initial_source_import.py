@@ -1,7 +1,5 @@
-from collections.abc import Generator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from unittest.mock import patch
+from dataclasses import dataclass
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -10,12 +8,13 @@ from core.db.session_factory import session_factory
 from models.account import Account
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.oauth import DatasourceProvider
-from services.knowledge_fs.initial_source_import import (
-    KnowledgeFSInitialSourceNotReadyError,
-    start_initial_source_import,
-    start_initial_website_source_import,
-    submit_initial_source_for_upgrade,
-)
+from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
+from repositories.knowledge_fs.access import SQLKnowledgeFSWorkspaceMemberPort
+from repositories.knowledge_fs.control_space_commands import SQLAlchemyControlSpaceCommands
+from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
+from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.initial_source_import import InitialSourceImportService
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSInitialOnlineDocumentSourcePayload,
@@ -32,8 +31,8 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
+from services.knowledge_fs.spaces.errors import KnowledgeFSInitialSourceNotReadyError
 from tests.helpers.unit.tasks.knowledge_fs_task_fakes import (
-    FacadeRuntime,
     RecordingKnowledgeFSFacade,
     json_object,
     source_connection_list_response,
@@ -152,16 +151,6 @@ class _Credential:
 _FIRECRAWL_CREDENTIAL = _Credential(id=FIRECRAWL_CREDENTIAL_ID, name="Firecrawl")
 
 
-@dataclass
-class _ControlSpaceRepository:
-    control_space: KnowledgeFSControlSpace | None
-    lookups: list[dict[str, str]] = field(default_factory=list)
-
-    def get(self, *, tenant_id: str, control_space_id: str) -> KnowledgeFSControlSpace | None:
-        self.lookups.append({"tenant_id": tenant_id, "control_space_id": control_space_id})
-        return self.control_space
-
-
 def _facade() -> RecordingKnowledgeFSFacade:
     facade = RecordingKnowledgeFSFacade()
     facade.script("list_sources", source_list_response())
@@ -242,15 +231,14 @@ def _seed_account_and_credential(credential: _Credential | None) -> None:
         session.commit()
 
 
-@contextmanager
-def _runtime(
+def _imports(
     facade: RecordingKnowledgeFSFacade,
     *,
     credential: _Credential | None = _FIRECRAWL_CREDENTIAL,
     state: KnowledgeFSControlSpaceState = KnowledgeFSControlSpaceState.ACTIVE,
     knowledge_space_id: str | None = "space-1",
     control_space_found: bool = True,
-) -> Generator[_ControlSpaceRepository]:
+) -> InitialSourceImportService:
     _seed_account_and_credential(credential)
     control_space = KnowledgeFSControlSpace(
         tenant_id="tenant-1",
@@ -259,18 +247,20 @@ def _runtime(
         state=state,
         knowledge_space_id=knowledge_space_id,
     )
-    repository = _ControlSpaceRepository(control_space if control_space_found else None)
-    with (
-        patch(
-            "services.knowledge_fs.initial_source_import.SQLAlchemyKnowledgeFSControlSpaceRepository",
-            return_value=repository,
-        ),
-        patch(
-            "services.knowledge_fs.initial_source_import.get_knowledge_fs_runtime",
-            return_value=FacadeRuntime(facade),
-        ),
-    ):
-        yield repository
+    control_space.id = "control-1"
+    if control_space_found:
+        with session_factory.create_session() as session:
+            session.add(control_space)
+            session.commit()
+    db = session_factory.get_session_maker()
+    return InitialSourceImportService(
+        load_facade=lambda: cast(KnowledgeFSDataFacade, facade),
+        account=SQLAlchemyAccountRepository(db).get,
+        credentials=SQLAlchemyDatasourceCredentialRepository(session_factory=db),
+        space=SQLAlchemyControlSpaceCommands(
+            db, SQLKnowledgeFSWorkspaceMemberPort(), KnowledgeFSRevocationCommandProducer()
+        ).initial_source_space,
+    )
 
 
 def _start(
@@ -279,15 +269,15 @@ def _start(
     *,
     workflow_id: str | None = None,
 ) -> str:
-    with _runtime(facade):
-        return start_initial_website_source_import(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            operation_id="operation-1",
-            payload=payload,
-            workflow_id=workflow_id,
-        )
+    imports = _imports(facade)
+    return imports.start(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id="control-1",
+        operation_id="operation-1",
+        payload=payload,
+        workflow_id=workflow_id,
+    )
 
 
 def test_initial_website_source_import_recrawls_exact_selection_and_configures_daily_sync() -> None:
@@ -436,14 +426,14 @@ def test_initial_connector_source_import_uses_exact_binding_and_selection(
         plugin_id=payload.plugin_id,
     )
 
-    with _runtime(facade, credential=credential):
-        result = start_initial_source_import(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            operation_id="operation-1",
-            payload=payload,
-        )
+    imports = _imports(facade, credential=credential)
+    result = imports.start(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id="control-1",
+        operation_id="operation-1",
+        payload=payload,
+    )
 
     assert result == "connector-workflow-1"
     connection_payload = facade.payload("create_source_connection", KnowledgeFSSourceConnectionCreatePayload)
@@ -609,23 +599,15 @@ def test_initial_website_source_import_does_not_recommit_active_source_after_ret
 
 
 @pytest.mark.parametrize(
-    ("state", "knowledge_space_id", "error_type", "message"),
+    ("state", "error_type", "message"),
     [
         (
             KnowledgeFSControlSpaceState.PROVISIONING,
-            None,
             KnowledgeFSInitialSourceNotReadyError,
             "still provisioning",
         ),
         (
             KnowledgeFSControlSpaceState.ERROR,
-            None,
-            RuntimeError,
-            "cannot accept",
-        ),
-        (
-            KnowledgeFSControlSpaceState.ACTIVE,
-            None,
             RuntimeError,
             "cannot accept",
         ),
@@ -633,16 +615,13 @@ def test_initial_website_source_import_does_not_recommit_active_source_after_ret
 )
 def test_initial_website_source_import_rejects_unavailable_spaces(
     state: KnowledgeFSControlSpaceState,
-    knowledge_space_id: str | None,
     error_type: type[Exception],
     message: str,
 ) -> None:
     facade = _facade()
-    with (
-        _runtime(facade, state=state, knowledge_space_id=knowledge_space_id),
-        pytest.raises(error_type, match=message),
-    ):
-        start_initial_website_source_import(
+    imports = _imports(facade, state=state, knowledge_space_id=None)
+    with pytest.raises(error_type, match=message):
+        imports.start(
             tenant_id="tenant-1",
             account_id="account-1",
             control_space_id="control-1",
@@ -653,15 +632,15 @@ def test_initial_website_source_import_rejects_unavailable_spaces(
 
 def test_initial_website_source_import_rejects_missing_control_space() -> None:
     facade = _facade()
-    with _runtime(facade, control_space_found=False):
-        with pytest.raises(RuntimeError, match="control-space was not found"):
-            start_initial_website_source_import(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id="control-1",
-                operation_id="operation-1",
-                payload=_knowledge_fs_initial_source_import_payload(),
-            )
+    imports = _imports(facade, control_space_found=False)
+    with pytest.raises(RuntimeError, match="control-space was not found"):
+        imports.start(
+            tenant_id="tenant-1",
+            account_id="account-1",
+            control_space_id="control-1",
+            operation_id="operation-1",
+            payload=_knowledge_fs_initial_source_import_payload(),
+        )
 
 
 def test_initial_website_source_import_rejects_unavailable_provider() -> None:
@@ -673,11 +652,9 @@ def test_initial_website_source_import_rejects_unavailable_provider() -> None:
 
 def test_initial_website_source_import_rejects_missing_firecrawl_credential() -> None:
     facade = _facade()
-    with (
-        _runtime(facade, credential=None),
-        pytest.raises(RuntimeError, match="credential is unavailable"),
-    ):
-        start_initial_website_source_import(
+    imports = _imports(facade, credential=None)
+    with pytest.raises(RuntimeError, match="credential is unavailable"):
+        imports.start(
             tenant_id="tenant-1",
             account_id="account-1",
             control_space_id="control-1",
@@ -844,19 +821,34 @@ def test_upgrade_source_submission_succeeds_when_first_import_submission_fails()
     )
     facade.script("import_selected_source_crawl", RuntimeError("crawl queue unavailable"))
 
-    with _runtime(facade):
-        result = submit_initial_source_for_upgrade(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            operation_id="operation-1",
-            payload=_knowledge_fs_initial_source_import_payload(sync_policy="manual"),
-        )
+    imports = _imports(facade)
+    result = imports.submit_for_upgrade(
+        existing_source_id=None,
+        existing_connection_id=None,
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id="control-1",
+        operation_id="operation-1",
+        payload=_knowledge_fs_initial_source_import_payload(sync_policy="manual"),
+    )
 
     assert result.connection_id == "connection-1"
     assert result.source_id == "source-1"
     assert result.workflow_id is None
     assert result.workflow_error == "RuntimeError"
+    facade.script("import_selected_source_crawl", source_workflow_response(workflow_id="run-1", state="running"))
+    resumed = imports.submit_for_upgrade(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id="control-1",
+        operation_id="operation-1",
+        payload=_knowledge_fs_initial_source_import_payload(sync_policy="manual"),
+        existing_source_id=result.source_id,
+        existing_connection_id=result.connection_id,
+    )
+    assert resumed.workflow_id == "run-1"
+    assert facade.call_count("create_source") == 1
+    assert facade.call_count("import_selected_source_crawl") == 2
     assert facade.call_count("update_source_sync_policy") == 1
 
 

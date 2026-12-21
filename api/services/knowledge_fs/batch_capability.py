@@ -6,14 +6,7 @@ import hashlib
 from datetime import UTC, datetime
 from typing import NamedTuple, Protocol
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from models.knowledge_fs import (
-    KnowledgeFSAuthorizationRevision,
-    KnowledgeFSControlSpace,
-    KnowledgeFSControlSpaceState,
-)
+from services.knowledge_fs.authorization import GrantTarget
 from services.knowledge_fs.cutover_runtime_gate import KnowledgeFSWorkspaceRuntimeGatePort
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs_capability import (
@@ -53,17 +46,21 @@ class KnowledgeFSCapabilityIssuerPort(Protocol):
     def issue(self, request: CapabilityIssueRequest) -> IssuedKnowledgeFSCapability: ...
 
 
+class BatchAuthorization(Protocol):
+    def interactive_targets(self, tenant_id: str, control_space_ids: tuple[str, ...]) -> dict[str, GrantTarget]: ...
+
+
 class KnowledgeFSBatchCapabilityBroker:
     """Revalidates exact tenant/registration bindings before signing the scoped ID set."""
 
     def __init__(
         self,
-        session_maker: sessionmaker[Session],
+        authorization: BatchAuthorization,
         *,
         cutover_gate: KnowledgeFSWorkspaceRuntimeGatePort,
         issuer: KnowledgeFSCapabilityIssuerPort | None,
     ) -> None:
-        self._session_maker = session_maker
+        self._authorization = authorization
         self._cutover_gate = cutover_gate
         self._issuer = issuer
 
@@ -80,32 +77,15 @@ class KnowledgeFSBatchCapabilityBroker:
             raise KnowledgeFSOperationUnavailableError("KnowledgeFS Capability v2 is disabled")
         _validate_bindings(bindings)
         control_space_ids = tuple(binding.control_space_id for binding in bindings)
-        with self._session_maker() as session:
-            rows = session.execute(
-                sa.select(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision)
-                .join(
-                    KnowledgeFSAuthorizationRevision,
-                    sa.and_(
-                        KnowledgeFSAuthorizationRevision.tenant_id == KnowledgeFSControlSpace.tenant_id,
-                        KnowledgeFSAuthorizationRevision.control_space_id == KnowledgeFSControlSpace.id,
-                    ),
-                )
-                .where(
-                    KnowledgeFSControlSpace.tenant_id == tenant_id,
-                    KnowledgeFSControlSpace.id.in_(control_space_ids),
-                    KnowledgeFSControlSpace.state == KnowledgeFSControlSpaceState.ACTIVE,
-                )
-            ).all()
-
-        rows_by_control_id = {space.id: (space, revision) for space, revision in rows}
-        if len(rows_by_control_id) != len(bindings):
+        targets = self._authorization.interactive_targets(tenant_id, control_space_ids)
+        if targets.keys() != set(control_space_ids):
             raise KnowledgeFSOperationUnavailableError("KnowledgeFS batch authorization snapshot is incomplete")
-        ordered_revisions: list[KnowledgeFSAuthorizationRevision] = []
+        ordered_revisions = []
         for binding in bindings:
-            space, revision = rows_by_control_id[binding.control_space_id]
-            if space.knowledge_space_id != binding.knowledge_space_id:
+            target = targets[binding.control_space_id]
+            if target.knowledge_space_id != binding.knowledge_space_id:
                 raise KnowledgeFSOperationUnavailableError("KnowledgeFS batch registration changed")
-            ordered_revisions.append(revision)
+            ordered_revisions.append(target.revision)
 
         knowledge_space_ids = tuple(binding.knowledge_space_id for binding in bindings)
         digest = hashlib.sha256("\0".join((*control_space_ids, *knowledge_space_ids)).encode()).hexdigest()[:24]

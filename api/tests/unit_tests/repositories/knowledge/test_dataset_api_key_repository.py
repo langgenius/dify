@@ -10,14 +10,14 @@ from models.account import Tenant
 from models.dataset import Dataset
 from models.enums import ApiTokenType
 from models.model import ApiToken, DatasetApiTokenBinding
-from repositories.knowledge import dataset_api_key_bindings
-from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
+from repositories.knowledge.api_keys import dataset_api_key_bindings
+from repositories.knowledge.api_keys.dataset_api_key_repository import DatasetApiKeyRepository
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
     ApiKeyNotFoundError,
     ApiKeyResourceNotFoundError,
 )
-from services.knowledge.api_key_service import UnknownDatasetIdsError
+from services.knowledge.api_key_contracts import UnknownDatasetIdsError
 
 
 @pytest.fixture

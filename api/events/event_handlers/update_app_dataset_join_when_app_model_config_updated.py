@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from events.app_event import app_model_config_was_updated
 from models.model import AppModelConfig
-from repositories.knowledge.dataset_repository import sync_app_dataset_joins
+from repositories.knowledge.datasets.dataset_repository import sync_app_dataset_joins
 
 
 @app_model_config_was_updated.connect

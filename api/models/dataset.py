@@ -11,11 +11,15 @@ from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from configs import dify_config
-from core.rag.entities import PreProcessingRuleKey
-from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from enums.creator import CreatorUserRole
+from enums.knowledge import (
+    BuiltInField,
+    IndexStructureType,
+    IndexTechniqueType,
+    MetadataDataSource,
+    PreProcessingRuleKey,
+    RetrievalMethod,
+)
 from libs.datetime_utils import ensure_naive_utc
 from libs.uuid_utils import uuidv7
 from models.base import TypeBase
@@ -59,13 +63,6 @@ class ProcessRuleDict(TypedDict):
     dataset_id: str
     mode: str
     rules: dict[str, Any] | None
-
-
-class DocMetadataDetailItem(TypedDict):
-    id: str
-    name: str
-    type: str
-    value: Any
 
 
 class AttachmentItem(TypedDict):
@@ -172,8 +169,8 @@ class Dataset(TypeBase, kw_only=True):
         String(255), nullable=False, server_default=sa.text("'vendor'"), default=cast(str, None)
     )
     permission: Mapped[Any] = mapped_column(
-        EnumText(DatasetPermissionEnum, length=255),
-        default=DatasetPermissionEnum.ONLY_ME,
+        EnumText(PermissionEnum, length=255),
+        default=PermissionEnum.ONLY_ME,
     )
     data_source_type: Mapped[Any] = mapped_column(EnumText(DataSourceType, length=255), nullable=True, default=None)
     indexing_technique: Mapped[Any] = mapped_column(

@@ -1,21 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from enums.knowledge import IndexStructureType, IndexTechniqueType
+from extensions.application_services.knowledge import build_summary_index_adapter
 from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus, SummaryStatus
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from repositories.knowledge.summary_repository import SQLAlchemySummaryRepository
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.summaries.adapters import SummaryIndexAdapter
-from services.knowledge.summaries.application import SummaryIndexService, SummaryVectorInput, SummaryVectorResult
-from tests.helpers.unit.second_precision_datetimes import second_precision_datetimes
+from services.knowledge.summaries.application import SummaryIndexService
+from services.knowledge.summaries.contracts import SummarySnapshot, SummaryVectorInput, SummaryVectorResult
 
 
 @dataclass
@@ -71,7 +70,6 @@ class _UncertainPublicationStore:
 
 
 def _seed_summary(factory: sessionmaker[Session]) -> SummaryVectorInput:
-    expected_updated_at = datetime(2026, 1, 1, 1, 2, 3, 456789)
     with factory.begin() as session:
         dataset = Dataset(
             id="dataset-1",
@@ -122,17 +120,13 @@ def _seed_summary(factory: sessionmaker[Session]) -> SummaryVectorInput:
             status=SummaryStatus.GENERATING,
         )
         summary.id = "summary-1"
-        summary.updated_at = expected_updated_at
         session.add_all([dataset, document, segment, summary])
+        snapshot = SummarySnapshot.model_validate(summary)
 
     return SummaryVectorInput(
         DatasetRef("tenant-1", "dataset-1").document("document-1").segment("segment-1"),
-        "summary-1",
-        "old summary",
-        "old-node",
-        expected_updated_at,
-        str(SummaryStatus.GENERATING),
-        True,
+        snapshot,
+        "segment",
     )
 
 
@@ -157,11 +151,10 @@ def test_stale_completion_cannot_overwrite_a_newer_edit_and_cleans_only_its_new_
 ) -> None:
     command = _seed_summary(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         current.summary_content = "new summary"
         current.summary_index_node_id = "new-node"
         current.status = SummaryStatus.COMPLETED
-        current.updated_at = command.expected_updated_at + timedelta(seconds=1)
 
     vectors = _VectorProbe()
     result = _service(sqlite_session_factory, vectors).vectorize(command)
@@ -170,7 +163,7 @@ def test_stale_completion_cannot_overwrite_a_newer_edit_and_cleans_only_its_new_
     assert vectors.writes == ["fresh-node"]
     assert vectors.deletes == ["fresh-node"]
     with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         assert current.summary_content == "new summary"
         assert current.summary_index_node_id == "new-node"
         assert current.status == SummaryStatus.COMPLETED
@@ -181,11 +174,10 @@ def test_stale_failure_does_not_mark_a_newer_summary_as_error(
 ) -> None:
     command = _seed_summary(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         current.summary_content = "new summary"
         current.summary_index_node_id = "new-node"
         current.status = SummaryStatus.COMPLETED
-        current.updated_at = command.expected_updated_at + timedelta(seconds=1)
 
     vectors = _VectorProbe(error=ValueError("embedding rejected"))
     result = _service(sqlite_session_factory, vectors).vectorize(command)
@@ -193,49 +185,11 @@ def test_stale_failure_does_not_mark_a_newer_summary_as_error(
     assert result is None
     assert vectors.deletes == ["fresh-node"]
     with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         assert current.summary_content == "new summary"
         assert current.summary_index_node_id == "new-node"
         assert current.status == SummaryStatus.COMPLETED
         assert current.error is None
-
-
-def test_saved_summary_token_owns_its_row_with_second_precision_storage(
-    sqlite_session_factory: sessionmaker[Session],
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seeded = _seed_summary(sqlite_session_factory)
-    monkeypatch.setattr(
-        "repositories.knowledge.segment_repository.naive_utc_now", lambda: datetime(2026, 1, 2, 1, 2, 3, 654321)
-    )
-    vectors = _VectorProbe()
-
-    with second_precision_datetimes(sqlite_engine):
-        record = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).save_summary(
-            seeded.ref, "new summary"
-        )
-        assert record is not None
-        # The token is whatever the database kept (MySQL rounds to seconds),
-        # not the microsecond value that was sent.
-        assert record.updated_at == datetime(2026, 1, 2, 1, 2, 4)
-        command = SummaryVectorInput(
-            seeded.ref,
-            record.id,
-            record.summary_content or "",
-            record.summary_index_node_id,
-            record.updated_at,
-            str(record.status),
-            record.enabled,
-        )
-        result = _service(sqlite_session_factory, vectors).vectorize(command)
-
-    assert result is not None
-    assert "fresh-node" not in vectors.deletes
-    with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, seeded.summary_id)
-        assert current.status == SummaryStatus.COMPLETED
-        assert current.summary_index_node_id == "fresh-node"
 
 
 def test_completion_after_summary_clear_is_discarded_without_recreating_the_row(
@@ -243,7 +197,7 @@ def test_completion_after_summary_clear_is_discarded_without_recreating_the_row(
 ) -> None:
     command = _seed_summary(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
-        session.delete(session.get_one(DocumentSegmentSummary, command.summary_id))
+        session.delete(session.get_one(DocumentSegmentSummary, command.snapshot.id))
 
     vectors = _VectorProbe()
     result = _service(sqlite_session_factory, vectors).vectorize(command)
@@ -251,7 +205,7 @@ def test_completion_after_summary_clear_is_discarded_without_recreating_the_row(
     assert result is None
     assert vectors.deletes == ["fresh-node"]
     with sqlite_session_factory() as session:
-        assert session.get(DocumentSegmentSummary, command.summary_id) is None
+        assert session.get(DocumentSegmentSummary, command.snapshot.id) is None
 
 
 def test_current_summary_publishes_new_node_before_retiring_the_previous_node(
@@ -267,7 +221,7 @@ def test_current_summary_publishes_new_node_before_retiring_the_previous_node(
     assert vectors.writes == ["fresh-node"]
     assert vectors.deletes == ["old-node"]
     with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         assert current.summary_content == command.content
         assert current.summary_index_node_id == "fresh-node"
         assert current.status == SummaryStatus.COMPLETED
@@ -290,7 +244,7 @@ def test_lost_completion_ack_keeps_the_node_confirmed_by_the_real_repository(
     assert result.node_id == "fresh-node"
     assert vectors.deletes == ["old-node"]
     with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         assert current.summary_index_node_id == "fresh-node"
         assert current.status == SummaryStatus.COMPLETED
 
@@ -310,73 +264,9 @@ def test_publication_confirmation_failure_preserves_the_new_node(
     assert vectors.deletes == []
 
 
-def test_manual_update_caller_does_not_overwrite_new_edit_after_attempt_failure(
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    command = _seed_summary(sqlite_session_factory)
-
-    def fail_after_new_edit(
-        summary: DocumentSegmentSummary,
-        segment: DocumentSegment,
-        dataset: Dataset,
-        session: Session | None = None,
-        **_: object,
-    ) -> bool:
-        del segment, dataset
-        assert session is not None
-        summary.updated_at = command.expected_updated_at + timedelta(seconds=1)
-        session.flush()
-        attempt = SummaryVectorInput(
-            command.ref,
-            summary.id,
-            summary.summary_content or "",
-            summary.summary_index_node_id,
-            summary.updated_at,
-            str(summary.status),
-            summary.enabled,
-        )
-        session.commit()
-        repository = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
-        assert repository.failed(attempt, "Vectorization failed: rejected") is True
-
-        with sqlite_session_factory.begin() as edit_session:
-            current = edit_session.get_one(DocumentSegmentSummary, command.summary_id)
-            current.summary_content = "newer manual edit"
-            current.summary_index_node_id = "newer-node"
-            current.status = SummaryStatus.COMPLETED
-            current.error = None
-            current.updated_at = command.expected_updated_at + timedelta(seconds=2)
-
-        raise ValueError("embedding rejected")
-
-    monkeypatch.setattr(SummaryIndexAdapter, "vectorize_summary", staticmethod(fail_after_new_edit))
-
-    with sqlite_session_factory() as session:
-        dataset = session.get_one(Dataset, command.ref.document.dataset.dataset_id)
-        segment = session.get_one(DocumentSegment, command.ref.segment_id)
-        result = SummaryIndexAdapter.update_summary_for_segment(
-            segment,
-            dataset,
-            "superseded manual edit",
-            session=session,
-        )
-
-        assert result is not None
-        assert result.summary_content == "newer manual edit"
-        assert result.summary_index_node_id == "newer-node"
-        assert result.status == SummaryStatus.COMPLETED
-        assert result.error is None
-
-    with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
-        assert current.summary_content == "newer manual edit"
-        assert current.summary_index_node_id == "newer-node"
-        assert current.status == SummaryStatus.COMPLETED
-        assert current.error is None
-
-
-def test_generation_failure_does_not_mark_a_concurrent_edit_as_error(
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_generation_cannot_overwrite_a_concurrent_edit(
+    succeeds: bool,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -386,17 +276,16 @@ def test_generation_failure_does_not_mark_a_concurrent_edit_as_error(
         segment: DocumentSegment,
         dataset: Dataset,
         summary_index_setting: object,
-        *,
-        session: Session,
     ) -> tuple[str, object]:
-        del segment, dataset, summary_index_setting, session
+        del segment, dataset, summary_index_setting
         with sqlite_session_factory.begin() as edit_session:
-            current = edit_session.get_one(DocumentSegmentSummary, command.summary_id)
+            current = edit_session.get_one(DocumentSegmentSummary, command.snapshot.id)
             current.summary_content = "newer generated edit"
             current.summary_index_node_id = "newer-node"
             current.status = SummaryStatus.COMPLETED
             current.error = None
-            current.updated_at = command.expected_updated_at + timedelta(seconds=2)
+        if succeeds:
+            return "stale generated text", None
         raise ValueError("model rejected request")
 
     monkeypatch.setattr(SummaryIndexAdapter, "generate_summary_for_segment", staticmethod(fail_after_new_edit))
@@ -404,17 +293,82 @@ def test_generation_failure_does_not_mark_a_concurrent_edit_as_error(
     with sqlite_session_factory() as session:
         dataset = session.get_one(Dataset, command.ref.document.dataset.dataset_id)
         segment = session.get_one(DocumentSegment, command.ref.segment_id)
-        with pytest.raises(ValueError, match="model rejected request"):
-            SummaryIndexAdapter.generate_and_vectorize_summary(
-                segment,
-                dataset,
-                {"enable": True},
-                session=session,
-            )
+        adapter = build_summary_index_adapter(sqlite_session_factory)
+        if succeeds:
+            assert adapter.generate_and_vectorize_summary(segment, dataset, {"enable": True}) is None
+        else:
+            with pytest.raises(ValueError, match="model rejected request"):
+                adapter.generate_and_vectorize_summary(segment, dataset, {"enable": True})
 
     with sqlite_session_factory() as session:
-        current = session.get_one(DocumentSegmentSummary, command.summary_id)
+        current = session.get_one(DocumentSegmentSummary, command.snapshot.id)
         assert current.summary_content == "newer generated edit"
         assert current.summary_index_node_id == "newer-node"
         assert current.status == SummaryStatus.COMPLETED
         assert current.error is None
+
+
+@pytest.mark.parametrize("stage", ["before", "during"])
+def test_segment_edit_invalidates_generation(sqlite_session_factory: sessionmaker[Session], stage: str) -> None:
+    seed = _seed_summary(sqlite_session_factory)
+    store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+    [(segment, snapshot)] = store.prepare_batch(seed.ref.document, None)
+    command = None
+    if stage == "during":
+        command = store.begin_generation(seed.ref, segment_content=segment.content, expected=snapshot)
+        assert command is not None
+    with sqlite_session_factory.begin() as session:
+        session.get_one(DocumentSegment, seed.ref.segment_id).content = "new source text"
+    if stage == "before":
+        assert store.begin_generation(seed.ref, segment_content=segment.content, expected=snapshot) is None
+    else:
+        assert command is not None
+        assert store.save_generated(command, "stale result") is None
+    with sqlite_session_factory() as session:
+        assert session.get_one(DocumentSegmentSummary, seed.snapshot.id).summary_content == "old summary"
+
+
+def test_recreated_summary_rejects_old_regeneration(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    seed = _seed_summary(sqlite_session_factory)
+    store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+    edits = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    edits.save_summary(seed.ref, None)
+    edits.save_summary(seed.ref, "new manual edit")
+    [(segment, old)] = store.regeneration_inputs(seed.ref.document.dataset, vectors_only=False)
+    edits.save_summary(seed.ref, None)
+    new = edits.save_summary(seed.ref, "new manual edit")
+    assert new is not None
+    assert new.id != old.snapshot.id
+    assert edits.save_summary(seed.ref, "old summary", expected=old.snapshot) is None
+    assert store.begin_generation(seed.ref, segment_content=segment.content, expected=old.snapshot) is None
+    with sqlite_session_factory() as session:
+        assert session.get_one(DocumentSegmentSummary, new.id).summary_content == "new manual edit"
+
+
+@pytest.mark.parametrize("change", ["disable", "segment", "document", "archive"])
+def test_stale_enable_reclaims_unpublished_vector(sqlite_session_factory: sessionmaker[Session], change: str) -> None:
+    seed = _seed_summary(sqlite_session_factory)
+    store = SQLAlchemySummaryRepository(new_session=sqlite_session_factory)
+    ref = seed.ref.document.dataset
+    store.disable(ref, None, disabled_by="editor")
+    [disabled] = store.disabled(ref, None)
+    if change == "disable":
+        store.disable(ref, None, disabled_by="editor")
+    else:
+        with sqlite_session_factory.begin() as session:
+            document = session.get_one(Document, seed.ref.document.document_id)
+            if change == "segment":
+                session.get_one(DocumentSegment, seed.ref.segment_id).enabled = False
+            elif change == "document":
+                document.enabled = False
+            else:
+                document.archived = True
+    vectors = _VectorProbe()
+    assert _service(sqlite_session_factory, vectors).vectorize(disabled) is None
+    assert vectors.deletes == ["fresh-node"]
+    with sqlite_session_factory() as session:
+        summary = session.get_one(DocumentSegmentSummary, seed.snapshot.id)
+        assert not summary.enabled
+        assert summary.summary_index_node_id == "old-node"

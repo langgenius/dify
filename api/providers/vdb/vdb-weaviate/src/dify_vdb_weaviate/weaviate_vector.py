@@ -19,21 +19,19 @@ from urllib.parse import urlparse
 import weaviate
 import weaviate.classes.config as wc
 from pydantic import BaseModel, model_validator
-from sqlalchemy.orm import Session
 from weaviate.classes.data import DataObject
 from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, MetadataQuery
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateQueryError
 
 from configs import dify_config
-from core.rag.datasource.vdb.field import Field
-from core.rag.datasource.vdb.vector_base import BaseVector, VectorIndexStructDict
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
-from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
-from core.rag.models.document import Document
+from enums.vector_store import VectorType
 from extensions.ext_redis import redis_client
-from models.dataset import Dataset
+from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
+from providers.vdb.field import Field
+from providers.vdb.vector_base import BaseVector, VectorIndexStructDict
+from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.entities.document import Document
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +216,7 @@ class WeaviateVector(BaseVector):
         """Returns the vector database type identifier."""
         return VectorType.WEAVIATE
 
-    def get_collection_name(self, dataset: Dataset) -> str:
+    def get_collection_name(self, dataset: VectorDataset) -> str:
         """
         Retrieves or generates the collection name for a dataset.
 
@@ -230,8 +228,7 @@ class WeaviateVector(BaseVector):
                 class_prefix += "_Node"
             return class_prefix
 
-        dataset_id = dataset.id
-        return Dataset.gen_collection_name_by_id(dataset_id)
+        return dataset.collection_name
 
     def to_index_struct(self) -> VectorIndexStructDict:
         """Returns the index structure dictionary for persistence."""
@@ -621,9 +618,7 @@ class WeaviateVectorFactory(AbstractVectorFactory):
     """Factory class for creating WeaviateVector instances."""
 
     @override
-    def init_vector(
-        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
-    ) -> WeaviateVector:
+    def init_vector(self, dataset: VectorDataset, attributes: list, embeddings: Embeddings) -> WeaviateVector:
         """
         Initializes a WeaviateVector instance for the given dataset.
 
@@ -634,8 +629,7 @@ class WeaviateVectorFactory(AbstractVectorFactory):
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix
         else:
-            dataset_id = dataset.id
-            collection_name = Dataset.gen_collection_name_by_id(dataset_id)
+            collection_name = dataset.collection_name
             dataset.index_struct = json.dumps(self.gen_index_struct_dict(VectorType.WEAVIATE, collection_name))
         return WeaviateVector(
             collection_name=collection_name,

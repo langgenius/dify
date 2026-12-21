@@ -18,7 +18,7 @@ from repositories.agent.agent_drafts import create_composer_snapshot, find_agent
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.agent.agent_skill_bindings import copy_agent_bindings
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
+from repositories.knowledge_fs.publication import StageAgentPublicationBindings
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
 from services.agent.workflow_composer_store import (
     WorkflowComposerBinding,

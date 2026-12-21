@@ -9,17 +9,15 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, event, select, text
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import IntegrityError, UnboundExecutionError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
-from schedule.create_tidb_serverless_task import (
-    ProvisionedTidbCluster,
-    create_clusters,
-    create_tidb_serverless_clusters,
-    create_tidb_serverless_task,
-)
+from repositories.knowledge.embedding.tidb_binding_repository import SQLAlchemyTidbBindingRepository
+from schedule.create_tidb_serverless_task import create_tidb_serverless_task
+from services.knowledge.embedding.tidb import ProvisionedTidbCluster, TidbBindingService
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -151,11 +149,8 @@ def test_create_tidb_serverless_clusters_skips_when_idle_target_already_met(
 
     creator = _RecordingClusterCreator(error=AssertionError("creator should not be called"))
 
-    create_tidb_serverless_clusters(
-        session_maker=sqlite_session_factory,
-        target_idle_count=2,
-        batch_size=2,
-        cluster_creator=creator,
+    TidbBindingService(SQLAlchemyTidbBindingRepository(sqlite_session_factory)).replenish_idle(
+        2, batch_size=2, cluster_creator=creator
     )
 
     assert creator.calls == []
@@ -235,11 +230,8 @@ def test_create_tidb_serverless_clusters_releases_read_session_before_external_c
             TIDB_PRIVATE_KEY="priv-key",
             TIDB_REGION="us-east-1",
         ):
-            create_tidb_serverless_clusters(
-                session_maker=sqlite_session_factory,
-                target_idle_count=5,
-                batch_size=2,
-                cluster_creator=creator,
+            TidbBindingService(SQLAlchemyTidbBindingRepository(sqlite_session_factory)).replenish_idle(
+                5, batch_size=2, cluster_creator=creator
             )
     finally:
         event.remove(sqlite_engine, "checkout", _on_checkout)
@@ -283,23 +275,20 @@ def test_create_tidb_serverless_clusters_releases_read_session_before_external_c
 
 def test_create_clusters_handles_empty_batch_and_creator_error_cleanly(
     sqlite_session_factory: sessionmaker[Session],
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    service = TidbBindingService(SQLAlchemyTidbBindingRepository(sqlite_session_factory))
     empty_creator = _RecordingClusterCreator(batches=[[]])
-    create_clusters(2, session_maker=sqlite_session_factory, cluster_creator=empty_creator)
-
+    service.replenish_idle(2, cluster_creator=empty_creator)
+    assert len(empty_creator.calls) == 1
     failing_creator = _RecordingClusterCreator(error=RuntimeError("tidb upstream unavailable"))
-    create_clusters(2, session_maker=sqlite_session_factory, cluster_creator=failing_creator)
-
-    captured = capsys.readouterr()
-    assert "Error: tidb upstream unavailable" in captured.out
+    with pytest.raises(RuntimeError, match="tidb upstream unavailable"):
+        service.replenish_idle(2, cluster_creator=failing_creator)
     with sqlite_session_factory() as session:
         assert session.scalars(select(TidbAuthBinding)).all() == []
 
 
 def test_create_clusters_rolls_back_partial_batch_on_write_error(
     sqlite_session_factory: sessionmaker[Session],
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.execute(
@@ -334,30 +323,22 @@ def test_create_clusters_rolls_back_partial_batch_on_write_error(
         ]
     )
 
-    create_clusters(2, session_maker=sqlite_session_factory, cluster_creator=creator)
-
-    captured = capsys.readouterr()
-    assert "simulated db write failure" in captured.out
+    service = TidbBindingService(SQLAlchemyTidbBindingRepository(sqlite_session_factory))
+    with pytest.raises(IntegrityError, match="simulated db write failure"):
+        service.replenish_idle(2, batch_size=2, cluster_creator=creator)
     with sqlite_session_factory() as session:
         assert session.scalars(select(TidbAuthBinding)).all() == []
 
 
 def test_create_tidb_serverless_clusters_breaks_on_database_error(
     unbound_session_factory: sessionmaker[Session],
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     creator = _RecordingClusterCreator(error=AssertionError("creator should not be called"))
 
-    create_tidb_serverless_clusters(
-        session_maker=unbound_session_factory,
-        target_idle_count=2,
-        batch_size=2,
-        cluster_creator=creator,
-    )
-
+    service = TidbBindingService(SQLAlchemyTidbBindingRepository(unbound_session_factory))
+    with pytest.raises(UnboundExecutionError):
+        service.replenish_idle(2, cluster_creator=creator)
     assert creator.calls == []
-    captured = capsys.readouterr()
-    assert "Error:" in captured.out
 
 
 def test_create_tidb_serverless_task_entrypoint_respects_flag_and_session_factory(
@@ -372,7 +353,15 @@ def test_create_tidb_serverless_task_entrypoint_respects_flag_and_session_factor
     assert "Create tidb serverless task success latency:" not in disabled_output
 
     _seed_binding(sqlite_session_factory, cluster_id="idle-1", active=False)
-    with config_overrides_context(CREATE_TIDB_SERVICE_JOB_ENABLED=True, TIDB_SERVERLESS_NUMBER=1):
+    from unittest.mock import patch
+
+    with (
+        patch("extensions.ext_application_services.application_services") as registry,
+        config_overrides_context(CREATE_TIDB_SERVICE_JOB_ENABLED=True, TIDB_SERVERLESS_NUMBER=1),
+    ):
+        registry.return_value.knowledge.vectors.tidb = TidbBindingService(
+            SQLAlchemyTidbBindingRepository(sqlite_session_factory)
+        )
         create_tidb_serverless_task()
 
     enabled_output = capsys.readouterr().out

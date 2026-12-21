@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from repositories.knowledge import dataset_api_key_bindings
+from repositories.knowledge.api_keys import dataset_api_key_bindings
 
 
 @pytest.fixture(scope="module")

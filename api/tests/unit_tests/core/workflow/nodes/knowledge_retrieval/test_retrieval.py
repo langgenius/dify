@@ -11,21 +11,22 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode, get_current_span
 
 from core.app.apps.exc import ModerationInvocationError
-from core.rag.models.document import Document
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
 from services.knowledge.admission.application import DatasetAdmissionLimits
+from services.knowledge.entities.document import Document
 from services.knowledge.entities.metadata import Condition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
+from services.knowledge.keyword.extraction import keyword_scores
+from services.knowledge.retrieval.adapters.search import capture_worker_context
 from services.knowledge.retrieval.application import KnowledgeRetrievalApplicationService
 from services.knowledge.retrieval.candidate_search import (
     CandidateReranker,
     CandidateSearch,
-    DatasetDocumentFilter,
     InternalDatasetCandidateRetriever,
 )
+from services.knowledge.retrieval.contracts import DatasetDocumentFilter, RetrievalFinalizer
 from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlanner
-from services.knowledge.retrieval.records import RetrievalFinalizer
 from services.knowledge.retrieval.retrieval import (
     ExternalDatasetRetriever,
     RetrievalDatasetSnapshot,
@@ -53,11 +54,15 @@ def tracer_provider_with_memory_exporter(
     provider.shutdown()
 
 
-def _candidate_search() -> CandidateSearch:
+def _candidate_search(
+    scorer: Callable[[str, list[Document]], list[float]] = keyword_scores,
+) -> CandidateSearch:
     internal_retrieval = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
     no_documents: list[Document] = []
     internal_retrieval.retrieve.return_value = no_documents
     return CandidateSearch(
+        keyword_scores=scorer,
+        capture_worker_context=capture_worker_context,
         internal_retrieval=internal_retrieval,
         external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
         reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
@@ -110,13 +115,11 @@ class EmptyRetrievalRepository:
     ) -> None:
         del tenant_id, dataset_ids, query, attachment_ids, app_id, user_from, user_id
 
-    def increment_segment_hit_counts(self, segment_ids: Sequence[str]) -> None:
-        del segment_ids
-
 
 def _retrieval_application() -> tuple[KnowledgeRetrievalApplicationService, EmptyRetrievalRepository]:
     repository = EmptyRetrievalRepository()
     retrieval = KnowledgeRetrievalApplicationService(
+        record_hits=lambda _segments: None,
         repository=repository,
         candidate_search=_candidate_search(),
         metadata_filters=create_autospec(MetadataFilterPlanner, instance=True, spec_set=True),
@@ -230,7 +233,6 @@ def test_retriever_thread_exception_sets_error_span_and_is_collected(
     memory_span_exporter: InMemorySpanExporter,
     tracer_provider_with_memory_exporter: TracerProvider,
 ) -> None:
-    retrieval = _candidate_search()
     dataset = RetrievalDatasetSnapshot(
         id=str(uuid4()),
         tenant_id=str(uuid4()),
@@ -246,20 +248,23 @@ def test_retriever_thread_exception_sets_error_span_and_is_collected(
     thread_exceptions: list[Exception] = []
     expected_error = RuntimeError("retrieval failed")
 
-    with patch.object(retrieval, "calculate_keyword_score", side_effect=expected_error):
-        retrieval._search_across_datasets_safely(
-            flask_app=app,
-            datasets=[dataset],
-            document_filters={dataset.id: DatasetDocumentFilter(None, None)},
-            metadata_condition=None,
-            all_documents=[],
-            request=_request(dataset),
-            weights=None,
-            query="test query",
-            attachment_id=None,
-            cancel_event=cancel_event,
-            exceptions=thread_exceptions,
-        )
+    def fail_scoring(_query: str, _documents: list[Document]) -> list[float]:
+        raise expected_error
+
+    retrieval = _candidate_search(fail_scoring)
+    retrieval._search_across_datasets_safely(
+        worker_context=app.app_context,
+        datasets=[dataset],
+        document_filters={dataset.id: DatasetDocumentFilter(None, None)},
+        metadata_condition=None,
+        all_documents=[],
+        request=_request(dataset),
+        weights=None,
+        query="test query",
+        attachment_id=None,
+        cancel_event=cancel_event,
+        exceptions=thread_exceptions,
+    )
 
     retrieval_span = next(
         span
@@ -286,7 +291,7 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
         tracer_provider_with_memory_exporter.get_tracer(__name__).start_as_current_span("dataset-retrieval-parent"),
     ):
         retrieval._retrieve_dataset_safely(
-            flask_app=app,
+            worker_context=app.app_context,
             dataset=retrieval_dataset,
             query="test query",
             top_k=4,
@@ -349,6 +354,8 @@ def test_dataset_retrieval_treats_null_reranking_mode_as_reranking_model(
     no_documents: list[Document] = []
     internal_retrieval.retrieve.return_value = no_documents
     search = CandidateSearch(
+        keyword_scores=keyword_scores,
+        capture_worker_context=capture_worker_context,
         internal_retrieval=internal_retrieval,
         external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
         reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),

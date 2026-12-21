@@ -14,9 +14,11 @@ from pydantic.alias_generators import to_camel
 from controllers.common.schema import query_params_from_model, register_response_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 from libs.helper import dump_response
+from services.knowledge_fs.errors import KnowledgeFSQueryImageError
 from services.knowledge_fs.object_storage import (
     KNOWLEDGE_FS_OBJECT_MAX_BYTES,
     KnowledgeFSObjectList,
@@ -29,7 +31,6 @@ from services.knowledge_fs.object_storage import (
     KnowledgeFSObjectStorageTooLargeError,
     KnowledgeFSObjectStorageUnavailableError,
 )
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageError, load_query_image
 from services.knowledge_fs.remote_images import (
     KnowledgeFSRemoteImageError,
     load_remote_image,
@@ -127,7 +128,7 @@ class KnowledgeFSQueryImageApi(Resource):
             if access_grant is not None and (not access_grant or len(access_grant) > 2_048):
                 raise KnowledgeFSQueryImageError("QUERY_IMAGE_GRANT_INVALID", "Workflow query image grant is invalid")
             account_id = None if access_grant else _query_image_account_id(query.subject_id)
-            image = load_query_image(
+            image = application_services().knowledge_fs.image_reader.load(
                 tenant_id=query.tenant_id,
                 subject_id=query.subject_id,
                 account_id=account_id,

@@ -80,16 +80,5 @@ class KnowledgeFSLifecycleOutboxRepository(Protocol):
         error_message: str,
     ) -> bool: ...
 
-    def mark_dead_letter(
-        self,
-        *,
-        outbox_id: str,
-        lease_owner: str,
-        expected_lease_expires_at: datetime,
-        completed_at: datetime,
-        error_code: str,
-        error_message: str,
-    ) -> bool: ...
-
 
 __all__ = ["KnowledgeFSLifecycleOutboxRepository"]

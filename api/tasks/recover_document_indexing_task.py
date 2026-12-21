@@ -7,9 +7,9 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
+from extensions.application_services.knowledge import build_document_indexing_service
 from models.dataset import Document
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.adapters.execution import build_document_indexing_service
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError, KnowledgeIndexingLockBusyError
 

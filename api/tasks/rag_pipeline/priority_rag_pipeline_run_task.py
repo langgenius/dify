@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from models import Account, Tenant
@@ -24,6 +23,7 @@ from models.dataset import Pipeline
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.rag_pipeline.adapters.queue import TenantIsolatedTaskQueue
 
 logger = logging.getLogger(__name__)
 

@@ -19,6 +19,7 @@ from controllers.console.datasets.datasets import (
 )
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from enums.knowledge_fs import KnowledgeFSUpgradeJobStatus
 from fields.service_api.dataset import DatasetCreatePayload as ServiceDatasetCreatePayload
 from fields.service_api.dataset import DatasetUpdatePayload as ServiceDatasetUpdatePayload
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -28,7 +29,6 @@ from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import (
     AppDatasetJoin,
     DatasetPermission,
-    DatasetPermissionEnum,
     DatasetQuery,
     DocumentSegment,
     ExternalKnowledgeApis,
@@ -40,16 +40,17 @@ from models.enums import (
     DataSourceType,
     DocumentCreatedFrom,
     IndexingStatus,
+    PermissionEnum,
     SegmentStatus,
 )
+from models.knowledge_fs import KnowledgeFSUpgradeJob
 from models.model import ApiToken, AppMode, DatasetApiTokenBinding
 from models.provider import TenantDefaultModel
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.knowledge.dataset_repository import (
+from repositories.knowledge.datasets.dataset_repository import (
     SQLAlchemyDatasetRepository,
 )
-from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
 from services.enterprise import rbac_service
 from services.enterprise.base import EnterpriseRequest
 from services.knowledge.dataset_access import (
@@ -58,17 +59,16 @@ from services.knowledge.dataset_access import (
     DatasetAccessSnapshot,
     DatasetNotFoundError,
 )
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import DatasetOperationsAdapter
 from services.knowledge.datasets.application import DatasetApplicationService, prepare_rag_pipeline_dataset_update
 from services.knowledge.datasets.contracts import (
-    DatasetIndexAction,
     DatasetListFilter,
     RagPipelineDatasetSettings,
 )
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
+from services.knowledge.upgrades.contracts import KnowledgeFSUpgradeModelChoice, KnowledgeFSUpgradeModelPreferences
 from services.rbac import contracts as rbac_contracts
 from services.tag_application_service import CreateTagInput, TagApplicationService, TagBindingInput, TagKind
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -183,25 +183,14 @@ def mutations(
     )
 
 
-def _ignore_index_update(
-    session: Session,
-    *,
-    dataset_id: str,
-    action: DatasetIndexAction | None,
-    from_rag_pipeline: bool,
-) -> None:
-    del session, dataset_id, action, from_rag_pipeline
-
-
 @pytest.fixture
 def rag_pipeline_updates(
     sqlite_session_factory: sessionmaker[Session],
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
 ) -> SQLAlchemyDatasetRepository:
     del operations
     return SQLAlchemyDatasetRepository(
         session_factory=sqlite_session_factory,
-        index_update_after_commit=_ignore_index_update,
         revoke_keys_after_commit=lambda _session, _tokens: None,
     )
 
@@ -212,7 +201,7 @@ def operations(
     monkeypatch: pytest.MonkeyPatch,
     application_tags: TagApplicationService,
     rbac_domain: RBACDomain,
-) -> SQLAlchemyDatasetOperations:
+) -> DatasetOperationsAdapter:
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     with sqlite_session_factory.begin() as session:
         tenant = Tenant(name="Workspace")
@@ -228,8 +217,10 @@ def operations(
                 dataset(id="foreign", tenant_id="other", name="Foreign"),
             ]
         )
-    return SQLAlchemyDatasetOperations(
-        session_factory=sqlite_session_factory,
+    return DatasetOperationsAdapter(
+        datasets=SQLAlchemyDatasetRepository(
+            session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda _session, _tokens: None
+        ),
         tags=application_tags,
         app_queries=ConsoleAppRepository(session_factory=sqlite_session_factory),
         members=rbac_domain.rbac.members,
@@ -237,7 +228,7 @@ def operations(
 
 
 def test_upgrade_model_preferences_are_tenant_scoped_and_tolerate_invalid_legacy_settings(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -314,7 +305,7 @@ def model_configuration() -> RecordingModelConfiguration:
 
 @pytest.fixture
 def service(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     mutations: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     cleanup_dataset: RecordingDatasetCleanup,
@@ -333,12 +324,12 @@ def service(
 
 
 def test_listing_materializes_page_and_owner_scoped_partial_members(
-    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+    operations: DatasetOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with sqlite_session_factory.begin() as session:
         row = session.get(Dataset, "dataset")
         assert row is not None
-        row.permission = DatasetPermissionEnum.PARTIAL_TEAM
+        row.permission = PermissionEnum.PARTIAL_TEAM
         session.add_all(
             [
                 DatasetPermission(tenant_id="tenant", dataset_id="dataset", account_id="actor"),
@@ -359,7 +350,7 @@ def test_listing_materializes_page_and_owner_scoped_partial_members(
 
 
 def test_listing_serializes_legacy_retrieval_settings_without_rewriting_rows(
-    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+    operations: DatasetOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     stored = {
         "search_method": "",
@@ -398,7 +389,7 @@ def test_listing_serializes_legacy_retrieval_settings_without_rewriting_rows(
     ],
 )
 def test_listing_upgrade_discovery_uses_server_availability(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     monkeypatch: pytest.MonkeyPatch,
     edition: DeploymentEdition,
     community_dev_enabled: bool,
@@ -420,7 +411,7 @@ def test_listing_upgrade_discovery_uses_server_availability(
 
 @pytest.mark.parametrize("foreign_tag", [False, True])
 def test_listing_filters_tags_within_workspace(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     application_tags: TagApplicationService,
     sqlite_session_factory: sessionmaker[Session],
     foreign_tag: bool,
@@ -442,7 +433,7 @@ def test_listing_filters_tags_within_workspace(
 
 
 def test_listing_requires_all_selected_tags(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     application_tags: TagApplicationService,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -471,7 +462,7 @@ def test_listing_requires_all_selected_tags(
 
 @pytest.mark.parametrize("requested_ids", [(), ("dataset", "other-creator")])
 def test_listing_filters_creators_for_paginated_and_explicit_id_queries(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     requested_ids: tuple[str, ...],
 ) -> None:
@@ -491,7 +482,7 @@ def test_listing_filters_creators_for_paginated_and_explicit_id_queries(
 @pytest.mark.parametrize("ids", [[], ["dataset"]])
 @pytest.mark.parametrize("maintainer", ["actor", "other"])
 def test_list_visibility_restricts_even_requested_ids(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     ids: list[str],
     maintainer: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -509,7 +500,7 @@ def test_list_visibility_restricts_even_requested_ids(
 @pytest.mark.parametrize("requested_ids", [(), ("dataset", "member-private", "member-partial", "foreign")])
 @pytest.mark.parametrize("has_workspace_role", [True, False])
 def test_workspace_listing_ignores_context_account_dataset_acl(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     requested_ids: tuple[str, ...],
     has_workspace_role: bool,
@@ -523,14 +514,14 @@ def test_workspace_listing_ignores_context_account_dataset_acl(
                     name="Member private",
                     created_by="member",
                     maintainer="member",
-                    permission=DatasetPermissionEnum.ONLY_ME,
+                    permission=PermissionEnum.ONLY_ME,
                 ),
                 dataset(
                     id="member-partial",
                     name="Member partial",
                     created_by="member",
                     maintainer="member",
-                    permission=DatasetPermissionEnum.PARTIAL_TEAM,
+                    permission=PermissionEnum.PARTIAL_TEAM,
                 ),
                 DatasetPermission(tenant_id="tenant", dataset_id="member-partial", account_id="member"),
             ]
@@ -557,7 +548,7 @@ def test_workspace_listing_ignores_context_account_dataset_acl(
 @pytest.mark.parametrize("requested_ids", [(), ("dataset", "member-private")])
 @pytest.mark.parametrize("bound_ids", [[], ["member-private"]])
 def test_workspace_listing_is_restricted_to_resource_grant(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     requested_ids: tuple[str, ...],
     bound_ids: list[str],
@@ -569,7 +560,7 @@ def test_workspace_listing_is_restricted_to_resource_grant(
                 name="Member private",
                 created_by="member",
                 maintainer="member",
-                permission=DatasetPermissionEnum.ONLY_ME,
+                permission=PermissionEnum.ONLY_ME,
             )
         )
 
@@ -582,7 +573,7 @@ def test_workspace_listing_is_restricted_to_resource_grant(
 @pytest.mark.parametrize("requested_ids", [[], ["dataset", "unbound"]])
 @pytest.mark.parametrize("bound_ids", [[], ["dataset"]])
 def test_binding_scope_restricts_paginated_and_explicit_lists_without_rbac(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
     requested_ids: list[str],
     bound_ids: list[str],
@@ -613,7 +604,7 @@ def test_binding_scope_restricts_paginated_and_explicit_lists_without_rbac(
         "partial_members",
     ],
 )
-def test_wrong_tenant_ref_cannot_read_or_write(operations: SQLAlchemyDatasetOperations, method: str) -> None:
+def test_wrong_tenant_ref_cannot_read_or_write(operations: DatasetOperationsAdapter, method: str) -> None:
     args: list[object] = [CONTEXT] if method == "get_dataset" else []
     args.append(DatasetRef("other", "dataset"))
     extra: dict[str, int] = {"page": 1, "limit": 20} if method == "queries" else {}
@@ -675,7 +666,7 @@ def test_economy_update_accepts_console_empty_embedding_configuration(
 
 
 def test_dataset_detail_response_does_not_expose_vector_indexing_fields(
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
 ) -> None:
     detail = operations.get_dataset(CONTEXT, REF)
     response_payload: dict[str, object] = dict(detail)
@@ -1530,7 +1521,7 @@ def test_delete_dataset_atomically_removes_permissions_and_dispatches_cleanup(
 
 def test_delete_empty_dataset_still_returns_cleanup_snapshot(
     mutations: SQLAlchemyDatasetRepository,
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     del operations
@@ -1553,7 +1544,7 @@ def test_delete_empty_dataset_still_returns_cleanup_snapshot(
 
 def test_delete_dataset_commit_failure_rolls_back_dataset_and_permissions(
     mutations: SQLAlchemyDatasetRepository,
-    operations: SQLAlchemyDatasetOperations,
+    operations: DatasetOperationsAdapter,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     del operations
@@ -1626,7 +1617,7 @@ def test_external_update_backfills_stored_binding(
 
 
 def test_status_counts_and_errors_exclude_foreign_documents(
-    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+    operations: DatasetOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.add_all(
@@ -1664,7 +1655,7 @@ def test_status_counts_and_errors_exclude_foreign_documents(
 
 
 def test_queries_and_related_apps_materialize_after_session_close(
-    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+    operations: DatasetOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.add(
@@ -1703,7 +1694,7 @@ def test_queries_and_related_apps_materialize_after_session_close(
 
 
 def test_query_history_pagination_preserves_invalid_image_records(
-    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+    operations: DatasetOperationsAdapter, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     contents = [
         "legacy text",
@@ -1736,3 +1727,39 @@ def test_query_history_pagination_preserves_invalid_image_records(
     assert second.data[0].queries[0].content == "legacy text"
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(DatasetQuery.content).order_by(DatasetQuery.created_at))) == contents
+
+
+@pytest.mark.parametrize("ids", [(), ("dataset",)])
+def test_revoked_reader_cannot_see_progress_or_error_in_dataset_list(
+    operations: DatasetOperationsAdapter, sqlite_session_factory: sessionmaker[Session], ids: tuple[str, ...]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        dataset_row = session.get_one(Dataset, "dataset")
+        dataset_row.permission = PermissionEnum.PARTIAL_TEAM
+        dataset_row.maintainer = "other"
+        session.scalars(
+            select(TenantAccountJoin).filter_by(account_id="actor", tenant_id="tenant")
+        ).one().role = TenantAccountRole.EDITOR
+        session.add(
+            DatasetPermission(tenant_id="tenant", dataset_id="dataset", account_id="actor", has_permission=False)
+        )
+        session.add(
+            KnowledgeFSUpgradeJob(
+                tenant_id="tenant",
+                old_dataset_id="dataset",
+                requested_by_account_id="other",
+                owner_account_id="other",
+                idempotency_key="pending",
+                snapshot_at=datetime(2026, 1, 1),
+                config_snapshot={},
+                permission_snapshot={},
+                app_binding_snapshot=[],
+                tag_ids_snapshot=[],
+                status=KnowledgeFSUpgradeJobStatus.FAILED,
+                last_error_message="internal diagnostic",
+            )
+        )
+    response = operations.list_datasets(CONTEXT, DatasetListFilter(ids=ids), None, False)
+    assert response["data"] == []
+    assert response["total"] == 0
+    assert operations.partial_members(REF) == []

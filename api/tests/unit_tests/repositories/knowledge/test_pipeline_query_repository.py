@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 
 from models.dataset import Dataset, Pipeline
 from models.enums import DataSourceType
-from repositories.knowledge.pipeline_query_repository import (
+from repositories.knowledge.rag_pipeline.pipeline_query_repository import (
     get_pipeline_dataset,
     pipeline_dataset_query,
 )

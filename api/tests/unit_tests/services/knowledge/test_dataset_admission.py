@@ -12,9 +12,9 @@ from services.knowledge.admission.application import (
     DatasetAdmissionPolicy,
     DatasetAdmissionScopeError,
     DatasetAdmissionService,
-    DatasetApiKeyScope,
 )
 from services.knowledge.admission.limits import KnowledgeApiLimitsGateway, KnowledgeApiPaidPlanRequiredError
+from services.knowledge.api_key_contracts import DatasetApiKeyScope
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
 
@@ -26,7 +26,7 @@ class AdmissionStore:
     status: str = "normal"
     owner: str | None = "owner"
     key_exists: bool = True
-    key_restricted: bool = False
+    space_bindings: frozenset[str] = frozenset()
     scope_reads: int = 0
     limit_checks: list[tuple[str, bool, tuple[str, ...], bool]] = field(default_factory=list)
 
@@ -40,7 +40,7 @@ class AdmissionStore:
             return None
         return DatasetApiKeyScope(
             dataset_ids=frozenset(self.bindings),
-            restricted=self.key_restricted or bool(self.bindings),
+            knowledge_space_ids=self.space_bindings,
         )
 
     def active_owner_id(self, workspace_id: str) -> str | None:
@@ -144,7 +144,7 @@ def test_bound_key_cannot_call_unscoped_or_other_dataset_endpoints(dataset_id: s
 
 
 def test_key_restricted_only_to_knowledge_fs_cannot_access_legacy_datasets() -> None:
-    store = AdmissionStore(key_restricted=True)
+    store = AdmissionStore(space_bindings=frozenset({"space"}))
 
     with pytest.raises(DatasetAdmissionScopeError, match="not authorized"):
         admit(store, dataset_id="dataset")
