@@ -16,7 +16,7 @@ Focus on:
 import json
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
@@ -625,8 +625,13 @@ class TestWorkflowRunByIdApi:
         sqlite_session: Session,
         app_generation: _AppGenerationBoundary,
     ) -> None:
-        generate = Mock(side_effect=PinnedWorkflowVersionNotAllowedError())
-        monkeypatch.setattr(app_generation, "generate", generate)
+        asked: list[object] = []
+
+        def refuse(*, args: Mapping[str, object], **_kwargs: object) -> None:
+            asked.append(args["workflow_id"])
+            raise PinnedWorkflowVersionNotAllowedError
+
+        monkeypatch.setattr(app_generation, "generate", refuse)
         api = WorkflowRunByIdApi()
         workflow_id = str(uuid.uuid4())
 
@@ -640,7 +645,7 @@ class TestWorkflowRunByIdApi:
                     workflow_id=workflow_id,
                 )
 
-        assert generate.call_args.kwargs["args"]["workflow_id"] == workflow_id
+        assert asked == [workflow_id]
         assert exc_info.value.data == {
             "code": "workflow_version_execution_not_allowed",
             "message": "Workflow version execution is not available on your current plan. "

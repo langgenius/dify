@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 from typing import override
 from unittest.mock import create_autospec, patch
 
@@ -48,7 +48,7 @@ from repositories.webapp_access_query_repository import WebAppAccessQueryReposit
 from services.app.run_access import AppLogin, AppTarget, OutsideAppAccessRefusedError
 from services.app_service import AppService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
-from services.webapp_access_query_service import WebAppAccessUnavailableError
+from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
@@ -129,6 +129,16 @@ def _run(
     )
 
 
+@dataclass(frozen=True)
+class _SignInServices:
+    webapp_access: WebAppAccessQueryService
+
+
+@dataclass(frozen=True)
+class _RunServices:
+    apps: AppServices
+
+
 def _sso_last_changed(monkeypatch: pytest.MonkeyPatch, answer: datetime | Exception) -> None:
     """Make the outside SSO settings' last change ``answer``, or fail to tell it."""
     policy = create_autospec(EnterpriseWebAppAccessPolicyGateway, instance=True)
@@ -137,8 +147,9 @@ def _sso_last_changed(monkeypatch: pytest.MonkeyPatch, answer: datetime | Except
         webapp_access_repository=create_autospec(WebAppAccessQueryRepository, instance=True), webapp_auth_enabled=True
     )
     monkeypatch.setattr(webapp_access, "_policy", policy)
-    services = SimpleNamespace(webapp_access=webapp_access)
-    monkeypatch.setattr("controllers.openapi.auth.pipelines.application_services", lambda: services)
+    monkeypatch.setattr(
+        "controllers.openapi.auth.pipelines.application_services", lambda: _SignInServices(webapp_access)
+    )
 
 
 def test_requirements_run_in_rank_order(sqlite_session: Session) -> None:
@@ -285,7 +296,7 @@ def test_a_refused_sso_request_never_creates_an_end_user(
 
     monkeypatch.setattr(app_services.run_access, "require_run", refuse)
     monkeypatch.setattr(
-        "controllers.openapi.auth.requirements.application_services", lambda: SimpleNamespace(apps=app_services)
+        "controllers.openapi.auth.requirements.application_services", lambda: _RunServices(app_services)
     )
     subject = sso_subject()
     ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)

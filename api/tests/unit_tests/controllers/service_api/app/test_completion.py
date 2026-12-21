@@ -13,6 +13,7 @@ Focus on:
 
 import sys
 import uuid
+from collections.abc import Mapping
 from decimal import Decimal
 from functools import wraps
 from inspect import unwrap
@@ -696,8 +697,13 @@ class TestChatApiController:
         orm_session: Session,
         app_generation: AppGenerateService,
     ) -> None:
-        generate = Mock(side_effect=PinnedWorkflowVersionNotAllowedError())
-        monkeypatch.setattr(app_generation, "generate", generate)
+        asked: list[object] = []
+
+        def refuse(*, args: Mapping[str, object], **_kwargs: object) -> None:
+            asked.append(args["workflow_id"])
+            raise PinnedWorkflowVersionNotAllowedError
+
+        monkeypatch.setattr(app_generation, "generate", refuse)
         api = ChatApi()
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
         workflow_id = str(uuid.uuid4())
@@ -708,7 +714,7 @@ class TestChatApiController:
             with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
                 unwrap(api.post)(api, session=orm_session, app_model=app_model, end_user=end_user)
 
-        assert generate.call_args.kwargs["args"]["workflow_id"] == workflow_id
+        assert asked == [workflow_id]
         assert (exc_info.value.code, exc_info.value.error_code) == (403, "workflow_version_execution_not_allowed")
 
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:

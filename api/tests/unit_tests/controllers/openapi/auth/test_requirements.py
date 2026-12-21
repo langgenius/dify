@@ -8,7 +8,6 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from functools import singledispatch
-from types import SimpleNamespace
 from typing import Final
 from unittest.mock import patch
 
@@ -140,6 +139,11 @@ FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_publi
 REQUIREMENT_SERVICES = "controllers.openapi.auth.requirements.application_services"
 ENFORCE_RBAC = "controllers.openapi.auth.requirements.enforce_rbac_checks"
 APP_FETCH = "controllers.openapi.auth.loaders.AppService.get_app_by_id"
+
+
+@dataclass(frozen=True)
+class _RunServices:
+    apps: AppServices
 
 
 class TestRequirementsCases:
@@ -394,7 +398,7 @@ class TestRequirementsCases:
             persist(sqlite_session, make_app())
             asked: list[tuple[AppLogin, AppTarget]] = []
             monkeypatch.setattr(app_services.run_access, rule, lambda who, app: asked.append((who, app)))
-            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: SimpleNamespace(apps=app_services))
+            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: _RunServices(app_services))
 
             check.run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
 
@@ -424,7 +428,7 @@ class TestRequirementsCases:
             persist(sqlite_session, make_app())
             subject = account_subject()
             monkeypatch.setattr(app_services.run_access, "require_run", refuse)
-            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: SimpleNamespace(apps=app_services))
+            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: _RunServices(app_services))
 
             with pytest.raises(answer, match=message):
                 CheckAppAccess().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
