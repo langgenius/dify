@@ -5,7 +5,7 @@ import threading
 import unittest
 from collections.abc import Generator
 from types import SimpleNamespace
-from typing import Any, override
+from typing import Any, Self, override
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -15,12 +15,14 @@ from dify_vdb_weaviate.weaviate_vector import (
     _INTEGRATION_NAME,
     WeaviateConfig,
     WeaviateVector,
+    _ConnectionOptions,
     _delete_objects,
     _integration_version,
     _register_integration,
 )
 from sqlalchemy.orm import Session
 from weaviate import WeaviateClient
+from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, FilterReturn
 from weaviate.collections.classes.batch import DeleteManyReturn
 from weaviate.connect import ConnectionParams
@@ -151,6 +153,41 @@ class _CollectionData:
         return DeleteManyReturn(failed=0, matches=0, objects=None, successful=0)
 
 
+@dataclasses.dataclass
+class _MetadataCollection:
+    """Store rows by object ID and apply the SDK's equality filters in memory."""
+
+    rows: dict[str, dict[str, str]]
+
+    @property
+    def data(self) -> Self:
+        return self
+
+    def delete_many(self, *, where: FilterReturn) -> DeleteManyReturn[None]:
+        """Remove all rows matching the supplied equality filter and report the count."""
+        matches = [
+            row_id
+            for row_id, fields in self.rows.items()
+            if any(where == Filter.by_property(key).equal(value) for key, value in fields.items())
+        ]
+        for row_id in matches:
+            del self.rows[row_id]
+        return DeleteManyReturn(failed=0, matches=len(matches), objects=None, successful=len(matches))
+
+
+@dataclasses.dataclass
+class _MetadataCollections:
+    """Keep collections isolated and fail on access to an unknown name."""
+
+    by_name: dict[str, _MetadataCollection]
+
+    def exists(self, name: str) -> bool:
+        return name in self.by_name
+
+    def use(self, name: str) -> _MetadataCollection:
+        return self.by_name[name]
+
+
 class TestDeleteByIdsBackwardCompatible:
     def test_missing_uuid_still_cleans_up_legacy_rows_and_later_ids(self) -> None:
         """A missing direct ID must not block later deletes or the metadata pass."""
@@ -194,34 +231,15 @@ class TestDeleteByIdsBackwardCompatible:
         assert not data.filters
 
 
-def test_init_client_with_valid_config():
-    """Test successful client initialization with valid configuration."""
-    config = WeaviateConfig(
-        endpoint="http://localhost:8080",
-        api_key="WVF5YThaHlkYwhGUSmCRgsX3tD5ngdN8pkih",
-    )
+def test_init_client_with_valid_config() -> None:
+    """An HTTP endpoint without a gRPC override uses the same host and the default gRPC port."""
+    config = WeaviateConfig(endpoint="http://localhost:8080", api_key="test-key")
 
-    with patch("weaviate.connect_to_custom") as mock_connect:
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_connect.return_value = mock_client
+    client = WeaviateVector._init_client(config, _OfflineClient)
 
-        vector = WeaviateVector(
-            collection_name="test_collection",
-            config=config,
-            attributes=["doc_id"],
-        )
-
-        assert vector._client == mock_client
-        mock_connect.assert_called_once()
-        call_kwargs = mock_connect.call_args[1]
-        assert call_kwargs["http_host"] == "localhost"
-        assert call_kwargs["http_port"] == 8080
-        assert call_kwargs["http_secure"] is False
-        assert call_kwargs["grpc_host"] == "localhost"
-        assert call_kwargs["grpc_port"] == 50051
-        assert call_kwargs["grpc_secure"] is False
-        assert call_kwargs["auth_credentials"] is not None
+    assert isinstance(client, _OfflineClient)
+    assert client.params == ConnectionParams.from_url("http://localhost:8080", grpc_port=50051)
+    assert client.credentials == Auth.api_key("test-key")
 
 
 """Unit tests for the Weaviate client integration telemetry header.
@@ -320,9 +338,22 @@ Focuses on verifying that doc_type is properly handled in:
 class _OfflineClient(WeaviateClient):
     """An unconnected SDK client that can become ready at the locked recheck."""
 
-    def __init__(self, *, ready_only_under_lock: bool = False) -> None:
-        super().__init__(connection_params=ConnectionParams.from_url("http://localhost:8080", grpc_port=50051))
-        self.ready_only_under_lock = ready_only_under_lock
+    def __init__(self, options: _ConnectionOptions) -> None:
+        """Build a disconnected SDK client using the endpoints and credentials supplied by the provider."""
+        self.params = ConnectionParams.from_params(
+            http_host=options["http_host"],
+            http_port=options["http_port"],
+            http_secure=options["http_secure"],
+            grpc_host=options["grpc_host"],
+            grpc_port=options["grpc_port"],
+            grpc_secure=options["grpc_secure"],
+        )
+        self.credentials = options["auth_credentials"]
+        self.skip_checks = options["skip_init_checks"]
+        super().__init__(
+            connection_params=self.params, auth_client_secret=self.credentials, skip_init_checks=self.skip_checks
+        )
+        self.ready_only_under_lock = False
 
     @override
     def is_ready(self) -> bool:
@@ -391,69 +422,79 @@ class TestWeaviateVector(unittest.TestCase):
         mock_debug.assert_called_once()
 
     def test_init_client_reuses_cached_client_without_reconnect(self) -> None:
-        cached = WeaviateVector._init_client(_OfflineClient)
+        cached = WeaviateVector._init_client(self.config, _OfflineClient)
 
         wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
         assert wv._client is cached
 
     def test_init_client_reuses_cached_client_after_lock_recheck(self) -> None:
-        cached = WeaviateVector._init_client(lambda: _OfflineClient(ready_only_under_lock=True))
+        cached = WeaviateVector._init_client(self.config, _OfflineClient)
+        assert isinstance(cached, _OfflineClient)
+        cached.ready_only_under_lock = True
 
         wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
         assert wv._client is cached
 
-    @patch("dify_vdb_weaviate.weaviate_vector.Auth.api_key", return_value="auth-token")
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate.connect_to_custom")
-    def test_init_client_parses_custom_grpc_endpoint_without_scheme(self, mock_connect, mock_api_key):
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_connect.return_value = mock_client
-
+    def test_init_client_parses_custom_grpc_endpoint_without_scheme(self) -> None:
+        """A scheme-less gRPC override stays plaintext even when HTTP uses TLS."""
         config = WeaviateConfig(
             endpoint="https://weaviate.example.com",
             grpc_endpoint="grpc.example.com:6000",
             api_key="test-key",
-            batch_size=50,
         )
 
+        client = WeaviateVector._init_client(config, _OfflineClient)
         wv = WeaviateVector(self.collection_name, config, self.attributes)
 
-        assert wv._client is mock_client
-        assert mock_connect.call_args.kwargs == {
-            "http_host": "weaviate.example.com",
-            "http_port": 443,
-            "http_secure": True,
-            "grpc_host": "grpc.example.com",
-            "grpc_port": 6000,
-            "grpc_secure": False,
-            "auth_credentials": "auth-token",
-            "skip_init_checks": True,
-        }
-        mock_api_key.assert_called_once_with("test-key")
+        assert wv._client is client
+        assert isinstance(client, _OfflineClient)
+        assert client.params == ConnectionParams.from_params(
+            http_host="weaviate.example.com",
+            http_port=443,
+            http_secure=True,
+            grpc_host="grpc.example.com",
+            grpc_port=6000,
+            grpc_secure=False,
+        )
+        assert client.credentials == Auth.api_key("test-key")
+        assert client.skip_checks
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate.connect_to_custom")
-    def test_init_client_raises_when_database_not_ready(self, mock_connect):
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = False
-        mock_connect.return_value = mock_client
+    def test_init_client_uses_secure_grpc_without_credentials(self) -> None:
+        """An explicit grpcs endpoint uses TLS and its default port independently of HTTP."""
+        config = WeaviateConfig(endpoint="http://localhost:8080", grpc_endpoint="grpcs://grpc.example.com")
+
+        client = WeaviateVector._init_client(config, _OfflineClient)
+
+        assert isinstance(client, _OfflineClient)
+        assert client.params == ConnectionParams.from_params(
+            http_host="localhost",
+            http_port=8080,
+            http_secure=False,
+            grpc_host="grpc.example.com",
+            grpc_port=443,
+            grpc_secure=True,
+        )
+        assert client.credentials is None
+
+    def test_init_client_raises_when_database_not_ready(self) -> None:
+        """A connection that fails readiness must not enter the shared cache."""
+
+        class UnavailableClient(_OfflineClient):
+            @override
+            def is_ready(self) -> bool:
+                return False
 
         with pytest.raises(ConnectionError, match="Vector database is not ready"):
-            WeaviateVector(self.collection_name, self.config, self.attributes)
+            WeaviateVector._init_client(self.config, UnavailableClient)
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
-    def test_init(self, mock_weaviate_module):
+        assert weaviate_vector_module._weaviate_client is None
+
+    def test_init(self) -> None:
         """Test WeaviateVector initialization stores attributes including doc_type."""
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_weaviate_module.connect_to_custom.return_value = mock_client
-
-        wv = WeaviateVector(
-            collection_name=self.collection_name,
-            config=self.config,
-            attributes=self.attributes,
-        )
+        WeaviateVector._init_client(self.config, _OfflineClient)
+        wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
         assert wv._collection_name == self.collection_name
         assert "doc_type" in wv._attributes
@@ -541,7 +582,7 @@ class TestWeaviateVector(unittest.TestCase):
         )
 
     def test_create_collection_returns_early_when_cache_key_exists(self) -> None:
-        WeaviateVector._init_client(_OfflineClient)
+        WeaviateVector._init_client(self.config, _OfflineClient)
         wv = WeaviateVector(self.collection_name, self.config, self.attributes)
         key = f"vector_indexing_{self.collection_name}"
         cache = _CollectionCache({key: (b"1", 120)})
@@ -1127,23 +1168,31 @@ class TestWeaviateVector(unittest.TestCase):
         assert wv._is_uuid("123e4567-e89b-12d3-a456-426614174000") is True
         assert wv._is_uuid("not-a-uuid") is False
 
-    def test_delete_by_metadata_field_returns_when_collection_is_missing(self):
+    def test_delete_by_metadata_field_returns_when_collection_is_missing(self) -> None:
+        """Deleting from a missing collection leaves other collections untouched."""
         wv, client = self._create_weaviate_vector()
-        client.collections.exists.return_value = False
+        other = _MetadataCollection({"row": {"doc_id": "segment-1"}})
+        client.collections = _MetadataCollections({"Other": other})
 
         wv.delete_by_metadata_field("doc_id", "segment-1")
 
-        client.collections.use.assert_not_called()
+        assert other.rows == {"row": {"doc_id": "segment-1"}}
 
-    def test_delete_by_metadata_field_deletes_matching_objects(self):
+    def test_delete_by_metadata_field_deletes_matching_objects(self) -> None:
+        """Only rows with the requested field and value are removed."""
         wv, client = self._create_weaviate_vector()
-        client.collections.exists.return_value = True
-        mock_col = MagicMock()
-        client.collections.use.return_value = mock_col
+        collection = _MetadataCollection(
+            {
+                "a": {"document_id": "parent", "doc_id": "segment-1"},
+                "b": {"document_id": "parent", "doc_id": "segment-2"},
+                "c": {"document_id": "other", "doc_id": "parent"},
+            }
+        )
+        client.collections = _MetadataCollections({self.collection_name: collection})
 
-        wv.delete_by_metadata_field("doc_id", "segment-1")
+        wv.delete_by_metadata_field("document_id", "parent")
 
-        mock_col.data.delete_many.assert_called_once()
+        assert collection.rows == {"c": {"document_id": "other", "doc_id": "parent"}}
 
     def test_delete_removes_collection_when_present(self):
         wv, client = self._create_weaviate_vector()

@@ -13,13 +13,14 @@ import json
 import logging
 import threading
 import uuid as _uuid
-from typing import Any, Protocol, override
+from typing import Any, Protocol, TypedDict, override
 from urllib.parse import urlparse
 
 import weaviate
 import weaviate.classes.config as wc
 from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
+from weaviate.auth import AuthApiKey
 from weaviate.classes.data import DataObject
 from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, FilterReturn, MetadataQuery
@@ -135,10 +136,23 @@ class WeaviateConfig(BaseModel):
         return values
 
 
+class _ConnectionOptions(TypedDict):
+    """HTTP and gRPC endpoints and authentication passed to the SDK on a cache miss."""
+
+    http_host: str
+    http_port: int
+    http_secure: bool
+    grpc_host: str
+    grpc_port: int
+    grpc_secure: bool
+    auth_credentials: AuthApiKey | None
+    skip_init_checks: bool
+
+
 class _ClientFactory(Protocol):
     """Open an SDK connection on a cache miss."""
 
-    def __call__(self) -> weaviate.WeaviateClient: ...
+    def __call__(self, options: _ConnectionOptions, /) -> weaviate.WeaviateClient: ...
 
 
 class _CollectionCache(Protocol):
@@ -206,12 +220,16 @@ class WeaviateVector(BaseVector):
             attributes: List of metadata attributes to store
         """
         super().__init__(collection_name)
-        self._client = self._init_client(lambda: self._connect(config))
+        self._client = self._init_client(config, lambda options: weaviate.connect_to_custom(**options))
         self._attributes = attributes
 
-    @staticmethod
-    def _init_client(connect: _ClientFactory) -> weaviate.WeaviateClient:
-        """Reuse the ready client or initialize it once under the shared lock."""
+    @classmethod
+    def _init_client(cls, config: WeaviateConfig, connect: _ClientFactory) -> weaviate.WeaviateClient:
+        """Reuse a ready client or open one from config under the shared lock.
+
+        Only a cache miss resolves endpoints. Connection and readiness failures
+        propagate without replacing the cached client.
+        """
         global _weaviate_client
         if _weaviate_client and _weaviate_client.is_ready():
             return _weaviate_client
@@ -220,7 +238,7 @@ class WeaviateVector(BaseVector):
             if _weaviate_client and _weaviate_client.is_ready():
                 return _weaviate_client
 
-            client = connect()
+            client = connect(cls._connection_options(config))
             # Tag outgoing requests so Weaviate can attribute traffic to Dify in its telemetry.
             _register_integration(client)
 
@@ -231,8 +249,8 @@ class WeaviateVector(BaseVector):
             return client
 
     @staticmethod
-    def _connect(config: WeaviateConfig) -> weaviate.WeaviateClient:
-        """Open the configured HTTP and gRPC connections with the SDK."""
+    def _connection_options(config: WeaviateConfig) -> _ConnectionOptions:
+        """Resolve SDK options without I/O. Invalid endpoint ports raise ValueError."""
         p = urlparse(config.endpoint)
         host = p.hostname or config.endpoint.replace("https://", "").replace("http://", "")
         http_secure = p.scheme == "https"
@@ -255,7 +273,7 @@ class WeaviateVector(BaseVector):
             grpc_secure = http_secure
             grpc_port = 443 if grpc_secure else 50051
 
-        return weaviate.connect_to_custom(
+        return _ConnectionOptions(
             http_host=host,
             http_port=http_port,
             http_secure=http_secure,
