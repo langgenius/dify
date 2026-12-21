@@ -32,7 +32,7 @@ from fastapi import FastAPI, Request, WebSocket
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON, ParentBased
-from opentelemetry.trace import Span, Tracer, TracerProvider
+from opentelemetry.trace import Span, Status, StatusCode, Tracer, TracerProvider
 from opentelemetry.util.types import Attributes, AttributeValue
 
 from dify_agent.runtime.application_trace_exporter import ApplicationBatchSpanProcessor, JSONSpanExporter
@@ -81,8 +81,11 @@ class _HTTPXSpan:
         if not key.startswith(_HTTP_HEADER_PREFIXES):
             self.delegate.set_attribute(key, value)
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.delegate, name)
+    def is_recording(self) -> bool:
+        return self.delegate.is_recording()
+
+    def set_status(self, status: Status | StatusCode, description: str | None = None) -> None:
+        self.delegate.set_status(status, description)
 
 
 @dataclass(frozen=True)
