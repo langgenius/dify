@@ -352,10 +352,8 @@ class CheckPluginInstallSetting(Requirement):
             return
         if dify_config.RBAC_ENABLED:
             return
-        setting = PluginPermissionService.get_permission(load_workspace(ctx).id, session=session)
-        if setting is None:
-            return
-        match setting.install_permission:
+        permissions = PluginPermissionService.get_effective_permissions(load_workspace(ctx).id, session=session)
+        match permissions.install:
             case TenantPluginInstallPermission.EVERYONE:
                 return
             case TenantPluginInstallPermission.ADMINS:

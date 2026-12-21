@@ -41,6 +41,7 @@ from controllers.openapi._errors import (
     FileTransfersDisabled,
     OpenApiErrorCode,
     OpenApiErrorFormatter,
+    PluginInstallForbidden,
     PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
@@ -84,7 +85,15 @@ from extensions.application_services.app import AppServices
 from extensions.ext_application_services import ApplicationServices
 from libs.hashing import sha256_hex
 from models import AppMode as _requirements_AppMode
-from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account import (
+    Account,
+    AccountStatus,
+    Tenant,
+    TenantAccountJoin,
+    TenantAccountRole,
+    TenantPluginInstallPermission,
+    TenantPluginPermission,
+)
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.model import AppMode as _auth_matrix_AppMode
@@ -317,6 +326,44 @@ class TestRequirementsCases:
                 with pytest.raises(Unauthorized, match="account is not active"):
                     CheckWorkspaceRole(self.admin_only).run(subject, ctx, sqlite_session)
 
+    class TestCheckPluginInstallSetting:
+        """Who may install plugins when RBAC is off, by the workspace's saved setting and the caller's role."""
+
+        admins = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+
+        @pytest.mark.parametrize("role", list(TenantAccountRole))
+        @pytest.mark.parametrize(
+            ("saved", "allowed", "refusal"),
+            [
+                (None, admins, "limited to admins"),
+                (TenantPluginInstallPermission.ADMINS, admins, "limited to admins"),
+                (TenantPluginInstallPermission.EVERYONE, frozenset(TenantAccountRole), "never"),
+                (TenantPluginInstallPermission.NOBODY, frozenset(), "turned off"),
+            ],
+            ids=["never saved", "admins", "everyone", "nobody"],
+        )
+        def test_follows_the_setting_and_defaults_to_admins(
+            self,
+            sqlite_session: Session,
+            config_overrides: Callable[..., None],
+            saved: TenantPluginInstallPermission | None,
+            allowed: frozenset[TenantAccountRole],
+            refusal: str,
+            role: TenantAccountRole,
+        ) -> None:
+            config_overrides(RBAC_ENABLED=False)
+            persist(sqlite_session, make_tenant(), make_account(), make_membership(role))
+            if saved is not None:
+                persist(sqlite_session, TenantPluginPermission(tenant_id=TENANT_ID, install_permission=saved))
+            subject = account_subject()
+            ctx = make_ctx(sqlite_session, subject=subject, workspace_id=TENANT_ID)
+
+            if role in allowed:
+                CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+                return
+            with pytest.raises(PluginInstallForbidden, match=refusal):
+                CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+
     class TestCheckAppAccess:
         """The rules live in `services.app.run_access`; this pins what the check asks and how it answers refusals."""
 
@@ -545,6 +592,7 @@ DENY_ACCESS_MODE = Expect(403, "subject_not_allowed_for_access_mode")
 DENY_WEB_ACCESS_UNAVAILABLE = Expect(503)
 DENY_SSO_CHANGED = Expect(401, "SSO settings have been updated. Please sign in again.")
 DENY_PRIVATE_APP = Expect(403, PrivateAppAccessDenied.description)
+DENY_PLUGIN_INSTALL = Expect(403, "Plugin install is limited to admins in this workspace.")
 DENY_LICENSE = Expect(403, "license_invalid")
 DENY_RBAC = Expect(403, note="bare werkzeug Forbidden from enforce_rbac_checks")
 ADMIT_NO_RBAC_PERMISSION = Expect(
@@ -1647,7 +1695,12 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     # (matches check_member_permission's own add/remove vs update split)
     "workspaces.members.invite": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "workspaces.members.update_role": dict(_ACCOUNT_MEMBER_WITH_ROLE),
-    "plugins.install": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    # With no saved plugin setting, only admins install.
+    "plugins.install": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.LOW_ROLE: DENY_PLUGIN_INSTALL,
+        Case.RBAC_ON_DENIED: DENY_RBAC,
+    },
     "skills.list": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "skills.publish": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "skills.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),
@@ -2318,7 +2371,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "webapp_access.describe.agent": (
         *_settings_req(
             (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_POINT_MANAGE,
+            RBACPermission.AGENT_ACCESS_POINT_VIEW,
             AgentBehindApp(),
             Scope.APPS_READ,
             _EDITOR_UP,
@@ -2328,7 +2381,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "webapp_access.set.agent": (
         *_settings_req(
             (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_POINT_VIEW,
+            RBACPermission.AGENT_ACCESS_POINT_MANAGE,
             AgentBehindApp(),
             Scope.WORKSPACE_WRITE,
             _EDITOR_UP,
