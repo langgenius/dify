@@ -68,7 +68,7 @@ function UploadRunDropzone({ onUploadFile }: Pick<UploadRunPopoverProps, 'onUplo
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1 system-xs-regular text-text-tertiary">
             <FileDropTrigger
               aria-describedby={describedBy}
-              className="rounded-sm text-text-accent hover:underline"
+              className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
             >
               {t(($) => $['batch.uploadDropzoneUploadButton'])}
             </FileDropTrigger>

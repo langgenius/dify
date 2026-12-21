@@ -335,7 +335,8 @@ const FormBody = ({
                 data-testid="content-item-textarea"
                 size={compact ? 'md' : 'lg'}
                 data-layout={layout}
-                className="block h-28 text-[15px] leading-6 tracking-[-0.005em] data-[layout=workflow]:h-20"
+                // oxlint-disable-next-line shadcn/no-restyle -- The paragraph answer matches the form body text, which uses a reading type scale.
+                className="block h-28 text-[15px] leading-6 tracking-[-0.005em] data-[layout=workflow]:h-20 data-[layout=workflow]:text-sm data-[layout=workflow]:leading-5"
                 value={typeof value === 'string' ? value : ''}
                 onValueChange={(nextValue) => changeInput(field.output_variable_name, nextValue)}
               />

@@ -32,9 +32,10 @@ const api = vi.hoisted(() => ({
   uploadLocal: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   uploadRemote: vi.fn(),
   error: vi.fn<typeof import('@/app/notifications').toast.error>(),
+  dismiss: vi.fn<typeof import('@/app/notifications').toast.dismiss>(),
   record: vi.fn<typeof import('@/app/components/base/voice-input/recorder').startVoiceRecorder>(),
 }))
-vi.mock('@/app/notifications', () => ({ toast: { error: api.error } }))
+vi.mock('@/app/notifications', () => ({ toast: { error: api.error, dismiss: api.dismiss } }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ agentId: 'agent-1' }),
@@ -193,7 +194,7 @@ function renderChat({
     model: { provider: 'openai', model: 'gpt-4' },
     ...draft,
   })
-  const view = render(
+  const renderTree = (overrides: Partial<ChatProps> = {}) => (
     <QueryProvider>
       <Provider store={store}>
         <ChatHarness
@@ -202,11 +203,17 @@ function renderChat({
           clearChatList={false}
           onClearChatListChange={() => {}}
           {...props}
+          {...overrides}
         />
       </Provider>
-    </QueryProvider>,
+    </QueryProvider>
   )
-  return { ...view, queryClient }
+  const view = render(renderTree())
+  return {
+    ...view,
+    queryClient,
+    rerenderChat: (overrides: Partial<ChatProps>) => view.rerender(renderTree(overrides)),
+  }
 }
 async function send(user: ReturnType<typeof userEvent.setup>, query = 'Hello') {
   await user.type(input(), query)
@@ -537,27 +544,68 @@ describe('Agent sends and interruptions', () => {
   it.each([
     ['Agent run exceeded the configured limit of 3600 seconds', 'agentRunLimitExceeded'],
     ['The next request would exceed the request_limit of 500', 'agentModelRequestLimitExceeded'],
-  ])('shows the dedicated limit explanation for %s', async (message, errorKey) => {
+  ])(
+    'shows the dedicated limit explanation and dismisses it from the link for %s',
+    async (message, errorKey) => {
+      const user = userEvent.setup()
+      renderChat()
+      await send(user)
+      await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+      act(() => {
+        stream().onNotifyError?.(message, 'agent_run_limit_exceeded')
+      })
+      expect(api.error).toHaveBeenCalledExactlyOnceWith(
+        `${prefix}.preview.errors.${errorKey}`,
+        expect.objectContaining({
+          id: 'agent-run-limit:agent-1',
+          timeout: 0,
+        }),
+      )
+      const linkView = render(<>{api.error.mock.calls[0]?.[1]?.description}</>)
+      const link = screen.getByRole('link', {
+        name: `${prefix}.rightPanel.learnMore common.operation.opensInNewTab`,
+      })
+      expect(link).toHaveAttribute(
+        'href',
+        'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/build#publish',
+      )
+      await user.click(link)
+      expect(api.dismiss).toHaveBeenCalledExactlyOnceWith('agent-run-limit:agent-1')
+      linkView.unmount()
+    },
+  )
+
+  it('dismisses the run-limit toast when switching agents and ignores late errors after unmount', async () => {
     const user = userEvent.setup()
-    renderChat()
+    const view = renderChat()
     await send(user)
     await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+    const activeStream = stream()
     act(() => {
-      stream().onNotifyError?.(message, 'agent_run_limit_exceeded')
+      activeStream.onNotifyError?.(
+        'Agent run exceeded the configured limit of 3600 seconds',
+        'agent_run_limit_exceeded',
+      )
     })
-    expect(api.error).toHaveBeenCalledExactlyOnceWith(
-      `${prefix}.preview.errors.${errorKey}`,
-      expect.objectContaining({ timeout: 0 }),
+
+    view.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-2' } } }),
+      createAgentFixture({ id: 'agent-2' }),
     )
-    render(<>{api.error.mock.calls[0]?.[1]?.description}</>)
-    expect(
-      screen.getByRole('link', {
-        name: `${prefix}.rightPanel.learnMore common.operation.opensInNewTab`,
-      }),
-    ).toHaveAttribute(
-      'href',
-      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/build#publish',
-    )
+    view.rerenderChat({ agentId: 'agent-2' })
+    expect(api.dismiss).toHaveBeenCalledWith('agent-run-limit:agent-1')
+
+    api.error.mockClear()
+    view.unmount()
+    expect(api.dismiss).toHaveBeenCalledWith('agent-run-limit:agent-2')
+
+    act(() => {
+      activeStream.onNotifyError?.(
+        'Agent run exceeded the configured limit of 3600 seconds',
+        'agent_run_limit_exceeded',
+      )
+    })
+    expect(api.error).not.toHaveBeenCalled()
   })
 })
 

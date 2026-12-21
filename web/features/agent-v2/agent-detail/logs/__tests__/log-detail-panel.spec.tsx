@@ -2,7 +2,7 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogMessageListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
-import { Drawer } from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -115,9 +115,11 @@ function renderPanel(
 
   render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <Drawer open>
-        <AgentLogDetailPanel agentId="agent-1" log={log} />
-      </Drawer>
+      <Sheet open>
+        <SheetContent>
+          <AgentLogDetailPanel agentId="agent-1" log={log} />
+        </SheetContent>
+      </Sheet>
     </QueryClientTestProvider>,
   )
 }

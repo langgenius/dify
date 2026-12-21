@@ -12,6 +12,8 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import { FeaturesProvider } from '../../context'
 import NewFeaturePanel from '../index'
 
+const defaultModelGet = vi.hoisted(() => vi.fn())
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -19,6 +21,10 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'codeBasedExtension.get': async () => undefined,
+      'workspaces.current.defaultModel.get': async (input) => {
+        defaultModelGet(input)
+        return { data: null }
+      },
     }),
   }
 })
@@ -104,6 +110,20 @@ describe('NewFeaturePanel', () => {
       renderPanel({ show: false })
 
       expect(screen.queryByText(/common\.features/)).not.toBeInTheDocument()
+    })
+
+    it('does not fetch voice default models while closed', () => {
+      const queryClient = createConsoleQueryClient()
+      renderWithConsoleQuery(
+        <NuqsTestingAdapter>
+          <FeaturesProvider features={defaultFeatures}>
+            <NewFeaturePanel show={false} isChatMode disabled={false} onClose={vi.fn()} />
+          </FeaturesProvider>
+        </NuqsTestingAdapter>,
+        { queryClient },
+      )
+
+      expect(defaultModelGet).not.toHaveBeenCalled()
     })
   })
 

@@ -88,7 +88,7 @@ function AgentFileDropzone({
           {t(($) => $['agentDetail.configure.files.upload.dropzone'])}
           <FileDropTrigger
             aria-describedby={describedBy}
-            className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+            className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
           >
             {t(($) => $['agentDetail.configure.files.upload.browse'])}
           </FileDropTrigger>
