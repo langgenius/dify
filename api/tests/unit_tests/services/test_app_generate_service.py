@@ -39,7 +39,7 @@ from services.errors.app import (
 )
 from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow_service import WorkflowService
+from services.quota_service import QuotaService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -969,6 +969,70 @@ class TestAppGenerateServiceCases:
             reserve_mock.assert_called_once_with(QuotaType.WORKFLOW, "tenant-id")
             quota_charge.commit.assert_called_once()
 
+        @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+        @pytest.mark.parametrize("invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI])
+        @pytest.mark.parametrize(
+            ("plan", "refusal"),
+            [(CloudPlan.SANDBOX, PinnedWorkflowVersionNotAllowedError), (None, RuntimeError)],
+            ids=["sandbox", "unreadable plan"],
+        )
+        def test_a_refused_version_uses_no_quota(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            config_overrides: Callable[..., None],
+            mode: AppMode,
+            invoke_from: InvokeFrom,
+            plan: CloudPlan | None,
+            refusal: type[Exception],
+        ) -> None:
+            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+            def read_plan(tenant_id: str) -> CloudPlan:
+                assert tenant_id == "tenant-id"
+                if plan is None:
+                    raise RuntimeError("billing is down")
+                return plan
+
+            def reserve(*_args: object) -> None:
+                pytest.fail("A refused run must not reserve quota")
+
+            monkeypatch.setattr(FeatureService, "get_workspace_plan", read_plan)
+            monkeypatch.setattr(QuotaService, "reserve", reserve)
+
+            with pytest.raises(refusal):
+                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                    app_model=_make_app(mode),
+                    user=_make_user(),
+                    args={"inputs": {}, "workflow_id": str(uuid.uuid4())},
+                    invoke_from=invoke_from,
+                    streaming=True,
+                    session=self.session,
+                )
+
+        @pytest.mark.parametrize("plan", [None, CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+        def test_other_plans_and_self_hosted_run_a_chosen_version(
+            self, monkeypatch: pytest.MonkeyPatch, plan: CloudPlan | None
+        ) -> None:
+            monkeypatch.setattr(FeatureService, "get_workspace_plan", {"tenant-id": plan}.__getitem__)
+            AppGenerateService._require_pinned_version_allowed("tenant-id")
+
+        @pytest.mark.parametrize(
+            ("mode", "invoke_from", "pinned"),
+            [
+                (AppMode.WORKFLOW, InvokeFrom.OPENAPI, "version"),
+                (AppMode.ADVANCED_CHAT, InvokeFrom.SERVICE_API, "version"),
+                (AppMode.WORKFLOW, InvokeFrom.WEB_APP, None),
+                (AppMode.ADVANCED_CHAT, InvokeFrom.EXPLORE, None),
+                (AppMode.CHAT, InvokeFrom.SERVICE_API, None),
+            ],
+        )
+        def test_only_graph_apps_called_outside_the_web_app_take_a_version(
+            self, mode: AppMode, invoke_from: InvokeFrom, pinned: str | None
+        ) -> None:
+            assert AppGenerateService._pinned_workflow_id(_make_app(mode), {"workflow_id": "version"}, invoke_from) == (
+                pinned
+            )
+
         def test_billing_quota_exceeded_raises_rate_limit_error(
             self, mocker: MockerFixture, config_overrides: Callable[..., None]
         ) -> None:
@@ -1185,61 +1249,6 @@ class TestAppGenerateServiceCases:
             )
             assert result is specific_wf
             ws.get_published_workflow_by_id.assert_called_once()
-
-        @pytest.mark.parametrize("invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI])
-        def test_the_sandbox_plan_runs_only_the_current_publication(
-            self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, invoke_from: InvokeFrom
-        ) -> None:
-            published = _make_workflow()
-            workflows = create_autospec(WorkflowService, instance=True)
-            workflows.get_published_workflow.return_value = published
-            mocker.patch("services.app_generate_service.WorkflowService", return_value=workflows)
-            app_model = _make_app(AppMode.WORKFLOW)
-            plans = {app_model.tenant_id: CloudPlan.SANDBOX}
-            monkeypatch.setattr(FeatureService, "get_workspace_plan", plans.__getitem__)
-
-            with pytest.raises(PinnedWorkflowVersionNotAllowedError):
-                AppGenerateService._get_workflow(
-                    app_model, invoke_from, workflow_id=str(uuid.uuid4()), session=self.session
-                )
-            workflows.get_published_workflow_by_id.assert_not_called()
-            assert AppGenerateService._get_workflow(app_model, invoke_from, session=self.session) is published
-
-        @pytest.mark.parametrize("plan", [None, CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
-        def test_other_plans_and_self_hosted_run_a_chosen_version(
-            self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, plan: CloudPlan | None
-        ) -> None:
-            chosen = _make_workflow()
-            workflows = create_autospec(WorkflowService, instance=True)
-            workflows.get_published_workflow_by_id.return_value = chosen
-            mocker.patch("services.app_generate_service.WorkflowService", return_value=workflows)
-            app_model = _make_app(AppMode.WORKFLOW)
-            monkeypatch.setattr(FeatureService, "get_workspace_plan", {app_model.tenant_id: plan}.__getitem__)
-
-            assert (
-                AppGenerateService._get_workflow(
-                    app_model, InvokeFrom.OPENAPI, workflow_id=str(uuid.uuid4()), session=self.session
-                )
-                is chosen
-            )
-
-        def test_a_version_is_not_run_while_the_plan_cannot_be_read(
-            self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
-        ) -> None:
-            workflows = create_autospec(WorkflowService, instance=True)
-            mocker.patch("services.app_generate_service.WorkflowService", return_value=workflows)
-            app_model = _make_app(AppMode.WORKFLOW)
-
-            def unreadable(tenant_id: str) -> CloudPlan:
-                assert tenant_id == app_model.tenant_id
-                raise RuntimeError("billing is down")
-
-            monkeypatch.setattr(FeatureService, "get_workspace_plan", unreadable)
-            with pytest.raises(RuntimeError, match="billing is down"):
-                AppGenerateService._get_workflow(
-                    app_model, InvokeFrom.OPENAPI, workflow_id=str(uuid.uuid4()), session=self.session
-                )
-            workflows.get_published_workflow_by_id.assert_not_called()
 
         def test_specific_workflow_id_invalid_uuid(self, mocker: MockerFixture) -> None:
             ws = MagicMock()
