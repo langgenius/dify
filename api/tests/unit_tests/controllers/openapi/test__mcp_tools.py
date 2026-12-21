@@ -22,6 +22,7 @@ from constants.oauth_bearer import TokenType
 from controllers.openapi import _mcp_tools, jobs
 from controllers.openapi._catalog import Bind, build_catalog, op_registry
 from controllers.openapi._contract import op_of
+from controllers.openapi._local_files import local_call
 from controllers.openapi._mcp_call import OpCall, OpResult, UnknownOp
 from controllers.openapi._mcp_tools import (
     FIND_TOOL,
@@ -37,7 +38,7 @@ from controllers.openapi._mcp_tools import (
     tool_list,
 )
 from controllers.openapi._upload import has_binary_leaf
-from controllers.openapi.auth.spec import Effect
+from controllers.openapi.auth.spec import Effect, Kind
 from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSubmitApi
 from core.mcp import types as mcp_types
 from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
@@ -219,6 +220,23 @@ def test_a_folder_field_offers_the_folder_its_effect_takes(op: str, folder: str,
     assert set(by_name) == {"type", "additionalProperties"}
     assert set(by_name["additionalProperties"]["anyOf"][0]["properties"]) == _named("file", sha256=sha256)
     assert {"type", "additionalProperties"}.isdisjoint(described["input"]["properties"]["files"])
+
+
+@pytest.mark.usefixtures("in_request")
+def test_every_operation_with_a_file_becomes_a_command_from_the_example_it_shows() -> None:
+    registry = {op: op_registry()[op] for op in callable_ops(None)}
+    takes = {op for op, item in registry.items() if Bind.FILE in item.entry["bind"].values()}
+    answers = {op for op, item in registry.items() if item.entry["kind"] == Kind.FILE}
+    assert {_UPLOAD, _RUN_WORKFLOW, _CHECK_FOLDER, "import.skill"} <= takes
+    assert {"export.skill", "export.console_app.package"} <= answers
+
+    for op in takes | answers:
+        described = describe_op(op, token=None)
+        assert not has_binary_leaf(described["input"]), op
+        calls = [local_call(registry[op], example["input"]) for example in described["examples"]]
+        made = [call for call in calls if call is not None]
+        assert made, f"{op}: no example names a local file"
+        assert all(call.files for call in made) or op in answers, op
 
 
 @pytest.mark.usefixtures("in_request")

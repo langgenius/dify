@@ -347,11 +347,11 @@ class SkillImportApi(Resource):
         effect=Effect.DESTRUCTIVE,
         summary="Create a skill from a folder, or overwrite a skill's draft with one",
         examples=(
-            Example(title="Create a skill", input={"files": {"SKILL.md": "./my-skill/SKILL.md"}}),
+            Example(title="Create a skill", input={"files": "./my-skill"}),
             Example(
                 title="Overwrite a skill's draft",
                 input={
-                    "files": {"SKILL.md": "./my-skill/SKILL.md"},
+                    "files": "./my-skill",
                     "skill_id": "<skill_id>",
                     "draft_hash": "1761200000",
                 },

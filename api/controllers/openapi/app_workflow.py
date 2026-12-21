@@ -482,6 +482,10 @@ class WorkflowDraftNodeRunApi(Resource):
                 title="Test a node with an upstream value overridden",
                 input={"app_id": "<app_id>", "node_id": "<node_id>", "inputs": {"#<llm_node_id>.text#": "Hello"}},
             ),
+            Example(
+                title="Test a node with a file",
+                input={"app_id": "<app_id>", "node_id": "<node_id>", "files": {"document": "./report.pdf"}},
+            ),
         ),
         requirements=_node_run_guards(AppMode.WORKFLOW),
         body=NodeRunPayload,
@@ -498,7 +502,13 @@ class AdvancedChatDraftNodeRunApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of an advanced-chat draft, reusing what the last draft run saved",
-        examples=(Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),),
+        examples=(
+            Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),
+            Example(
+                title="Test a node with a file",
+                input={"app_id": "<app_id>", "node_id": "<node_id>", "files": {"document": "./report.pdf"}},
+            ),
+        ),
         requirements=_node_run_guards(AppMode.ADVANCED_CHAT),
         body=AdvancedChatNodeRunPayload,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionResponse, "Node execution"),

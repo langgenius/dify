@@ -117,11 +117,7 @@ class AppPackageCheckApi(Resource):
         kind=Kind.OBJECT,
         effect=Effect.READ,
         summary="Check an edited app folder without saving: every problem, and what saving would change",
-        examples=(
-            Example(
-                title="Check an edited folder", input={"app_id": "<app_id>", "files": {"app.yaml": "./app/app.yaml"}}
-            ),
-        ),
+        examples=(Example(title="Check an edited folder", input={"app_id": "<app_id>", "files": "./app"}),),
         requirements=(*_READ_GUARDS, _FOLDER.cap()),
         body=AppFolderPayload,
         returns=(HTTPStatus.OK, AppPackageCheckResponse, "Check result"),
@@ -154,11 +150,7 @@ class AppPackageImportApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Save an edited app folder over the draft, keeping accounts, secrets and each Agent's history",
-        examples=(
-            Example(
-                title="Save an edited folder", input={"app_id": "<app_id>", "files": {"app.yaml": "./app/app.yaml"}}
-            ),
-        ),
+        examples=(Example(title="Save an edited folder", input={"app_id": "<app_id>", "files": "./app"}),),
         requirements=(*_WRITE_GUARDS, _FOLDER.cap()),
         body=AppFolderPayload,
         returns=(HTTPStatus.OK, AppPackageImportResponse, "The check, and whether the folder was saved"),

@@ -25,6 +25,7 @@ from controllers.openapi._catalog import (
 )
 from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi._models import Hinted
+from controllers.openapi._upload import folder_fields
 from controllers.openapi.auth.spec import Effect, EndpointSpec, Kind, spec_of
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
@@ -198,7 +199,10 @@ def test_input_descriptions_carry_no_docstring_markup(ops: dict[str, CatalogOp])
     assert leaked == []
 
 
-def test_every_op_carries_examples_that_pass_its_input_schema(ops: dict[str, CatalogOp]) -> None:
+def test_every_op_carries_examples_that_pass_its_input_schema(app: Flask, ops: dict[str, CatalogOp]) -> None:
+    with app.app_context():
+        bodies = {op: registered.spec.catalog.body for op, registered in op_registry().items()}
+    takes_folder = {op: folder_fields(body) for op, body in bodies.items() if body is not None}
     assert [op for op, e in ops.items() if not e["examples"]] == []
     bad = []
     for op, e in ops.items():
@@ -210,7 +214,10 @@ def test_every_op_carries_examples_that_pass_its_input_schema(ops: dict[str, Cat
         validator = Draft202012Validator(schema)
         for example in e["examples"]:
             assert example["title"].strip(), op
-            bad.extend((op, example["title"], err.message) for err in validator.iter_errors(example["input"]))
+            # One path in place of the named files is a folder: the client sends its files by their paths.
+            folders = {name for name in takes_folder.get(op, ()) if isinstance(example["input"].get(name), str)}
+            errors = [err for err in validator.iter_errors(example["input"]) if folders.isdisjoint(err.path)]
+            bad.extend((op, example["title"], err.message) for err in errors)
     assert bad == []
 
 
