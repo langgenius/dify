@@ -583,6 +583,8 @@ class WorkspaceInvitationService:
             for email in emails:
                 try:
                     invitation = self._invite(context, email, language, role)
+                    if invitation.token is None:
+                        raise AccountAlreadyInTenantError
                     results.append(WorkspaceInvitationResult(email, "success", token=invitation.token))
                 except AccountAlreadyInTenantError:
                     results.append(
@@ -602,7 +604,8 @@ class WorkspaceInvitationService:
         """Invite one email to a built-in role, with the same locked, invitation-aware admission as a batch.
 
         The role is resolved before anything is written, so a role that cannot be assigned leaves no member behind.
-        ``invite_many`` instead takes an RBAC role id while RBAC is on.
+        ``invite_many`` instead takes an RBAC role id while RBAC is on. The token is None when the account joined at
+        once and needs no link.
 
         Raises:
             ValueError: The role is not a built-in one, or the workspace has no RBAC role for it.
@@ -625,7 +628,8 @@ class WorkspaceInvitationService:
     ) -> WorkspaceInvitation:
         """Issue one invitation; the caller holds the workspace lock and has admitted the email.
 
-        Postconditions on success: exactly one indexed link is live for the email in this
+        With RBAC on, an account that is already set up joins at once and gets no token.
+        Postconditions on every other success: exactly one indexed link is live for the email in this
         workspace and its mail is enqueued with the existing recipient's locale preference when
         available, otherwise the request's locale hint or English. When the new link cannot be
         issued or its mail cannot be enqueued, the new link is gone, earlier links stay valid,
@@ -682,10 +686,11 @@ class WorkspaceInvitationService:
                     operator_account_id=inviter_id,
                 )
             if account.status != "pending":
-                if self._members.rbac_enabled and previous_role is None:
-                    self._members.assign_role(workspace_id, inviter_id, account.id, role)
-                if previous_role is not None or self._members.rbac_enabled:
+                if already_member:
                     raise AccountAlreadyInTenantError("Account already in tenant.")
+                if rbac_enabled:
+                    self._members.assign_role(workspace_id, inviter_id, account.id, role)
+                    return WorkspaceInvitation(workspace_id, account.id, normalized_email, role, token=None)
         if rbac_enabled and not already_member:
             self._members.assign_role(workspace_id, inviter_id, account.id, role)
         token = self._invitations.create(InvitationToken(account.id, account.email, workspace_id, role, requires_setup))

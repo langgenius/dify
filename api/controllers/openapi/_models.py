@@ -574,7 +574,7 @@ class MemberInviteResponse(BaseModel):
     email: str
     role: str
     member_id: str
-    invite_url: str
+    invite_url: str | None = Field(description="Null when the account joined at once and needs no link")
     tenant_id: str
 
 

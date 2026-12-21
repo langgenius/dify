@@ -322,12 +322,15 @@ def _parse_member_id(member_id: str) -> str:
 
 
 def _invitation_response(invitation: WorkspaceInvitation) -> MemberInviteResponse:
-    encoded_email = parse.quote(invitation.email)
+    invite_url = None
+    if invitation.token is not None:
+        email = parse.quote(invitation.email)
+        invite_url = f"{dify_config.CONSOLE_WEB_URL}/activate?email={email}&token={invitation.token}"
     return MemberInviteResponse(
         email=invitation.email,
         role=invitation.role,
         member_id=invitation.account_id,
-        invite_url=f"{dify_config.CONSOLE_WEB_URL}/activate?email={encoded_email}&token={invitation.token}",
+        invite_url=invite_url,
         tenant_id=invitation.workspace_id,
     )
 
