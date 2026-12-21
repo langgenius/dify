@@ -7,7 +7,7 @@
     "#i18n": "./i18n/lib.client.ts"
   },
   "scripts": {
-    "build": "vp build && node ./scripts/build-server.mjs",
+    "build": "vp build && node ./scripts/build-server.ts",
     "build:cloudflare": "VITE_PLATFORM=cloudflare vp build --config vite.cloudflare.config.ts",
     "deploy:cloudflare": "cf deploy --prebuilt",
     "dev": "vp dev",
@@ -25,6 +25,7 @@
     "prebuild": "pnpm --filter @dify/openapi-content-mapper build",
     "prebuild:cloudflare": "pnpm --filter @dify/openapi-content-mapper build",
     "preinstall": "npx only-allow pnpm",
+    "prepreview": "node ./scripts/build-server.ts",
     "preview": "vp preview",
     "preview:cloudflare": "VITE_PLATFORM=cloudflare vp preview --config vite.cloudflare.config.ts",
     "start": "node ./dist/server/index.mjs",

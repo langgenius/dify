@@ -70,24 +70,28 @@ export function injectSpaHtmlRuntime(html: string, options: InjectSpaHtmlOptions
   const dir = getLocaleDirection(locale)
   const datasetMap = getDatasetMap()
 
-  const attrs: string[] = [`lang="${escapeAttr(locale)}"`, `dir="${dir}"`]
+  const attrMap = new Map<string, string>([
+    ['lang', locale],
+    ['dir', dir],
+  ])
 
   for (const [attrName, rawValue] of Object.entries(datasetMap)) {
     if (rawValue === undefined || rawValue === null) continue
-    attrs.push(`${attrName}="${escapeAttr(String(rawValue))}"`)
+    attrMap.set(attrName, String(rawValue))
   }
 
   if (options.nonce) {
-    attrs.push(`data-csp-nonce="${escapeAttr(options.nonce)}"`)
+    attrMap.set('data-csp-nonce', options.nonce)
   }
 
   if (options.extraAttributes) {
     for (const [attrName, rawValue] of Object.entries(options.extraAttributes)) {
       if (rawValue === undefined) continue
-      attrs.push(`${attrName}="${escapeAttr(rawValue)}"`)
+      attrMap.set(attrName, rawValue)
     }
   }
 
+  const attrs = Array.from(attrMap.entries(), ([name, val]) => `${name}="${escapeAttr(val)}"`)
   let transformed = html.replace(/<html\b[^>]*>/i, `<html ${attrs.join(' ')}>`)
 
   if (options.nonce) {
@@ -98,7 +102,7 @@ export function injectSpaHtmlRuntime(html: string, options: InjectSpaHtmlOptions
     )
   }
 
-  const basePath = datasetMap['data-base-path']
+  const basePath = attrMap.get('data-base-path')
   if (typeof basePath === 'string' && basePath) {
     transformed = transformed.replace(
       'href="/favicon.ico"',

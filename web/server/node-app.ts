@@ -89,6 +89,7 @@ export function createNodeWebApp(options: NodeWebAppOptions = {}): Hono {
 
   const webApp = createWebServerApp({
     getIndexHtml: () => indexHtmlTemplate,
+    basePath,
   })
 
   app.route('/', webApp)

@@ -3,9 +3,9 @@ import { GET as handleAuthRefresh } from '@/app/auth/refresh/route'
 import { GET as handleLogExportDownload } from '@/app/log-exports/[workspaceId]/[kind]/[appId]/[taskId]/route'
 import { env } from '@/env'
 
-export function createServerRoutesApp(): Hono {
+export function createServerRoutesApp(basePathOption?: string): Hono {
   const app = new Hono()
-  const prefix = env.NEXT_PUBLIC_BASE_PATH || ''
+  const prefix = (basePathOption ?? env.NEXT_PUBLIC_BASE_PATH) || ''
 
   const prefixes = prefix ? [prefix, ''] : ['']
 

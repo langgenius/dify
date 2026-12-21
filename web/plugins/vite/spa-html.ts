@@ -1,7 +1,12 @@
 import type { IncomingHttpHeaders } from 'node:http'
 import type { Plugin } from 'vite'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import { loadEnv } from 'vite'
+import { buildServerBundle } from '../../scripts/build-server.ts'
 
 const devRequestHeadersStorage = new AsyncLocalStorage<Headers>()
 
@@ -83,6 +88,32 @@ export function spaDevPlugin(projectRoot: string): Plugin {
         }
 
         devRequestHeadersStorage.run(headers, next)
+      })
+    },
+    async configurePreviewServer(server) {
+      if (process.env.VITE_PLATFORM === 'cloudflare') return
+
+      const clientDistDir = path.resolve(server.config.root, server.config.build.outDir)
+      const builtNodeAppPath = path.resolve(projectRoot, 'dist/server/node-app.mjs')
+      if (!fs.existsSync(builtNodeAppPath)) {
+        await buildServerBundle(projectRoot)
+      }
+
+      const [{ getRequestListener }, { createNodeWebApp }] = await Promise.all([
+        import('@hono/node-server'),
+        import(pathToFileURL(builtNodeAppPath).href) as Promise<
+          typeof import('../../server/node-app.ts')
+        >,
+      ])
+
+      const configuredBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
+      const app = createNodeWebApp({
+        clientDistDir,
+        basePath: configuredBasePath,
+      })
+      const listener = getRequestListener(app.fetch)
+      server.middlewares.use((req, res) => {
+        void listener(req, res)
       })
     },
     async transformIndexHtml(html, ctx) {

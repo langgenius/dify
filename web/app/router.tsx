@@ -515,19 +515,17 @@ const rootChildren: RouteObject[] = [
           },
           {
             path: ':agentId',
-            ...lazyLayout(() => import('./(console)/agents/[agentId]/layout')),
+            ...lazyLayout(() => import('./(console)/agents/[agentId]/layout'), {
+              detailSidebar: AgentDetailSidebarSlot,
+            }),
             children: [
               {
                 index: true,
-                ...lazyPage(() => import('./(console)/agents/[agentId]/page'), {
-                  detailSidebar: AgentDetailSidebarSlot,
-                }),
+                ...lazyPage(() => import('./(console)/agents/[agentId]/page')),
               },
               {
                 path: 'access',
-                ...lazyPage(() => import('./(console)/agents/[agentId]/access/page'), {
-                  detailSidebar: AgentDetailSidebarSlot,
-                }),
+                ...lazyPage(() => import('./(console)/agents/[agentId]/access/page')),
               },
               {
                 path: 'access-config',
@@ -535,27 +533,19 @@ const rootChildren: RouteObject[] = [
               },
               {
                 path: 'configure',
-                ...lazyPage(() => import('./(console)/agents/[agentId]/configure/page'), {
-                  detailSidebar: AgentDetailSidebarSlot,
-                }),
+                ...lazyPage(() => import('./(console)/agents/[agentId]/configure/page')),
               },
               {
                 path: 'evaluation',
-                ...lazyPage(() => import('./(console)/agents/[agentId]/evaluation/page'), {
-                  detailSidebar: AgentDetailSidebarSlot,
-                }),
+                ...lazyPage(() => import('./(console)/agents/[agentId]/evaluation/page')),
               },
               {
                 path: 'logs',
-                ...lazyPage(() => import('./(console)/agents/[agentId]/logs/page'), {
-                  detailSidebar: AgentDetailSidebarSlot,
-                }),
+                ...lazyPage(() => import('./(console)/agents/[agentId]/logs/page')),
               },
               {
                 path: 'monitoring',
-                ...lazyPage(() => import('./(console)/agents/[agentId]/monitoring/page'), {
-                  detailSidebar: AgentDetailSidebarSlot,
-                }),
+                ...lazyPage(() => import('./(console)/agents/[agentId]/monitoring/page')),
               },
             ],
           },
@@ -738,7 +728,7 @@ const rootChildren: RouteObject[] = [
   },
 ]
 
-const appRoutes: RouteObject[] = [
+export const appRoutes: RouteObject[] = [
   {
     path: '/',
     Component: RootLayout,

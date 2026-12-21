@@ -66,6 +66,11 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
   const activeLanguage = i18n.language
   const refreshRevision = useRouterRefreshRevision()
   const searchObject = useMemo(() => searchParamsToObject(searchParams), [searchParams])
+  const paramsKey = useMemo(
+    () =>
+      JSON.stringify(Object.entries(params).sort(([left], [right]) => left.localeCompare(right))),
+    [params],
+  )
   const paramsPromise = useMemo(() => Promise.resolve(params), [params])
   const searchParamsPromise = useMemo(() => Promise.resolve(searchObject), [searchObject])
   const routeProps = useMemo(
@@ -83,14 +88,17 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
 
   if (asyncPromise) {
     return (
-      <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
+      <Suspense
+        key={paramsKey}
+        fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}
+      >
         <AsyncPromiseRenderer promise={asyncPromise} />
       </Suspense>
     )
   }
 
   const SyncComponent = component as ComponentType<Record<string, unknown>>
-  return <SyncComponent params={paramsPromise} searchParams={searchParamsPromise} />
+  return <SyncComponent key={paramsKey} params={paramsPromise} searchParams={searchParamsPromise} />
 }
 
 export function RouteLayoutAdapter({ component }: { component: RouteEntryComponent }) {

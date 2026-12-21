@@ -1,0 +1,138 @@
+import type { RouteHandle } from '@/next/navigation'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router'
+import { useParams, useSearchParams } from '@/next/navigation'
+import { AgentDetailSidebarSlot } from '../(console)/detail-sidebar-slots'
+import { appRoutes } from '../router'
+import { RoutePageAdapter } from '../router-helpers'
+
+describe('RoutePageAdapter & Console detailSidebar routing', () => {
+  it('remounts synchronous and asynchronous page subtrees when route params change, but preserves state on query changes', async () => {
+    function SyncDocumentPage() {
+      const { documentId } = useParams<{ documentId: string }>()
+      const searchParams = useSearchParams()
+      const [chunkFilter, setChunkFilter] = useState(`initial-${documentId}`)
+
+      return (
+        <div>
+          <span data-testid="doc-id">{documentId}</span>
+          <span data-testid="page-query">{searchParams.get('page') ?? '1'}</span>
+          <span data-testid="filter-state">{chunkFilter}</span>
+          <button type="button" onClick={() => setChunkFilter('dirty-filter')}>
+            Dirty
+          </button>
+        </div>
+      )
+    }
+
+    function AsyncInnerWidget({ initialDocId }: { initialDocId: string }) {
+      const [localState, setLocalState] = useState(`async-${initialDocId}`)
+      return (
+        <div>
+          <span data-testid="async-state">{localState}</span>
+          <button type="button" onClick={() => setLocalState('dirty-async')}>
+            DirtyAsync
+          </button>
+        </div>
+      )
+    }
+
+    async function AsyncDocumentPage({
+      params,
+    }: {
+      params?: Promise<Record<string, string | undefined>>
+    }) {
+      const resolved = (await params) ?? {}
+      return <AsyncInnerWidget initialDocId={resolved.documentId ?? ''} />
+    }
+
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/datasets/:datasetId/documents/:documentId',
+          element: <RoutePageAdapter component={SyncDocumentPage} />,
+        },
+        {
+          path: '/async-docs/:documentId',
+          element: (
+            <RoutePageAdapter
+              component={AsyncDocumentPage as Parameters<typeof RoutePageAdapter>[0]['component']}
+            />
+          ),
+        },
+      ],
+      { initialEntries: ['/datasets/ds-1/documents/doc-1?page=1'] },
+    )
+
+    render(<RouterProvider router={router} />)
+
+    expect(screen.getByTestId('doc-id')).toHaveTextContent('doc-1')
+    expect(screen.getByTestId('filter-state')).toHaveTextContent('initial-doc-1')
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Dirty' }).click()
+    })
+    expect(screen.getByTestId('filter-state')).toHaveTextContent('dirty-filter')
+
+    // Query-only change keeps the same document page mounted.
+    await act(async () => {
+      await router.navigate('/datasets/ds-1/documents/doc-1?page=2')
+    })
+    expect(screen.getByTestId('page-query')).toHaveTextContent('2')
+    expect(screen.getByTestId('filter-state')).toHaveTextContent('dirty-filter')
+
+    // Route parameter change remounts the page subtree and resets local state.
+    await act(async () => {
+      await router.navigate('/datasets/ds-1/documents/doc-2')
+    })
+    expect(screen.getByTestId('doc-id')).toHaveTextContent('doc-2')
+    expect(screen.getByTestId('filter-state')).toHaveTextContent('initial-doc-2')
+
+    // Asynchronous page subtree also remounts across route parameter changes.
+    await act(async () => {
+      await router.navigate('/async-docs/doc-a')
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('async-state')).toHaveTextContent('async-doc-a')
+    })
+    await act(async () => {
+      screen.getByRole('button', { name: 'DirtyAsync' }).click()
+    })
+    expect(screen.getByTestId('async-state')).toHaveTextContent('dirty-async')
+
+    await act(async () => {
+      await router.navigate('/async-docs/doc-b')
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('async-state')).toHaveTextContent('async-doc-b')
+    })
+  })
+
+  it('registers AgentDetailSidebarSlot for all /agents/:agentId/* sections including access-config', async () => {
+    for (const section of [
+      '',
+      '/configure',
+      '/access',
+      '/access-config',
+      '/evaluation',
+      '/logs',
+      '/monitoring',
+    ]) {
+      const matches = matchRoutes(appRoutes, `/agents/agent-1${section}`)
+      expect(matches).not.toBeNull()
+
+      const agentLayoutMatch = matches?.find((m) => m.route.path === ':agentId')
+      expect(agentLayoutMatch).toBeDefined()
+
+      const loaded =
+        typeof agentLayoutMatch?.route.lazy === 'function'
+          ? await agentLayoutMatch.route.lazy()
+          : undefined
+      const handle = (
+        loaded && 'handle' in loaded ? loaded.handle : agentLayoutMatch?.route.handle
+      ) as RouteHandle | undefined
+      expect(handle?.detailSidebar).toBe(AgentDetailSidebarSlot)
+    }
+  })
+})

@@ -7,6 +7,7 @@ import { createServerRoutesApp } from './routes'
 
 export type WebServerOptions = {
   getIndexHtml: (request: Request) => Promise<string> | string
+  basePath?: string
 }
 
 const CONSOLE_ACCESS_TOKEN_COOKIE_RE = /(?:^|;\s*)(?:__Host-)?access_token=[^;\s]+/
@@ -51,10 +52,13 @@ function copySecurityHeaders(source: Headers, target: Headers) {
   }
 }
 
-export function createWebServerApp({ getIndexHtml }: WebServerOptions): Hono {
+export function createWebServerApp({
+  getIndexHtml,
+  basePath: basePathOption,
+}: WebServerOptions): Hono {
   const app = new Hono()
-  const basePath = env.NEXT_PUBLIC_BASE_PATH || ''
-  const serverRoutes = createServerRoutesApp()
+  const basePath = (basePathOption ?? env.NEXT_PUBLIC_BASE_PATH) || ''
+  const serverRoutes = createServerRoutesApp(basePath)
 
   const exploreRedirectPaths = basePath
     ? [`${basePath}/explore/apps`, '/explore/apps']
@@ -127,12 +131,15 @@ export function createWebServerApp({ getIndexHtml }: WebServerOptions): Hono {
     const html = injectSpaHtmlRuntime(template, {
       locale,
       nonce,
-      extraAttributes: isUnavailableDocument
-        ? {
-            'data-app-unavailable': '1',
-            'data-app-unavailable-ip': clientIp,
-          }
-        : undefined,
+      extraAttributes: {
+        ...(basePathOption !== undefined ? { 'data-base-path': basePath } : undefined),
+        ...(isUnavailableDocument
+          ? {
+              'data-app-unavailable': '1',
+              'data-app-unavailable-ip': clientIp,
+            }
+          : undefined),
+      },
     })
 
     const headers = new Headers({
