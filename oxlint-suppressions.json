@@ -3169,11 +3169,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-children.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3466,9 +3461,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow-app/components/workflow-header/index.tsx": {
@@ -3765,14 +3757,6 @@
   },
   "web/app/components/workflow/help-line/__tests__/index.spec.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks-store/__tests__/provider.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -4862,9 +4846,6 @@
   "web/app/components/workflow/panel-contextmenu.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/chat-record/index.tsx": {
@@ -4996,7 +4977,7 @@
   },
   "web/app/components/workflow/panel/version-history-panel/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 5
+      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 3

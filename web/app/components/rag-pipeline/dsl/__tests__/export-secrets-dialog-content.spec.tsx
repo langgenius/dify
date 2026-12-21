@@ -1,7 +1,7 @@
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { PipelineExportConfirmContent } from '../export-confirm-modal'
+import { PipelineExportConfirmContent } from '../export-secrets-dialog-content'
 
 it('keeps pipeline DSL copy and the explicit secret opt-in after separating app exports', async () => {
   const user = userEvent.setup()

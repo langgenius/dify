@@ -108,10 +108,15 @@ async function renderPipeline({ importing }: { importing: boolean }) {
       initialStoreState: {
         isWorkflowDataLoaded: true,
         knowledgeName: 'Documentation',
-        showImportDSLModal: importing,
       },
     },
   )
+  if (importing) {
+    await page
+      .elementLocator(document.querySelector('.react-flow__pane')!)
+      .click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'app.importApp' }).click()
+  }
   return { downloads: captureDownloads() }
 }
 

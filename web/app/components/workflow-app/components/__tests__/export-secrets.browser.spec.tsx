@@ -100,9 +100,15 @@ async function renderWorkflow({ importing }: { importing: boolean }) {
       queryClient,
       resource: { kind: 'app', appId: TEST_APP_ID, mode: 'workflow', collaborationEnabled: false },
       injectWorkflowStoreSliceFn: createWorkflowSlice as InjectWorkflowStoreSliceFn,
-      initialStoreState: { isWorkflowDataLoaded: true, showImportDSLModal: importing },
+      initialStoreState: { isWorkflowDataLoaded: true },
     },
   )
+  if (importing) {
+    await page
+      .elementLocator(document.querySelector('.react-flow__pane')!)
+      .click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'app.importApp' }).click()
+  }
   return { downloads: captureDownloads() }
 }
 
