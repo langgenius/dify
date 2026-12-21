@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from core.workflow.generator.types import WorkflowGraphMode
+from services.workflow.reachability import reached_from
 
 if TYPE_CHECKING:
     from core.dify_builder.models import MutationIntent
@@ -123,19 +124,8 @@ def generated_graph_completeness_problems(
             successors.setdefault(source, set()).add(target)
             predecessors.setdefault(target, set()).add(source)
 
-    def reachable(seeds: set[str], adjacency: Mapping[str, set[str]]) -> set[str]:
-        visited: set[str] = set()
-        pending = list(seeds)
-        while pending:
-            node_id = pending.pop()
-            if node_id in visited:
-                continue
-            visited.add(node_id)
-            pending.extend(adjacency.get(node_id, set()) - visited)
-        return visited
-
-    from_start = reachable(starts, successors)
-    to_terminal = reachable(terminals, predecessors)
+    from_start = reached_from(starts, successors)
+    to_terminal = reached_from(terminals, predecessors)
     problems = [
         f"node {node_id!r} ({types[node_id]}) is unreachable from Start in the full generated graph; "
         "regenerate the complete execution wiring"

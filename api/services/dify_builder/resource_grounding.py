@@ -13,6 +13,7 @@ from core.dify_builder.models import DifyBuilderContext
 from runtime_contracts.builder.presentation import BuilderText
 from services.dify_builder.agent.resources import ResourceRef, TenantResources
 from services.dify_builder.errors import PreflightError
+from services.workflow.reachability import reached_from, successors_of
 
 
 class ResourceBindingError(PreflightError):
@@ -68,19 +69,10 @@ def _validate_unbound_tool_drafts(before: dict, after: dict) -> None:
     old_nodes = {str(node.get("id")): node for node in before.get("nodes", [])}
 
     def reachable_nodes(graph: dict) -> set[str]:
-        pending = [
+        starts = [
             str(node.get("id")) for node in graph.get("nodes", []) if (node.get("data") or {}).get("type") == "start"
         ]
-        successors: dict[str, list[str]] = {}
-        for edge in graph.get("edges", []):
-            successors.setdefault(str(edge.get("source")), []).append(str(edge.get("target")))
-        reached: set[str] = set()
-        while pending:
-            node_id = pending.pop()
-            if node_id not in reached:
-                reached.add(node_id)
-                pending.extend(successors.get(node_id, []))
-        return reached
+        return reached_from(starts, successors_of(graph.get("edges", [])))
 
     newly_reachable = reachable_nodes(after) - reachable_nodes(before)
 
