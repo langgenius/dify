@@ -149,7 +149,7 @@
   "detailPanel.categoryTip.marketplace": "Installiert aus dem Marketplace",
   "detailPanel.configureModel": "Modell konfigurieren",
   "detailPanel.configureTool": "Werkzeug konfigurieren",
-  "detailPanel.deprecation.fullMessage": "Dieses Plugin wurde aufgrund von {{deprecatedReason}} eingestellt und wird nicht mehr aktualisiert. Bitte verwenden Sie stattdessen <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>.",
+  "detailPanel.deprecation.fullMessage": "Dieses Plugin wurde aufgrund von {{deprecatedReason}} eingestellt und wird nicht mehr aktualisiert. Bitte verwenden Sie stattdessen <CustomLink>{{-alternativePluginId}}</CustomLink>.",
   "detailPanel.deprecation.noReason": "Dieses Plugin wurde eingestellt und wird nicht mehr aktualisiert.",
   "detailPanel.deprecation.onlyReason": "Dieses Plugin wurde aufgrund von {{deprecatedReason}} abgelehnt und wird nicht länger aktualisiert.",
   "detailPanel.deprecation.reason.businessAdjustments": "Geschäftsanpassungen",

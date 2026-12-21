@@ -149,7 +149,7 @@
   "detailPanel.categoryTip.marketplace": "Installato da Marketplace",
   "detailPanel.configureModel": "Configura modello",
   "detailPanel.configureTool": "Strumento di configurazione",
-  "detailPanel.deprecation.fullMessage": "Questo plugin è stato deprecato a causa di {{deprecatedReason}} e non verrà più aggiornato. Si prega di utilizzare <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> invece.",
+  "detailPanel.deprecation.fullMessage": "Questo plugin è stato deprecato a causa di {{deprecatedReason}} e non verrà più aggiornato. Si prega di utilizzare <CustomLink>{{-alternativePluginId}}</CustomLink> invece.",
   "detailPanel.deprecation.noReason": "Questo plugin è stato deprecato e non sarà più aggiornato.",
   "detailPanel.deprecation.onlyReason": "Questo plugin è stato deprecato a causa di {{deprecatedReason}} e non verrà più aggiornato.",
   "detailPanel.deprecation.reason.businessAdjustments": "adeguamenti aziendali",

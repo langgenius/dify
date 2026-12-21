@@ -149,7 +149,7 @@
   "detailPanel.categoryTip.marketplace": "Instalat din Marketplace",
   "detailPanel.configureModel": "Configurarea modelului",
   "detailPanel.configureTool": "Instrumentul de configurare",
-  "detailPanel.deprecation.fullMessage": "Acest plugin a fost declarat învechit din cauza {{deprecatedReason}}, și nu va mai fi actualizat. Vă rugăm să folosiți în schimb <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>.",
+  "detailPanel.deprecation.fullMessage": "Acest plugin a fost declarat învechit din cauza {{deprecatedReason}}, și nu va mai fi actualizat. Vă rugăm să folosiți în schimb <CustomLink>{{-alternativePluginId}}</CustomLink>.",
   "detailPanel.deprecation.noReason": "Acest plugin a fost declarat învechit și nu va mai fi actualizat.",
   "detailPanel.deprecation.onlyReason": "Acest plugin a fost depreciat din cauza {{deprecatedReason}} și nu va mai fi actualizat.",
   "detailPanel.deprecation.reason.businessAdjustments": "ajustări de afaceri",

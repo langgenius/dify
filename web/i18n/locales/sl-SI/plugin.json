@@ -149,7 +149,7 @@
   "detailPanel.categoryTip.marketplace": "Nameščeno iz tržnice",
   "detailPanel.configureModel": "Konfiguriraj model",
   "detailPanel.configureTool": "Konfigurirajte orodje",
-  "detailPanel.deprecation.fullMessage": "Ta vtičnik je bil ukinjen zaradi {{deprecatedReason}}, in ne bo več posodobljen. Namesto tega uporabite <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>.",
+  "detailPanel.deprecation.fullMessage": "Ta vtičnik je bil ukinjen zaradi {{deprecatedReason}}, in ne bo več posodobljen. Namesto tega uporabite <CustomLink>{{-alternativePluginId}}</CustomLink>.",
   "detailPanel.deprecation.noReason": "Ta vtičnik je bil ukinjen in ne bo več posodabljan.",
   "detailPanel.deprecation.onlyReason": "Ta vtičnik je bil opuščen zaradi {{deprecatedReason}} in ne bo več posodobljen.",
   "detailPanel.deprecation.reason.businessAdjustments": "poslovne prilagoditve",

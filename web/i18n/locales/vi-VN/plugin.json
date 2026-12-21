@@ -149,7 +149,7 @@
   "detailPanel.categoryTip.marketplace": "Được cài đặt từ Marketplace",
   "detailPanel.configureModel": "Định cấu hình mô hình",
   "detailPanel.configureTool": "Công cụ định cấu hình",
-  "detailPanel.deprecation.fullMessage": "Plugin này đã bị ngừng sử dụng do {{deprecatedReason}}, và sẽ không còn được cập nhật nữa. Vui lòng sử dụng <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> thay thế.",
+  "detailPanel.deprecation.fullMessage": "Plugin này đã bị ngừng sử dụng do {{deprecatedReason}}, và sẽ không còn được cập nhật nữa. Vui lòng sử dụng <CustomLink>{{-alternativePluginId}}</CustomLink> thay thế.",
   "detailPanel.deprecation.noReason": "Plugin này đã bị loại bỏ và sẽ không còn được cập nhật.",
   "detailPanel.deprecation.onlyReason": "Plugin này đã bị ngừng hỗ trợ do {{deprecatedReason}} và sẽ không còn được cập nhật nữa.",
   "detailPanel.deprecation.reason.businessAdjustments": "điều chỉnh kinh doanh",

@@ -149,7 +149,7 @@
   "detailPanel.categoryTip.marketplace": "मार्केटप्लेस से स्थापित किया गया",
   "detailPanel.configureModel": "मॉडल कॉन्फ़िगर करें",
   "detailPanel.configureTool": "उपकरण कॉन्फ़िगर करें",
-  "detailPanel.deprecation.fullMessage": "इस प्लगइन को {{deprecatedReason}} के कारण अमान्य कर दिया गया है, और इसे अब अपडेट नहीं किया जाएगा। कृपया इसके बजाय <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> का उपयोग करें।",
+  "detailPanel.deprecation.fullMessage": "इस प्लगइन को {{deprecatedReason}} के कारण अमान्य कर दिया गया है, और इसे अब अपडेट नहीं किया जाएगा। कृपया इसके बजाय <CustomLink>{{-alternativePluginId}}</CustomLink> का उपयोग करें।",
   "detailPanel.deprecation.noReason": "यह प्लगइन अप्रचलित हो गया है और इसे अब अपडेट नहीं किया जाएगा।",
   "detailPanel.deprecation.onlyReason": "इस प्लगइन को {{deprecatedReason}} के कारण अमान्य कर दिया गया है और इसे अब अपडेट नहीं किया जाएगा।",
   "detailPanel.deprecation.reason.businessAdjustments": "व्यवसाय समायोजन",

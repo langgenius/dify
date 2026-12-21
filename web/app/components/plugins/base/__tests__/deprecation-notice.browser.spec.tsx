@@ -26,10 +26,13 @@ async function renderNotice(overrides: Partial<ComponentProps<typeof Deprecation
 }
 
 it('provides a keyboard-accessible replacement link with the translated deprecation reason', async () => {
-  await renderNotice()
+  const alternativePluginURL = 'https://marketplace.dify.ai/plugin/langgenius/exa'
+  await renderNotice({ alternativePluginId: 'langgenius/exa', alternativePluginURL })
   const notice = page.getByRole('status')
   await expect.element(notice).toMatchTextContent('deprecated due to business adjustments')
-  const replacement = notice.getByRole('link', { name: 'better-plugin' })
+  const replacement = notice.getByRole('link', { name: 'langgenius/exa' })
+  await expect.element(replacement).toHaveAttribute('href', alternativePluginURL)
+  await expect.element(replacement).not.toHaveAttribute('href', 'https://example.com/')
   await expect.element(replacement).toHaveAttribute('target', '_blank')
   await userEvent.tab()
   await expect.element(replacement).toHaveFocus()
