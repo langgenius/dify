@@ -7,6 +7,7 @@ dependencies = [
     # Legacy: mature and widely deployed
     "bleach>=6.4.0,<7.0.0",
     "boto3>=1.43.107,<2.0.0",
+    "cachetools>=6.2.6,<7.0.0",
     "celery>=5.6.3,<6.0.0",
     "croniter>=6.2.2,<7.0.0",
     "dify-agent",
@@ -151,6 +152,7 @@ dev = [
     "faker>=40.44.0",
     "lxml-stubs>=0.5.1",
     "ruff>=0.17.3",
+    "pymysql>=1.1.2,<2.0.0",
     "pytest>=9.2.0",
     "pytest-benchmark>=5.3.0",
     "pytest-cov>=7.1.0",
