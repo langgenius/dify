@@ -31,6 +31,7 @@ from controllers.openapi._models import (
     TriggerSubscriptionUpdatePayload,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.trigger_providers import (
     TriggerProviderApi,
@@ -50,7 +51,6 @@ from core.trigger.entities.entities import (
     EventParameterType,
     SubscriptionConstructor,
 )
-from libs.oauth_bearer import AuthContext
 from models.account import TenantAccountRole
 from models.provider_ids import TriggerProviderID
 from services.trigger.api_entities import (
@@ -229,7 +229,7 @@ def _ctx(
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"workspace_id": "ws"})
+    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws")
     ctx._workspace_role = role
     ctx._caller = make_account(interface_language=language)

@@ -91,8 +91,7 @@ it('loads the fallback catalog for read-only users and prevents management and a
   expect(screen.queryByRole('button', { name: /Weather MCP/ })).not.toBeInTheDocument()
   await act(async () => response.resolve([provider]))
   await user.click(await screen.findByRole('button', { name: /Weather MCP/ }))
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('Weather MCP')).toBeInTheDocument()
+  const detail = await screen.findByRole('dialog', { name: 'Weather MCP' })
   expect(within(detail).getByRole('button', { name: 'tools.mcp.authorize' })).toBeDisabled()
   expect(
     within(detail).queryByRole('button', { name: 'common.operation.more' }),
@@ -150,8 +149,7 @@ it('restores the selected details after cancelling an edit and discards the unsa
       screen.queryByRole('dialog', { name: 'tools.mcp.modal.editTitle' }),
     ).not.toBeInTheDocument(),
   )
-  detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('Weather MCP')).toBeInTheDocument()
+  detail = await screen.findByRole('dialog', { name: 'Weather MCP' })
   await user.click(within(detail).getByRole('button', { name: 'common.operation.more' }))
   await user.click(await screen.findByRole('menuitem', { name: 'tools.mcp.operation.edit' }))
   edit = await screen.findByRole('dialog', { name: 'tools.mcp.modal.editTitle' })
@@ -196,8 +194,7 @@ it('saves the edited provider, refreshes its details and authorizes it once', as
       screen.queryByRole('dialog', { name: 'tools.mcp.modal.editTitle' }),
     ).not.toBeInTheDocument(),
   )
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('Updated MCP')).toBeInTheDocument()
+  const detail = await screen.findByRole('dialog', { name: 'Updated MCP' })
   await waitFor(() =>
     expect(api.authorize).toHaveBeenCalledExactlyOnceWith({ body: { provider_id: provider.id } }),
   )
@@ -228,7 +225,7 @@ it.each(['cancel', 'escape'] as const)(
       await user.click(within(confirm).getByRole('button', { name: 'common.operation.cancel' }))
     else await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(within(await screen.findByRole('dialog')).getByText('Weather MCP')).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Weather MCP' })).toBeInTheDocument()
     expect(api.remove).not.toHaveBeenCalled()
   },
 )

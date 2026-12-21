@@ -1543,6 +1543,7 @@ export type OpenApiErrorCode =
   | 'app_folder_invalid'
   | 'app_folder_not_exportable'
   | 'app_mode_mismatch'
+  | 'app_not_published'
   | 'app_unavailable'
   | 'bad_gateway'
   | 'bad_request'
@@ -1741,7 +1742,13 @@ export type PluginParameterAutoGenerateType = 'prompt_instruction'
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
 }
 
 export type PluginParameterTemplate = {
@@ -2031,7 +2038,7 @@ export type StringSource = {
   value?: string
 }
 
-export type SubjectType = 'account' | 'external_sso' | 'knowledge_agent' | 'resource_access'
+export type SubjectType = 'account' | 'external_sso' | 'resource_access'
 
 export type SupportedAppType = 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
 
@@ -2141,6 +2148,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }

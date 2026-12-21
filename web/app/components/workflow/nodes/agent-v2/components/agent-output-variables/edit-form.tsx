@@ -142,6 +142,7 @@ export function OutputEditForm({
               placeholder={t(($) => $['nodes.agent.outputVars.namePlaceholder'], {
                 ns: 'workflowAgent',
               })}
+              // oxlint-disable-next-line shadcn/no-restyle -- The output variable name is an inline code-style editor in a compact row.
               className="h-6 w-24 rounded-md px-1.5 py-0 code-sm-semibold"
               onChange={(event) => updateDraft({ name: event.currentTarget.value })}
             />
@@ -174,6 +175,7 @@ export function OutputEditForm({
             placeholder={t(($) => $['nodes.agent.outputVars.descriptionPlaceholder'], {
               ns: 'workflowAgent',
             })}
+            // oxlint-disable-next-line shadcn/no-restyle -- The description is a borderless inline editor under the output variable row.
             className="mt-2 h-5 rounded-md border-transparent bg-transparent px-1 py-0 system-xs-regular shadow-none hover:border-transparent hover:bg-transparent focus:bg-transparent"
             onChange={(event) => updateDraft({ description: event.currentTarget.value })}
           />

@@ -911,7 +911,8 @@ export const zDslCheckPayload = z.object({
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace, or a
+ * step after the save that failed.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -952,11 +953,7 @@ export const zEnvVariableListResponse = z.object({
 /**
  * EnvVariableValueType
  *
- * Value types the draft environment-variable ``set`` op accepts.
- *
- * A curated subset of ``SegmentType``: what the console's environment-variable editor
- * allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
- * Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
+ * Value types a draft environment variable can hold.
  */
 export const zEnvVariableValueType = z.enum(['number', 'secret', 'string'])
 
@@ -2072,6 +2069,7 @@ export const zOpenApiErrorCode = z.enum([
   'app_folder_invalid',
   'app_folder_not_exportable',
   'app_mode_mismatch',
+  'app_not_published',
   'app_unavailable',
   'bad_gateway',
   'bad_request',
@@ -2332,11 +2330,25 @@ export const zPluginParameterAutoGenerate = z.object({
 })
 
 /**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
  * PluginParameterOption
  */
 export const zPluginParameterOption = z.object({
   icon: z.string().nullish(),
   label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   value: z.string(),
 })
 
@@ -2729,27 +2741,12 @@ export const zSkillVersionListResponse = z.object({
 /**
  * SubjectType
  */
-export const zSubjectType = z.enum([
-  'account',
-  'external_sso',
-  'knowledge_agent',
-  'resource_access',
-])
+export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'])
 
 /**
  * SupportedAppType
  *
- * App types the ``app`` usage face (``get app``) lists and filters.
- *
- * A curated subset of :class:`AppMode`: the real, user-facing app categories.
- * Excludes runtime-only mode tags that are not standalone apps
- * (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
- * roster-owned ``agent`` type (surfaced through the roster, not this list).
- *
- * Members reference ``AppMode.*.value`` so the subset relationship is
- * type-checked: dropping a member from ``AppMode`` breaks this at import.
- * This is the single source for the listable set — params, filters, and the
- * generated CLI whitelist all derive from it.
+ * App types you can list and filter by.
  */
 export const zSupportedAppType = z.enum([
   'advanced-chat',
@@ -2961,6 +2958,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })

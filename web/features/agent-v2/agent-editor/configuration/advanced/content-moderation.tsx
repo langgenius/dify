@@ -104,7 +104,7 @@ function AgentContentModerationSettingsContent() {
       return t(($) => $['feature.moderation.outputEnabled'], { ns: 'appDebug' })
 
     return '-'
-  }, [moderation?.config?.inputs_config?.enabled, moderation?.config?.outputs_config?.enabled, t])
+  }, [moderation, t])
 
   return (
     <>

@@ -456,7 +456,7 @@ function SkillFileEditorContent({
               ...currentDetail,
               updated_at: latestUpdatedAt,
             }
-            draftMutationCoordinator.latestDetail = recoveredDetail
+            draftMutationCoordinator.updateLatestDetail(recoveredDetail)
 
             const latestContent =
               latestFile?.content != null
@@ -547,7 +547,7 @@ function SkillFileEditorContent({
         ),
       }
       detailRef.current = detailToApply
-      draftMutationCoordinator.latestDetail = detailToApply
+      draftMutationCoordinator.updateLatestDetail(detailToApply)
       const appliedFile = findFileByPath(detailToApply.files ?? [], filePath)
       if (appliedFile) fileRef.current = appliedFile
       setSkillDetailCache(queryClient, skillId, detailToApply)
@@ -646,11 +646,7 @@ function SkillFileEditorContent({
 
       void saveDraftContentRef.current(draftContentRef.current)
     }
-    draftMutationCoordinator.flushPendingDraft = flushPendingDraft
-    return () => {
-      if (draftMutationCoordinator.flushPendingDraft === flushPendingDraft)
-        draftMutationCoordinator.flushPendingDraft = undefined
-    }
+    return draftMutationCoordinator.registerPendingDraftFlush(flushPendingDraft)
   }, [draftMutationCoordinator])
 
   const updateDraftContent = useCallback(

@@ -37,9 +37,9 @@ from controllers.openapi._errors import (
     UploadTooLarge,
 )
 from controllers.openapi._models import FileResultResponse, TransferredFile
+from controllers.openapi.auth.data import get_auth_ctx
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import to_utc_iso
-from libs.oauth_bearer import get_auth_ctx
 from services.file_transfer import (
     FileTransferError,
     FileTransferService,

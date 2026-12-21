@@ -1,3 +1,4 @@
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -204,3 +205,22 @@ it.each(['light', 'dark'] as const)(
     expect(getComputedStyle(focused!).outlineWidth).toBe('2px')
   },
 )
+
+it('paints the scrim on its backdrop across the viewport when opened inside a sheet', async () => {
+  await render(
+    <Sheet defaultOpen>
+      <SheetContent aria-label="Conversation details">
+        <ImagePreview url={imageUrl} title="Local preview" onCancel={() => {}} />
+      </SheetContent>
+    </Sheet>,
+  )
+  const dialog = page.getByRole('dialog', { name: 'Local preview' })
+  await expect.element(dialog).toBeVisible()
+  const painted = document
+    .elementsFromPoint(1, 1)
+    .find((element) => getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)')
+  expect(painted?.parentElement).toBe(dialog.element().parentElement)
+  expect(painted).not.toBe(dialog.element())
+  expect(painted?.getAttribute('role')).toBe('presentation')
+  expect(getComputedStyle(painted!).backgroundColor).toBe('oklab(0 0 0 / 0.8)')
+})

@@ -100,7 +100,9 @@ def test_a_personal_token_on_a_discovery_route_needs_no_workspace(
     grants = PersonalTokenGrants()
     monkeypatch.setitem(app.extensions, "application_services", GrantServices(grants))
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY)
+    ctx = Context(
+        subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset()
+    )
     with app.test_request_context(f"{APPS}?page=1"):
         CheckPersonalAccess().run(subject, ctx, sqlite_session)
     assert grants.calls == [
@@ -123,7 +125,9 @@ def test_a_personal_token_naming_a_workspace_has_it_authorized(
     grants = PersonalTokenGrants()
     monkeypatch.setitem(app.extensions, "application_services", GrantServices(grants))
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY)
+    ctx = Context(
+        subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset()
+    )
     with app.test_request_context(f"{APPS}?workspace_id={TENANT_ID}"):
         CheckPersonalAccess().run(subject, ctx, sqlite_session)
     assert [call["workspace_id"] for call in grants.calls] == [TENANT_ID]

@@ -193,7 +193,7 @@ def test_get_mode_returns_none_for_missing_app(sqlite_session_factory: sessionma
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT])
 @pytest.mark.parametrize("publication", ["owned", "foreign_app", "foreign_tenant", "draft", "missing", "unset"])
-def test_get_published_workflow_graph_only_reads_the_selected_owned_publication(
+def test_end_user_admission_only_reads_the_selected_owned_publication(
     sqlite_session_factory: sessionmaker[Session],
     service_api_repository: AppDefinitionQueryRepository,
     mode: AppMode,
@@ -218,11 +218,16 @@ def test_get_published_workflow_graph_only_reads_the_selected_owned_publication(
                 )
             )
 
-    assert service_api_repository.get_published_workflow_graph(_TENANT_ID, _APP_ID) == (
-        graph if publication == "owned" and mode != AppMode.CHAT else None
+    record = service_api_repository.get_service_api_record(_APP_ID, tenant_id=_TENANT_ID, for_end_user=True)
+    assert record is not None
+    assert (record.workflow_id, record.workflow_graph) == (
+        (_WORKFLOW_ID, json.dumps(graph)) if publication == "owned" and mode != AppMode.CHAT else (None, None)
     )
-    assert service_api_repository.get_published_workflow_graph(_OTHER_TENANT_ID, _APP_ID) is None
-    assert service_api_repository.get_published_workflow_graph(_TENANT_ID, _MISSING_PROVIDER_ID) is None
+    assert service_api_repository.get_service_api_record(_APP_ID, tenant_id=_OTHER_TENANT_ID, for_end_user=True) is None
+    assert (
+        service_api_repository.get_service_api_record(_MISSING_PROVIDER_ID, tenant_id=_TENANT_ID, for_end_user=True)
+        is None
+    )
 
 
 def test_get_mode_returns_app_mode(sqlite_session_factory: sessionmaker[Session]) -> None:
