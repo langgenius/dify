@@ -40,7 +40,8 @@ from models.human_input import (
     RecipientType,
     StandaloneWebAppRecipientPayload,
 )
-from services.errors.human_input import FormAlreadyHandledError
+from repositories.app.availability import app_availability_status_in_session
+from services.errors.human_input import FormAlreadyHandledError, FormAppDisabledConflictError
 
 
 @dataclasses.dataclass(frozen=True)
@@ -704,12 +705,29 @@ class HumanInputFormSubmissionRepository:
         submission_user_id: str | None,
         submission_end_user_id: str | None,
     ) -> HumanInputFormRecord:
+        """Atomically record a waiting form's submission while its owning App is available.
+
+        Preconditions: ``form_id`` names an existing form and ``form_data`` is validated.
+        Postconditions: transitions the form to ``SUBMITTED`` only if it is still ``WAITING``
+        and its owning App is available; raises ``FormAppDisabledConflictError`` when the App
+        is quota-disabled or ``FormNotFoundError`` when missing, leaving the form ``WAITING``.
+        """
         with session_factory.create_session() as session, session.begin():
             form_model = session.get(HumanInputForm, form_id, with_for_update=True)
             if form_model is None:
                 raise FormNotFoundError(f"form not found, id={form_id}")
             if form_model.status != HumanInputFormStatus.WAITING:
                 raise FormAlreadyHandledError(form_model.status)
+
+            app_status = app_availability_status_in_session(
+                session,
+                tenant_id=form_model.tenant_id,
+                app_id=form_model.app_id,
+            )
+            if app_status == "disabled":
+                raise FormAppDisabledConflictError(form_model.id)
+            if app_status != "available":
+                raise FormNotFoundError(f"form not found, id={form_id}")
 
             recipient_model = session.get(HumanInputFormRecipient, recipient_id) if recipient_id else None
 

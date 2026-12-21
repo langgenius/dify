@@ -1683,6 +1683,27 @@ def test_resume_app_execution_queries_message_only_for_an_available_run(
 
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_pause.return_value = pause_entity
+    failed_run = WorkflowRun(
+        id=workflow_run_id,
+        tenant_id="tenant-id",
+        app_id="app-id",
+        workflow_id="workflow-id",
+        type=WorkflowType.CHAT,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version="1",
+        status=WorkflowExecutionStatus.FAILED,
+        error="App unavailable",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-id",
+        finished_at=datetime(2026, 1, 1),
+    )
+    failed_run.created_at = datetime(2026, 1, 1)
+    workflow_run_repo.fail_workflow_pause.return_value = failed_run
+    topic = MagicMock()
+    monkeypatch.setattr(
+        "tasks.app_generate.workflow_execute_task.MessageBasedAppGenerator.get_response_topic",
+        lambda *_args, **_kwargs: topic,
+    )
     monkeypatch.setattr(
         "tasks.app_generate.workflow_execute_task.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         lambda *_args, **_kwargs: workflow_run_repo,
@@ -1711,8 +1732,16 @@ def test_resume_app_execution_queries_message_only_for_an_available_run(
     _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
 
     if disabled:
+        workflow_run_repo.fail_workflow_pause.assert_called_once_with(
+            tenant_id="tenant-id",
+            app_id="app-id",
+            workflow_run_id=workflow_run_id,
+            pause_id=pause_entity.id,
+            error="App unavailable",
+        )
+        topic.publish.assert_called_once()
+        workflow_run_repo.delete_workflow_pause.assert_called_once_with(pause_entity)
         workflow_run_repo.resume_workflow_pause.assert_not_called()
-        workflow_run_repo.delete_workflow_pause.assert_not_called()
         resume_advanced_chat.assert_not_called()
         return
     workflow_run_repo.resume_workflow_pause.assert_called_once_with(workflow_run_id, pause_entity, before_resume=ANY)
@@ -2417,5 +2446,70 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     assert event["event"] == "workflow_finished"
     assert event["data"]["status"] == "failed"
     assert event["workflow_run_id"] == "run-id"
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
+    assert response_publisher.empty()
+
+
+def test_resume_app_execution_fails_paused_run_once_when_app_disabled_and_never_resumes_after_restoration(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    response_publisher: _ResponsePublisher,
+) -> None:
+    _persist_resumption_models(sqlite_session_factory, workflow_run_id="run-id")
+    with sqlite_session_factory.begin() as session:
+        run = session.get_one(WorkflowRun, "run-id")
+        run.status = WorkflowExecutionStatus.PAUSED
+        session.get_one(App, "app-id").status = AppStatus.DISABLED
+        pause_model = WorkflowPause(workflow_id="wf-id", workflow_run_id="run-id", state_object_key="state")
+        pause_model.id = "pause-id"
+        session.add(pause_model)
+
+    monkeypatch.setitem(workflow_execute_task_module.db._app_engines, app, {None: sqlite_engine})
+    entity = _build_workflow_generate_entity(stream=True)
+    entity.user_id = "account-id"
+    entity.app_config = WorkflowUIBasedAppConfig(
+        tenant_id="tenant-id", app_id="app-id", app_mode=AppMode.WORKFLOW, workflow_id="wf-id"
+    )
+    runtime = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
+    snapshot = WorkflowResumptionContext(
+        generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
+        serialized_graph_runtime_state=runtime.dumps(),
+    )
+    monkeypatch.setattr(
+        "repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: snapshot.dumps().encode()
+    )
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _key: None)
+    monkeypatch.setattr(workflow_execute_task_module, "_resolve_user_for_run", lambda *_args: _make_account())
+
+    def unexpected_resume(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A paused run rejected for a disabled App must never resume.")
+
+    monkeypatch.setattr(workflow_execute_task_module, "_resume_workflow", unexpected_resume)
+
+    # First worker delivery while disabled fails the paused run explicitly.
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
+
+    with sqlite_session_factory() as session:
+        run = session.get_one(WorkflowRun, "run-id")
+        assert run.status == WorkflowExecutionStatus.FAILED
+        assert run.error == "App unavailable"
+        assert run.finished_at is not None
+        assert session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == "run-id")) is None
+
+    event = json.loads(response_publisher.get_nowait())
+    assert event["event"] == "workflow_finished"
+    assert event["data"]["status"] == "failed"
+    assert event["data"]["error"] == "App unavailable"
+    assert response_publisher.empty()
+
+    # Redelivery while disabled does not publish a second failure or resume.
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
+    assert response_publisher.empty()
+
+    # Restoring the App and redelivering still does not resume or fail twice.
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, "app-id").status = AppStatus.NORMAL
     _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
     assert response_publisher.empty()

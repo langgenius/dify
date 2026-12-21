@@ -4,8 +4,10 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+from controllers.common.errors import NotFoundError
 from controllers.common.human_input_v2_errors import (
     HumanInputV2AlreadySubmittedError,
+    HumanInputV2AppDisabledError,
     HumanInputV2ExpiredError,
     HumanInputV2InvalidInputError,
     HumanInputV2WorkflowNotActiveError,
@@ -45,6 +47,7 @@ class ConsoleHumanInputV2FormDefinitionResponse(ResponseModel):
 
     resolved_form: ResolvedForm
     expiration_time: int
+    app_disabled: bool = False
 
 
 register_schema_models(console_ns, ConsoleHumanInputV2SubmitPayload)
@@ -76,16 +79,25 @@ class ConsoleHumanInputV2FormApi(Resource):
             )
         except HumanInputFormError as exc:
             raise form_http_error(exc, message="The form could not be retrieved.") from exc
-        return dump_response(
-            ConsoleHumanInputV2FormDefinitionResponse,
-            {
-                "resolved_form": build_resolved_form_response(form.resolved_form),
-                "expiration_time": to_utc_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
-            },
+        app_status = service.get_form_app_availability(form)
+        if app_status == "missing":
+            raise NotFoundError("The form could not be retrieved.")
+        return (
+            dump_response(
+                ConsoleHumanInputV2FormDefinitionResponse,
+                {
+                    "resolved_form": build_resolved_form_response(form.resolved_form),
+                    "expiration_time": to_utc_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+                    "app_disabled": app_status == "disabled",
+                },
+            ),
+            200,
+            {"Cache-Control": "no-store"},
         )
 
     @error_responses(
         HumanInputV2AlreadySubmittedError,
+        HumanInputV2AppDisabledError,
         HumanInputV2ExpiredError,
         HumanInputV2WorkflowNotActiveError,
         HumanInputV2InvalidInputError,

@@ -20,6 +20,7 @@ from controllers.common.errors import (
     UnsupportedFileTypeError,
 )
 from controllers.common.human_input_v2_errors import (
+    HumanInputV2AppDisabledError,
     PublicHumanInputV2ExpiredError,
     PublicHumanInputV2NotFoundError,
     PublicHumanInputV2SubmittedError,
@@ -54,6 +55,7 @@ class HumanInputV2FileUploadApi(Resource):
         PublicHumanInputV2NotFoundError,
         PublicHumanInputV2SubmittedError,
         PublicHumanInputV2ExpiredError,
+        HumanInputV2AppDisabledError,
         NoFileUploadedError,
         FilenameNotExistsError,
         TooManyFilesError,
@@ -112,6 +114,7 @@ class HumanInputV2RemoteFileUploadApi(Resource):
         PublicHumanInputV2NotFoundError,
         PublicHumanInputV2SubmittedError,
         PublicHumanInputV2ExpiredError,
+        HumanInputV2AppDisabledError,
         NoFileUploadedError,
         FilenameNotExistsError,
         TooManyFilesError,

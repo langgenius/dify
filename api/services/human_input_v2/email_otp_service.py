@@ -23,6 +23,7 @@ from libs.helper import RateLimiter
 from models.human_input_v2 import HumanInputAuditEvent, HumanInputForm, OtpVerificationEvent
 from models.model import App
 from models.workflow import WorkflowRun
+from repositories.app.availability import app_availability_status_in_session
 from repositories.human_input_v2.contact import ContactType
 from repositories.human_input_v2.delivery_repository import Delivery, EmailTargetSnapshot, SubmissionAuthType
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
@@ -82,6 +83,7 @@ class OtpFailure(StrEnum):
     NOT_FOUND = "human_input_form_not_found"
     EXPIRED = "human_input_form_expired"
     SUBMITTED = "human_input_form_submitted"
+    APP_DISABLED = "human_input_app_disabled"
     RATE_LIMIT = "human_input_access_rate_limit_exceeded"
     DELIVERY = "human_input_access_delivery_failed"
     UNAVAILABLE = "human_input_v2_unavailable"
@@ -348,7 +350,7 @@ class EmailOtpService:
                             )
                             session.commit()
                         raise EmailOtpError(OtpFailure.STALE if submitting else OtpFailure.NOT_FOUND)
-                    return delivery, EmailSubject(email=address), form.app_id
+                    subject: EmailOtpSubject = EmailSubject(email=address)
                 case ContactRecipientSubject(contact_id):
                     contact = SQLAlchemyContactRepository(session).get_contacts_by_id(delivery.tenant_id, contact_id)
                     if contact is None or contact.type != ContactType.EXTERNAL:
@@ -360,6 +362,12 @@ class EmailOtpService:
                             )
                             session.commit()
                         raise EmailOtpError(OtpFailure.STALE if submitting else OtpFailure.NOT_FOUND)
-                    return delivery, ExternalContactSubject(contact_id=contact_id, email=address), form.app_id
+                    subject = ExternalContactSubject(contact_id=contact_id, email=address)
                 case _:
                     raise EmailOtpError(OtpFailure.NOT_FOUND)
+            app_status = app_availability_status_in_session(session, tenant_id=delivery.tenant_id, app_id=form.app_id)
+            if app_status == "disabled":
+                raise EmailOtpError(OtpFailure.APP_DISABLED)
+            if app_status != "available":
+                raise EmailOtpError(OtpFailure.NOT_FOUND)
+            return delivery, subject, form.app_id

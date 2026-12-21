@@ -44,7 +44,9 @@ from models.workflow import WorkflowRun
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.human_input_service import (
     Form,
+    FormAppDisabledError,
     FormExpiredError,
+    FormNotFoundError,
     FormSubmittedError,
     HumanInputService,
     InvalidFormDataError,
@@ -71,12 +73,22 @@ register_response_schema_models(
 )
 
 
-def _jsonify_form_definition(form: Form, *, inputs: Sequence[FormInputConfig] | None = None) -> Response:
+def _jsonify_form_definition(
+    form: Form,
+    *,
+    inputs: Sequence[FormInputConfig] | None = None,
+    app_disabled: bool = False,
+) -> Response:
     payload = form.get_definition().model_dump()
     if inputs is not None:
         payload["inputs"] = [form_input.model_dump(mode="json") for form_input in inputs]
     payload["expiration_time"] = int(form.expiration_time.timestamp())
-    return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
+    payload["app_disabled"] = app_disabled
+    return Response(
+        json.dumps(payload, ensure_ascii=False),
+        mimetype="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @console_ns.route("/form/human_input/<string:form_token>")
@@ -112,10 +124,17 @@ class ConsoleHumanInputFormApi(Resource):
             raise NotFoundError(f"form not found, token={form_token}")
 
         self._ensure_console_access(form, current_tenant_id)
+        app_status = service.get_form_app_availability(form)
+        if app_status == "missing":
+            raise NotFoundError(f"form not found, token={form_token}")
 
-        return _jsonify_form_definition(form, inputs=service.resolve_form_inputs(form))
+        return _jsonify_form_definition(
+            form,
+            inputs=service.resolve_form_inputs(form),
+            app_disabled=app_status == "disabled",
+        )
 
-    @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
+    @error_responses(FormAppDisabledError, FormExpiredError, FormSubmittedError, InvalidFormDataError)
     @account_initialization_required
     @login_required
     @with_current_user
@@ -155,13 +174,16 @@ class ConsoleHumanInputFormApi(Resource):
         # So we need to assert it manually.
         assert recipient_type is not None, "recipient_type cannot be None here."
 
-        service.submit_form_by_token(
-            recipient_type=recipient_type,
-            form_token=form_token,
-            selected_action_id=payload.action,
-            form_data=payload.inputs,
-            submission_user_id=current_user.id,
-        )
+        try:
+            service.submit_form_by_token(
+                recipient_type=recipient_type,
+                form_token=form_token,
+                selected_action_id=payload.action,
+                form_data=payload.inputs,
+                submission_user_id=current_user.id,
+            )
+        except FormNotFoundError as caught_error:
+            raise NotFoundError(f"form not found, token={form_token}") from caught_error
 
         return jsonify({})
 

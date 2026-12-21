@@ -15,6 +15,7 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.human_input import stringify_form_default_values
 from controllers.common.human_input_v2_errors import (
     HumanInputV2AlreadySubmittedError,
+    HumanInputV2AppDisabledError,
     HumanInputV2ExpiredError,
     HumanInputV2InvalidInputError,
     HumanInputV2WorkflowNotActiveError,
@@ -234,6 +235,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
     )
     @error_responses(
         HumanInputV2AlreadySubmittedError,
+        HumanInputV2AppDisabledError,
         HumanInputV2ExpiredError,
         HumanInputV2InvalidInputError,
         HumanInputV2WorkflowNotActiveError,

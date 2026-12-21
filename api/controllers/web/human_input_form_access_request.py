@@ -26,6 +26,7 @@ from controllers.common.human_input_v2_errors import (
     HumanInputExpiredChallengeError,
     HumanInputInvalidOtpError,
     HumanInputStaleChallengeError,
+    HumanInputV2AppDisabledError,
     HumanInputV2InvalidInputError,
     HumanInputV2UnavailableError,
     HumanInputV2WorkflowNotActiveError,
@@ -84,22 +85,31 @@ class HumanInputV2FormApi(Resource):
             form = service.get_public_form(form_token=form_token, ip_address=extract_remote_ip(request) or None)
         except HumanInputFormError as error:
             _raise_public_form_error(error)
+        app_status = service.get_form_app_availability(form)
+        if app_status == "missing":
+            raise PublicHumanInputV2NotFoundError()
         presentation = build_form_presentation(form.resolved_form)
-        return dump_response(
-            FormDefinitionResponse,
-            {
-                "form_content": presentation.form_content,
-                "inputs": presentation.inputs,
-                "resolved_default_values": presentation.resolved_default_values,
-                "user_actions": presentation.user_actions,
-                "expiration_time": to_utc_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
-            },
+        return (
+            dump_response(
+                FormDefinitionResponse,
+                {
+                    "form_content": presentation.form_content,
+                    "inputs": presentation.inputs,
+                    "resolved_default_values": presentation.resolved_default_values,
+                    "user_actions": presentation.user_actions,
+                    "expiration_time": to_utc_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+                    "app_disabled": app_status == "disabled",
+                },
+            ),
+            200,
+            {"Cache-Control": "no-store"},
         )
 
     @error_responses(
         PublicHumanInputV2NotFoundError,
         PublicHumanInputV2SubmittedError,
         PublicHumanInputV2ExpiredError,
+        HumanInputV2AppDisabledError,
         HumanInputV2WorkflowNotActiveError,
         HumanInputV2InvalidInputError,
         HumanInputExpiredChallengeError,
@@ -113,6 +123,7 @@ class HumanInputV2FormApi(Resource):
         security=[],
         responses={
             400: "Invalid form or email proof",
+            403: "Owning app is disabled",
             404: "Form not found",
             409: "Workflow not active",
             412: "Already submitted or expired",
@@ -149,10 +160,14 @@ class HumanInputV2FormUploadTokenApi(Resource):
         PublicHumanInputV2NotFoundError,
         PublicHumanInputV2SubmittedError,
         PublicHumanInputV2ExpiredError,
+        HumanInputV2AppDisabledError,
         InvalidUploadTokenForbiddenError,
     )
     @web_ns.response(200, "Success", web_ns.models[FormUploadTokenResponse.__name__])
-    @web_ns.doc(security=[], responses={404: "Form not found", 412: "Already submitted or expired"})
+    @web_ns.doc(
+        security=[],
+        responses={403: "Owning app is disabled", 404: "Form not found", 412: "Already submitted or expired"},
+    )
     def post(self, form_token: str):
         try:
             grant = build_file_upload_service().issue_public_upload_token(form_token)
@@ -171,6 +186,7 @@ class FormAccessRequestApi(Resource):
         PublicHumanInputV2NotFoundError,
         PublicHumanInputV2SubmittedError,
         PublicHumanInputV2ExpiredError,
+        HumanInputV2AppDisabledError,
         HumanInputAccessRateLimitError,
         HumanInputAccessDeliveryError,
         HumanInputV2UnavailableError,

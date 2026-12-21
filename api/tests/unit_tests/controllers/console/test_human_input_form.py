@@ -178,6 +178,10 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
             assert resolved_form is form
             return [resolved_input]
 
+        def get_form_app_availability(self, resolved_form: Mock) -> str:
+            assert resolved_form is form
+            return "available"
+
     monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
 
     api = ConsoleHumanInputFormApi()
@@ -579,6 +583,17 @@ def _persist_console_form(
         access_token=access_token,
     )
     with sqlite_session_factory.begin() as session:
+        if session.get(App, "app-1") is None:
+            session.add(
+                make_app(
+                    app_id="app-1",
+                    tenant_id=tenant_id,
+                    name="Console Form App",
+                    mode=AppMode.WORKFLOW,
+                    icon_type=None,
+                    max_active_requests=0,
+                )
+            )
         session.add_all([form, delivery, recipient])
 
 

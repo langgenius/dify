@@ -677,3 +677,27 @@ def test_sent_otp_is_audited_even_when_challenge_expires_during_send(context: Co
     with context.sessions() as session:
         audit = session.scalars(sa.select(HumanInputAuditEvent)).one()
         assert isinstance(audit.payload, OtpSendEvent)
+
+
+def test_disabled_app_blocks_otp_request_and_verify_without_spending_attempts(context: Context) -> None:
+    from models.enums import AppStatus
+
+    with context.sessions.begin() as session:
+        session.get_one(App, context.form.app_id).status = AppStatus.DISABLED
+
+    with pytest.raises(EmailOtpError) as request_error:
+        context.service.request_access(context.token)
+    assert request_error.value.reason == OtpFailure.APP_DISABLED
+    assert not context.sent_emails
+    context.limiter.acquire.assert_not_called()
+
+    with pytest.raises(EmailOtpError) as verify_error:
+        context.service.verify(context.token, challenge_token="challenge", otp_code="123456", ip_address=None)
+    assert verify_error.value.reason == OtpFailure.APP_DISABLED
+
+    # Restoring the App unblocks OTP request and verification.
+    with context.sessions.begin() as session:
+        session.get_one(App, context.form.app_id).status = AppStatus.NORMAL
+    challenge = context.service.request_access(context.token)
+    assert challenge.challenge_token
+    assert len(context.sent_emails) == 1

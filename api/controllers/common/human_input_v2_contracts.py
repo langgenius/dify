@@ -542,6 +542,10 @@ class FormDefinitionResponse(ResponseModel):
         description="Action buttons that can complete the form.",
     )
     expiration_time: int = Field(description="Unix timestamp when the current form expires.")
+    app_disabled: bool = Field(
+        default=False,
+        description="Whether the owning app is currently disabled and cannot accept submissions.",
+    )
 
 
 class BatchGetContactsQuery(_NoExtraModel):
